@@ -184,6 +184,78 @@ pub fn wait_until_all_ready(
     wait_until_ready(entry.0, entry.1, probe)
 }
 
+/// What `wrangler dev` last reported about its Worker's connection to the Tail consumer
+/// `consumer`: `Some(true)` for `[connected]`, `Some(false)` for `[not connected]`, `None` when
+/// the log has not named it. The report is the list under `Your Worker is sending Tail events to
+/// the following Workers:`, printed at start-up (`[not connected]`) and again, after
+/// `Connection status updated`, once the dev registry has resolved the consumer (#5478). The last
+/// report wins, so a consumer that drops out again reads as not connected; lines of the service
+/// binding list, which look alike, are not read.
+#[allow(dead_code)]
+pub fn tail_consumer_status(log: &str, consumer: &str) -> Option<bool> {
+    let mut in_tail_list = false;
+    let mut last = None;
+    for line in log.lines() {
+        let line = line.trim();
+        if line.contains("sending Tail events to the following Workers") {
+            in_tail_list = true;
+            continue;
+        }
+        if !in_tail_list {
+            continue;
+        }
+        let Some(entry) = line.strip_prefix("- ") else {
+            // The list ends at the first line that is not an entry.
+            in_tail_list = false;
+            continue;
+        };
+        if let Some(name) = entry.strip_suffix(" [not connected]") {
+            if name.trim() == consumer {
+                last = Some(false);
+            }
+        } else if let Some(name) = entry.strip_suffix(" [connected]")
+            && name.trim() == consumer
+        {
+            last = Some(true);
+        }
+    }
+    last
+}
+
+/// Wait until the producer's `wrangler dev` (logging to `producer_log`) reports its Tail consumer
+/// `consumer` as `[connected]` (#5478), within [`BOOT_DEADLINE`].
+///
+/// The link from a producer to its Tail consumer is made through the dev registry after the
+/// producer logs `Ready`: it starts `[not connected]` and converges. A request the producer serves
+/// while it is not connected has its trace dropped. Nothing buffers it for later, so waiting for
+/// the event does not help. A test that asserts on the events of its own requests must make them
+/// after this. (A Service Binding smoke needs no such wait: its probe goes through the binding, so
+/// an answer already proves the connection. A Tail link is invisible to a probe.) The error
+/// carries both logs.
+#[allow(dead_code)]
+pub fn wait_until_tail_connected(
+    producer_log: &std::path::Path,
+    consumer: &str,
+    consumer_log: &std::path::Path,
+) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + BOOT_DEADLINE;
+    loop {
+        let log = std::fs::read_to_string(producer_log).unwrap_or_default();
+        if tail_consumer_status(&log, consumer) == Some(true) {
+            return Ok(());
+        }
+        if std::time::Instant::now() > deadline {
+            let consumer_text = std::fs::read_to_string(consumer_log).unwrap_or_default();
+            return Err(format!(
+                "the producer did not report its Tail consumer `{consumer}` as [connected] \
+                 within the {BOOT_DEADLINE:?} boot deadline\n--- producer log ---\n{log}\n\
+                 --- consumer log ---\n{consumer_text}"
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+}
+
 /// Who has `port` bound right now, for the message of an `Address already in use` (Linux only;
 /// empty elsewhere): each listening or connected socket on the port, with the process that holds it
 /// and its command line. A port from the shared allocator that wrangler then cannot bind is held by
@@ -814,6 +886,53 @@ mod ready_line_tests {
         assert!(!logged_ready("Ready on http://127.0.0.1:18700\n", 1870));
         assert!(!logged_ready("⎔ Starting local server...\n", 18700));
         assert!(!logged_ready("Ready on http://example.com:18700\n", 18700));
+    }
+}
+
+/// #5478: the producer's Tail link is read from wrangler's own status list.
+#[cfg(test)]
+mod tail_status_tests {
+    use super::tail_consumer_status;
+
+    const START: &str = "\n ⛅️ wrangler 4.171.0\n───\nYour Worker is sending Tail events to the following Workers:\n- tail-logs [not connected]\n\nService bindings, Durable Object bindings, and Tail consumers connect to other Wrangler or Vite dev processes running locally, with their connection status indicated by [connected] or [not connected].\n\n⎔ Starting local server...\n[wrangler:info] Ready on http://127.0.0.1:28989\n";
+    const CONNECTED: &str = "⎔ Connection status updated\nYour Worker is sending Tail events to the following Workers:\n- tail-logs [connected]\n";
+
+    #[test]
+    fn a_consumer_starts_not_connected_and_converges() {
+        assert_eq!(tail_consumer_status("", "tail-logs"), None);
+        assert_eq!(tail_consumer_status(START, "tail-logs"), Some(false));
+        let both = format!("{START}{CONNECTED}");
+        assert_eq!(tail_consumer_status(&both, "tail-logs"), Some(true));
+    }
+
+    #[test]
+    fn the_last_report_wins() {
+        let dropped = format!(
+            "{START}{CONNECTED}⎔ Connection status updated\nYour Worker is sending Tail events to the following Workers:\n- tail-logs [not connected]\n"
+        );
+        assert_eq!(tail_consumer_status(&dropped, "tail-logs"), Some(false));
+    }
+
+    #[test]
+    fn only_the_named_consumer_and_only_the_tail_list_count() {
+        let both = format!("{START}{CONNECTED}");
+        assert_eq!(tail_consumer_status(&both, "other-logs"), None);
+        // A service binding list looks alike and is not a Tail consumer.
+        let binding =
+            "Your Worker has access to the following bindings:\n- tail-logs [connected]\n";
+        assert_eq!(tail_consumer_status(binding, "tail-logs"), None);
+        // A name that merely ends with the consumer's is not it.
+        let longer = "Your Worker is sending Tail events to the following Workers:\n- my-tail-logs [connected]\n";
+        assert_eq!(tail_consumer_status(longer, "tail-logs"), None);
+        // The tail list ends with its entries: a later binding list is not read as its continuation.
+        let after = "Your Worker is sending Tail events to the following Workers:\n- tail-logs [not connected]\n\nYour Worker has access to the following bindings:\n- tail-logs [connected]\n";
+        assert_eq!(tail_consumer_status(after, "tail-logs"), Some(false));
+    }
+
+    #[test]
+    fn indentation_and_carriage_returns_are_ignored() {
+        let windows = "  Your Worker is sending Tail events to the following Workers:\r\n  - tail-logs [connected]\r\n";
+        assert_eq!(tail_consumer_status(windows, "tail-logs"), Some(true));
     }
 }
 

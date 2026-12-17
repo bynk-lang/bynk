@@ -133,6 +133,12 @@ with the rest receives its producers' events. A narrowed `--context` selection
 that leaves a consumer out is warned about, and a `foreign("…")` consumer is
 not started: run it yourself with `wrangler dev`.
 
+The producer's link to its consumer is made after the producer starts, and a
+request served before then is not traced: wrangler first prints the consumer as
+`[not connected]` and later as `[connected]`, and an event for a request in
+between is dropped, not delayed. So the first requests after `bynk dev` starts
+can go untraced until wrangler reports the consumer connected.
+
 ## Not yet supported
 
 Streaming Tail consumers (`streaming_tail_consumers`), a declarative filter,
