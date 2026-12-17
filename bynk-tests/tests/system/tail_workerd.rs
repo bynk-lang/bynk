@@ -210,7 +210,22 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
             &tmp.join("registry"),
         )
     };
-    let spawned: Vec<_> = (0..2).map(spawn).collect();
+    // The producer's link to its consumer is made through the dev registry after the producer is
+    // `Ready` (#5478). `BYNK_TAIL_TEST_CONSUMER_DELAY_MS` starts the consumer that long after the
+    // producer, so the link converges late on purpose: the regression proof for a race that CI
+    // meets one run in a few dozen on Windows. Unset, both start together, as in a real project.
+    let delay = std::env::var("BYNK_TAIL_TEST_CONSUMER_DELAY_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(Duration::from_millis);
+    let spawned: Vec<_> = match delay {
+        None => (0..2).map(spawn).collect(),
+        Some(delay) => {
+            let producer = spawn(1);
+            std::thread::sleep(delay);
+            vec![spawn(0), producer]
+        }
+    };
     if spawned.iter().any(|s| s.is_err()) {
         drop(Wranglers(spawned.into_iter().flatten().collect()));
         if skip("could not launch npx for one or more workers") {
