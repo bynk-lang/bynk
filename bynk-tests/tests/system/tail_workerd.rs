@@ -8,6 +8,11 @@
 //! `[deploy] tail_consumers`, so the build writes `[[tail_consumers]]` into the producer's
 //! `wrangler.toml`, and the test asserts it did.
 //!
+//! The producer's link to the consumer is made through the dev registry after the producer is
+//! `Ready`, and an event for a request served before it is `[connected]` is dropped (#5478), so the
+//! requests whose events are asserted on are made after wrangler reports the link; the readiness
+//! probe is a third route (`204`) whose own event nothing asserts on.
+//!
 //! What it pins, on the platform and not on a double:
 //!
 //! - the Worker's `tail()` export is called, and the lenient decode accepts what the platform
@@ -48,6 +53,10 @@ service api from http {
 
   on GET("/boom") () -> Effect[HttpResult[String]] by v: Visitor {
     ServerError("boom")
+  }
+
+  on GET("/ready") () -> Effect[HttpResult[String]] by v: Visitor {
+    NoContent
   }
 }
 "#;
@@ -210,22 +219,7 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
             &tmp.join("registry"),
         )
     };
-    // The producer's link to its consumer is made through the dev registry after the producer is
-    // `Ready` (#5478). `BYNK_TAIL_TEST_CONSUMER_DELAY_MS` starts the consumer that long after the
-    // producer, so the link converges late on purpose: the regression proof for a race that CI
-    // meets one run in a few dozen on Windows. Unset, both start together, as in a real project.
-    let delay = std::env::var("BYNK_TAIL_TEST_CONSUMER_DELAY_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .map(Duration::from_millis);
-    let spawned: Vec<_> = match delay {
-        None => (0..2).map(spawn).collect(),
-        Some(delay) => {
-            let producer = spawn(1);
-            std::thread::sleep(delay);
-            vec![spawn(0), producer]
-        }
-    };
+    let spawned: Vec<_> = (0..2).map(spawn).collect();
     if spawned.iter().any(|s| s.is_err()) {
         drop(Wranglers(spawned.into_iter().flatten().collect()));
         if skip("could not launch npx for one or more workers") {
@@ -250,7 +244,7 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
     if let Err(why) = wrangler::wait_until_all_ready(
         &[(&logs_paths[0], ports[0])],
         (&logs_paths[1], app_port),
-        &|| matches!(get(app_port, "/ok"), Ok((200, _))),
+        &|| matches!(get(app_port, "/ready"), Ok((204, _))),
     ) {
         let logs = logs();
         drop(wranglers);
@@ -263,7 +257,24 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
         unreachable!()
     }
 
-    // A `500` the handler returns, beside the `200`s the readiness probe already made.
+    // Both Workers are up, but the producer's link to its consumer is made through the dev registry
+    // after the producer is `Ready` (it logs `[not connected]`, then `[connected]`), and a request
+    // served before then has its event dropped, not delayed: nothing buffers it (#5478). So the
+    // requests whose events are asserted on are made once wrangler reports the consumer connected.
+    if let Err(why) =
+        wrangler::wait_until_tail_connected(&logs_paths[1], "tail-logs", &logs_paths[0])
+    {
+        drop(wranglers);
+        let _ = fs::remove_dir_all(&tmp);
+        panic!("{why}");
+    }
+
+    // A `200` and a `500` the handlers return. (The readiness probe was the `204` route.)
+    assert_eq!(
+        get(app_port, "/ok").map(|(status, _)| status),
+        Ok(200),
+        "the producer answers its ok route with a 200"
+    );
     assert_eq!(
         get(app_port, "/boom").map(|(status, _)| status),
         Ok(500),
