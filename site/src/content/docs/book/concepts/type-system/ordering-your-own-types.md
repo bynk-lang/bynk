@@ -181,8 +181,7 @@ sorts predictably, with `NaN` last. The operators are different: `NaN < x` and
 `NaN > x` are both `false`, as in IEEE arithmetic, and `==` is unchanged.
 
 **`Bytes`.** `Bytes` is orderable: octet by octet as unsigned values, a shorter
-prefix first. It was equatable but not orderable before; code that was rejected
-for sorting on a `Bytes` key now compiles.
+prefix first, so sorting on a `Bytes` key compiles.
 
 **`String`.** Strings compare by code point, which is also UTF-8 byte order and
 so agrees with how storage and SQL order the same text. It is not locale order,

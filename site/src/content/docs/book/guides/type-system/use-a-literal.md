@@ -50,7 +50,7 @@ the check happened in the compiler, so none is needed at runtime.
 - The value is **not** a literal you write yourself (it comes from a request, a
   database, a variable): use [`.of`](/book/guides/type-system/define-and-validate/), which validates at
   runtime and returns a `Result`. A refined type has no unchecked escape hatch —
-  a non-literal value always goes through `.of` (ADR 0182).
+  a non-literal value always goes through `.of`.
 - **Opaque types are excluded** from literal admission — construct them with
   `.of`, or `.unsafe` within the opaque type's defining commons.
 

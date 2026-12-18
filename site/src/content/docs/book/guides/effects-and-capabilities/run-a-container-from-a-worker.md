@@ -46,7 +46,7 @@ container shortly after it goes inactive. `@instanceType` is one of `"lite"` (th
 default), `"standard-1"`, `"standard-2"`, `"standard-3"` or `"standard-4"`.
 
 A container has **no internet access**: Bynk always starts it with outbound access
-off, and this release has no option to change that. There is also no
+off, and Bynk has no option to change that. There is also no
 `@maxInstances`: the platform sets no per-application ceiling for these
 containers, so the only limits are your account's. See Cloudflare's
 [limits](https://developers.cloudflare.com/containers/platform/limits/) page.

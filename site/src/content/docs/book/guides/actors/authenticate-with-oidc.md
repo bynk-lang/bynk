@@ -112,13 +112,13 @@ claims to read, pass them in the principal:
 [the failure principals](/reference/testing/#failure-principals) and
 [`Oidc` routes at `system`](/reference/testing/#oidc-issuer).
 
-## Scope this slice
+## Limits
 
 `Oidc` is HTTP-only and used as a **single** actor: it is not yet a member of a
 [multi-actor sum](/book/guides/actors/multiple-callers/), nor a refinement base
 (use `Bearer` for `where`-clause authorisation invariants for now). Full OIDC
 discovery (deriving the JWKS URL from `issuer`) is a planned follow-on; name the
-`jwks` URL explicitly today.
+`jwks` URL explicitly.
 
 **Next:** [Add an authorisation invariant](/book/guides/actors/authorisation/), or
 [serve several kinds of caller](/book/guides/actors/multiple-callers/) from one

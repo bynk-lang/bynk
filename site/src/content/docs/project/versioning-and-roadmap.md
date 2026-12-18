@@ -37,21 +37,15 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
 
 - **Language surface.** Continuing to round out the service, effect, and
   standard-library surface — one single-purpose increment at a time.
-  Language/stdlib work and platform-adapter work never share an increment
-  (decision record 0023 in `design/decisions/`). One possible follow-up to
-  one-line `--- text` docs ([#1888](https://github.com/bynk-lang/bynk/issues/1888),
-  [#2203](https://github.com/bynk-lang/bynk/issues/2203)) is an end-of-line doc
+  Language/stdlib work and platform-adapter work never share an increment. One possible follow-up to
+  one-line `--- text` docs is an end-of-line doc
   for a member, if the doc-above form proves too tall for short records; today a
-  `---` after code is three `-` operators. Record field defaults
-  ([#2607](https://github.com/bynk-lang/bynk/issues/2607)) name a
+  `---` after code is three `-` operators. Record field defaults name a
   follow-up: defaults on a field whose type applies a user generic. An added
   defaulted field is a compatible service-contract change. A field whose type
   applies a user generic may now carry a default. The agent schema lock now
-  counts a defaulted field
-  ([#2676](https://github.com/bynk-lang/bynk/issues/2676)) or a sum variant
-  ([#2691](https://github.com/bynk-lang/bynk/issues/2691)) added inside stored state as
-  additive. The exact `Decimal` type
-  ([#2622](https://github.com/bynk-lang/bynk/issues/2622)) ships without a
+  counts a defaulted field or a sum variant added inside stored state as
+  additive. The exact `Decimal` type ships without a
   currency: a `bynk.money` commons that pairs a `Decimal` with an ISO 4217 code
   is planned as a follow-on, along with `average` over a `List[Decimal]`, `Decimal`
   in a `Query` aggregate and a first-class `RoundingMode`.
@@ -71,9 +65,8 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
   `via schema(N)` version-aware dispatch, filtering delivery by the
   envelope's version. See
   [Understand events](/book/concepts/events/understand-events/).
-  Range-valued `via schema(...)` patterns and `via schema(_)` (slice 4b,
-  [#990](https://github.com/bynk-lang/bynk/issues/990), with integer range
-  patterns, [#2699](https://github.com/bynk-lang/bynk/issues/2699)) are in.
+  Range-valued `via schema(...)` patterns and `via schema(_)` (slice 4b, with integer range
+  patterns) are in.
   Replay/backfill (split to a separate future track) is the track's only
   remaining open work.
 - **State migrations.** The last of 1.0's three gates: a deployed agent's
@@ -85,19 +78,16 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
   agent class can be renamed or removed by declaration (S3). `bynk migrate`
   shows where each class stands and sweeps deployed instances, so old steps can
   be retired (S4). The track is complete and the gate is met: its live checks
-  on Cloudflare are recorded on
-  [#2188](https://github.com/bynk-lang/bynk/issues/2188).
+  on Cloudflare have passed.
 - **Constrained generics.** Shipped. A type parameter may carry a declared
   bound, and the closed constraint set is `Eq`, `Ord`, `Key` and `Codable`
   (`fn same[T: Eq](a: T, b: T)`, or `where A: Eq` on a method for its receiver
   type's parameter); static methods on generic types shipped with it. Introducing
   bounds was a breaking change with a machine-applicable fix; see
   [Generics and bounds](/reference/generics/). Not currently planned: `Codable` in
-  capability operation return types
-  ([#2791](https://github.com/bynk-lang/bynk/issues/2791)) and composite keys for
-  an agent's `store` `Map`, `Set` and `Cache`
-  ([#2788](https://github.com/bynk-lang/bynk/issues/2788)); both issues are closed
-  and would be reopened by a new need. A `Show` bound was
+  capability operation return types and composite keys for
+  an agent's `store` `Map`, `Set` and `Cache`; both would be
+  reconsidered on a new need. A `Show` bound was
   considered and not adopted.
 - **Editor tooling.** Deepening the `bynk-lsp` experience — completion,
   navigation, and diagnostics — and the VS Code extension that surfaces it. Its
@@ -105,8 +95,7 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
   contract) are now live: they refresh on edit, follow the cursor, and survive
   a reload.
   The extension runs in vscode.dev and github.dev from the WebAssembly
-  compiler, with project-wide diagnostics, hover and completion
-  ([#2102](https://github.com/bynk-lang/bynk/issues/2102)). Full `bynk-lsp` on
+  compiler, with project-wide diagnostics, hover and completion. Full `bynk-lsp` on
   WebAssembly (navigation, rename, references) is a later follow-up.
 - **Packaging.** In progress: path, git and registry dependencies have
   shipped. A project can name itself as a package (`[package]`), another
@@ -122,21 +111,17 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
   packages enter a build only once the project
   [approves them](/book/guides/projects-build-and-deployment/share-code-between-projects/#approve-a-dependencys-npm-packages).
   The hosted first-party registry, `https://registry.bynk-lang.dev/`, is
-  live and pinned ([#843](https://github.com/bynk-lang/bynk/issues/843)).
+  live and pinned.
 - **Concurrent effects.** Shipped: a
   [`par` block](/reference/capabilities/#par) issues independent effects
   together and waits for all of them, raising the first fault in source order.
   `parTraverse`, `parTraverseAll` and `parTraverseTry` now wait for every
-  element before they raise, the same way
-  ([#2662](https://github.com/bynk-lang/bynk/issues/2662)). A `Result` bound in
+  element before they raise, the same way. A `Result` bound in
   the block is unwrapped with `?` after it, in source order. `e.within(d)` now bounds
-  how long an effect may take, and tests drive it on virtual time
-  ([#2683](https://github.com/bynk-lang/bynk/issues/2683)); it is for service
+  how long an effect may take, and tests drive it on virtual time; it is for service
   handlers, and does not cancel the work it gives up on.
   `a.race(b)` takes whichever of two effects succeeds first and hands the other
-  to `waitUntil` to finish, so it suits idempotent reads
-  ([#2711](https://github.com/bynk-lang/bynk/issues/2711),
-  [#2615](https://github.com/bynk-lang/bynk/issues/2615)).
+  to `waitUntil` to finish, so it suits idempotent reads.
   Cancelling the work an effect gives up on is a non-goal of this track.
 - **Distribution.** Publishing the compiler, grammar, and extension through
   their registries as the project approaches a public 1.0.
@@ -150,8 +135,7 @@ Some capabilities are designed but intentionally **deferred, not missing** — t
 are scheduled for later increments, none yet shipped:
 
 - **Sagas** — coordinating multi-step workflows across contexts. These come
-  after 1.0, as an additive minor, and are tracked in
-  [#3185](https://github.com/bynk-lang/bynk/issues/3185); Cloudflare Workflows is
+  after 1.0, as an additive minor; Cloudflare Workflows is
   a candidate substrate.
 - **Event replay** — re-delivering past events to a subscriber that joins late or
   recovers, with ordering across concurrent publishes.

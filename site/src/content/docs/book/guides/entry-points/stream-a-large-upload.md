@@ -75,7 +75,7 @@ length, to forward it to another service.
   not the bytes.
 - **Read first, then answer.** Do not build the response from the request stream (an echo
   through `RawStreamed`): it failed under `wrangler dev`'s proxy and is unchecked on
-  Cloudflare's edge ([#3396](https://github.com/bynk-lang/bynk/issues/3396)).
+  Cloudflare's edge.
 - **Retries.** A request body cannot be replayed, so a client that retries sends it again.
   If the upload must be safe to repeat, take an
   [`Idempotency`](/reference/bynk-capabilities/#the-idempotency-capability) key from the

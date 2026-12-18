@@ -72,9 +72,9 @@ actor Staff = User where claims.getList("groups") is Some(gs) && gs.contains("st
 
 The predicate is pure and fails closed: one that throws is a `403`, never an admission.
 
-The old `hasClaim("n")` and `claimEquals("n", "v")` are retired
+`hasClaim("n")` and `claimEquals("n", "v")` are refused
 (`bynk.actor.claim_predicate_retired`). `claimEquals("n", "v")` is exactly
-`claims.get("n") == Some("v")`, and `bynk check --fix` rewrites it. `hasClaim("n")` was true for any
+`claims.get("n") == Some("v")`, and `bynk check --fix` rewrites it. `hasClaim("n")` meant any
 truthy JSON value (`true`, a non-empty string, a non-zero number, and every array and object, an empty
 one included), so no single rewrite means the same, and none is applied for you: write the test for
 the claim's actual type, and check the tokens your identity provider issues first.

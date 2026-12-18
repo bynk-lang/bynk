@@ -31,7 +31,7 @@ not an error, but a wrong answer.
 ## What Bynk does about it
 
 The compiler is the only party that ever sees both contracts, so it is the only
-party that can record what it knew. Since v0.177 it does.
+party that can record what it knew, and it does.
 
 When it compiles `orders`, it computes a **contract hash** — a fingerprint of
 `payment`'s contract as `orders` understands it — and stamps it into every call
@@ -284,10 +284,10 @@ reporting: a hash that fires when nothing changed is worse than no hash at all.
 
 ## The one-time rebuild
 
-The first deploy after upgrading to v0.177 must rebuild **every** context. A
-Worker built by an older compiler stamps no hash, and an absent hash fails closed
-— deliberately, because a caller that predates the check is exactly the kind most
-likely to be skewed. Run a full `bynk deploy` once and it settles.
+A Worker built before the compiler stamped contract hashes carries no hash, and an
+absent hash fails closed — deliberately, because a caller that predates the check
+is exactly the kind most likely to be skewed. So the first deploy of such a project
+must rebuild **every** context. Run a full `bynk deploy` once and it settles.
 
 ## What this is not
 

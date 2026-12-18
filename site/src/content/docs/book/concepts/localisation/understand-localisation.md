@@ -104,7 +104,7 @@ locale the bundle doesn't declare at all.
 
 This is the one thing most likely to mislead, so it is worth stating plainly.
 
-Bynk has string interpolation — `"Hello, \(name)"` (ADR 0075). A message
+Bynk has string interpolation — `"Hello, \(name)"`. A message
 template's `{name}` is **not** that, and the two are not interchangeable:
 
 | | `"…\(expr)…"` | `"…{name}…"` in a template |
