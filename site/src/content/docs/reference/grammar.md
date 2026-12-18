@@ -104,7 +104,7 @@ A string literal, in one of three forms:
   without changing the value, and a line indented less is
   `bynk.lex.multiline_indent`. The value's line endings are always `\n`,
   whatever the file's; write `\r\n` explicitly.
-- **Language tag** (#2958): a multi-line string may name its text's language
+- **Language tag**: a multi-line string may name its text's language
   directly after the opening delimiter, `"""sql` or `r"""regex`, so editors
   highlight the body as that language. The tag is `[a-z][a-z0-9_-]*` with no
   space before it, and is not part of the value. An unknown tag is a plain
@@ -123,7 +123,7 @@ fn query() -> String {
 ```
 
 Ordinary and multi-line strings may also contain `\(expr)` interpolation holes
-(v0.43); see `string_interpolation`. Raw strings are accepted wherever a string
+see `string_interpolation`. Raw strings are accepted wherever a string
 literal is required: a `Matches` or regex-method pattern, a SQL statement, a
 message template.
 
@@ -134,17 +134,17 @@ message template.
 
 {{#grammar raw_string}}
 
-A raw string literal (#2619): `r"…"` or `r#"…"#` on one line, or the multi-line
+A raw string literal: `r"…"` or `r#"…"#` on one line, or the multi-line
 `r"""…"""`. The single-line forms and the `r"""` opener are tokens of the
 external scanner, because the number of `#`s is not regular. The multi-line
-form's opening line is `multiline_opener_rest`, so it may carry a language tag
-(#2958), and its body is `raw_string_body`, opaque text up to the closing `"""`.
+form's opening line is `multiline_opener_rest`, so it may carry a language tag,
+and its body is `raw_string_body`, opaque text up to the closing `"""`.
 
 ### html_string {#rule-html_string}
 
 {{#grammar html_string}}
 
-A typed-HTML fragment (#3927): `html"…"` on one line, or `html"""…"""` on several. The
+A typed-HTML fragment: `html"…"` on one line, or `html"""…"""` on several. The
 `html` is a prefix of the opening quote, like the `r` of a raw string, so the body is a
 string's, with its escapes and `\(expr)` holes. `html "x"` with a space is an identifier and a
 string, and `"""html` is still a plain string with a language tag. The value is `Html`,
@@ -155,7 +155,7 @@ and each hole is escaped for the context the markup puts it in. Experimental, be
 
 {{#grammar _multiline_opener_rest}}
 
-The rest of a multi-line string's opening line (#2958): a newline directly after
+The rest of a multi-line string's opening line: a newline directly after
 the `"""`, or a `string_tag`, optional spaces or tabs, and a newline. No space
 may sit between the `"""` and the tag.
 
@@ -163,7 +163,7 @@ may sit between the `"""` and the tag.
 
 {{#grammar string_tag}}
 
-A multi-line string's language tag (#2958): `sql` in `"""sql`. It names the
+A multi-line string's language tag: `sql` in `"""sql`. It names the
 language of the body for editors (tree-sitter's `injections.scm`, the TextMate
 grammars) and is not part of the value. Any tag is accepted; an editor with no
 grammar for it shows a plain string.
@@ -172,7 +172,7 @@ grammar for it shows a plain string.
 
 {{#grammar string_body}}
 
-The text of an ordinary multi-line string (#2958), a node of its own so a
+The text of an ordinary multi-line string, a node of its own so a
 language injection can name it. Its escapes and interpolation holes are its
 children.
 
@@ -180,7 +180,7 @@ children.
 
 {{#grammar escape_sequence}}
 
-One escape inside an ordinary or multi-line string literal (#2619): `\n`, `\r`,
+One escape inside an ordinary or multi-line string literal: `\n`, `\r`,
 `\t`, `\0`, `\"`, `\\`, or `\u{…}` with 1 to 6 hex digits. Whether a `\u{…}`
 names a Unicode scalar value (not a surrogate, at most `10FFFF`) is checked by
 the compiler, not the grammar. A raw string has no escapes.
@@ -189,10 +189,10 @@ the compiler, not the grammar. A raw string has no escapes.
 
 {{#grammar string_interpolation}}
 
-An interpolation hole `\(expr)` inside a string literal (v0.43). The body is an
+An interpolation hole `\(expr)` inside a string literal. The body is an
 ordinary expression; the hole's parentheses balance, so `\(f(x))` takes `f(x)`.
-A bare `\(` was previously an invalid escape, so this is backward-compatible
-(`\\(` is an escaped backslash followed by a literal `(`). The hole-typing rule
+A bare `\(` is not otherwise a valid escape; `\\(` is an escaped backslash
+followed by a literal `(`. The hole-typing rule
 is in [§5.2 well-typedness](/reference/spec/static-semantics/#52-well-typedness).
 
 ### boolean_literal {#rule-boolean_literal}
@@ -211,11 +211,11 @@ The unit value `()` — the single value of the unit type.
 
 {{#grammar line_comment}}
 
-A comment from `//` to end of line, anywhere on a line (#2203). Comments are
+A comment from `//` to end of line, anywhere on a line. Comments are
 trivia: ignored between tokens. There is no prefix `/`, so `//` needs no
 whitespace rule, and `--` is two `-` operators: `a--b` is `a - -b`
-(spec [§3.3.1](/reference/spec/lexical-grammar/#331-line_comment)). The spellings
-before #2203 are errors with a machine-applicable fix, and `bynk fmt` rewrites
+(spec [§3.3.1](/reference/spec/lexical-grammar/#331-line_comment)). The older spellings
+are errors with a machine-applicable fix, and `bynk fmt` rewrites
 them: a `--` comment is `bynk.lex.legacy_comment`, a `--|` doc line is
 `bynk.lex.legacy_doc_line`, and a Rust-style `///` doc is `bynk.lex.slash_doc`.
 
@@ -447,7 +447,7 @@ capabilities — whole and qualified, aliased (`as`), or with selected
 capabilities flattened to bare names (`{ Cap, … }`). The braces may also name a
 type the unit exports, and rename it for this file with `T as Alias`
 (`consumes bynk.crypto { Crypto, Digest as CryptoDigest }`): the type is then in
-scope only under the alias, so it no longer clashes with a local or `uses` type
+scope only under the alias, so it does not clash with a local or `uses` type
 of the same name. Only a type can be aliased, not a capability, and a type takes one alias. In a context split across files an alias is in scope
 only in the file that writes it.
 
@@ -593,7 +593,7 @@ default.
 {{#grammar record_field}}
 
 One field of a record: a name, a type, an optional inline refinement, an optional
-`replaces <old>` clause naming the name the field was renamed from (#3793), and an
+`replaces <old>` clause naming the name the field was renamed from, and an
 optional default value.
 
 **Static semantics.**
@@ -620,13 +620,13 @@ One variant of a sum type: a constant name with an optional payload.
 
 {{#grammar variant_payload_field}}
 
-A named field in a sum-variant payload, optionally preceded by `@name` annotations (#3975).
+A named field in a sum-variant payload, optionally preceded by `@name` annotations.
 
 ### variant_annotation {#rule-_variant_annotation}
 
 {{#grammar _variant_annotation}}
 
-The annotation before a sum variant or an enum tag (#3975): `@<name>` or `@<name>(<args>)`,
+The annotation before a sum variant or an enum tag: `@<name>` or `@<name>(<args>)`,
 shown as a [`store_annotation`](#rule-store_annotation). It is a rule of its own so that the
 parser state after it is not shared with a field's annotations, where an identifier follows, and
 a capitalised variant name is read as one. The checker admits only `@name("…")`.
@@ -658,12 +658,12 @@ expressions.
 >    expression over `identity` and `claims`; over `Caller`, `Producer` or `Sender`
 >    a closed descriptor (`IsContext`, `Dmarc`) composed with `&&` / `||` / `!`.
 > 3. **Boolean contracts & tests** — a function `requires` / `ensures`, an agent
->    `invariant` / `transition`, a test `expect` (ADR 0144's "one predicate
+>    `invariant` / `transition`, a test `expect` (the "one predicate
 >    surface"). The *open* tier: any pure `Bool` expression over `is` / `implies`
 >    / the operators / pure value methods.
 >
 > Tier 1 is closed in the *grammar*; tier 2 is closed by *static semantics* over a
-> parsed expression; tier 3 is open. ADR 0144's "one predicate surface" names
+> parsed expression; tier 3 is open. The "one predicate surface" is
 > tier 3 — the two closed catalogues (1 and 2) are deliberately narrower.
 
 **Static semantics.**
@@ -703,7 +703,7 @@ An argument to a predicate: a number or string literal.
 {{#grammar base_type}}
 
 The primitive types `Int`, `String`, `Bool`, `Float`, and `Duration`. `Duration`
-(v0.86, ADR 0112) is a span of time in milliseconds, written with a literal
+is a span of time in milliseconds, written with a literal
 `<int>.<unit>` (`5.minutes`, `30.days`); its closed unit set is `milliseconds`,
 `seconds`, `minutes`, `hours`, `days`, written singular with `1` (`1.hour`) and
 plural with every other number (`bynk.duration.unit_agreement`); an integer
@@ -747,7 +747,7 @@ A generic type applied to arguments: `Result[T, E]`, `Option[T]`, `Effect[T]`,
 
 {{#grammar applied_type_ref}}
 
-An application of a **user-declared generic type** (v0.157) to bracketed type
+An application of a **user-declared generic type** to bracketed type
 arguments: `Paginated[User]`, `Keyed[String, Int]`. The head is a user type
 name declared `type Name[T, …] = { … }`; the built-in generics have their own
 [`generic_type_ref`](#rule-generic_type_ref). A generic type must be applied to
@@ -762,7 +762,7 @@ handler signature, agent state, or JSON codec target.
 
 {{#grammar qualified_type_ref}}
 
-A type named through a `uses` clause (#4045): `Y.Status` by an alias, or
+A type named through a `uses` clause: `Y.Status` by an alias, or
 `lib.y.Status` by the commons' full name. The same names qualify a function or
 constant in an expression (`Y.describe(t)`), which parses as the call it reads as.
 A one-segment commons name (`uses keys`) is no qualifier; only an alias is.
@@ -771,7 +771,7 @@ A one-segment commons name (`uses keys`) is no qualifier; only an alias is.
 
 {{#grammar function_type_ref}}
 
-A function type (v0.20a): `Int -> Int`, `(Int, String) -> Bool`, `() -> Int`.
+A function type: `Int -> Int`, `(Int, String) -> Bool`, `() -> Int`.
 The arrow is **right-associative** (`A -> B -> C` is `A -> (B -> C)`), and a
 function type is effectful exactly when its return type is `Effect[_]` — the
 same structural rule that classifies function declarations. Function types are
@@ -859,7 +859,7 @@ One `A: Eq` entry of a `where` clause.
 
 {{#grammar requires_clause}}
 
-A function **precondition** (v0.115): `requires <name>: <predicate>`, between the
+A function **precondition**: `requires <name>: <predicate>`, between the
 return type and the body. A pure `Bool` predicate over the parameters — the one
 predicate surface. Checked at every call in the dev/test build and used to filter
 the runner's generated arguments; `result` is not in scope
@@ -871,7 +871,7 @@ the runner's generated arguments; `result` is not in scope
 
 {{#grammar ensures_clause}}
 
-A function **postcondition** (v0.115): `ensures <name>: <predicate>`. A pure
+A function **postcondition**: `ensures <name>: <predicate>`. A pure
 `Bool` predicate over the parameters **and** `result` (the return value; the
 awaited element for an `Effect`). Checked at every call in the dev/test build and
 generated against by the runner (a contract is a property that is always on). A
@@ -959,9 +959,9 @@ One operation in a capability: a name, parameters, and a return type (no body).
 
 {{#grammar messages_decl}}
 
-A message bundle for one locale (message-bundles track, slice 1): `messages
+A message bundle for one locale: `messages
 "<tag>" @reference { "code" => "template" ... }`. `tag` is a string literal
-(v0.233) — its `LocaleTag` refinement is a checker concern, not a grammar one.
+— its `LocaleTag` refinement is a checker concern, not a grammar one.
 Annotations reuse the same `@name(args)` shape as a `store` field's
 (`store_annotation`); the parser stays permissive on their count (`@reference`
 appears zero or more times syntactically) — exactly one per bundle is a
@@ -983,14 +983,13 @@ compile-time string scan during lowering, not parsed as expressions.
 
 {{#grammar event_decl}}
 
-`event Name = { fields }` (Events track, spine #936) — a typed fact a context
+`event Name = { fields }` — a typed fact a context
 may emit and other contexts' subscriber services may receive, via the
 `Events` capability (`Events.emit[Name](...)`) and `from Events(Name)`.
 Record body only. Context-only placement is a checker concern
 (`bynk.event.outside_context`), not a grammar one — this rule is
 syntactically permitted in a `commons`/`adapter` body too, the same way
-`service_decl`/`agent_decl` are. An optional `@schema(N)` annotation (slice
-3b) reuses `store_annotation`; `N`'s legality (a positive `Int` literal,
+`service_decl`/`agent_decl` are. An optional `@schema(N)` annotation reuses `store_annotation`; `N`'s legality (a positive `Int` literal,
 `@schema` alone, at most once) is a checker concern, not a grammar one.
 
 **See also.** [Understand events](/book/concepts/events/understand-events/).
@@ -999,7 +998,7 @@ syntactically permitted in a `commons`/`adapter` body too, the same way
 
 {{#grammar asset_decl}}
 
-`asset name = "path"` (#1883) — one static file the platform serves beside a
+`asset name = "path"` — one static file the platform serves beside a
 Worker, public by construction. `name` is a value of the built-in type `Asset`,
 whose `.url` is the file's content-hashed URL. The path is a plain string
 literal, relative to the project root, naming a file in its `assets/` folder.
@@ -1015,20 +1014,20 @@ ordinary identifier elsewhere.
 
 {{#grammar embed_decl}}
 
-`embed name = "path"` (#2387) — one project file's text, compiled into the
+`embed name = "path"` — one project file's text, compiled into the
 code as a `String` constant and never served. The path is a plain string
 literal, relative to the project root, naming a file in its `embeds/` folder.
 Placement (a context or commons, never an adapter) and the path rules (not
 empty, not absolute, no `..` segment, inside `embeds/`) are checker concerns,
 not grammar ones: this rule is admitted in every body, like `asset_decl`.
 `embed` is a contextual keyword, so it remains usable as an ordinary
-identifier elsewhere. This slice checks an embed but does not yet build one.
+identifier elsewhere.
 
 ### template_decl {#rule-template_decl}
 
 {{#grammar template_decl}}
 
-`template name: Fields = "path"` or `template name = "path"` (#3927) — an HTML file from
+`template name: Fields = "path"` or `template name = "path"` — an HTML file from
 `embeds/` whose `\(name)` placeholders are checked against the record `Fields` and escaped
 for their contexts; experimental, behind `bynk.html.typed`. The path follows an embed's rules.
 `template` is a contextual keyword, matched only at item position before a name, so a binding,
@@ -1039,7 +1038,7 @@ field or function named `template` keeps parsing as an identifier. See
 
 {{#grammar const_decl}}
 
-`const Name: Type = <expr>` (#2617) — a named constant of the declared type,
+`const Name: Type = <expr>` — a named constant of the declared type,
 usable wherever an expression of that type is. The type annotation is
 required. The grammar admits any expression as the initialiser and a `const` in
 every body, like `embed_decl`; placement (a context or commons, never an
@@ -1053,7 +1052,7 @@ usable as an ordinary identifier elsewhere.
 
 {{#grammar visibility_modifier}}
 
-`private` (#2618), written immediately before a `type`, `fn`, `messages`,
+`private`, written immediately before a `type`, `fn`, `messages`,
 `asset`, `embed` or `const` declaration, makes it unit-private: visible across its own
 unit's files and to that unit's suites, never through `uses`. `private` is a
 contextual keyword, recognised only in that position, so
@@ -1102,7 +1101,7 @@ A commons free function's capability parameter, `given Store: Kv`: a name for th
 instance each caller binds, bounded by an instantiable kind the commons selects
 (experimental). See [Capability parameters in a commons](/reference/capabilities/#capability-parameters).
 
-## Actors (v0.45)
+## Actors
 
 An `actor` is a nominal *boundary contract* — a closed, compiler-known
 authentication scheme plus an optional sealed identity. A handler consumes one
@@ -1130,8 +1129,8 @@ This is one of the three `where` predicate tiers (see
 {{#grammar scheme}}
 
 The closed authentication-scheme set: `None` (anonymous; identity `()`),
-`Internal` (in-system/platform trust), `Bearer` (a JWT in `Authorization`, v0.47),
-and `Signature` (an HMAC over the request body, for webhooks, v0.51). The
+`Internal` (in-system/platform trust), `Bearer` (a JWT in `Authorization`),
+and `Signature` (an HMAC over the request body, for webhooks). The
 authenticated schemes carry a [`scheme_config`](#rule-scheme_config).
 
 ### scheme_config {#rule-scheme_config}
@@ -1162,10 +1161,9 @@ expression grammar reads. Only `SignedCookie` takes one.
 
 {{#grammar by_clause}}
 
-`by <binder>: <Actor>` on a handler, after the return type and alongside `given`
-(v0.155 relocated it from before the parameter list). The verified actor binds to
+`by <binder>: <Actor>` on a handler, after the return type and alongside `given`. The verified actor binds to
 `<binder>`; its identity is
-`<binder>.identity`. The **binder is optional** (v0.50): `by <Actor>` verifies the
+`<binder>.identity`. The **binder is optional**: `by <Actor>` verifies the
 contract fail-closed but captures no identity (anonymous / verify-and-discard) —
 the canonical form for an identity-less scheme like `Signature` (`by Webhook
 (body: T)`). Omitting `by` entirely inherits the protocol's default actor — except
@@ -1180,7 +1178,7 @@ A `service` groups the handlers that respond to calls and external triggers.
 {{#grammar service_decl}}
 
 A service: a named group of handlers inside a context. The header may carry
-service-level `by`/`given` **defaults** (v0.155), after the protocol clause — the
+service-level `by`/`given` **defaults**, after the protocol clause — the
 ambient contract every handler inherits unless it declares its own. A handler's
 own `by` (or `given`) overrides the default outright; it does not merge.
 
@@ -1206,21 +1204,21 @@ service api from http by Visitor {
 
 {{#grammar service_protocol}}
 
-The `from <protocol>` header clause (v0.44): `from http`, `from cron`,
-`from queue("<name>")`, `from websocket(in: I, out: O)` (v0.103, binding the
-inbound/outbound frame types), or `from Events(E)` (Events track, spine #936),
+The `from <protocol>` header clause: `from http`, `from cron`,
+`from queue("<name>")`, `from websocket(in: I, out: O)` (binding the
+inbound/outbound frame types), or `from Events(E)`,
 optionally filtered by a structural [`event_pattern`](#rule-event_pattern)
-(slice 1) and/or a [`schema_dispatch_clause`](#rule-schema_dispatch_clause)
-(slice 4). Absent ⇒ a contract-mediated, `on call`-only service.
+and/or a [`schema_dispatch_clause`](#rule-schema_dispatch_clause).
+Absent ⇒ a contract-mediated, `on call`-only service.
 
 ### event_pattern {#rule-event_pattern}
 
 {{#grammar event_pattern}}
 
 The structural delivery filter on a `from Events(E { field: value, .. })`
-subscription header (Events track slice 1, spine #936): on Workers the
+subscription header: on Workers the
 publishing Worker evaluates it before sending, so an emission of `E` it
-excludes is never sent to the subscriber (since v0.884.0), and on every target
+excludes is never sent to the subscriber, and on every target
 the subscriber's own generated handler evaluates it again as a runtime guard
 before running its body — the handler's parameter is not narrowed to the
 matched values. A trailing `..` is required whenever any field is listed;
@@ -1239,14 +1237,13 @@ One `name: value` entry in an [`event_pattern`](#rule-event_pattern).
 The value a pattern field is matched against: an `Int`/`String`/`Bool`
 literal, or a nullary sum-type variant reference, bare (`Domestic`) or
 qualified (`Region.Domestic`). A variant that carries a payload is rejected
-by the checker — no nested sub-patterns in this slice.
+by the checker — no nested sub-patterns.
 
 ### schema_dispatch_clause {#rule-schema_dispatch_clause}
 
 {{#grammar schema_dispatch_clause}}
 
-`via schema(N)` on a `from Events(...)` subscription header (Events track
-slice 4, spine #936), after the closing `)` — dispatch by the envelope's
+`via schema(N)` on a `from Events(...)` subscription header, after the closing `)` — dispatch by the envelope's
 `schemaVersion` rather than the payload, parallel to
 [`event_pattern`](#rule-event_pattern) but independent of it (a service may
 carry either, both, or neither). Nested inside the `Events` protocol arm, so
@@ -1258,8 +1255,7 @@ handler — sibling subscribers with the same or overlapping `N` are not
 diagnosed as ambiguous. `N`'s legality (a positive `Int` literal) is a
 checker concern (`bynk.event.bad_schema_dispatch`), not a grammar one. The
 argument is also an inclusive range (`via schema(2..4)`, `(2..)`, `(..4)`), the
-same [`int_range`](#rule-int_range) a `match` pattern uses (events slice 4b,
-#990), or `_`, which matches every version.
+same [`int_range`](#rule-int_range) a `match` pattern uses ), or `_`, which matches every version.
 
 **See also.** [Understand events](/book/concepts/events/understand-events/).
 
@@ -1267,7 +1263,7 @@ same [`int_range`](#rule-int_range) a `match` pattern uses (events slice 4b,
 
 {{#grammar cors_policy}}
 
-The optional cross-origin (CORS) policy of a `from http` service (v0.131), in
+The optional cross-origin (CORS) policy of a `from http` service, in
 header position before the handlers. `cors` is a contextual keyword (like
 `store`/`key`), so it stays an ordinary identifier elsewhere.
 
@@ -1303,7 +1299,7 @@ One `name: value` field inside a `cors { }` policy.
 
 {{#grammar security_policy}}
 
-The optional security-headers policy of a `from http` service (v0.141), in header
+The optional security-headers policy of a `from http` service, in header
 position beside `cors`. `security` is a contextual keyword, so it stays an
 ordinary identifier elsewhere.
 
@@ -1338,7 +1334,7 @@ One `name: value` field inside a `security { }` policy.
 
 {{#grammar limits_policy}}
 
-The optional request-limits policy of a `from http` service (v0.142), in header
+The optional request-limits policy of a `from http` service, in header
 position beside `cors` and `security`. `limits` is a contextual keyword, so it
 stays an ordinary identifier elsewhere.
 
@@ -1370,7 +1366,7 @@ One `name: value` field inside a `limits { }` policy.
 
 {{#grammar json_policy}}
 
-The optional response-JSON policy of a `from http` service (#2858), in header
+The optional response-JSON policy of a `from http` service, in header
 position after `limits`. `json` is a contextual keyword, so it stays an ordinary
 identifier elsewhere.
 
@@ -1402,7 +1398,7 @@ One `name: value` field inside a `json { }` policy.
 
 {{#grammar errors_policy}}
 
-The optional error-body policy of a `from http` service (#3916), in header
+The optional error-body policy of a `from http` service, in header
 position after `json`. `errors` is a contextual keyword, so it stays an ordinary
 identifier elsewhere.
 
@@ -1434,7 +1430,7 @@ One `name: value` field inside an `errors { }` policy.
 
 {{#grammar delivery_policy}}
 
-The optional delivery policy of a `from queue` service (#3877), in header
+The optional delivery policy of a `from queue` service, in header
 position after `json`. `delivery` is a contextual keyword, so it stays an
 ordinary identifier elsewhere.
 
@@ -1472,7 +1468,7 @@ One `name: value` field inside a `delivery { }` policy.
 
 {{#grammar fallback_policy}}
 
-The optional fallback of a `from email` service (#3885), in header position after
+The optional fallback of a `from email` service, in header position after
 `delivery`. `fallback` is a contextual keyword, so it stays an ordinary identifier
 elsewhere.
 
@@ -1535,7 +1531,7 @@ operation name applies to agents only; a service's `on call` takes no name.
 {{#grammar rejected_handler}}
 
 `from http` — renders the router's own rejections (`400`, `405`, `413`, `415`) in
-the service's shape, as a `RawError` of the rejection's status (#2341).
+the service's shape, as a `RawError` of the rejection's status.
 
 **Static semantics.**
 {{#grammar-semantics rejected_handler}}
@@ -1586,14 +1582,14 @@ it is not yet checked or emitted.
 {{#grammar trace_handler}}
 
 `from tail` — `on trace(events: List[TraceEvent])`, the handler of a Tail Worker
-consumer (#3517), returning `Effect[()]`. Experimental behind `bynk.tail`; it is
+consumer, returning `Effect[()]`. Experimental behind `bynk.tail`; it is
 checked but not yet emitted.
 
 ### ws_open_handler {#rule-ws_open_handler}
 
 {{#grammar ws_open_handler}}
 
-`from websocket` — the upgrade handshake (v0.103). Exactly one per service; it
+`from websocket` — the upgrade handshake. Exactly one per service; it
 names its actor with `by` and receives an owned `connection: Connection[out]` it
 must dispose. The inbound-frame handler reuses the `on message` (queue) form.
 
@@ -1601,7 +1597,7 @@ must dispose. The inbound-frame handler reuses the `on message` (queue) form.
 
 {{#grammar ws_close_handler}}
 
-`from websocket` — fires when the connection ends (v0.106); disposes the stored
+`from websocket` — fires when the connection ends; disposes the stored
 connection.
 
 **See also.** [WebSocket](/reference/websocket/) · [Handle a WebSocket connection](/book/guides/entry-points/websocket/).
@@ -1610,7 +1606,7 @@ connection.
 
 {{#grammar event_handler}}
 
-`from Events(E)` — a subscriber's one handler (Events track, spine #936),
+`from Events(E)` — a subscriber's one handler,
 `on event(e: E) -> Effect[()]`. Same generic shape as every other handler
 form (params/`by`/`given`/body all uniform); the checker verifies the
 parameter's type against the header's event type.
@@ -1667,27 +1663,24 @@ The agent's identity: a key field whose value names an instance.
 
 {{#grammar store_field}}
 
-A `store` field (storage track): `store <name>: <Kind>[…] [@annotations] [replaces <old>] [= <init>]`
-— an access-pattern slot of a declared storage kind. `replaces <old>` renames a `Cell` field from `<old>`
-(#3793). `store` is a contextual
-keyword (also a valid identifier elsewhere). It is the agent's sole state surface
-(ADR 0108); the legacy `state { }` block was removed at the parity slice.
+A `store` field: `store <name>: <Kind>[…] [@annotations] [replaces <old>] [= <init>]`
+— an access-pattern slot of a declared storage kind. `replaces <old>` renames a `Cell` field from `<old>`. `store` is a contextual
+keyword (also a valid identifier elsewhere). It is the agent's sole state surface; there is no `state { }` block.
 
-> **`Cell`, `Map`, `Set`, `Cache`, and `Log` are functional.** A `Cell[T]` (v0.82)
-> reads by bare name (implicit deref) and writes with `:=`; a `Map[K, V]` (v0.83,
-> ADR 0110) is a storage map with effectful entry methods (`put`/`get`/`update`/
-> `upsert`/`remove`/`contains`/`size`); a `Set[T]` (v0.84, ADR 0110) is a storage
+> **`Cell`, `Map`, `Set`, `Cache`, and `Log` are functional.** A `Cell[T]`
+> reads by bare name (implicit deref) and writes with `:=`; a `Map[K, V]` is a storage map with effectful entry methods (`put`/`get`/`update`/
+> `upsert`/`remove`/`contains`/`size`); a `Set[T]` is a storage
 > set with effectful membership methods (`add`/`remove`/`contains`/`size`); a
-> `Cache[K, V]` (v0.87, ADR 0113) is a `Map` with per-entry TTL expiry, requiring
+> `Cache[K, V]` is a `Map` with per-entry TTL expiry, requiring
 > `@ttl(<duration>)` and `given Clock` on its handlers (eviction reads the clock);
-> a `Log[T]` (v0.95, ADR 0121) is an append-only, time-indexed sequence whose
+> a `Log[T]` is an append-only, time-indexed sequence whose
 > `append` stamps `Clock.now()` (`given Clock`) and whose reads are lazy `Query[T]`
 > time-window builders (`since`/`before`/`between`/`recent`/`reversed`), with an
 > optional `@retain(<duration>)`. All write ops are awaited with `<-` and commit
-> atomically at handler end with the invariant gate (ADR 0109). The storage-kind
+> atomically at handler end with the invariant gate. The storage-kind
 > **catalogue is closed at these five** — there is no `Queue` storage kind: a queue
 > is a delivery concern reached through the `from queue` protocol, not agent state
-> (ADR 0122).
+>.
 
 ### store_kind {#rule-store_kind}
 
@@ -1700,12 +1693,10 @@ is the kind name; the checker restricts it to the storage-kind catalogue.
 
 {{#grammar store_annotation}}
 
-A storage-field annotation (v0.85, ADR 0111): `@<name>` or `@<name>(<args>)`,
+A storage-field annotation: `@<name>` or `@<name>(<args>)`,
 between the kind and the initialiser — `@ttl(5.minutes)`, `@indexed(by: orderId)`.
 The name is matched against the closed registry (`@indexed`/`@ttl`/`@retain`/
-`@bounded`); an unknown name, a wrong-kind use, or an annotation whose slice has
-not landed is a checker diagnostic. v0.85 (slice 3a) lands the grammar and
-registry; each annotation becomes functional with its kind's slice.
+`@bounded`); an unknown name, a wrong-kind use, or an annotation that the field's kind does not accept is a checker diagnostic.
 
 ### annotation_arg {#rule-annotation_arg}
 
@@ -1714,7 +1705,7 @@ registry; each annotation becomes functional with its kind's slice.
 One annotation argument: an optional `label:` then a value expression — `by: id`
 (labelled, as in `@indexed`) or `5.minutes` (positional, as in `@ttl`). Arguments
 are compile-time metadata, restricted to literals (and the `@indexed` field-name
-labels) by the checker (ADR 0111 D4).
+labels) by the checker.
 
 ### invariant_decl {#rule-invariant_decl}
 
@@ -1981,7 +1972,7 @@ The `None` constructor of `Option`.
 
 `Val[T]` — fabricates a valid inhabitant of type `T` (drawn from its refinement
 domain), optionally pinned to a specific value with `Val[T](v)`. Valid only in
-test bodies. Replaces the retired `Mock[T]` (v0.114).
+test bodies. Replaces the retired `Mock[T]`.
 
 **Static semantics.**
 {{#grammar-semantics val_expr}}
@@ -2009,7 +2000,7 @@ validates it, so no refined value is ever minted from a `Wire`.
 
 {{#grammar lambda_expr}}
 
-A lambda (v0.20a): `(o) => o.paid`, `(acc, t) => acc + t`, `() => 0`, or with a
+A lambda: `(o) => o.paid`, `(acc, t) => acc + t`, `() => 0`, or with a
 block body `(o) => { … }`. Always parenthesised; `=>` is the **value** arrow
 (shared with `match` arms), `->` stays the type arrow. Parameter annotations
 are optional where an expected function type supplies them — and required
@@ -2024,11 +2015,11 @@ wrapping the result in `Effect`).
 
 {{#grammar lambda_param}}
 
-One lambda parameter: a name with an optional type annotation, or (#2712) an
+One lambda parameter: a name with an optional type annotation, or an
 irrefutable [`record_pattern`](#rule-record_pattern) in the name's place,
 `(Item { qty, .. }) => qty`. A pattern parameter takes no annotation.
 
-The name may also be `_` (#2896): a parameter that binds nothing, as in a
+The name may also be `_`: a parameter that binds nothing, as in a
 pattern: `r.mapErr((_) => 0)`, `(a, _) => a`, `(_: Int) => 1`. It takes its
 type from the expected function type like a named parameter, `_` may repeat in
 one list, and the body cannot refer to it (`_` is not an expression). `_reason`
@@ -2043,7 +2034,7 @@ is still an ordinary identifier lexed after `_`, so it is not a parameter name.
 
 The record pattern a [`lambda_param`](#rule-lambda_param) admits: the type name,
 fields, and the required trailing `..` of a [`record_pattern`](#rule-record_pattern),
-with each field restricted to the forms that cannot fail (#2712).
+with each field restricted to the forms that cannot fail.
 
 ### lambda_record_field {#rule-_lambda_record_field}
 
@@ -2059,7 +2050,7 @@ parses here and is refused by the compiler
 
 {{#grammar list_literal}}
 
-A `List` literal (v0.20b): `[1, 2, 3]`, with an optional trailing comma. A
+A `List` literal: `[1, 2, 3]`, with an optional trailing comma. A
 *leading* `[` only — type application (`name[T](…)`) stays a postfix form on
 a callee identifier, and its `[` must sit on the same line as the callee.
 Elements check against the expected element type when one is supplied; an
@@ -2093,7 +2084,7 @@ The patterns used in `match` arms and `is` checks.
 
 One arm of a `match`: a pattern, an optional `if` guard over the pattern's
 bindings, `=>`, and a result expression. A guarded arm never satisfies
-exhaustiveness (its guard may fail at runtime). `refined_pattern` (#472) is
+exhaustiveness (its guard may fail at runtime). `refined_pattern` is
 admitted only here — a match arm's top-level pattern — not through `pattern`
 generally, so it is never reachable from `is` or from a nested payload
 position; a match arm's pattern is always followed by a fixed terminator
@@ -2166,7 +2157,7 @@ value type. `|` is a pattern-position operator only, distinct from boolean
 
 {{#grammar as_pattern}}
 
-`pattern as name` (#3971) — binds `name` to the whole value the pattern matched,
+`pattern as name` — binds `name` to the whole value the pattern matched,
 at the pattern's type: `Some(Order { status: Paid, .. } as paid)`. It never
 changes what the pattern matches, so exhaustiveness is unchanged. `as` binds
 tighter than `|`: `A | B as x` is `A | (B as x)`, and `(A | B) as x` binds either
@@ -2185,13 +2176,13 @@ a warning.
 Parentheses around a pattern — transparent grouping, most useful around an
 or-pattern for readability (`is (Held(...) | Confirmed(...))`). Optional:
 `is` already parses one whole pattern, `|`-chain included, without them.
-Never admits a `refined_pattern` inside (#472) — see below.
+Never admits a `refined_pattern` inside — see below.
 
 ### record_pattern {#rule-record_pattern}
 
 {{#grammar record_pattern}}
 
-`TypeName { f1, f2: pattern, .. }` (patterns track, slice 1, #2641) — matches a
+`TypeName { f1, f2: pattern, .. }` — matches a
 record by its fields. The type name is required; a bare field binds it to a local
 of the same name, `f: p` matches it against a sub-pattern. Always open: the
 trailing `..` is required (`bynk.parse.record_pattern_without_rest`), so adding a
@@ -2203,8 +2194,7 @@ field to a record never breaks a pattern. After `is` it must be parenthesised
 
 {{#grammar list_pattern}}
 
-`[]`, `[p₁, …, pₙ]`, `[p₁, …, pₙ, ..]` and `[p₁, …, pₙ, ..rest]` (patterns
-track, slice 4, #2680) — matches a `List` by its length and elements. The
+`[]`, `[p₁, …, pₙ]`, `[p₁, …, pₙ, ..]` and `[p₁, …, pₙ, ..rest]` — matches a `List` by its length and elements. The
 [`list_rest`](#rule-list_rest) is last, and an element is any pattern. A `[`
 begins no other pattern, so a list pattern needs no parentheses after `is`. See
 [Match on a list's shape](/book/guides/type-system/match-on-a-lists-shape/).
@@ -2226,7 +2216,7 @@ after the rest is `bynk.parse.list_rest_not_last`.
 
 {{#grammar int_range}}
 
-`lo..hi`, `lo..` and `..hi` (patterns track, slice 5, #2699) — an inclusive
+`lo..hi`, `lo..` and `..hi` — an inclusive
 integer range, each bound an optionally negative number literal. A pattern in a
 `match` arm, a list element, a variant payload or a `let`, and the argument of
 `via schema(...)` ([`schema_dispatch_clause`](#rule-schema_dispatch_clause)). A
@@ -2249,7 +2239,7 @@ One field of a [`record_pattern`](#rule-record_pattern): a bare name, or
 
 {{#grammar refined_pattern}}
 
-`p 'where' predicate` (#472) — a runtime guard on a pattern, reusing the
+`p 'where' predicate` — a runtime guard on a pattern, reusing the
 closed refinement-predicate catalogue a `type X = Base where P` declaration
 uses ([`refinement`](#rule-refinement)). v1 admits only `_ where predicate` —
 the compiler rejects any other inner form (`bynk.parse.refined_pattern_inner`).
@@ -2323,11 +2313,11 @@ principal the case acts as when the effect drives a service handler.
 
 {{#grammar call_site_actor}}
 
-The test-body `by <Actor>(<identity>)` clause (v0.182): names the actor a `case`
+The test-body `by <Actor>(<identity>)` clause: names the actor a `case`
 acts as when it drives a service handler, and supplies the identity value. Written
 `by User("bob")` for an identity-carrying actor, or `by Visitor` (no argument) for
 a unit-identity actor. It trails an effect-let's value, or sits between a fault
-claim's call and `faults` ([`faults_expr`](#rule-faults_expr), #1812). Distinct
+claim's call and `faults` ([`faults_expr`](#rule-faults_expr)). Distinct
 from [`by_clause`](#rule-by_clause), the handler
 form, which binds an actor and admits a sum but carries no identity argument.
 
@@ -2337,13 +2327,13 @@ form, which binds an actor and admits a sum but carries no identity argument.
 
 Matches a value against a pattern, binding its names for the rest of the block,
 with a fallback for the values it does not match: `let Ok(x) = r else { … }`, or
-`let Ok(x) <- effect else { … }` for an effect's result (#2010). The `else` is
+`let Ok(x) <- effect else { … }` for an effect's result. The `else` is
 what the enclosing block produces instead of its remaining statements, so it has
 that block's type. It is a [`block`](#rule-block) or a
 [`let_else_match`](#rule-let_else_match).
 
 The `else` may be omitted when the pattern is an irrefutable
-[`record_pattern`](#rule-record_pattern) (#2654): `let Item { sku, qty, .. } = item`
+[`record_pattern`](#rule-record_pattern): `let Item { sku, qty, .. } = item`
 binds `sku` and `qty` for the rest of the block, and `<-` works the same way. A
 record pattern with a refutable field (`status: Paid`) still needs its `else`
 (`bynk.parse.let_pattern_without_else`). See
@@ -2438,13 +2428,13 @@ An [`or_pattern`](#rule-or_pattern) after `is`, whose alternatives are
 
 A [`record_pattern`](#rule-record_pattern) in parentheses after `let`
 (`let (Item { sku, .. }) = item`). The parentheses are redundant and the
-formatter drops them (#2654).
+formatter drops them.
 
 ### do_stmt {#rule-do_stmt}
 
 {{#grammar do_stmt}}
 
-Performs an effect as a statement: `do effect` (v0.146, ADR 0170). The
+Performs an effect as a statement: `do effect`. The
 binder-free spelling of `let _ <- effect` — the effect runs and joins the
 handler, its result discarded. Legal only in an effectful body; the operand
 must be an `Effect[T]` whose `T` is not a `Result`. To await and discard a
@@ -2457,14 +2447,14 @@ must be an `Effect[T]` whose `T` is not a `Result`. To await and discard a
 
 {{#grammar assign_stmt}}
 
-`name := expr` (v0.81, storage track) — a `Cell` store write. The unconditional
-write form; `.update(fn)` is the read-modify-write form. ADR 0108.
+`name := expr` — a `Cell` store write. The unconditional
+write form; `.update(fn)` is the read-modify-write form.
 
 ### advance_stmt {#rule-advance_stmt}
 
 {{#grammar advance_stmt}}
 
-`advance Clock by <Duration>` (#2137) moves the test case's harness clock
+`advance Clock by <Duration>` moves the test case's harness clock
 forward. `advance` is contextual: it opens a statement only before
 `<Cap> by`. See [Time in tests](/reference/testing/#time-in-tests).
 
@@ -2475,7 +2465,7 @@ forward. `advance` is contextual: it opens a statement only before
 
 {{#grammar seed_stmt}}
 
-`seed <instance> raw <json>` and `seed <instance> at <N> { field: value, … }` (#5157) write an
+`seed <instance> raw <json>` and `seed <instance> at <N> { field: value, … }` write an
 agent instance's stored record before the test case first touches it. `seed`, `raw` and `at` are
 contextual: `seed` opens a statement only before an identifier. See
 [Seeding an agent's stored record](/reference/testing/#seeding-agent-state).
@@ -2487,7 +2477,7 @@ contextual: `seed` opens a statement only before an identifier. See
 
 {{#grammar anon_record}}
 
-`{ field: value, … }` (#5191) is an anonymous record: it names no type, so the compiler's parser reads
+`{ field: value, … }` is an anonymous record: it names no type, so the compiler's parser reads
 it only where a typed `seed … at N { … }` expects a value, and the lock's structural type for that
 version says what it is. Anywhere else it is `bynk.parse.expected_expression`. Every field
 is written in full. See [Seeding an agent's stored record](/reference/testing/#seeding-agent-state).
@@ -2508,7 +2498,7 @@ One `name: value` field of an anonymous record.
 
 {{#grammar par_stmt}}
 
-`par { … }` (#2640) is a concurrent binding block: it issues every effect it holds
+`par { … }` is a concurrent binding block: it issues every effect it holds
 before awaiting any, and completes when all have settled. `par` is contextual: it
 opens a statement only before `{`. See
 [Joining independent effects](/reference/capabilities/#par).
@@ -2551,8 +2541,8 @@ words are contextual keywords.
 {{#grammar snapshot_expr}}
 
 A snapshot claim, inside a `case`: `expect <value> matches snapshot "<name>"`
-compares the value's canonical JSON with the snapshot stored for the case and name
-(#2842). `matches` and `snapshot` are contextual: ordinary identifiers elsewhere.
+compares the value's canonical JSON with the snapshot stored for the case and name.
+`matches` and `snapshot` are contextual: ordinary identifiers elsewhere.
 
 **See also.** [Snapshots](/reference/testing/#snapshots).
 
@@ -2564,8 +2554,8 @@ A fault claim, inside a `case`: `expect <call> faults` holds when awaiting the
 call throws (an injected `stub … fails`, a real provider's failure, an invariant
 violation) rather than returns. The subject is the call itself, not a value bound
 from it. An optional [`call_site_actor`](#rule-call_site_actor) between the call
-and `faults` supplies the caller identity the addressed handler reads (#1812).
-`faults` is a contextual keyword. `expect <call> violates <name>` (#4035) takes the
+and `faults` supplies the caller identity the addressed handler reads.
+`faults` is a contextual keyword. `expect <call> violates <name>` takes the
 same position and holds only when the named invariant, transition or `@unique`
 constraint refused the call's commit; `violates` is contextual too, and the name is
 a dotted path (`name`, `Agent.name` or `field.index`).
@@ -2641,7 +2631,7 @@ case "a fresh counter starts at zero" {
 
 {{#grammar property_decl}}
 
-A generative `property` (v0.114) — the generative sibling of `case`. Its body is
+A generative `property` — the generative sibling of `case`. Its body is
 a single [`for all`](#rule-for_all) binder; the runner produces the subjects.
 
 **Example.**
@@ -2683,10 +2673,9 @@ refinement-generable type `T`.
 A test-scope stub for one capability operation — `stub Cap.op(<pattern>, …)
 <rhs>`. Each argument pattern is `_` (any) or a value expression; the right-hand
 side is `returns <expr>`, `returns each [ <outcome>, … ]` (a scripted sequence of
-outcomes, each `fails` or an expression), `fails`, or (#5419) `connects { <step> … }`, a
+outcomes, each `fails` or an expression), `fails`, or `connects { <step> … }`, a
 script for the peer of a scoped operation's connection (see
-[`script_step`](#rule-script_step)). Its own keyword since the
-keyword-hygiene batch (#548) — no longer punned on the production
+[`script_step`](#rule-script_step)). It is its own keyword, distinct from the production
 [`provider_decl`](#rule-provider_decl) (`provides Cap = Impl …`); it appears as a
 `suite` item or as a leading item in a `case` body. `returns` / `each` / `fails`
 are contextual words.
@@ -2697,7 +2686,7 @@ are contextual words.
 
 {{#grammar script_step}}
 
-One step of a [`connects`](#rule-stub_clause) script (#5419): `read <value>` hands the
+One step of a [`connects`](#rule-stub_clause) script: `read <value>` hands the
 closure a chunk, `write <value>` is bytes it must write next, and `reset`, `close`
 and `hang` end the script. The value of a `read` or `write` is a `String` or
 `Bytes`. The step words are contextual. Nothing may follow a terminal step; that,
@@ -2710,7 +2699,7 @@ and the value's type, are checker concerns.
 
 {{#grammar env_clause}}
 
-The variables and secrets a suite's participants see (#2134): a `suite` item, or
+The variables and secrets a suite's participants see: a `suite` item, or
 a leading item in a `case` body, whose entries layer over the suite's name by
 name. At `system` the entries go on each participant's Worker `env`; at `unit`
 and `integration` they are what the `Secrets` double answers. `env` is a
@@ -2733,7 +2722,7 @@ env {
 
 {{#grammar fixture_decl}}
 
-`fixture name = "path"` (#2841) — a suite item giving its cases one project
+`fixture name = "path"` — a suite item giving its cases one project
 file's text as a `String` constant, never deployed. The path is a plain string
 literal, relative to the project root, naming a file in its `fixtures/` folder.
 The path and content rules are checker concerns. `fixture` is a contextual word.

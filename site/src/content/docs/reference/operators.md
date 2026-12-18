@@ -38,7 +38,7 @@ So `expect x == 1` parses as `expect (x == 1)`, and `a + b * c` as `a + (b * c)`
 ## Remainder {#remainder}
 
 Bynk has no `%` operator. Writing one is the error `bynk.parse.no_remainder_operator`,
-which names the two methods that do the work (`Int.rem` and `Int.mod`, ADR 0660):
+which names the two methods that do the work (`Int.rem` and `Int.mod`):
 
 | Write | Sign of the result | Same as |
 |---|---|---|
@@ -83,9 +83,9 @@ fixed operator surface; every other numeric mix between them — or with `Int` �
 
 `Instant` is **orderable** (so `sortBy`/`min`/`max` key on it) but **not numeric**
 (`sum`/`average` reject it). Timestamp math goes through `Instant` —
-`Clock.now() + 5.minutes` is `Instant + Duration`. The earlier `Int + Duration ->
-Int` clock-math coercion was **withdrawn** at v0.90; mixing `Instant` with `Int`
-now errors. Convert explicitly with `d.toMillis()` / `Duration.millis(n)` and
+`Clock.now() + 5.minutes` is `Instant + Duration`. There is no `Int + Duration ->
+Int` clock-math coercion; mixing `Instant` with `Int`
+is an error. Convert explicitly with `d.toMillis()` / `Duration.millis(n)` and
 `t.toEpochMillis()` / `Instant.fromEpochMillis(n)`, and to RFC 3339 text through
 `t.toIso()` / `Instant.fromIso(s)`. See [types](/reference/types/#duration).
 
