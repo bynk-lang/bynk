@@ -186,8 +186,8 @@ EmailReply)`. It travels with `InboundEmail` (the message, whose `from` is a
 claim), `EmailReply` (the content of a reply; the runtime fills in `From`, `To`
 and the threading headers), `InboundAttachment`, `DmarcVerdict` (`DmarcPass`,
 `DmarcFail`, `DmarcNone`) and `SenderIdentity` (`address` and `dmarc`, the
-identity of the `Sender` actor). The Worker mapping that produces and acts on
-them is a later slice.
+identity of the `Sender` actor). The Worker runtime produces and acts on
+them ([Inbound email](/reference/inbound-email/)).
 
 ## §7.4.3a Composite keys
 

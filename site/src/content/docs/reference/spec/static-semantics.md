@@ -3018,8 +3018,8 @@ never share a key by accident. A subscriber that must not apply one emission
 twice deduplicates on `env.eventId` with this pair: the idiom is a documented
 convention, not syntax.
 
-**Reserved queue names.** Event delivery is moving onto queues the compiler owns: each subscribing service
-will get an event queue named `bynk-ev-<slug>-<hash>` and a dead-letter queue named
+**Reserved queue names.** Event delivery uses queues the compiler owns: each subscribing service
+gets an event queue named `bynk-ev-<slug>-<hash>` and a dead-letter queue named
 `bynk-dl-<slug>-<hash>`. A queue name that a program writes MUST NOT start with
 `bynk-ev-` or `bynk-dl-`, whether in a `Queue @name("…")` instance, a
 `from queue("…")` consumer or a `delivery { deadLetter: "…" }`
