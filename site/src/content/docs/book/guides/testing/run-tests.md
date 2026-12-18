@@ -228,8 +228,8 @@ selected cases never run read as uncovered.
 `--coverage` needs the `tsc → node` run: it is **incompatible with `--inspect`
 and `--no-run`**, and requires `tsc` and `node` on your `PATH` (the `tsx`
 fallback is not supported for coverage). Any of those combinations fails with an
-actionable message rather than silently producing wrong numbers. This increment
-reports **line/statement** coverage; per-branch coverage is a planned follow-up.
+actionable message rather than silently producing wrong numbers. It reports
+**line/statement** coverage; per-branch coverage is planned.
 
 With `--format json`, the same numbers arrive as a `coverage` block instead of
 the table — for a CI artefact:

@@ -94,7 +94,7 @@ They never mix implicitly. Convert with `Decimal.fromInt(n)`, `d.toInt()` (only
 for a whole number) and `d.toFloat()` (lossy).
 
 A currency code is not part of the type. A `bynk.money` commons that pairs a
-`Decimal` with an ISO 4217 code is a planned follow-on; until then, carry the
+`Decimal` with an ISO 4217 code is planned; until then, carry the
 code in a record beside the amount.
 
 **See also:** [Reference: Decimal](/reference/types/#decimal),

@@ -1244,9 +1244,9 @@ and above that size it would spend the Worker's CPU budget — return
 The validator is **weak**
 (`W/"…"`): it asserts *semantic* equivalence of the representation, which is what
 revalidation needs. Because it is a content hash, a `304` still runs the handler
-and serialises the body — it saves **bandwidth, not server work**. A cheaper
-validator that short-circuits before the handler (e.g. a `Last-Modified` from a
-store timestamp) is a planned follow-on.
+and serialises the body — it saves **bandwidth, not server work**. The router has no cheaper
+validator that short-circuits before the handler (for example a `Last-Modified` from a
+store timestamp); that is planned.
 
 A query string is part of what a `GET` answers, so the `ETag` is a hash of the body
 that *that* query produced: `GET /activity?limit=10` and `GET /activity?limit=20`

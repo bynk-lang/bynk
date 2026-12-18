@@ -1574,16 +1574,14 @@ The HTTP methods a route may handle.
 {{#grammar batch_handler}}
 
 `from queue` — `on batch(items: List[Queued[T]])`, a handler taking the whole
-decoded batch and returning `Effect[BatchResult]`. The form parses and formats;
-it is not yet checked or emitted.
+decoded batch and returning `Effect[BatchResult]`.
 
 ### trace_handler {#rule-trace_handler}
 
 {{#grammar trace_handler}}
 
 `from tail` — `on trace(events: List[TraceEvent])`, the handler of a Tail Worker
-consumer, returning `Effect[()]`. Experimental behind `bynk.tail`; it is
-checked but not yet emitted.
+consumer, returning `Effect[()]`. Experimental behind `bynk.tail`.
 
 ### ws_open_handler {#rule-ws_open_handler}
 

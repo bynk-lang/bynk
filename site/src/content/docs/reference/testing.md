@@ -1732,8 +1732,8 @@ stub Net.fetch(_)  returns each [fails, fails, ok(resp)] // fails twice, then su
   after the third call. A malformed sequence (e.g. empty) is
   `bynk.stub.bad_sequence`.
 - A collaborator that must *compute* its next return (a delta-advancing clock, a
-  threaded cursor) exceeds a fixed sequence and is a reserved **virtual fixture** —
-  a named follow-on, not yet supported.
+  threaded cursor) exceeds a fixed sequence and is a reserved **virtual fixture**, which is planned and
+  not yet supported.
 
 ### Scripting a TCP connection — `connects` {#stub-connects}
 
@@ -2645,7 +2645,7 @@ A type must be **refinement-generable** to appear in `for all` (or `Val`): a
 refinement, have no generator and must be pinned instead (a bare `Val` still pins every
 `Matches`, `IsoDate` and `Cron`: only a `for all` draws them); an **agent**
 cannot be generated (`bynk.val.agent_not_generable`) — behavioural agent testing
-over handler sequences is a later slice.
+over handler sequences is planned.
 
 **When a `property` earns its keep.** Reach for a `property` when a claim should
 hold across a *range* of inputs — a relationship between inputs and an output

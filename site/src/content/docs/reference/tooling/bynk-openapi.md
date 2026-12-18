@@ -90,9 +90,11 @@ An `opaque` type adds `x-bynk-opaque: true`. `Instant` and `Duration` carry
 `x-bynk-base`. Cross-field predicates (`implies`) belong to agent invariants, not
 to the types that cross the wire, so none appears in a document.
 
-## Not yet
+## What it does not cover
 
-`bynk openapi --check`, to diff the output against a committed baseline and gate
+The document describes `from http` services only: the agent, queue and WebSocket boundaries
+are not in it. A route guarded by a `SignedCookie` or `ApiKey` actor, or by an actor sum, gets a
+`security` requirement and a `components/securitySchemes` entry; a route guarded by a single
+`Bearer`, `Oidc` or `Signature` actor has none, which is planned. `bynk openapi --check`, to diff the output against a committed baseline and gate
 breaking changes, and an in-editor service explorer that renders the document and
-invokes endpoints, are follow-ups. So are security schemes from `by` clauses and
-the agent, queue and WebSocket boundaries.
+invokes endpoints, are planned.
