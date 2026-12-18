@@ -140,7 +140,7 @@ exports = ["currency", "money"]   # default: every commons and adapter
 
 [dependencies]
 local = { package = "acme/local", path = "../local" }        # resolved
-ledger_kit = { package = "acme/ledger_kit", git = "https://git.acme.internal/ledger-kit", rev = "v0.3.0" }  # resolved
+ledger_kit = { package = "acme/ledger_kit", git = "https://git.acme.internal/ledger-kit", rev = "v1.3.0" }  # resolved
 fx = { package = "globex/money", version = "^2" }            # resolved, from a registry
 
 [dev-dependencies]          # suites only
@@ -383,8 +383,8 @@ version = 1
 
 [[package]]
 name = "acme/ledger"
-version = "0.3.0"
-source = "git+https://git.acme.internal/ledger?rev=v0.3.0#9f1c2e0d…"
+version = "1.3.0"
+source = "git+https://git.acme.internal/ledger?rev=v1.3.0#9f1c2e0d…"
 checksum = "sha256-Ld8x…"
 dependencies = ["acme/money"]
 

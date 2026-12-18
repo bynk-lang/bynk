@@ -646,7 +646,7 @@ return `Effect[Result[…]]`, or whose error/success side does not line up, is
 eager `List.forEach`/`traverseTry` iterators, these **produce** an `Effect`
 rather than running one, so they are **not** effectful-context-confined: a pure
 helper may reshape an `Effect[Result[…]]` it was handed and return it. `.map`
-and `.andThen` on such a receiver are Effect's own (#3965; operating on the whole
+and `.andThen` on such a receiver are Effect's own (operating on the whole
 `Result`); the four named methods remove the "which `.map`?" ambiguity. Other
 `Effect`-of-X shapes (`Effect[Option[T]]`, `Effect[List[T]]`) have no synthesised
 methods — write `e.map((r) => …)` explicitly. Every `Effect[T]` has `e.map(f: T -> U)`, returning
@@ -1663,8 +1663,7 @@ warned (`bynk.given.unknown_capability`, `bynk.given.undeclared_capability`,
 context** MAY declare `given`, and then uses those capabilities as a handler
 does; a `given` on a method, on a function that does not return `Effect[T]`, or
 naming `Events` is rejected (`bynk.given.fn_unsupported`), as is any `given` on a
-function in an adapter. A free function in a commons MAY declare `given` (#3959,
-experimental), under the **capability parameter** rules below. A call to, or a
+function in an adapter. A free function in a commons MAY declare `given` (experimental), under the **capability parameter** rules below. A call to, or a
 reference to, a function that declares `given` MUST occur in a body whose own
 `given` includes every one of the callee's (`bynk.given.missing_for_call`); the
 rule is checked at each call, so it holds along every path of calls, and the
@@ -1676,7 +1675,7 @@ transitively, every capability `given` to the agent handlers it calls
 is exempt: its deps are widened to cover the agent handlers it calls. Providers MUST NOT form a dependency cycle
 through `given` (`bynk.provider.dependency_cycle`).
 
-**Capability parameters** (#3959, experimental: `[unstable] allow =
+**Capability parameters** (experimental: `[unstable] allow =
 ["bynk.given.parameters"]`, else `bynk.stability.experimental`). A commons MAY
 list capabilities of a **first-party** unit in its braced `consumes`, beside types;
 the selection imports the contract only (no provider, no binding), and a capability
@@ -1925,7 +1924,7 @@ than accept it, and MUST NOT report an arm unreachable.
 
 **Extensible enums**. A standard-library enum
 marked extensible in the first-party registry (`FetchError`, `Method`), and
-the built-in `HttpResult` (#4536, marked beside its variant registry), may gain
+the built-in `HttpResult` (marked beside its variant registry), may gain
 variants in a minor release, so its coverage counts one more shape than its
 declared variants: a future variant that only an irrefutable pattern (`_` or a
 binding) covers. A `match` that covers an extensible enum at any depth
@@ -1983,7 +1982,7 @@ In `[p₁, …, pₙ]` and `[p₁, …, pₙ, ..]` / `[p₁, …, pₙ, ..rest]`
 - After `is`, the names bound by a list pattern in scope are its elements that
   are bare names and the named rest, like a variant's flat payload bindings.
 
-**Decimal and Float literal patterns** (#3973, [§4.7.7](/reference/spec/syntactic-grammar/#477-literal_pattern)).
+**Decimal and Float literal patterns** ([§4.7.7](/reference/spec/syntactic-grammar/#477-literal_pattern)).
 
 - A `Decimal` literal pattern (`20d`, `20.0d`, `-1.5d`) MUST match a `Decimal`
   scrutinee, or a refinement of one, and matches by value: `20d`, `20.0d` and
@@ -2024,7 +2023,7 @@ In `lo..hi`, `lo..` and `..hi`:
   (`bynk.types.is_range_pattern`), as for a literal
   (`bynk.types.is_literal_pattern`).
 
-**As patterns** (#3971, [§4.7.14](/reference/spec/syntactic-grammar/#4714-as_pattern)).
+**As patterns** ([§4.7.14](/reference/spec/syntactic-grammar/#4714-as_pattern)).
 In `p as name`:
 
 - `name` is bound to the value `p` matched, at the type of its position: the sum
@@ -2061,7 +2060,7 @@ bindings (`bynk.types.mixed_pattern_bindings`). An `is` check MUST be applied to
 value of the matching base or sum (`bynk.types.is_base_mismatch`,
 `bynk.types.is_non_sum`, `bynk.types.is_unknown_variant`).
 
-**Where an `is` binding is in scope** (#1654, type-system §2.3.6). The names an
+**Where an `is` binding is in scope** (type-system §2.3.6). The names an
 `e is P` test binds are in scope wherever the test is known to have matched.
 Which tests a Boolean expression proves follows its structure:
 - `e is P` proves itself when true;
@@ -2084,7 +2083,7 @@ They are never in scope in the right operand of `||` or past the `if`
 
 {{#grammar-semantics match_expr}}
 
-**`let … else`** (#2010, [§4.8.4a](/reference/spec/syntactic-grammar/#484a-let_else_stmt-2010)).
+**`let … else`** ([§4.8.4a](/reference/spec/syntactic-grammar/#484a-let_else_stmt-2010)).
 A `let` whose left side is a pattern, followed by the statements `S…` and the
 tail `t` of its block, means exactly
 
@@ -2116,7 +2115,7 @@ for `let P <- e else E`, where `v` is a name the program cannot write; for
   (`bynk.parse.let_pattern_without_else`), since `let rest = xs` already binds
   the whole list.
 - A `let` whose pattern is an irrefutable record pattern may omit the `else`
-  (#2654, [§4.8.4a](/reference/spec/syntactic-grammar/#484a-let_else_stmt-2010)):
+  ([§4.8.4a](/reference/spec/syntactic-grammar/#484a-let_else_stmt-2010)):
   `let T { f, .. } = e` means `match v { T { f, .. } => { S… t } }`, a
   one-arm `match` with no fallback, whose coverage is the record-pattern
   coverage rule above. It adds no type rule: the pattern's type checks,
@@ -2147,12 +2146,11 @@ unique, MUST NOT use the reserved `/_bynk/` prefix
 (`bynk.http.invalid_path`, `bynk.http.duplicate_route`, `bynk.http.reserved_prefix`),
 MUST NOT contain `{` or `}` in any segment, or `*` other than as a final `*name`
 rest segment, which are reserved for a future route form
-(`bynk.http.reserved_route_syntax`, `bynk.http.rest_unnamed`); a rest segment (#3752,
-experimental) MUST bind a `String` parameter of its name (`bynk.http.rest_param_type`),
+(`bynk.http.reserved_route_syntax`, `bynk.http.rest_unnamed`); a rest segment (experimental) MUST bind a `String` parameter of its name (`bynk.http.rest_param_type`),
 to which the router MUST bind the rest of the path as received, still percent-encoded;
 no two HTTP handlers of a context may share an emitted name
 (`bynk.http.handler_name_collision`);
-an `on ANY` pass-through route (#3752, experimental) MUST return `Effect[PassThrough]` of
+an `on ANY` pass-through route (experimental) MUST return `Effect[PassThrough]` of
 `bynk` and take only path parameters, a rest, `request: InboundRequest` and `cf`, and no
 other route may return `Effect[PassThrough]` or take an `InboundRequest`
 (`bynk.http.pass_through_signature`, `bynk.http.inbound_request_not_pass_through`); it
@@ -2241,7 +2239,7 @@ an abstract type parameter. A `send`, `sendWith` or `sendBatch` to such a queue 
 clamped to that range when the verdict is settled. A `match` over a `QueueResult` names
 `RetryAfter` or has a wildcard.
 
-A **`from tail`** service (#3517, experimental behind `bynk.tail`) receives the Workers
+A **`from tail`** service (experimental behind `bynk.tail`) receives the Workers
 trace events of the Workers that name its context as a Tail consumer. It MUST declare
 exactly one handler, `on trace(events: List[TraceEvent]) -> Effect[()]`: one parameter of
 type `List[TraceEvent]` (`bynk.tail.bad_params`) and a return type of `Effect[()]`
@@ -2915,8 +2913,7 @@ every subscriber whose pattern and `via schema` guard admit it, and a subscriber
 delivered at least once from the handler's completion: a send that fails is retried twice,
 then faults the handler with `EventSendFailed`. An agent's emission is written to its
 outbox in the same transaction as its state and flushed to the queues after the commit,
-so it too is delivered at least once from the commit
-([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Order across events is best
+so it too is delivered at least once from the commit. Order across events is best
 effort. An emission whose message is over 127,000 bytes faults the emitting handler with
 `EventTooLarge` before it commits. An emitter never learns whether, or how, a subscriber
 ran, and does not wait for one.
@@ -3021,8 +3018,7 @@ never share a key by accident. A subscriber that must not apply one emission
 twice deduplicates on `env.eventId` with this pair: the idiom is a documented
 convention, not syntax.
 
-**Reserved queue names.** Event delivery is moving onto queues the compiler owns
-([#3898](https://github.com/bynk-lang/bynk/issues/3898)): each subscribing service
+**Reserved queue names.** Event delivery is moving onto queues the compiler owns: each subscribing service
 will get an event queue named `bynk-ev-<slug>-<hash>` and a dead-letter queue named
 `bynk-dl-<slug>-<hash>`. A queue name that a program writes MUST NOT start with
 `bynk-ev-` or `bynk-dl-`, whether in a `Queue @name("…")` instance, a
@@ -3310,7 +3306,7 @@ as the consumer acknowledged or retried it. The scheduled time, an `Instant`, is
 required when the handler declares it, as at the other tiers.
 
 An http address in a `system`-tier `case` presents the acting actor's
-credential: a signed token for a Bearer actor (#3937: carrying the principal's literal
+credential: a signed token for a Bearer actor (carrying the principal's literal
 `TokenClaims.of(…)` lines when the handler's binder reads them, beside a refinement's witness claims), a signature for a `Signature`
 actor, and on an actor sum the credential of the member the principal
 names. For an `Oidc` actor the driver is the issuer: it signs the
@@ -3775,8 +3771,7 @@ program sees does not depend on timing. Later faults ride on the raised one as
 `suppressed` and are not catchable separately. A fast fault therefore waits for a
 slow sibling. A synchronous throw from `f` is a fault of that element only: the
 elements before and after it are still issued and awaited. The same holds for
-`parTraverse` (#3967: `parTraverse(f: T -> Effect[U])` returns `Effect[List[U]]`, the values in input order, with the same fault rule), `parTraverseAll` and `parTraverseTry` and for the `Query`/`Map` broadcast forms
-([#2662](https://github.com/bynk-lang/bynk/issues/2662)). The closure of all of them
+`parTraverse` (`parTraverse(f: T -> Effect[U])` returns `Effect[List[U]]`, the values in input order, with the same fault rule), `parTraverseAll` and `parTraverseTry` and for the `Query`/`Map` broadcast forms. The closure of all of them
 MUST NOT write a `store` (see the `par` block above).
 
 The **collect-all** pair `traverseAll` / `parTraverseAll`
@@ -4144,7 +4139,7 @@ root to find `embeds/` under, so building one that declares an embed is
 ### Templates {#templates}
 
 A **template** declaration, `template name: F = "path"` or `template name = "path"`
-(#3927, experimental behind `bynk.html.typed`), is an embed whose text is HTML with
+(experimental behind `bynk.html.typed`), is an embed whose text is HTML with
 placeholders. Every rule above for an embed's placement, path, name, file and size applies to
 it, and its diagnostics name it a `template`. `template` is a contextual keyword at item position
 only. Every form below is `bynk.stability.experimental` without the gate (under the synthetic
@@ -4241,7 +4236,7 @@ signature or a codec's subject (`bynk.html.at_boundary`).
 
 ### Html fragments {#html-fragments}
 
-An **`html` literal**, `html"…"` or `html"""…"""` (#3927, experimental: checked under the
+An **`html` literal**, `html"…"` or `html"""…"""` (experimental: checked under the
 synthetic item `bynk.html.typed.literal`, which is `bynk.stability.experimental` without the
 gate), has type `Html`. The unit MUST `uses bynk.html` (`bynk.template.needs_bynk_html`). Its
 text is the literal's chunks, with escapes resolved, and each `\(e)` hole is an expression.
@@ -4275,7 +4270,7 @@ computed policy blocks: a `style` attribute, an event handler attribute, a `<bas
 column (the tag of a construct in a template, the literal of one in a fragment). `Html.text(s)` is `s` escaped as element text, `Html.join(xs)` the markup of
 each of `xs: List[Html]` in order, and `Html.empty()` no markup.
 
-**The HTML rewriter** (#3519, experimental: `uses bynk.html.rewriter` needs `bynk.html.rewriter` and
+**The HTML rewriter** (experimental: `uses bynk.html.rewriter` needs `bynk.html.rewriter` and
 `bynk.html.typed` in `[unstable] allow`). `HtmlRewriter.empty()`, `.on(selector, edits)` and `.onEnd(edits)`
 build a rewriter, a value that holds steps in the order they were added, and `.handle(selector, f)` adds a step
 that calls `f: (Element) -> List[Edit]`, a pure function, once for each match; `.transform(input: Bytes)` runs the
