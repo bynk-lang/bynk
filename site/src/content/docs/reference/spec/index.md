@@ -6,20 +6,13 @@ The normative definition of Bynk: the language as accepted and compiled by
 implementation must accept, what it must reject, and what a program means. Where
 the [grammar reference](/reference/grammar/) is a friendly, per-construct
 lookup for people writing Bynk, this is the complete, citable definition for
-implementers and for precise reference. Each language increment updates this
-document in place ([Scope §1.1](/reference/spec/scope/)); the decisions behind increments are
-recorded in `design/decisions/`.
+implementers and for precise reference. This document is maintained in place as the language
+changes ([Scope §1.1](/reference/spec/scope/)).
 
 The two coexist by register, not by contradiction. They draw on the **same
 generated ingredients** — the grammar productions, the static-semantics-to-
 diagnostics weave, the diagnostic index, the grammar appendix — so the hard
 facts cannot diverge; only the prose differs (explanatory there, normative here).
-
-> [!NOTE]
-> This section is built phase by phase. The chapters listed below as plain text
-> are not yet written; they are the planned structure, shown so the shape of the
-> whole is visible. Only written chapters appear in the navigation. This is
-> informative.
 
 ## How meaning is defined
 
@@ -64,4 +57,3 @@ means.
   the conformance suite.
 - [§11 Complete grammar](/reference/spec/grammar-appendix/) — the complete generated grammar.
 - [Appendix A — Planned features](/reference/spec/appendix-planned/) (post-MVP, non-normative).
-- [Appendix B — Version history](/reference/spec/appendix-version-history/).

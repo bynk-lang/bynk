@@ -481,7 +481,9 @@ parameter list, `->`, a return type, an optional **`given` clause** (§4.3.10, a
 context function only), an optional **`where` clause** (§4.3.1b), any
 number of **contract clauses**, and a block body. Well-formedness: §5.
 
-### §4.3.1b type_param / where_clause {#431b-type_param--where_clause-constrained-generics-slice-0}
+<a id="431b-type_param--where_clause-constrained-generics-slice-0"></a>
+
+### §4.3.1b type_param / where_clause
 
 {{#grammar type_param}}
 
@@ -502,7 +504,9 @@ type, which the method does not declare itself: `fn Box.has(self, x: A) -> Bool
 where A: Eq`. An entry naming anything else is
 `bynk.generics.unknown_where_param`.
 
-### §4.3.1a requires_clause / ensures_clause {#431a-requires_clause--ensures_clause-v0115}
+<a id="431a-requires_clause--ensures_clause-v0115"></a>
+
+### §4.3.1a requires_clause / ensures_clause
 
 {{#grammar requires_clause}}
 

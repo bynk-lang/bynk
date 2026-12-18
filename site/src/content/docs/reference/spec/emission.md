@@ -310,9 +310,7 @@ handler returns its response instead of being cancelled with it. The execution
 context is threaded from the entry point (`fetch`/`scheduled`/`queue`'s third
 argument) through `compose(env, ctx)` into the handler's `deps.__exec` — but
 **only for contexts that contain a detach**, so a context that never uses `detach`
-emits byte-for-byte as before. This is the *immediate* delivery tier; a
-buffered/at-commit tier is reserved for the events channel and is not yet
-emitted. `waitUntil` only keeps the effect alive past the response: nothing awaits or retries it, so the
+emits byte-for-byte as before. This is the *immediate* delivery tier. `waitUntil` only keeps the effect alive past the response: nothing awaits or retries it, so the
 send is best-effort. A failure is never returned to the handler, but it is reported:
 `__bynkDetach` passes a fault on unchanged as a rejected promise into `waitUntil`, the mechanism
 of `__bynkReportFault`, and logs an `Err` of an `Effect[Result[_, E]]` as one structured
@@ -505,7 +503,9 @@ default to `content-type` (plus `Authorization` when the service has a Bearer
 route). A service without a `cors { }` policy emits neither CORS behaviour and,
 apart from the always-on method contract above, is otherwise unchanged.
 
-### §7.3.4a Actors & the verification seam {#734a-actors--the-verification-seam-v045}
+<a id="734a-actors--the-verification-seam-v045"></a>
+
+### §7.3.4a Actors & the verification seam
 
 An `actor` declaration emits **no** TypeScript — like a brand, it is a
 compile-time contract. The handler `by` clause ([§5.7a](/reference/spec/static-semantics/#57a-actors--the-by-clause-v045))

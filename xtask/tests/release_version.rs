@@ -433,7 +433,7 @@ fn bump_tree() -> Scratch {
         &format!("{docs}/reference/releases/index.md"),
         "written against **v0.936**, the development line\n",
     );
-    for page in ["scope", "appendix-version-history", "index"] {
+    for page in ["scope", "index"] {
         s.write(
             &format!("{docs}/reference/spec/{page}.md"),
             "at the **current version, v0.936**. It is\n",
@@ -501,7 +501,7 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
         s.read(&format!("{docs}/reference/releases/index.md"))
             .contains(&format!("written against **v{rc}**"))
     );
-    for page in ["scope", "appendix-version-history", "index"] {
+    for page in ["scope", "index"] {
         assert!(
             s.read(&format!("{docs}/reference/spec/{page}.md"))
                 .contains(&format!("current version, v{rc}**"))

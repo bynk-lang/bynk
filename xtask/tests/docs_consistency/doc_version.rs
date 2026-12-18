@@ -90,10 +90,6 @@ fn current_version_banners_agree_with_the_release() {
             format!("written against v{mm}"),
         ),
         ("reference/spec/scope.md", format!("current version, v{mm}")),
-        (
-            "reference/spec/appendix-version-history.md",
-            format!("current version, v{mm}"),
-        ),
         ("reference/spec/index.md", format!("current version, v{mm}")),
         (
             "reference/releases/index.md",

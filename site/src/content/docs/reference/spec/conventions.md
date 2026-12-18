@@ -97,6 +97,6 @@ compiler does.
 
 Chapters and their sections are numbered `§X.Y` (for example, this section is
 §2.6); cite the specification by that number, which is stable across edits.
-Appendices are lettered (Appendix A, Appendix B).
+The appendix is lettered (Appendix A).
 
 The specification is written in **British English**.

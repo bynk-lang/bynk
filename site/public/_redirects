@@ -11,6 +11,10 @@
 # The changelog became one page per release in slice 3 (#3868).
 /book/reference/changelog/ /reference/releases/ 301
 /book/reference/changelog /reference/releases/ 301
+/reference/spec/appendix-version-history/ /reference/releases/ 301
+/reference/spec/appendix-version-history /reference/releases/ 301
+/book/spec/appendix-version-history/ /reference/releases/ 301
+/book/spec/appendix-version-history /reference/releases/ 301
 
 # #3752: `bynk.http.pass_through_not_emitted` refused a pass-through build until its
 # router landed (slice 3b); it never shipped in a release, and the section it
