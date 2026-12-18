@@ -214,7 +214,7 @@ is named rather than hidden in `d.toMillis() / 1000`. A `Duration` can be refine
 [Refined types](/reference/refined-types/)). It round-trips through the JSON codec as an integer. See
 [Operators](/reference/operators/#duration--instant-arithmetic).
 
-#### Text
+#### Text {#text-3977}
 
 `d.toString() -> String` writes the span in units, largest first: `1h30m`, `5m`, `250ms`,
 `1d2h`. The units are `d`, `h`, `m`, `s` and `ms`, each part is an integer, a zero part is left
@@ -602,7 +602,7 @@ Generic records emit an **erased** TypeScript generic interface — `type
 Paginated[T]` becomes `export interface Paginated<T>` — exactly as a generic
 function erases to `function f<A>(…)`.
 
-### Generic records and sums at the boundary
+### Generic records and sums at the boundary {#generic-records-and-sums-at-the-boundary-v0174}
 
 A generic-record or [generic-sum](#generic-sums) instantiation is
 **serialisable** — it may appear in a field of another record, a sum payload, a

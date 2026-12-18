@@ -1255,7 +1255,7 @@ handler — sibling subscribers with the same or overlapping `N` are not
 diagnosed as ambiguous. `N`'s legality (a positive `Int` literal) is a
 checker concern (`bynk.event.bad_schema_dispatch`), not a grammar one. The
 argument is also an inclusive range (`via schema(2..4)`, `(2..)`, `(..4)`), the
-same [`int_range`](#rule-int_range) a `match` pattern uses ), or `_`, which matches every version.
+same [`int_range`](#rule-int_range) a `match` pattern uses, or `_`, which matches every version.
 
 **See also.** [Understand events](/book/concepts/events/understand-events/).
 
@@ -1679,8 +1679,7 @@ keyword (also a valid identifier elsewhere). It is the agent's sole state surfac
 > optional `@retain(<duration>)`. All write ops are awaited with `<-` and commit
 > atomically at handler end with the invariant gate. The storage-kind
 > **catalogue is closed at these five** — there is no `Queue` storage kind: a queue
-> is a delivery concern reached through the `from queue` protocol, not agent state
->.
+> is a delivery concern reached through the `from queue` protocol, not agent state.
 
 ### store_kind {#rule-store_kind}
 
