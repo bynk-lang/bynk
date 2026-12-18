@@ -7,7 +7,7 @@ per invocation, carrying the outcome, the request and response status, the
 `from tail` service, and `bynk.toml` says which Workers it observes.
 
 :::note
-Tail Workers are **experimental** ([#3517](https://github.com/bynk-lang/bynk/issues/3517)):
+Tail Workers are **experimental**:
 add `bynk.tail` to `[unstable] allow`. They need the **Workers Paid** plan.
 :::
 

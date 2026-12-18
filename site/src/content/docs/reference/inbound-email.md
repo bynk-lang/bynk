@@ -7,7 +7,7 @@ it. Like HTTP, cron and queue handlers, it is declared in a `service` inside a
 the handler is an `on message(…)`.
 
 :::note
-Inbound email is **experimental** ([#3328](https://github.com/bynk-lang/bynk/issues/3328)).
+Inbound email is **experimental**.
 :::
 
 ## Handler form
@@ -111,8 +111,8 @@ service support from email("support@shop.example") {
 
 Subaddressing must be enabled in the domain's Email Routing settings. If it is off,
 Cloudflare never routes a tagged recipient to the Worker, so the extra step never
-runs. A project that relied on a catch-all to receive tagged mail now has it taken
-by the base address's service, as Cloudflare's own rule order does.
+runs. A catch-all does not receive tagged mail: the base address's service takes it, as
+Cloudflare's own rule order does.
 
 ## The message
 
@@ -172,7 +172,7 @@ other limit, or one the parser cannot read, `message could not be read`.
 ## The verdict
 
 The handler **decides**, and the decision is named, as a queue handler's is
-with `QueueResult` (the agency rule, ADR 0078):
+with `QueueResult` (the agency rule):
 
 | Verdict | Effect |
 |---|---|
@@ -397,6 +397,3 @@ Inbound email is Cloudflare's. A `from email` service in a `--platform node` or
 | Parsing the raw message into `InboundEmail` | ✓ |
 | The Worker's `email()` entry and dispatch by recipient | ✓ |
 | Reply MIME and `addresses` routing | ✓ |
-
-`bynk.email.workers_unsupported` (historical) was retired once the Worker
-mapping landed.

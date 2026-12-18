@@ -26,7 +26,7 @@ isn't ready:
 
 ```text
 bynk doctor — environment report
-driver: bynk 0.66.0
+driver: bynk X.Y.Z
 compiler: in-process
 
 ✓ compile [ok]
@@ -159,7 +159,7 @@ or `yarn add -D` the same way.
 
 `bynk` **links the compiler in-process**, so compiling needs no separate compiler
 binary — `compile` is always available, and there is no version to drift. The
-`compiler` row always reads `in-process`. (`bynkc`, which used to be a separate compiler binary, no longer exists; see [`bynkc` (removed)](/reference/tooling/bynk-cli/#bynkc-removed).)
+`compiler` row always reads `in-process`. (There is no separate `bynkc` compiler binary; see [`bynkc` (removed)](/reference/tooling/bynk-cli/#bynkc-removed).)
 
 ## Exit codes — for scripts and CI
 

@@ -792,7 +792,7 @@ export const EmailActions = {
 
 /**
  * What a `from email` handler decides about a message, returned as
- * `Effect[EmailVerdict]` (the agency rule of ADR 0078, as `QueueResult` is).
+ * `Effect[EmailVerdict]` (the agency rule, as `QueueResult` is).
  * `Accept` handles it and nothing else happens; `Reject(reason)` refuses it
  * permanently with an SMTP rejection carrying `reason`; `Forward(to)` passes it
  * to one destination, which must be a verified destination address in the

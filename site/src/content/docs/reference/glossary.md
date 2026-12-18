@@ -148,7 +148,7 @@ parameters, in scope by name.
 refined and opaque types. On a named type with no predicate nothing can fail, so
 `.of` returns the type directly. `.unsafe` constructs without a check and is
 **opaque-only**, usable within the opaque type's defining `commons`; a refined
-type has no `.unsafe` (ADR 0182). See
+type has no `.unsafe`. See
 [Refined-type API](/reference/refined-types/).
 
 ### `old` / `new` {#term-old-new}
@@ -291,9 +291,7 @@ match wins); the right is a *value* or `fails`, **never a computed body**. The
 sequenced form `returns each [<outcome>, …]` supplies one outcome per call, the
 last repeating. Capability-only. It substitutes a consumed seam of the unit under
 test — the *supply* leg of the seam triad (`consumes` declares, `given` requires,
-`stub` substitutes). Its own keyword since the keyword-hygiene batch (#548);
-formerly a pun on `provides`. Replaces the retired `mocks` block (v0.118), after
-which "mock" is gone from the language. See [`stub`](/reference/testing/#stub).
+`stub` substitutes). Its own keyword, distinct from `provides`; "mock" is not a word of the language. See [`stub`](/reference/testing/#stub).
 
 ### sum type {#term-sum-type}
 
@@ -345,7 +343,7 @@ instance whose `@origin` is declared, never computed. See
 
 A test-only expression that fabricates a valid inhabitant of type `T` drawn from
 its refinement domain, optionally pinned to a chosen value (`Val[T](v)`,
-refinement-checked at compile time). Replaces the retired `Mock[T]` (v0.114). See
+refinement-checked at compile time). See
 [Testing](/reference/testing/).
 
 ### workspace {#term-workspace}

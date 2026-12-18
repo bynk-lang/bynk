@@ -82,7 +82,7 @@ left for you to fix by hand.
 The other direction works too: renaming a context or commons name in the source
 (**Rename Symbol** on `shop.pay`) rewrites the name wherever it is written, in
 every file. It does not move the files, so the editor warns where each one
-should now live; move them, and the project checks clean again.
+should live; move them, and the project checks clean again.
 
 The editor's **fix all** applies a file's auto-fixable problems as one edit. The
 same fixes are available without an editor as
@@ -133,9 +133,7 @@ are desktop-only.
 
 ## Other editors
 
-> **Renamed from `bynkc-lsp`** — The server was called `bynkc-lsp` in earlier
-> releases, which also shipped a `bynkc-lsp` copy next to `bynk-lsp` so old
-> editor configs kept working. That copy is gone. If your editor config still
+> **There is no `bynkc-lsp`** — The server is `bynk-lsp`. If your editor config
 > names `bynkc-lsp`, change the command to `bynk-lsp` (for example
 > `cmd = { "bynk-lsp" }` in Neovim).
 
