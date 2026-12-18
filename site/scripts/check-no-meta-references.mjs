@@ -18,9 +18,13 @@
 //!
 //! A heading id that keeps an old anchor has no dot (`{#indexes-v093}`), so it is
 //! not a hit. Out of scope: `reference/releases/**` (the release notes are
-//! history), `reference/upgrading.md` (the upgrade guide), the generated pages
-//! (`reference/stdlib/**` from `bynk-std`, and any page whose banner says it is
-//! generated; fix their source, not the page). The blog is not in this tree.
+//! history) and `reference/upgrading.md` (the upgrade guide). The committed
+//! generated output is scanned too, because that is how a reference comes back:
+//! the stdlib pages (rendered from `bynk-std` doc comments), the pages whose banner
+//! names a source, and `src/generated/diagnostics/*.json` (from
+//! `bynk-syntax/src/diagnostics.rs`). A hit there names the source to edit, not the
+//! output. Output that is not committed and is rebuilt from a source already scanned
+//! (the diagnostics index) is skipped. The blog is not in this tree.
 //!
 //! A line that has to carry one of these goes in `ALLOWLIST`, with the reason.
 //! Keep it short: a legitimate case is rare (a CSS colour, or an issue number a
@@ -37,12 +41,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.join(HERE, "../src/content/docs");
+const DIAGNOSTICS = path.join(HERE, "../src/generated/diagnostics");
 
 /** The pages (by path prefix under the docs root) the rule does not apply to. */
 export const EXCLUDED = [
   "reference/releases/",
   "reference/upgrading.md",
-  "reference/stdlib/",
 ];
 
 /**
@@ -95,9 +99,21 @@ export function scanText(file, text, allowlist = ALLOWLIST) {
     .map((f) => ({ file, ...f }));
 }
 
-/** A generated page says so near the top, and its source is what to fix. */
-function isGenerated(/** @type {string} */ text) {
-  return /GENERATED FILE|Generated from/i.test(text.split("\n").slice(0, 12).join("\n"));
+/**
+ * Where a generated page comes from, read from its banner; `null` for a page that
+ * is written by hand, `""` for generated output that is not committed (rebuilt
+ * from a source that is scanned itself).
+ * @param {string} text
+ * @returns {string | null}
+ */
+export function generatedSource(text) {
+  const head = text.split("\n").slice(0, 12).join("\n");
+  if (!/GENERATED FILE|Generated from/i.test(head)) return null;
+  if (/not committed/i.test(head)) return "";
+  const from = head.match(/Generated from `([^`]+)`/);
+  if (from) return `the doc comments in the \`${from[1]}\` source, then regenerate`;
+  const src = head.match(/Source:\s*([^\n]+)/);
+  return src ? `${src[1].trim().replace(/\.$/, "")}, then regenerate` : "its generator, then regenerate";
 }
 
 /** @param {string} dir @returns {string[]} */
@@ -125,8 +141,41 @@ export function scanTree(root, options = {}) {
     .sort();
   return pages.flatMap((rel) => {
     const text = fs.readFileSync(path.join(root, rel), "utf8");
-    return isGenerated(text) ? [] : scanText(rel, text, allowlist);
+    const source = generatedSource(text);
+    if (source === "") return [];
+    return scanText(rel, text, allowlist).map((f) => (source ? { ...f, source } : f));
   });
+}
+
+/**
+ * Every finding in the committed diagnostic sources: the text fields (`summary`,
+ * `blurb`, `example`) of each `*.json` under `dir`, retired ones included.
+ * @param {string} dir `src/generated/diagnostics`
+ */
+export function scanDiagnostics(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const source = "the diagnostic's entry in bynk-syntax/src/diagnostics.rs, then regenerate";
+  /** @param {string} d @returns {string[]} */
+  const jsons = (d) =>
+    fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? jsons(path.join(d, e.name)) : e.name.endsWith(".json") ? [path.join(d, e.name)] : [],
+    );
+  return jsons(dir)
+    .sort()
+    .flatMap((full) => {
+      const rel = path.relative(dir, full).split(path.sep).join("/");
+      const doc = JSON.parse(fs.readFileSync(full, "utf8"));
+      return ["summary", "blurb", "example"].flatMap((field) =>
+        typeof doc[field] === "string"
+          ? findMetaReferences(doc[field]).map((f) => ({
+              file: `generated/diagnostics/${rel}`,
+              ...f,
+              field,
+              source,
+            }))
+          : [],
+      );
+    });
 }
 
 function main() {
@@ -137,19 +186,23 @@ function main() {
     console.error(`check-no-meta-references: no docs tree at ${root}.`);
     process.exit(2);
   }
-  const found = scanTree(root);
+  const found = [...scanTree(root), ...(i >= 0 ? [] : scanDiagnostics(DIAGNOSTICS))];
   if (found.length > 0) {
     console.error(
       `${found.length} reference(s) to the project's history in the user documentation.\n` +
         "The docs describe the current release only: state the reason in a sentence, or drop it.\n",
     );
-    for (const f of found) console.error(`  ${f.file}:${f.line}: [${f.kind}] ${f.match}\n      ${f.text.trim().slice(0, 160)}`);
+    for (const f of found) {
+      const where = "field" in f ? `${f.file} (${f.field})` : `${f.file}:${f.line}`;
+      console.error(`  ${where}: [${f.kind}] ${f.match}\n      ${f.text.trim().slice(0, 160)}`);
+      if ("source" in f) console.error(`      generated: edit ${f.source}`);
+    }
     console.error(
       "\nA line that must keep one goes in ALLOWLIST in scripts/check-no-meta-references.mjs, with its reason.",
     );
     process.exit(1);
   }
-  console.log("check-no-meta-references: no ADR, issue or v0.N references in the user documentation.");
+  console.log("check-no-meta-references: no ADR, issue or v0.N references in the user documentation or its generated sources.");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

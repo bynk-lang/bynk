@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { ALLOWLIST, EXCLUDED, findMetaReferences, scanText, scanTree } from "./check-no-meta-references.mjs";
+import { ALLOWLIST, EXCLUDED, findMetaReferences, generatedSource, scanDiagnostics, scanText, scanTree } from "./check-no-meta-references.mjs";
 
 /** @param {Record<string, string>} files */
 function tree(files) {
@@ -61,15 +61,47 @@ test("every finding carries its line number and the line", () => {
 
 // --- which files are scanned -----------------------------------------------
 
-test("the release notes, the upgrade guide, the generated pages and the blog are out of scope", () => {
+test("the release notes and the upgrade guide are out of scope", () => {
   const root = tree({
     "reference/releases/v0-5-0.md": "released at v0.5.0 (#12345)",
     "reference/upgrading.md": "## v0.935.0\nsee ADR 0064",
-    "reference/stdlib/bynk.md": "<!-- Generated from `bynk-std`; do not edit. -->\nadded in v0.884",
-    "reference/keywords.md": "<!-- GENERATED FILE — do not edit by hand. -->\nsince v0.90",
     "book/guide.md": "clean",
   });
   assert.deepEqual(scanTree(root), []);
+});
+
+test("committed generated pages are scanned and the finding names the source", () => {
+  const root = tree({
+    "reference/stdlib/bynk.md": "<!-- Generated from `bynk-std` by `bynk-tests`; do not edit. -->\nadded in v0.884",
+    "reference/keywords.md": "<!-- GENERATED FILE — do not edit by hand.\n     Source: bynk-syntax/src/keywords.rs (`render_markdown`). -->\nsince v0.90",
+  });
+  const found = scanTree(root);
+  assert.equal(found.length, 2);
+  assert.match(found.find((f) => f.file.endsWith("bynk.md"))?.source ?? "", /bynk-std/);
+  assert.match(found.find((f) => f.file.endsWith("keywords.md"))?.source ?? "", /keywords\.rs/);
+});
+
+test("generated output that is not committed is skipped", () => {
+  const root = tree({
+    "reference/diagnostics.md": "<!-- GENERATED FILE — do not edit by hand, and not committed.\n     Source: src/generated/diagnostics/*.json -->\n(#1234)",
+  });
+  assert.equal(generatedSource("<!-- GENERATED FILE — not committed -->"), "");
+  assert.equal(generatedSource("plain"), null);
+  assert.deepEqual(scanTree(root), []);
+});
+
+test("the diagnostic sources are scanned, retired ones too, and name diagnostics.rs", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "meta-diag-"));
+  fs.mkdirSync(path.join(dir, "retired"));
+  fs.writeFileSync(path.join(dir, "a.json"), JSON.stringify({ code: "a.b", summary: "Bad (#3939).", blurb: "See ADR 0064.", example: "let x = 1", category: "v0.9" }));
+  fs.writeFileSync(path.join(dir, "retired", "c.json"), JSON.stringify({ code: "c.d", summary: "since v0.12", blurb: "", example: "" }));
+  const found = scanDiagnostics(dir);
+  assert.deepEqual(found.map((f) => `${f.file}:${f.field}:${f.kind}`), [
+    "generated/diagnostics/a.json:summary:issue",
+    "generated/diagnostics/a.json:blurb:adr",
+    "generated/diagnostics/retired/c.json:summary:version",
+  ]);
+  assert.match(found[0].source, /diagnostics\.rs/);
 });
 
 test("a hit in the Book, the reference or the project docs is reported with its path", () => {
