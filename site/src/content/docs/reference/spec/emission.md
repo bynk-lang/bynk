@@ -40,7 +40,7 @@ composition root (`compose.ts`), and a `wrangler.toml`; records that cross a
 boundary gain `__serialise_*` / `__deserialise_*` helpers. Cross-context data MUST be
 structurally validated as it crosses ([§6.5](/reference/spec/type-system/#65-type-compatibility--boundaries)).
 
-**`Float` at boundaries** (v0.21, ADR 0040). Boundary `Float` values are
+**`Float` at boundaries**. Boundary `Float` values are
 **finite**, even though in-language arithmetic is host-defined
 ([§5.2](/reference/spec/static-semantics/#52-well-typedness)):
 
@@ -52,14 +52,14 @@ structurally validated as it crosses ([§6.5](/reference/spec/type-system/#65-ty
 - `__serialise_` of a `Float` field **throws** on a non-finite value (a
   contract violation): `JSON.stringify(NaN)` would otherwise silently
   produce `null` and break the round-trip.
-- **v0.22b (ADR 0049): a bare `Int` field additionally requires
+- **A bare `Int` field additionally requires
   `Number.isInteger`** — at record/nested fields *and* workers handler
-  params. A previously-accepted `{qty: 1.5}` now fails with a
+  params. A `{qty: 1.5}` fails with a
   `StructuralMismatch` expecting an `integer`; with `Float` in the
   language there is no excuse for fractional `Int`s, and codec and `.of`
-  agree (as 0040 aligned them for `Float`).
+  agree (as they do for `Float`).
 
-**Recursive types at boundaries** (#2656). The codecs of a type on a type
+**Recursive types at boundaries**. The codecs of a type on a type
 cycle, and the container and generic-instantiation codecs the cycle passes
 through, take a trailing `depth: number = 0` and are bounded at 256 levels
 ([§6.5](/reference/spec/type-system/#65-type-compatibility--boundaries)). A record's
@@ -81,7 +81,7 @@ every call from outside a cycle, are emitted without the parameter.
 | record | an `interface` with `readonly` fields, constructed from an object literal |
 | sum / enum | a discriminated union over a `tag` field, plus a constructor namespace |
 
-Only an **opaque** type emits a public `.unsafe` constructor (ADR 0182) — its
+Only an **opaque** type emits a public `.unsafe` constructor — its
 representation is hidden, so its defining `commons` needs one; a refined or named
 type emits **none**, so no host or adapter code can brand a value past the
 refinement predicate. A refined type is constructed through `.of` and compile-time
@@ -103,7 +103,7 @@ export const Status = {
 };
 ```
 
-`Decimal` (#2622) lowers to a plain object `{ readonly coefficient: bigint;
+`Decimal` lowers to a plain object `{ readonly coefficient: bigint;
 readonly scale: number }`, written inline wherever the type appears (no import).
 A literal is the object literal (`1.20d` is `{ coefficient: 120n, scale: 2 }`).
 `+`, `-`, `*`, unary `-`, `==` and the kernel methods call the runtime's
@@ -114,12 +114,12 @@ coefficient. The `bigint` coefficient is what marks a value as a decimal to the
 runtime's structural `==` and `Key` walkers.
 
 The other base types lower to TypeScript primitives: `Int` and `Float` both
-emit `number` (v0.21 — the distinction is checker-side only and erased),
+emit `number` (the distinction is checker-side only and erased),
 `String` emits `string`, `Bool` emits `boolean`. A refined `Int`'s `.of`
 includes a `Number.isInteger` check; a refined `Float`'s `.of` includes
-`Number.isFinite` instead — validated `Float` values are finite (0040).
+`Number.isFinite` instead — validated `Float` values are finite.
 
-#### Names in the emitted TypeScript (#1653)
+#### Names in the emitted TypeScript {#names-in-the-emitted-typescript-1653}
 
 A Bynk name is emitted as written, so every name the emitter adds is chosen so
 that no Bynk name can collide with it. The emitted code MUST compile under
@@ -151,7 +151,7 @@ that no Bynk name can collide with it. The emitted code MUST compile under
   variant is a flat `{ "kind": "<Variant>", … }` object, so a payload field
   named `kind` is rejected (`bynk.resolve.reserved_payload_field`).
 - **Module format.** The emitted files are ES modules. The output root always
-  carries a generated `package.json` declaring `"type": "module"` (#2148), and
+  carries a generated `package.json` declaring `"type": "module"`, and
   the emitted `tsconfig.json`'s `module: NodeNext` follows it, so `tsc` checks
   and builds the output as ES modules under the rules Node runs it with.
   Down-levelled to CommonJS, `tsc` reserves the top-level names `require`,
@@ -160,7 +160,7 @@ that no Bynk name can collide with it. The emitted code MUST compile under
   held to the same rules: relative imports name the `.js` file
   (`"./runtime.js"`; an extensionless one is TS2835), and CommonJS idioms
   (`require`, `module.exports`, `__dirname`) are not available. `bynk test`
-  also marks its `tsc` output directory ES modules for Node (#2146). A user who
+  also marks its `tsc` output directory ES modules for Node. A user who
   runs the `tsc`-built JavaScript (`out-js`, inside the output root) with
   plain `node` gets the output root's `"type": "module"` `package.json`; a copy
   moved elsewhere needs one above it.
@@ -201,15 +201,15 @@ A module that declares no constant emits exactly as before.
 | `match` | a `switch` on `.tag`, payload fields bound as `const` |
 | `match` with a record pattern, a list pattern, a range pattern, a guard, or a nested refutable pattern | a sequence of `if` blocks, one per arm: each tests its refutable sub-patterns (a record pattern tests each refutable field against `scrutinee.field`; a list pattern tests `scrutinee.length === n`, or `scrutinee.length >= n` with a rest marker, then each refutable element against `scrutinee[i]`), binds names as `const`, then runs the guard and body; a range pattern tests `scrutinee >= lo && scrutinee <= hi`, or the one side an open range has; a record pattern adds no tag test, and `[..]` adds no test at all |
 | a list pattern's `..rest` | `const rest = scrutinee.slice(n);` after the *n* elements before it. Binding it **copies** the remaining elements, so it costs O(length − *n*) per match: a recursive `[x, ..rest] => f(rest)` is O(length²) overall, and the kernel folds are the way to iterate. `[..rest]` binds the scrutinee itself with no copy, which is unobservable because no list is ever mutated in place; a bare `..` copies nothing |
-| admitted literal | an inline brand cast `(literal as T)` ([§6.4](/reference/spec/type-system/#64-admission--construction); ADR 0182) |
+| admitted literal | an inline brand cast `(literal as T)` ([§6.4](/reference/spec/type-system/#64-admission--construction)) |
 | float literal | the source **lexeme** verbatim (`1e10` does not normalise) |
 | string literal | the **decoded** value as a double-quoted TypeScript string, whatever form it was written in (§3.2.2): `\\`, `"`, `\n`, `\t` and `\r` as those escapes, and any other control character, `\0` included, and U+2028/U+2029 as `\u{…}`; every other character, non-BMP ones included, is written as itself |
-| interpolated string | a **template literal**: chunks as escaped text (backslash, backtick, and `$` escaped), each `\(e)` hole as `${String(<e>)}` (ADR 0075) |
+| interpolated string | a **template literal**: chunks as escaped text (backslash, backtick, and `$` escaped), each `\(e)` hole as `${String(<e>)}` |
 | `Int / Int` | `Math.trunc(a / b)` — truncating, unchanged |
-| `Float / Float` | `a / b` — true division (v0.21, operand-typed) |
-| numeric kernel | `i.toFloat()` → the receiver (erased identity); `f.round()`/`floor`/`ceil`/`truncate` → `Math.round(f)` / `Math.floor(f)` / `Math.ceil(f)` / `Math.trunc(f)`; `x.toString()` → `String(x)` (host number→string, ADR 0074) |
-| `?` | a check-and-early-return: on a `Result`, `if (r.tag === "Err") return r;` (or, when a declared embedding converts the error (v0.154), `return Err(F.V(r.error));`); on an `Option` in an HttpResult handler (v0.153), `if (o.tag === "None") return HttpResult.NotFound;`, and in a body returning an `Option` (#3966), `if (o.tag === "None") return o;` — then the expression is the `Ok`/`Some` payload |
-| `unreachable(m)` / `todo(m)` (#2620) | a call of the runtime's `never`-returning `__fault("Unreachable" \| "Todo", m, "path:line:col")` ([§7.4](/reference/spec/runtime-library/)): it throws, so it is an expression of any type, and inside an async body it rejects the effect |
+| `Float / Float` | `a / b` — true division (operand-typed) |
+| numeric kernel | `i.toFloat()` → the receiver (erased identity); `f.round()`/`floor`/`ceil`/`truncate` → `Math.round(f)` / `Math.floor(f)` / `Math.ceil(f)` / `Math.trunc(f)`; `x.toString()` → `String(x)` (host number→string) |
+| `?` | a check-and-early-return: on a `Result`, `if (r.tag === "Err") return r;` (or, when a declared embedding converts the error, `return Err(F.V(r.error));`); on an `Option` in an HttpResult handler, `if (o.tag === "None") return HttpResult.NotFound;`, and in a body returning an `Option`, `if (o.tag === "None") return o;` — then the expression is the `Ok`/`Some` payload |
+| `unreachable(m)` / `todo(m)` | a call of the runtime's `never`-returning `__fault("Unreachable" \| "Todo", m, "path:line:col")` ([§7.4](/reference/spec/runtime-library/)): it throws, so it is an expression of any type, and inside an async body it rejects the effect |
 | `<-` | `await` |
 | `e.detach()` | `__bynkDetach(<e>, deps.__exec, "path:line:col"[, "<ErrType>"])` — hands the running effect to `waitUntil` and reports a failure (§7.4.17); the type name is passed only when `e` is an `Effect[Result[_, E]]` |
 | `e.within(d)` | `__bynkWithin(<e>, <ms>, deps.__exec)` — races the effect against a timer and yields `Ok(value)` or `Err({ after })`; the handler receives `__exec` when its body calls `within`, as it does for `detach` (§7.4.14) |
@@ -226,11 +226,11 @@ direct recursion in TypeScript: a recursive call is an ordinary call, except a
 **direct self tail call**, which an emitter MUST lower so that it consumes no
 stack in proportion to the number of calls (below). The depth a program can
 reach through any other recursion is host-defined, as `Float` arithmetic is
-(ADR 0042): it depends on the platform's stack size and on how far the host has
+: it depends on the platform's stack size and on how far the host has
 optimised the function, so it is not a fixed number, and this specification
 states no limit. Exceeding it raises the host's stack-overflow error, which is a
 **fault** ([§5.9e](/reference/spec/static-semantics/#59e-fault-claim)): a handler that
-faults this way commits no `store` writes, as any fault does (ADR 0109), and a
+faults this way commits no `store` writes, as any fault does, and a
 test case that hits it fails.
 
 A **self tail call** is a call whose callee is the enclosing function itself (a
@@ -281,21 +281,21 @@ identifier as for `<-`, and the names are bound only after every expression is
 lowered. The join is imported only by a module that has a `par` block, so every
 other module emits byte-for-byte as before. The `parTraverse` family imports it too, in a module with no `par` block.
 
-The `scheduled` entry (#3872) always takes the execution context and runs each cron
+The `scheduled` entry always takes the execution context and runs each cron
 handler through `__bynkCronRun`: an `Err` is one structured `console.error` record
 (`{message, level, fields: {site, type, variant}}`, never the payload) and a fault
 reported through `__bynkReportFault`, so Cloudflare's Cron Past Events shows the run
 as failed; a throw is logged with its stack, reported and rethrown. An unmatched
 `event.cron` logs one warning.
 
-An `on batch` consumer's entry (#3882) admits and decodes each message of the delivered batch first, settling one that is
+An `on batch` consumer's entry admits and decodes each message of the delivered batch first, settling one that is
 refused or undecodable there, and calls the handler once with the list of the rest (not at all when it is empty). It mints a
 `Handle` for each element, a small object holding the element's position in that list and a brand fresh for the invocation,
 and settles each message from the returned `retry`: `retry()` for a message whose handle is named, `ack()` for the rest, or
 `ackAll()` when nothing is retried and the consumer is unsigned. A handler that throws, or a `retry` naming a handle that is
 not from the invocation's batch, is reported as a fault and the whole batch is retried (`retryAll()`), never skipped.
 
-A queue consumer's entry (#3878) never retries a message whose body does not decode as the
+A queue consumer's entry never retries a message whose body does not decode as the
 handler's message type. It calls `__bynkUndecodable`, which logs one record naming the queue, the
 message type and the decode error's path and kind (never the body), and then either sends
 `msg.body` unchanged to the consumer's dead-letter queue through its `__BYNK_DLQ_<QUEUE>`
@@ -317,10 +317,10 @@ send is best-effort. A failure is never returned to the handler, but it is repor
 `__bynkDetach` passes a fault on unchanged as a rejected promise into `waitUntil`, the mechanism
 of `__bynkReportFault`, and logs an `Err` of an `Effect[Result[_, E]]` as one structured
 `console.error` record carrying the site, the error's type name and, for a sum, its variant tag,
-never its payload (§5.5, *Delivery guarantee*; ADR 0106, #3437).
+never its payload (§5.5, *Delivery guarantee*).
 
 A function, which has no `deps`, receives the execution context as a **hidden trailing
-parameter** (#2719). A function in the needs-context set (§4.8.5, *The execution context
+parameter**. A function in the needs-context set (§4.8.5, *The execution context
 in functions*) is emitted with a final `__exec` parameter, after any comparator witnesses;
 `detach`, `within` and `race` lower through it (`__exec.waitUntil(…)`), every call to the
 function passes the caller's context as the last argument (`deps.__exec` in a handler, its
@@ -331,7 +331,7 @@ its `deps` (and on Workers its entry point and `compose` thread the request's co
 parameter is not part of the function's Bynk signature, and a function outside the set emits
 byte-for-byte as before.
 
-A context function that declares `given` (#2868) likewise takes a **hidden `deps` parameter**,
+A context function that declares `given` likewise takes a **hidden `deps` parameter**,
 after any comparator witnesses and before `__exec`. Its type is an object of exactly the
 capabilities the function names, so a capability call in the body (a lambda included) lowers as
 in a handler (`deps.Logger.error(…)`). Every call passes the caller's own `deps` on, which
@@ -366,7 +366,7 @@ Object addressed by the agent key. A single `makeAgent` helper selects the path
 from whether a Durable Object binding is present, so call sites are identical
 across targets ([§7.4](/reference/spec/runtime-library/)).
 
-**The workers agent call is a boundary (#1678).** On `workers` a call
+**The workers agent call is a boundary.** On `workers` a call
 `Agent(key).m(args)` crosses the Durable Object's `fetch` under
 `/_bynk/agent/<m>`, so its arguments and result are on a wire. They go through
 the boundary codec, the same `__serialise_*`/`__deserialise_*` helpers a
@@ -381,12 +381,12 @@ type has no wire form (a held `Connection`, a function, a `Stream`, a `Query`)
 passes through unencoded (`AGENT_WIRE_PASS`). On `bundle` the call is
 in-process and no table is emitted.
 
-**Invariants (v0.80).** When an agent declares invariants
+**Invariants.** When an agent declares invariants
 ([§5.4.1](/reference/spec/static-semantics/#541-invariants-v080)), `commitState(s)` gates on
 each predicate (lowered as a pure expression over the proposed state `s`, with
 state fields read as `s.<field>` and `implies` as `(!(P) || Q)`) **before**
 `storage.put`. A failed predicate `console.error`-logs the agent type and
-invariant name — never the key value (ADR 0107) — and `throw`s the dedicated
+invariant name — never the key value — and `throw`s the dedicated
 `invariantViolation(agent, invariant)` fault, so the offending state is never
 written. The fault rides the existing uncaught-fault channel and surfaces to the
 caller as a 500-class fault, not an outcome:
@@ -402,7 +402,7 @@ private async commitState(s: OrderState): globalThis.Promise<void> {
 }
 ```
 
-**Transitions (v0.116).** When an agent declares transitions
+**Transitions.** When an agent declares transitions
 ([§5.4.1-i](/reference/spec/static-semantics/#step-invariants)),
 `commitState(s)` also gates on each step predicate, **after** the snapshot
 invariants and **before** `storage.put`. The old state is read from storage inside
@@ -424,12 +424,12 @@ if (__prior !== undefined) {
 }
 ```
 
-**Erasure (#3931).** A handler that calls `self.erase()` declares `const __erasure = __newErasure()`
+**Erasure.** A handler that calls `self.erase()` declares `const __erasure = __newErasure()`
 after its state is loaded, and the call lowers to `__markErased(__erasure)`, an effect that sets the mark.
 Where the handler would call `commitState(__state)` it calls `this.eraseState()` instead when the mark is
 set. `eraseState` is a private method, written only for a class with such a handler, and it calls
 `__eraseStored(this, this.state.storage)`: `storage.deleteAll()` on a Worker and in the bundle's in-memory
-double alike, then the instance's remembered reads are dropped. An agent with an outbox (#3898) passes the
+double alike, then the instance's remembered reads are dropped. An agent with an outbox passes the
 handler's emissions (`this.eraseState(__bynkOutboxStage(this.__env, __events))`, an empty stage from a handler
 that emits nothing) and the erase has two phases: with no outbox row stored and none emitted it is the plain
 `deleteAll()`; otherwise, in one transaction, every key that is not an outbox row is deleted (in batches of at
@@ -505,7 +505,7 @@ default to `content-type` (plus `Authorization` when the service has a Bearer
 route). A service without a `cors { }` policy emits neither CORS behaviour and,
 apart from the always-on method contract above, is otherwise unchanged.
 
-### §7.3.4a Actors & the verification seam (v0.45)
+### §7.3.4a Actors & the verification seam {#734a-actors--the-verification-seam-v045}
 
 An `actor` declaration emits **no** TypeScript — like a brand, it is a
 compile-time contract. The handler `by` clause ([§5.7a](/reference/spec/static-semantics/#57a-actors--the-by-clause-v045))
@@ -516,14 +516,14 @@ topology**: `None` always admits, and `Internal` reuses the channel-trust
 assertion already implicit in the service-binding and platform-dispatch entry
 points — so a handler with a `by` clause emits byte-identically to one without.
 The bound identity (`<binder>.identity`) is minted at the seam; for the
-zero-crypto schemes it is the sealed unit value. **`Bearer`** (v0.47) extends the
+zero-crypto schemes it is the sealed unit value. **`Bearer`** extends the
 seam with real verification: the compose wrapper extracts `Authorization:
 Bearer …`, HS256-verifies the JWT (`verifyBearerJwtHs256` in the runtime) against
 a secret sourced from `env`, enforces `exp`/`nbf`, and mints the identity by
 constructing the declared type from the `sub` claim — returning
 `HttpResult.Unauthorized` (401) fail-closed on any failure, before the body. The
 minted identity threads through the handler's `deps`, so `<binder>.identity` reads
-the verified value. **`Signature`** (v0.51) verifies an HMAC over the request
+the verified value. **`Signature`** verifies an HMAC over the request
 body for inbound webhooks. Because the signature is over the **raw** bytes, its
 seam sits in the entry dispatch (where the body is read): it reads the body
 **once** as text (`await request.text()`), sources the secret from `env`,
@@ -535,7 +535,7 @@ signed string), then hands the **same** text to body deserialisation — never a
 re-read or a re-serialisation. Any failure → `HttpResult.Unauthorized` (401),
 fail-closed, before the body. A `Signature` actor carries no identity.
 
-**`Oidc`** (v0.151) extends the seam like `Bearer`, but verifies against a
+**`Oidc`** extends the seam like `Bearer`, but verifies against a
 provider's **public** key set instead of a shared secret. The compose wrapper
 extracts `Authorization: Bearer …`, calls `verifyOidcJwt` (in the runtime) with
 the declared `issuer`/`audience`/`jwks` literals, and mints the identity by
@@ -550,7 +550,7 @@ declared issuer, `aud` contains the declared audience, `exp` is in the future,
 **nothing** from `env`; the trust parameters are the actor declaration's public
 literals. The minted identity threads through `deps` exactly as `Bearer`'s does.
 
-A **multi-actor sum** (`by who: A | B`, v0.52) composes these seams under
+A **multi-actor sum** (`by who: A | B`) composes these seams under
 first-wins resolution in a single boundary wrapper, which owns the whole
 boundary so the request is read once. When any member verifies over the body (a
 `Signature` peer) or the handler takes a `body`, it reads the raw body **once**
@@ -568,16 +568,16 @@ the `body` param from the same bytes and dispatches. No member re-reads the
 request — composing a header member with a body member never re-reads or
 re-serialises.
 
-A **refinement actor** (`actor Admin = User where <claim predicate>`, v0.53) adds
+A **refinement actor** (`actor Admin = User where <claim predicate>`) adds
 an **authorisation** check to its base's seam. The `Bearer` base verifies as above
 (failure → 401); the seam then surfaces the verified claims (`verifyBearerJwtHs256`
-now returns them alongside `sub`) and evaluates the lowered claim predicate against
+returns them alongside `sub`) and evaluates the lowered claim predicate against
 them — a failed invariant returns `HttpResult.Forbidden` (**403**, distinct from
 the 401 authentication channel), before the identity mints or the body runs. The
 claims are an authorisation-time input only: the body still sees just the sealed
 base identity (`<binder>.identity`), so claims are not threaded into `deps`.
 
-The **`Caller` actor** (`on call … by c: Caller`, v0.54) mints a live `CallerId`
+The **`Caller` actor** (`on call … by c: Caller`) mints a live `CallerId`
 over the cross-context Service Binding. The call site (`callService`) stamps the
 calling context's qualified name — a compile-time constant — into a reserved
 `X-Bynk-Caller` header beside the (unchanged) args body. The callee's
@@ -589,7 +589,7 @@ signature ([§7.3.4d](#734d-the-request-signature)) is checked under the key the
 callee holds for the edge from that caller, so a request whose caller is absent,
 or holds no key there, never reaches the dispatch.
 
-**The `401` challenge** (#3914). RFC 9110 §15.5.2 requires a `401` to carry a
+**The `401` challenge**. RFC 9110 §15.5.2 requires a `401` to carry a
 `WWW-Authenticate` challenge. The entry computes each route's challenges at compile time
 from its `by` actor(s) (one per sum member, in order) and the context's name as `realm`, and
 wraps the route's response in `applyChallenge(response, request, challenges)`, which appends
@@ -600,7 +600,7 @@ and `Oidc` (with `error="invalid_token"` when the request presented a bearer tok
 `Unauthorized` and a `WebSocket` upgrade's refusal alike, inside `applyCors`, which adds
 `WWW-Authenticate` to `Access-Control-Expose-Headers` when the response has one.
 
-### §7.3.4b The cross-context boundary codec (v0.176)
+### §7.3.4b The cross-context boundary codec {#734b-the-cross-context-boundary-codec-v0176}
 
 Every value crossing a `workers` cross-context boundary is encoded and decoded by
 a **generated codec** — the same `__serialise_*` / `__deserialise_*` helpers
@@ -611,15 +611,13 @@ unvalidated identity function.
 The boundary is therefore **symmetric by construction**: the same dispatch names
 the serialiser and the deserialiser, so a type cannot be encoded one way and
 decoded another. This is what admits a bare `Bytes` in a cross-context signature
-— it base64-encodes outbound and base64-decodes (with validation) inbound. Before
-v0.176 the boundary carried its own codec dispatch, which cast a `Bytes` outbound
-while decoding it inbound; the resulting mis-encode was diagnosed rather than
-emitted (ADR 0142 D8). With one dispatch, the asymmetry — and so the restriction
-— is gone.
+— it base64-encodes outbound and base64-decodes (with validation) inbound. With
+one dispatch, a `Bytes` cannot be cast one way outbound and decoded another
+inbound, so no restriction applies.
 
 Each Worker is **self-contained**: a context generates its *own* codecs for the
 contracts it participates in and imports no sibling context's module as a value
-(#661, discharging ADR 0199 Decision G). A caller reaches its callee's codecs
+A caller reaches its callee's codecs
 through local `__serialise_*` / `__deserialise_*` helpers it emits itself; the callee
 module is imported for **types only** (`import type * as <ns>`), which is erased
 outright, so the caller's bundle never carries the callee's provider
@@ -646,12 +644,12 @@ by the runtime rather than by a type declaration the emitter can walk, so there 
 no helper to generate; their JSON shape is fixed by the runtime, so the
 pass-through is unchecked rather than wrong.
 
-A recursive type's codec is **depth-bounded** on both sides (#2656, §7.2): a
+A recursive type's codec is **depth-bounded** on both sides (§7.2): a
 callee refuses an argument nested past the bound with a `400`
 `StructuralMismatch`, and a caller or callee that would encode one faults
 instead of sending it, so a value one side rejects is never on the wire.
 
-### §7.3.4c The contract seam (v0.177)
+### §7.3.4c The contract seam {#734c-the-contract-seam-v0177}
 
 A cross-context call carries a **contract hash** beside the caller identity: a
 reserved `X-Bynk-Contract` header holding a compile-time constant, exactly as
@@ -738,7 +736,7 @@ the generated test harnesses give every edge a fixed local key, which is never
 written into a generated `wrangler.toml`; the harness calls its participants as
 `integration`.
 
-**Foreign callers** (#1971). A context that declares `Foreign` actors admits
+**Foreign callers**. A context that declares `Foreign` actors admits
 callers that are not Bynk. Its entry holds a table of them,
 `__FOREIGN_CALLERS` (actor name → secret), and passes it to `__verifyCall`. A
 request naming one of them as its caller is verified under that actor's secret
@@ -783,7 +781,7 @@ that throws on failure, which the runner records as a failing case. `bynk test`
 emits these modules, compiles them with `tsc`, and runs the aggregated runner on
 Node ([§8.4](/reference/spec/compilation-model/#84-build-pipeline--conformance-to-typescript)).
 
-### §7.3.5a Functions as values (v0.20a)
+### §7.3.5a Functions as values {#735a-functions-as-values-v020a}
 
 | Construct | Emits |
 |---|---|
@@ -794,10 +792,10 @@ Node ([§8.4](/reference/spec/compilation-model/#84-build-pipeline--conformance-
 | value application | a TS call |
 | generic function | an **erased** TS generic (`function name<A, B>(…)`) — no runtime type-argument dispatch |
 
-### §7.3.5b Function contracts (v0.115)
+### §7.3.5b Function contracts {#735b-function-contracts-v0115}
 
 A contracted pure function (`requires`/`ensures`, [§5.4.1a](/reference/spec/static-semantics/#541a-function-contracts-v0115))
-emits behind a **build-profile switch** (ADR 0150). In the **dev/test** profile
+emits behind a **build-profile switch**. In the **dev/test** profile
 (`bynk test`, `--inspect`) the function is wrapped by a call-site guard: each
 `requires` is checked on entry and each `ensures` on exit (over the bound
 `result`), throwing a contract failure that names the clause and the offending
@@ -808,11 +806,11 @@ one, so contracts add no production cost or behaviour. The runner attack
 ([§7.4.10](/reference/spec/runtime-library/#7410-generative-properties-and-contracts-v0114-v0115))
 is emitted only alongside the guard.
 
-### §7.3.5c Observation (v0.117)
+### §7.3.5c Observation {#735c-observation-v0117}
 
 A `case` that observes a capability (`expect Cap.op called …` or `trace(Cap.op)`,
 [§5.9b](/reference/spec/static-semantics/#59b-observation)) emits behind the **same
-build-profile switch** as contracts (ADR 0150). In the **test** profile the case's
+build-profile switch** as contracts. In the **test** profile the case's
 `deps` object is wrapped by a recording proxy — for each observed operation, the
 seam function is replaced by a wrapper that appends `{ args, order }` to a per-op log
 (`__obs`) and then delegates to whatever stands behind the seam (a `stub` or
@@ -825,10 +823,10 @@ are emitted **only** in the test build; a module with no observation emits
 byte-for-byte unchanged, and the deploy build calls the seam directly — observation
 adds no production cost or behaviour.
 
-### §7.3.5d Tiers and `stub` (v0.118)
+### §7.3.5d Tiers and `stub` {#735d-tiers-and-stub-v0118}
 
 A `case`'s **tier** ([§5.9c](/reference/spec/static-semantics/#59c-tiers-v0118)) resolves how each
-seam is provided, per build, behind the ADR-0147 build strip — a `suite` is a
+seam is provided, per build, behind the build strip — a `suite` is a
 test-only declaration, so all of this machinery is **test-build-only** and never
 reaches the deploy build.
 
@@ -859,7 +857,7 @@ unchanged.
 
 A **fault claim** `expect <call> faults` lowers to an async IIFE inside the
 expectation check: it awaits the lowered call in a `try`, under the claim's own
-call-site principal (#1812) supplied exactly as an effect-let's is and never an
+call-site principal supplied exactly as an effect-let's is and never an
 enclosing one, yields `false` when the call returns, re-throws an `ExpectationError`, and
 yields `true` for any other thrown value
 ([§7.4.12a](/reference/spec/runtime-library/#7412a-the-fault-claim)). The check reports
@@ -875,7 +873,7 @@ module MUST `export`, and `implements <Interface>` against the generated
 interface is the contract between the two halves, checked by the `tsc --strict`
 gate ([§8.4](/reference/spec/compilation-model/#84-build-pipeline--conformance-to-typescript)).
 
-A capability operation's own type parameter (v0.235, ADR 0281) emits as a
+A capability operation's own type parameter emits as a
 **genuine generic interface method** — `dedup<T>(key: string): Promise<Option<T>>`
 — not an erased/monomorphised one, since the implementing class is
 hand-authored TypeScript, not compiler-generated. Unlike a generic *function*
@@ -886,9 +884,9 @@ call site lets `tsc` infer a return-position-only parameter — the call site
 therefore names the type argument explicitly too (`deps.Cap.op<SomeType>(…)`).
 
 An operation with `Codable` parameters is emitted without them in the interface
-(ADR 0696): each parameter that mentions one is `unknown`, a JSON value in the
+: each parameter that mentions one is `unknown`, a JSON value in the
 boundary encoding, and a type parameter that then occurs nowhere else is dropped. A
-**typed read** (#3458) does the same to its return: the interface returns
+**typed read** does the same to its return: the interface returns
 `Promise<unknown>`, the provider replying with plain JSON and never receiving a
 codec. The **call site** wraps the call in `__bynkCapabilityReply(call, codec,
 { capability, operation, type }, policy)` (`__bynk_runtime/codec.ts`), which decodes the
@@ -933,21 +931,18 @@ target the compose passes the Worker `env` to the first-party providers that
 take it (`Secrets`); on `bundle` the binding falls back to a `globalThis` probe
 of `process.env`.
 
-A **platform adapter** (v0.19: `bynk.cloudflare`, exporting `Kv`; v0.23
-extends it — get/put/`putTtl`/delete/`list`) is injected the same way, with
+A **platform adapter** (`bynk.cloudflare`, exporting `Kv`:
+get/put/`putTtl`/delete/`list`) is injected the same way, with
 one toolchain-supplied binding copied to `bynk/cloudflare.binding.ts`.
-`putTtl` passes `{ expirationTtl }` to the namespace (0051). `list(prefix:
-Option[String]) -> Effect[List[String]]` is a **binding-side drain** (0050):
+`putTtl` passes `{ expirationTtl }` to the namespace. `list(prefix:
+Option[String]) -> Effect[List[String]]` is a **binding-side drain**:
 the cursor loops inside the host binding (`env.KV.list({ prefix, cursor })`
 until `list_complete`, projecting `keys[].name`). The drain is **eager and
 unbounded**, normatively: a very large namespace loads every matching key.
 A program that needs to stop early pages explicitly with the experimental
-`listPage` (standard-library P1, #2590), one page per call; a loop over pages
+`listPage`, one page per call; a loop over pages
 can be written in Bynk as a recursive function given the page-reading effect
-([§5.2](/reference/spec/static-semantics/#52-well-typedness), "Recursion"). (This
-paragraph previously said no Bynk routine could both recurse and hold a
-capability. That has never held for a function given an effectful function
-value, #2612.) The runtime `KVNamespace`
+([§5.2](/reference/spec/static-semantics/#52-well-typedness), "Recursion"). The runtime `KVNamespace`
 interface ([§7.4](/reference/spec/runtime-library/)) carries the matching `list` page
 shape and `put` options parameter. Its resources exist **only on the
 Worker `env`** — there is no `globalThis` path — so its binding reads `env.KV`
@@ -962,7 +957,7 @@ native-free programs emit the parameterless signature unchanged. Consuming a
 platform adapter locks the deployment unit to its platform
 ([§5.8](/reference/spec/static-semantics/#58-boundaries--cross-context)).
 
-*(interop I5, #1972)* A derived `Service` instance (`capability Billing =
+A derived `Service` instance (`capability Billing =
 Service @worker("legacy-billing")`) emits a `[[services]]` entry with
 `binding = "SERVICE_BILLING"` and `service = "legacy-billing"`, the Worker named
 as declared, and an `Env` member of the Service Binding type. Its provider,
@@ -973,7 +968,7 @@ clear error when the binding is absent. Neither instance kind adds the bare
 
 ### §7.3.7 Collections
 
-*(v0.20b)* The collection types lower to immutable TypeScript shapes:
+** The collection types lower to immutable TypeScript shapes:
 
 | Construct | Emits |
 |---|---|
@@ -984,25 +979,25 @@ clear error when the binding is absent. Neither instance kind adds the bare
 | `List.empty()` / `Map.empty()` | `[] as readonly T[]` / `new Map<K, V>()`, with the checked type arguments written out |
 
 Kernel operations emit **inline** — typed IIFEs and spreads, no runtime
-imports — so a module that never touches collections emits byte-identically
-to v0.20a. `prepend` is the spread `[x, ...xs]`, evaluating the argument first; `append`
+imports — so a module that never touches collections gains no imports.
+`prepend` is the spread `[x, ...xs]`, evaluating the argument first; `append`
 is `[...xs, x]` and `concat` is `[...xs, ...ys]`, each evaluating the receiver
 before the argument, as written; `insert` copies
 (`new Map(m).set(k, v)`) — the emitted value is never mutated in place.
 **`fold`, `foldEff`, `forEach`, `parForEach`, `parTraverse`, `traverseAll`, and
 `parTraverseAll` emit as a single loop** (an IIFE; `async` for the effectful
 ones) — iteration is the kernel's, so no user-visible recursion or stack growth
-exists. `forEach` (v0.146) is the `for…await` analogue of the `Query.forEach`
-terminal, awaiting each step **in sequence**; `parForEach` (v0.147) is the
+exists. `forEach` is the `for…await` analogue of the `Query.forEach`
+terminal, awaiting each step **in sequence**; `parForEach` is the
 `await __bynkSettleAll(xs.map((x) => () => f(x)))` analogue of `Query.parForEach`
-(§7.4 `settleAll`; it was `Promise.all` until #2662), issuing every element's effect
+(§7.4 `settleAll`), issuing every element's effect
 **concurrently**, in input order, and waiting for all of them to settle before it
 raises the first fault in input order — both yield `Promise<void>`. The **collect-all**
-pair (v0.148) return the gathered `Result`s: `traverseAll` awaits each into a
+pair return the gathered `Result`s: `traverseAll` awaits each into a
 typed `Result<U, E>[]` (`const __out: Result<…>[] = []; … __out.push(await f(x))`),
 `parTraverseAll` is the same `await __bynkSettleAll(xs.map((x) => () => f(x)))` keeping the resolved array
 (a `Result` `Err` is a value, so nothing rejects) — both yield
-`Promise<Result<…>[]>`. The **short-circuit** pair (v0.150) instead thread the
+`Promise<Result<…>[]>`. The **short-circuit** pair instead thread the
 `Result`: `traverseTry` awaits each and `return Err(__r.error)` on the first
 `Err`, else pushes `__r.value`, finally `return Ok(__out)`; `parTraverseTry`
 settles all first (a fault anywhere is raised before any `Err` is looked at), then scans the resolved `Result`s in input order for the
@@ -1029,47 +1024,47 @@ path (`$.orders[3][0]`, expected "a distinct map key"): duplicates are detected
 on the decoded key (for a `Decimal` key, its value, so `"1.20"` and `"1.2"` are
 one key), never on the wire text, and the last entry does not win.
 
-### §7.3.8 The stdlib kernels (v0.22a)
+### §7.3.8 The stdlib kernels {#738-the-stdlib-kernels-v022a}
 
-The v0.22a kernel methods lower inline, like the collection kernel — no new
+The kernel methods lower inline, like the collection kernel — no new
 runtime imports beyond the `Some`/`None`/`Ok`/`Err` constructors every
 module already has:
 
 | Construct | Emits |
 |---|---|
 | string ops | the TS string method (`trim`, `split`, `includes`, `startsWith`, …); `s.length()` → `.length`; `toUpper`/`toLower` → `toUpperCase`/`toLowerCase` |
-| `s.replace(a, b)` | `replaceAll(a, () => b)` — replace-**all**, normatively; the function replacer inserts `b` literally (#1650) |
+| `s.replace(a, b)` | `replaceAll(a, () => b)` — replace-**all**, normatively; the function replacer inserts `b` literally |
 | `s.chars()` | `[...s]` — code points, normatively |
 | `s.slice(lo, hi)` | `slice(Math.max(0, lo), Math.max(0, hi))` — negatives clamp, no wrap |
 | `s.indexOf(sub)` | a typed IIFE turning `-1` into `None`, else `Some(i)` |
-| `s.percentEncode()` / `s.percentDecode()` | the runtime's `__bynkPercentEncode` / `__bynkPercentDecode` (#2594), imported only when called |
-| regex methods (#2600) | `new RegExp(pattern, flags)` built from the checked literal, inline flags moved into `flags` (`matchesRegex` anchored with lookarounds, `(?<![\s\S])(?:…)(?![\s\S])`; `g` for `findAllRegex`/`replaceRegex`; a sticky scan for `splitRegex`); `test`/`exec`/`matchAll`/`replace`, captures mapped to `Option` |
+| `s.percentEncode()` / `s.percentDecode()` | the runtime's `__bynkPercentEncode` / `__bynkPercentDecode`, imported only when called |
+| regex methods | `new RegExp(pattern, flags)` built from the checked literal, inline flags moved into `flags` (`matchesRegex` anchored with lookarounds, `(?<![\s\S])(?:…)(?![\s\S])`; `g` for `findAllRegex`/`replaceRegex`; a sticky scan for `splitRegex`); `test`/`exec`/`matchAll`/`replace`, captures mapped to `Option` |
 | `Option`/`Result` combinators | typed IIFEs branching on `.tag`; the miss branch returns the narrowed receiver or `None` |
-| `Effect[Result]` combinators (v0.152) | an `async` IIFE that `await`s the receiver `Promise<Result<…>>` and rebuilds: `mapOk`/`mapErr` branch on `.tag` and re-wrap the mapped side (`Ok(__f(__r.value))` / `Err(__f(__r.error))`), else return the narrowed receiver; `flatMapOk`/`flatMapErr` `await __f(…)` on the matching tag, else return the receiver — yielding `Promise<Result<…>>`. No runtime import |
+| `Effect[Result]` combinators | an `async` IIFE that `await`s the receiver `Promise<Result<…>>` and rebuilds: `mapOk`/`mapErr` branch on `.tag` and re-wrap the mapped side (`Ok(__f(__r.value))` / `Err(__f(__r.error))`), else return the narrowed receiver; `flatMapOk`/`flatMapErr` `await __f(…)` on the matching tag, else return the receiver — yielding `Promise<Result<…>>`. No runtime import |
 | numeric `abs`/`min`/`max` | `Math.*` |
 | `x.clamp(lo, hi)` | `Math.min(Math.max(x, lo), hi)` |
 | `f.isNaN()`/`f.isFinite()` | `Number.isNaN`/`Number.isFinite` |
-| `a.div(b)`/`a.rem(b)`/`a.mod(b)`/`a.pow(n)` on `Int` (#2598) | the runtime's `__bynkIntDivFloor`/`__bynkIntRem`/`__bynkIntMod`/`__bynkIntPow`, each faulting on a zero divisor or a result past the safe range |
-| `a.and(b)`/`or`/`xor`/`andNot`/`shl(n)`/`shr(n)` on `Int` (#2621) | the runtime's `__bynkIntAnd`/`__bynkIntOr`/`__bynkIntXor`/`__bynkIntAndNot`/`__bynkIntShl`/`__bynkIntShr`, which split each operand into hi/lo halves (native operators only below 2^31) and fault on a negative operand, a shift count outside 0..52 or an `shl` past the safe range |
-| `Float` functions (#2598) | `Math.sqrt`/`pow`/`exp`/`log` (for `ln`)/`log10`/`log2`/`sin`/`cos`/`tan`/`asin`/`acos`/`atan`/`atan2`; `Float.pi()`/`Float.e()` are `Math.PI`/`Math.E` |
+| `a.div(b)`/`a.rem(b)`/`a.mod(b)`/`a.pow(n)` on `Int` | the runtime's `__bynkIntDivFloor`/`__bynkIntRem`/`__bynkIntMod`/`__bynkIntPow`, each faulting on a zero divisor or a result past the safe range |
+| `a.and(b)`/`or`/`xor`/`andNot`/`shl(n)`/`shr(n)` on `Int` | the runtime's `__bynkIntAnd`/`__bynkIntOr`/`__bynkIntXor`/`__bynkIntAndNot`/`__bynkIntShl`/`__bynkIntShr`, which split each operand into hi/lo halves (native operators only below 2^31) and fault on a negative operand, a shift count outside 0..52 or an `shl` past the safe range |
+| `Float` functions | `Math.sqrt`/`pow`/`exp`/`log` (for `ln`)/`log10`/`log2`/`sin`/`cos`/`tan`/`asin`/`acos`/`atan`/`atan2`; `Float.pi()`/`Float.e()` are `Math.PI`/`Math.E` |
 | `Int.parse`/`Float.parse` | a typed IIFE over `Number(s)` (full-string), rejecting empty/whitespace input, non-safe-integers (`Int`) and non-finite values (`Float`) |
 
-### §7.3.9 The typed JSON codec (v0.22b)
+### §7.3.9 The typed JSON codec {#739-the-typed-json-codec-v022b}
 
 `Json.encode(v)` lowers to `globalThis.JSON.stringify(__serialise_<T>(v))` for the
 value's checked type; `Json.decode[T](s)` to a typed IIFE that
 `JSON.parse`s (a throw becomes a `Malformed` `DecodeError`), dispatches to
 `__deserialise_<T>`, and maps a `BoundaryError` into the uniform
-`kind`/`path`/`message` record (ADR 0047). The per-type
+`kind`/`path`/`message` record. The per-type
 `__serialise_`/`__deserialise_` helpers and any generic instantiations
 (`__deserialise_List_Order`, …) are emitted **module-locally** into each
 module whose code calls the codec — the same closure machinery as the
 workers boundary path, deduped against helpers that path already emitted.
 The codec runtime types (`DecodeError`, `__JsonValue`, `__BoundaryError`) are
-imported only by modules that use the codec, so non-codec modules emit
-byte-identically to v0.22a.
+imported only by modules that use the codec, so non-codec modules gain
+no new imports.
 
-**`Decimal` on the wire** (#2622). A `Decimal` is a JSON **string** of its
+**`Decimal` on the wire**. A `Decimal` is a JSON **string** of its
 canonical text (`"1.20"`), written by `__bynkDecimalToString` and read by
 `__bynkDecimalParse`, which accepts an optional `-`, digits, and optionally `.`
 and digits (at most 1000 characters and 100 fraction digits, and no leading zero: `__bynkDecimalParseWire`, where
@@ -1083,7 +1078,7 @@ predicates to the decoded value, so a well-formed string that fails them is a
 read as a float by most clients. The encoding is part of a persisted agent's
 stored state and is frozen with the other stored shapes.
 
-**`Option[U]` on the wire** (#1887). `__serialise_Option_<U>` writes the tagged
+**`Option[U]` on the wire**. `__serialise_Option_<U>` writes the tagged
 form, `{ "kind": "Some", "value": … }` or `{ "kind": "None" }`.
 `__deserialise_Option_<U>` is lenient, and because it is the one `Option` codec,
 the rule holds at every boundary that decodes JSON: `Json.decode`, an HTTP
@@ -1099,13 +1094,13 @@ frame. It tries these forms in order:
 
 The tagged forms win when a value could be read both ways, so a value the
 encoder wrote always decodes back to itself. Recognition is exact, so a tagged
-object carrying any other key falls to rule 4 and is decoded as a bare `U`; the
-pre-#1887 decoder ignored such keys. `U`'s checks are emitted once, in a
+object carrying any other key falls to rule 4 and is decoded as a bare `U`.
+`U`'s checks are emitted once, in a
 module-local `__option_value_<U>(raw, at)` that rules 3 and 4 share. A bare value
 that fails as a `StructuralMismatch` at the `Option`'s own path has its
 `expected` extended with every form the decoder accepts.
 
-### §7.3.9a The YAML decoder (#3214) {#739a-the-yaml-decoder}
+### §7.3.9a The YAML decoder {#739a-the-yaml-decoder}
 
 `Yaml.decode[T](s)` lowers to the typed IIFE of §7.3.9 with one change: the text is
 read by the runtime's `__bynkYamlParse` in place of `JSON.parse`. The parser returns the
@@ -1142,7 +1137,7 @@ its `message` ends `(line L, column C)`, both counted from 1.
 deep (the bound of §6.5, counted over both block and flow collections) MUST be refused
 (`LimitExceeded`) while it is read. `Json.decode` has no size limit of its own.
 
-### §7.3.10 Streams and WebSockets (v0.100, v0.102+)
+### §7.3.10 Streams and WebSockets {#7310-streams-and-websockets-v0100-v0102}
 
 A **`Stream[T]`** lowers to a host **`AsyncIterable<T>`**, emitted **inline** as
 async-generator IIFEs with no runtime import, so non-stream modules stay
@@ -1150,10 +1145,10 @@ byte-identical: `Stream.of(xs)` becomes a generator over the list, `map`/`take`
 wrap it lazily, and the terminal `collect()` drains it into an array. A
 **streamed HTTP response** — `Streaming(stream)` — lowers to a `Response` whose
 body is the stream encoded as a Server-Sent-Events (SSE) byte stream consuming a
-`Stream[String]`; `RawStreamed(body, contentType)` (#2623) to one whose body is
+`Stream[String]`; `RawStreamed(body, contentType)` to one whose body is
 the `Stream[Bytes]`'s chunks, as they are pulled.
 
-A stream is single-pass (#2623). Each inline op first *claims* its source: it
+A stream is single-pass. Each inline op first *claims* its source: it
 marks the iterable under the registered symbol `Symbol.for("bynk.stream.read")`,
 throwing `bynk: a stream can be read only once` if the mark is already set. A
 builder claims when its generator is first pulled, `collect` when it runs, and a
