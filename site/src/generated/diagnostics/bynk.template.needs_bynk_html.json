@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ncommons t.page   // ✗ with no `uses bynk.html`\n\nuses bynk.html   // ✓\n\ntemplate footer = \"embeds/page.html\"   // ✗",
   "severity": "error",
-  "summary": "A unit declares a `template` without `uses bynk.html` (#3927)."
+  "summary": "A unit declares a `template` without `uses bynk.html`."
 }

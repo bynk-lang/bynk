@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "on GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ⚠ no limit before authentication\n\n@rateLimit(PerIp, key: clientIp)\non GET(\"/orders\") () -> Effect[HttpResult[List[Order]]] by c: Client { … }   // ✓",
   "severity": "warning",
-  "summary": "A route guarded by an `ApiKey` actor applies no rate limit before authentication (warning, #3939)."
+  "summary": "A route guarded by an `ApiKey` actor applies no rate limit before authentication (warning)."
 }

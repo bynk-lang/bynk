@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "on GET(\"/ticks\") () -> Effect[HttpResult[(), Int]] by v: Visitor {    // ✗ the router cannot frame an `Int`\n    Streaming(Stream.of([1, 2]))\n}\n\non GET(\"/ticks\") () -> Effect[HttpResult[(), String]] by v: Visitor {   // ✓\n    Streaming(Stream.of([\"1\", \"2\"]))\n}",
   "severity": "error",
-  "summary": "The second argument of `HttpResult[T, E]`, the element a `Streaming` body carries, is not `String` or `SseEvent` (#4394)."
+  "summary": "The second argument of `HttpResult[T, E]`, the element a `Streaming` body carries, is not `String` or `SseEvent`."
 }

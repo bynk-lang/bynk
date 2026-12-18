@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn quote(text: String) -> Option[Html] {   // ✗\n    match Html.of(text) {   // ✗ any string, unchecked\n        Ok(h) => Some(h),\n        Err(_) => None,\n    }\n}\n\nfn quote(text: String) -> Html {   // ✓\n    card.fill(Card { title: text })   // ✓ escaped for its place\n}",
   "severity": "error",
-  "summary": "`Html.of(s)` is called outside `bynk.html` (#3927)."
+  "summary": "`Html.of(s)` is called outside `bynk.html`."
 }

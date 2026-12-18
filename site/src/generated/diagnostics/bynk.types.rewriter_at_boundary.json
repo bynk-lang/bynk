@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntype Page = {\n    rewriter: HtmlRewriter,    // ✗ a rewriter is not data\n}\n\ntype Page = {\n    banner: String,            // ✓ keep the data, build the rewriter where it runs\n}",
   "severity": "error",
-  "summary": "An `HtmlRewriter` appears in a storable or boundary-crossing position — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises (#3519)."
+  "summary": "An `HtmlRewriter` appears in a storable or boundary-crossing position — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises."
 }

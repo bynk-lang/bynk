@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn edits() -> List[Edit] {\n    [Edit.SetAttr(\"href\", \"https://example.com\")]   // ✗ a URL is set with `SetUrlAttr`\n}\n\nfn edits() -> List[Edit] {\n    [Edit.SetUrlAttr(\"href\", Href.root())]   // ✓ an `Href`\n}",
   "severity": "error",
-  "summary": "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string (#3519)."
+  "summary": "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string."
 }

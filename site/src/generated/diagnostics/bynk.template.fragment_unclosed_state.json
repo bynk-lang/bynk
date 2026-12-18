@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\"\"   // ✗ ends inside a tag\n}\n\nfn open() -> Html {\n    html\"<a href=\\\"/x\\\">\"   // ✓ ends in text\n}",
   "severity": "error",
-  "summary": "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>` (#3927)."
+  "summary": "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>`."
 }

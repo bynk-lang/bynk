@@ -43,7 +43,7 @@ fn check(unit: &str) -> (i32, String) {
 }
 
 #[test]
-fn a_uses_of_a_removed_commons_names_its_replacement_and_the_fix() {
+fn a_uses_of_a_removed_commons_names_its_replacement() {
     for (unit, replacement) in REMOVED {
         let (code, out) = check(unit);
         assert_eq!(code, 1, "{unit}: {out}");
@@ -53,11 +53,9 @@ fn a_uses_of_a_removed_commons_names_its_replacement_and_the_fix() {
             "{unit}: {out}"
         );
         assert!(
-            out.contains(&format!("`{unit}` was removed; use {replacement}")),
-            "{unit}: {out}"
-        );
-        assert!(
-            out.contains(&format!("--fix={unit}.deprecated_function")),
+            out.contains(&format!(
+                "`{unit}` is not part of the language; use {replacement}"
+            )),
             "{unit}: {out}"
         );
     }

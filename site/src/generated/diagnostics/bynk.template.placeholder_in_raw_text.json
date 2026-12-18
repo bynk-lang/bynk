@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<noscript>\\(tip)</noscript>   // ✗ read differently with scripting on and off\n<p class=\"tip\">\\(tip)</p>   // ✓",
   "severity": "error",
-  "summary": "A template placeholder is inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<plaintext>` or `<noscript>`, or a `<noscript>` is left open (#3927)."
+  "summary": "A template placeholder is inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<plaintext>` or `<noscript>`, or a `<noscript>` is left open."
 }

@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "type Order = { id: String, total: Int }\n\ntype Report = {\n    orders: Query[Order],    // ✗ a lazy read is not data\n}\n\ntype Report = {\n    orders: List[Order],     // ✓ run the query, keep its result\n}",
   "severity": "error",
-  "summary": "A `Query` type appears in a storable or boundary-crossing position — a query is built and executed in place, never persisted or sent (ADR 0115)."
+  "summary": "A `Query` type appears in a storable or boundary-crossing position — a query is built and executed in place, never persisted or sent."
 }

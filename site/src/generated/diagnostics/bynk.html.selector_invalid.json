@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a:hover\", [Edit.Remove])   // ✗ not a supported pseudo-class\n}\n\nfn links() -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"a\", [Edit.Remove])   // ✓\n}",
   "severity": "error",
-  "summary": "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes (#3519)."
+  "summary": "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes."
 }

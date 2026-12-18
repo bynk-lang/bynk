@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn parse(s: String) -> Result[Card, DecodeError] {\n    Json.decode[Card](s)   // ✗ `Card` holds `Html`\n}\n\nfn show(c: Card) -> String {\n    c.body.toString()   // ✓\n}",
   "severity": "error",
-  "summary": "A type that is or holds `Html` or `Href` is decoded, stored, received or sent (#3927)."
+  "summary": "A type that is or holds `Html` or `Href` is decoded, stored, received or sent."
 }

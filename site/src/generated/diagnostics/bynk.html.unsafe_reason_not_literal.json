@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"\")   // ✗ no reason\n}\n\nfn show(rendered: String) -> Html {\n    Html.unsafe(rendered, \"markdown the editor wrote, rendered by our own renderer\")   // ✓\n}",
   "severity": "error",
-  "summary": "`Html.unsafe`'s reason is not a non-empty string literal (#3927)."
+  "summary": "`Html.unsafe`'s reason is not a non-empty string literal."
 }

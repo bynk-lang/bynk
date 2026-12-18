@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntype Card = {\n    note: Option[String],   // ✗ an `Option` has no text\n    note: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(note)</p>   // ✗ element text takes a scalar or `Html`",
   "severity": "error",
-  "summary": "A template field's type is not one its placeholder's context accepts (#3927)."
+  "summary": "A template field's type is not one its placeholder's context accepts."
 }

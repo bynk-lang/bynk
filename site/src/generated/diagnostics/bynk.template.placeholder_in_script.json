@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<script>greet(\"\\(name)\")</script>   // ✗ a value here is code\n<div id=\"greeting\" data-name=\"\\(name)\"></div>   // ✓",
   "severity": "error",
-  "summary": "A template placeholder is inside `<script>` and is not the whole body of a JSON data block (#3927)."
+  "summary": "A template placeholder is inside `<script>` and is not the whole body of a JSON data block."
 }

@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntype Card = {\n    title: String,\n    subtitle: String,   // ✗ no `\\(subtitle)` in the template\n}\n\ntemplate card: Card = \"embeds/page.html\"   // ✗\n\n// embeds/page.html\n<h1>\\(title)</h1>\n<h2>\\(subtitle)</h2>   // ✓",
   "severity": "error",
-  "summary": "A template's fields record has a field no placeholder uses (#3927)."
+  "summary": "A template's fields record has a field no placeholder uses."
 }

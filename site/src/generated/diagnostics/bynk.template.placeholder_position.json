@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<h\\(level)>News</h1>   // ✗ a tag name\n<h1 class=\"level-\\(level)\">News</h1>   // ✓",
   "severity": "error",
-  "summary": "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, a `<base>` attribute, or inside `<svg>` or `<math>` (#3927)."
+  "summary": "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, a `<base>` attribute, or inside `<svg>` or `<math>`."
 }

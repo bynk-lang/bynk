@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "fn same(f: Int -> Int, g: Int -> Int) -> Bool {\n    f == g          // ✗ functions have no equality\n}\n\nfn same(f: Int -> Int, g: Int -> Int) -> Bool {\n    f(1) == g(1)    // ✓ compare what they produce\n}",
   "severity": "error",
-  "summary": "A value compared with `==`/`!=` contains a function, `Effect`, or `Query` somewhere inside it — those have no value equality, so the type is not equality-supporting (type-system §2.3.5, #1652)."
+  "summary": "A value compared with `==`/`!=` contains a function, `Effect`, or `Query` somewhere inside it — those have no value equality, so the type is not equality-supporting (type-system §2.3.5)."
 }

@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "service gateway from websocket(input: Frame, out: Frame) {   // ✗ the first label must be `in`\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {   // ✓\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n}",
   "severity": "error",
-  "summary": "The `from websocket` header is malformed — it binds frame types as `websocket(in: <type>, out: <type>)` (real-time track slice 3)."
+  "summary": "The `from websocket` header is malformed — it binds frame types as `websocket(in: <type>, out: <type>)`."
 }

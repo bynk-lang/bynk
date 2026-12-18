@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "let r <- api.GET(\"/me\") by Malformed    // ✗ `api` is a `Bearer` service\n\nlet r <- keys.GET(\"/key\") by Malformed  // ✓ `keys` is guarded by an `ApiKey` actor",
   "severity": "error",
-  "summary": "`by Malformed` or `by Unknown` on a route no `ApiKey` actor guards (#3939)."
+  "summary": "`by Malformed` or `by Unknown` on a route no `ApiKey` actor guards."
 }

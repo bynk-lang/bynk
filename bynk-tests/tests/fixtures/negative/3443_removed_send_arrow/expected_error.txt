@@ -1,2 +1,2 @@
-bynk.parse.removed_send_arrow `~>` was removed; write `do e.detach()` instead of `~> e`
+bynk.parse.removed_send_arrow `~>` is not an operator; write `do e.detach()` instead of `~> e`
 # exact

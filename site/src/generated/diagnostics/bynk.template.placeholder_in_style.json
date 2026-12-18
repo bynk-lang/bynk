@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<p style=\"color: \\(tone)\">Saved</p>   // ✗ CSS, which a value could break out of\n<p class=\"tone-\\(tone)\">Saved</p>   // ✓",
   "severity": "error",
-  "summary": "A template placeholder is inside `<style>` or a `style` attribute (#3927)."
+  "summary": "A template placeholder is inside `<style>` or a `style` attribute."
 }

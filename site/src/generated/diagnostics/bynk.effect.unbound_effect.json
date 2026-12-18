@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "on call() -> Effect[()] by Caller {\n    let e = Counter(\"k\").bump()       // ✗ started, never awaited\n    Effect.pure(())\n}\n\non call() -> Effect[()] by Caller {\n    do Counter(\"k\").bump()           // ✓ run in order\n    Effect.pure(())\n}",
   "severity": "error",
-  "summary": "An `Effect` value in an effectful body was built but not bound with `<-`, sequenced with `do` or returned — in a plain `let`, a list element or a constructor payload — so it runs eagerly and unawaited (#1658)."
+  "summary": "An `Effect` value in an effectful body was built but not bound with `<-`, sequenced with `do` or returned — in a plain `let`, a list element or a constructor payload — so it runs eagerly and unawaited."
 }

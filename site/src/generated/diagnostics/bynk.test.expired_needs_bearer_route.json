@@ -8,5 +8,5 @@
   ],
   "example": "// demo/api.bynk\non GET(\"/a\") () -> Effect[HttpResult[Int]] by u: User { … }\non GET(\"/health\") () -> Effect[HttpResult[Int]] by v: Visitor { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/health\") by Expired   // ✗ a public route has no token\nlet r <- api.GET(\"/a\") by Expired        // ✓",
   "severity": "error",
-  "summary": "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it (#3939)."
+  "summary": "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it."
 }
