@@ -8,5 +8,5 @@
   ],
   "example": "type PayError = enum { Declined }\n\ntype Failure[T] =\n    | Payment(reason: PayError)\n    | Other(value: T)\n    embeds PayError as Payment    // ✗ a generic sum cannot embed\n\ntype Failure[T] =\n    | Payment(reason: PayError)\n    | Other(value: T)             // ✓ no `embeds`; wrap with `.mapErr(Payment)`",
   "severity": "error",
-  "summary": "A generic sum type carries an `embeds` clause; embedding into a generic sum is not supported (#593)."
+  "summary": "A generic sum type carries an `embeds` clause; embedding into a generic sum is not supported."
 }

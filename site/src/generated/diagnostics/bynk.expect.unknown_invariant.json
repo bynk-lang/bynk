@@ -1,5 +1,5 @@
 {
-  "blurb": "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or (#5274) that the named `requires` clause refused the call. A bare name is first a `requires` clause of the function the claim calls directly, then an invariant or transition of an agent this suite reaches, or a `@unique` constraint by its field and key (`customers.email`); `fn.clause` names a precondition breached deeper in the call chain. A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
+  "blurb": "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or that the named `requires` clause refused the call. A bare name is first a `requires` clause of the function the claim calls directly, then an invariant or transition of an agent this suite reaches, or a `@unique` constraint by its field and key (`customers.email`); `fn.clause` names a precondition breached deeper in the call chain. A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
   "category": "Expectations",
   "categoryAnchor": "expectations",
   "code": "bynk.expect.unknown_invariant",

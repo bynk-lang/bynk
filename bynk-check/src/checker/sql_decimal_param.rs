@@ -43,7 +43,7 @@ pub(crate) fn with_decimal_fix(
             Applicability::MachineApplicable,
         ),
         _ => err.with_note(format!(
-            "`{variant}` takes a `Decimal` since #4046: parse the text with `Decimal.parse(s)`, which gives an `Option[Decimal]`"
+            "`{variant}` takes a `Decimal`: parse the text with `Decimal.parse(s)`, which gives an `Option[Decimal]`"
         )),
     }
 }

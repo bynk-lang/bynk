@@ -286,7 +286,7 @@ pub const REMOVED_ID_BLOCKS: &[u32] = &[2, 3, 4, 9];
 pub fn removed_unit_note(name: &str) -> Option<String> {
     let (_, replacement) = REMOVED_UNITS.iter().find(|(n, _)| *n == name)?;
     Some(format!(
-        "`{name}` was removed; use {replacement}. On the last release that still had it, `bynk check --fix={name}.deprecated_function` rewrites every call"
+        "`{name}` is not part of the language; use {replacement}"
     ))
 }
 
@@ -2610,15 +2610,13 @@ mod tests {
         assert!(!names_first_party_item(TESTING_UNIT));
     }
 
-    /// A `uses` of a removed commons gets a note naming what replaced it and the fix to run on the
-    /// last release that still had it; nothing else gets one; and a removed name is no live unit.
+    /// A `uses` of a removed commons gets a note naming what replaces it; nothing else gets one; and a removed name is no live unit.
     #[test]
     fn a_removed_unit_has_a_note_and_is_not_live() {
         for (name, _) in REMOVED_UNITS {
             let note = removed_unit_note(name).expect("a removed unit has a note");
-            assert!(note.contains(&format!("`{name}` was removed")), "{note}");
             assert!(
-                note.contains(&format!("--fix={name}.deprecated_function")),
+                note.contains(&format!("`{name}` is not part of the language")),
                 "{note}"
             );
             assert!(unit(name).is_none(), "{name} is removed but still a unit");

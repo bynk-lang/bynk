@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn note() -> Html {\n    Html.unsafe(\"<p>Saved</p>\", \"static\")   // hint: it is a literal\n}\n\nfn note() -> Html {\n    html\"<p>Saved</p>\"   // ✓ checked\n}",
   "severity": "hint",
-  "summary": "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (#3927, hint)."
+  "summary": "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (hint)."
 }

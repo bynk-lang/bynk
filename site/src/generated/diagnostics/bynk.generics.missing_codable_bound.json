@@ -8,5 +8,5 @@
   ],
   "example": "fn encode[T](v: T) -> String {\n    Json.encode(v)                  // ✗ `T` could be a function\n}\n\nfn encode[T: Codable](v: T) -> String {\n    Json.encode(v)                  // ✓ the bound is in the signature\n}",
   "severity": "error",
-  "summary": "A type parameter is encoded or decoded with `Json.encode`/`Json.decode`, or passed to a `Codable`-bounded parameter of another generic or of a capability operation, but is not declared `Codable` (`[T: Codable]`, or `where A: Codable` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Codable`, beside an existing `Eq`, which `Codable` does not imply (constrained-generics slice 3)."
+  "summary": "A type parameter is encoded or decoded with `Json.encode`/`Json.decode`, or passed to a `Codable`-bounded parameter of another generic or of a capability operation, but is not declared `Codable` (`[T: Codable]`, or `where A: Codable` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Codable`, beside an existing `Eq`, which `Codable` does not imply."
 }

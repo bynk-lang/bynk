@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "actor Learner { auth = Bearer(secret = \"AUTH_SECRET\", iss = \"web\"), identity = UserId }      // ✗ not a key of `Bearer`\nactor Learner { auth = Bearer(secret = \"AUTH_SECRET\", issuer = \"web\"), identity = UserId }   // ✓",
   "severity": "error",
-  "summary": "A `Bearer` actor's config has a key other than `secret`, `issuer`, `audience` and `trustFrom`, which would have been ignored (#3821)."
+  "summary": "A `Bearer` actor's config has a key other than `secret`, `issuer`, `audience` and `trustFrom`, which would have been ignored."
 }

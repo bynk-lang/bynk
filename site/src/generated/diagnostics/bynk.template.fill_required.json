@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn show(title: String) -> Html {\n    card   // ✗ not filled\n    card.fill(Card { title: title })   // ✓\n}",
   "severity": "error",
-  "summary": "A template with fields is named as a value instead of being filled (#3927)."
+  "summary": "A template with fields is named as a value instead of being filled."
 }

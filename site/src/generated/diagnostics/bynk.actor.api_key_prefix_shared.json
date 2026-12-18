@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "actor Client { auth = ApiKey(secret = \"CLIENT_KEY_PEPPER\"), identity = AccountId }\nactor Robot { auth = ApiKey(secret = \"ROBOT_KEY_PEPPER\"), identity = RobotId }   // ✗ both `bk`\n\nactor Robot { auth = ApiKey(secret = \"ROBOT_KEY_PEPPER\", prefix = \"rbt\"), identity = RobotId }   // ✓",
   "severity": "error",
-  "summary": "Two `ApiKey` actors in one context share a key prefix (#3939)."
+  "summary": "Two `ApiKey` actors in one context share a key prefix."
 }

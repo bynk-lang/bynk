@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nasset logo = \"assets/logo.svg\"\n\ntype Card = {\n    logo: String,   // ✗ also the asset `logo`\n    logoText: String,   // ✓\n}\n\n// embeds/page.html\n<p>\\(logo)</p>   // ✗ the field, or the asset?\n<p>\\(logoText)</p>   // ✓",
   "severity": "error",
-  "summary": "A template placeholder's name is both a field and an asset in scope (#3927)."
+  "summary": "A template placeholder's name is both a field and an asset in scope."
 }

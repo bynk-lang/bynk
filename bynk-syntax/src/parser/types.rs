@@ -1329,7 +1329,7 @@ impl<'a> Parser<'a> {
                             "`JsonError` is deprecated — it is now `DecodeError`, the error type of both `Json.decode` and `Yaml.decode`",
                         )
                         .with_note(
-                            "`JsonError` was renamed to `DecodeError` (ADR 0047 is amended); the old spelling still compiles for now and `bynk fmt` rewrites it",
+                            "`JsonError` is the deprecated spelling of `DecodeError`; it still compiles for now and `bynk fmt` rewrites it",
                         )
                         .with_suggestion(
                             "rename to `DecodeError`",

@@ -2052,7 +2052,7 @@ pub fn legacy_comment_error(span: Span) -> CompileError {
     CompileError::new(
         "bynk.lex.legacy_comment",
         marker,
-        "`--` no longer starts a comment; a line comment is `//`",
+        "`--` does not start a comment; a line comment is `//`",
     )
     .with_note(
         "`bynk fmt` rewrites every legacy comment; for subtraction of a negation, write `a - -b`",
@@ -2073,7 +2073,7 @@ pub fn legacy_doc_line_error(source: &str, span: Span) -> CompileError {
     let err = CompileError::new(
         "bynk.lex.legacy_doc_line",
         marker,
-        "`--|` no longer starts a doc; a one-line doc is `--- text`",
+        "`--|` does not start a doc; a one-line doc is `--- text`",
     );
     let text = doc_line_text(source, span);
     if text.trim().is_empty() {

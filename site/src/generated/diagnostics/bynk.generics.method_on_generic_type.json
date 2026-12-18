@@ -8,5 +8,5 @@
   ],
   "example": "type Box[T] = { value: T }\n\nfn Box.empty() -> Box[Int] {              // ✗ never mentions `T`\n    Box { value: 0 }\n}\n\nfn Box.empty() -> Box[Option[T]] {        // ✓ `T` appears in the return type\n    Box { value: None }\n}",
   "severity": "error",
-  "summary": "A *static* method on a generic type never mentions one of the type's parameters in its parameter or return types, so no call could determine it from the arguments or the expected type. Mention the parameter in the signature, or make the method a free function (constrained-generics slice 4; instance methods are supported, #594)."
+  "summary": "A *static* method on a generic type never mentions one of the type's parameters in its parameter or return types, so no call could determine it from the arguments or the expected type. Mention the parameter in the signature, or make the method a free function (instance methods are supported)."
 }

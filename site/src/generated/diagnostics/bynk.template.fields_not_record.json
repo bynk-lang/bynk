@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate greeting: String = \"embeds/page.html\"   // ✗ not a record\ntemplate greeting: Greeting = \"embeds/page.html\"   // ✓",
   "severity": "error",
-  "summary": "A template's fields type is not a non-generic record (#3927)."
+  "summary": "A template's fields type is not a non-generic record."
 }

@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "on GET(\"/login\") (token: String) -> Effect[HttpResult[String]] by v: Visitor given Clock { … }   // ⚠ issues a session from a `GET`\n\non POST(\"/login\") (body: Login) -> Effect[HttpResult[String]] by v: Visitor given Clock { … }   // ✓ checked for login CSRF",
   "severity": "warning",
-  "summary": "A `GET` route issues a `SignedCookie` session, so it is outside the login-CSRF check a state-changing route gets (warning, #3825)."
+  "summary": "A `GET` route issues a `SignedCookie` session, so it is outside the login-CSRF check a state-changing route gets (warning)."
 }

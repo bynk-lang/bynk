@@ -547,7 +547,7 @@ fn http_responses(
             status: 404,
             variant: "NotFound".to_string(),
             origin: ResponseOrigin::BoundaryImplicit {
-                why: "an `Option?` short-circuits to 404 on `None` (ADR 0177)",
+                why: "an `Option?` short-circuits to 404 on `None`",
             },
         });
     }
