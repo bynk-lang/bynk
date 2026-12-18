@@ -417,7 +417,7 @@ TypeScript (`bynk.provider.generic_op_requires_external`).
 `Eq`, `Ord`, `Key` and `Codable` are the constraints a type parameter can declare.
 `Eq` is declared in the callee's signature, so the requirement
 a caller must meet is stated up front rather than discovered
-from an error. Typed reads for a capability you declare are not yet supported.
+from an error.
 
 ## See also
 

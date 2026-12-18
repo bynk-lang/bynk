@@ -1101,7 +1101,7 @@ A commons free function's capability parameter, `given Store: Kv`: a name for th
 instance each caller binds, bounded by an instantiable kind the commons selects
 (experimental). See [Capability parameters in a commons](/reference/capabilities/#capability-parameters).
 
-## Actors
+## Actors {#actors-v045}
 
 An `actor` is a nominal *boundary contract* — a closed, compiler-known
 authentication scheme plus an optional sealed identity. A handler consumes one
