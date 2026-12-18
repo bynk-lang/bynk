@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run_id": 50239899775,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/l50-docs-meta",
+  "head_sha": "a910df12f962406876a6c3d12048e57d7d628220",
+  "fork": false,
+  "created_at": "2026-12-18T06:25:47Z",
+  "run_started_at": "2026-12-18T06:25:47Z",
+  "updated_at": "2026-12-18T06:26:17Z",
+  "duration_s": 30,
+  "pr": 5483,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
