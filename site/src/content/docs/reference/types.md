@@ -189,7 +189,7 @@ The encoding is part of a persisted agent's stored state, so it is frozen. See
 [Wire format](/reference/wire-format/#base-types).
 
 Pairing a `Decimal` with an ISO 4217 currency is not part of the type; a
-`bynk.money` commons that does so is a planned follow-on. See
+`bynk.money` commons that does so is planned. See
 [Handle money correctly](/book/guides/type-system/handle-money-correctly/).
 
 ### Duration

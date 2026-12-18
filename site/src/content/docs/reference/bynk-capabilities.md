@@ -3069,8 +3069,8 @@ Worker, and `purge` gives `true` after logging
 experimental: list `"bynk.cloudflare.EdgeCache"` under `[unstable] allow`. See
 [Cache responses at Cloudflare's edge](/book/guides/effects-and-capabilities/cache-at-the-edge/).
 
-> **Note** — *producing* queue messages (`send`/`sendBatch`) is not yet a
-> first-party capability. *Consuming* a queue is a separate entry-point feature:
+> **Note** — *producing* queue messages (`send`/`sendBatch`) is the `Queue`
+> capability ([Sending to a queue](#sending-to-a-queue-queue)). *Consuming* a queue is a separate entry-point feature:
 > see [Process a queued message](/book/guides/entry-points/queue/) and the
 > [Queue reference](/reference/queue/).
 

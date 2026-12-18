@@ -12,7 +12,7 @@ subscription pattern filtering, the runtime envelope,
 event field defaults, `@schema(N)` event versioning,
 the cross-build schema registry that verifies it, and
 version-aware dispatch with `via schema(N)` and its ranges.
-For what is still planned (replay), see
+Replay is planned; see
 [Versioning & roadmap](/project/versioning-and-roadmap/).
 
 ## The three pieces
