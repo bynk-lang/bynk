@@ -34,7 +34,7 @@ parse result or a conversion is rejected, and `Int` division by zero faults.
 
 ### Bytes
 
-`Bytes` (v0.110) is an **immutable octet sequence** — the type for arbitrary
+`Bytes` is an **immutable octet sequence** — the type for arbitrary
 binary data that `String` (UTF-8 text) cannot hold without corruption. It is the
 one base type that does **not** emit to `number`: a `Bytes` erases to a host
 `Uint8Array`. There is **no literal**; construct a `Bytes` with:
@@ -194,7 +194,7 @@ Pairing a `Decimal` with an ISO 4217 currency is not part of the type; a
 
 ### Duration
 
-`Duration` (v0.86) is a **span of time**, erased to a `number` of milliseconds. A
+`Duration` is a **span of time**, erased to a `number` of milliseconds. A
 `Duration` literal is `<int>.<unit>` over a closed unit set — `5.minutes`,
 `30.seconds`, `1.hour`, `2.days`, `100.milliseconds`. The unit agrees with its
 number: the singular unit with `1` (`1.hour`, `1.second`) and the plural unit with
@@ -214,7 +214,7 @@ is named rather than hidden in `d.toMillis() / 1000`. A `Duration` can be refine
 [Refined types](/reference/refined-types/)). It round-trips through the JSON codec as an integer. See
 [Operators](/reference/operators/#duration--instant-arithmetic).
 
-#### Text (#3977)
+#### Text {#text-3977}
 
 `d.toString() -> String` writes the span in units, largest first: `1h30m`, `5m`, `250ms`,
 `1d2h`. The units are `d`, `h`, `m`, `s` and `ms`, each part is an integer, a zero part is left
@@ -228,12 +228,11 @@ the largest unit, since months and years are not fixed spans, and the seconds ca
 millisecond fraction without trailing zeros. The leading `-` of a negative span is a widely
 accepted extension of ISO 8601, not part of the standard.
 
-`toString()` used to give the bare millisecond count (`300000`, with no unit). Code that read it
-back as a number should call `toMillis()`.
+`toString()` is for display; to read a span as a number, call `toMillis()`.
 
 ### Instant
 
-`Instant` (v0.90) is an **absolute point in time**, erased to a `number` of Unix
+`Instant` is an **absolute point in time**, erased to a `number` of Unix
 epoch milliseconds. It has **no literal**: an `Instant` is minted by `Clock.now()`
 (typed `Effect[Instant]`) or built from an `Int` via `Instant.fromEpochMillis(n)`.
 Arithmetic composes with `Duration`: `Instant ± Duration -> Instant`
@@ -241,8 +240,8 @@ Arithmetic composes with `Duration`: `Instant ± Duration -> Instant`
 Comparison is chronological and `Instant` is **orderable** (so `sortBy`/`min`/`max`
 key on it) but **not numeric** (`sum`/`average` reject it). The escape to raw
 millis is `t.toEpochMillis() -> Int`; the zero is the epoch. Timestamp math goes
-**through `Instant`** — `now + 5.minutes` is `Instant + Duration`; the former
-`Int + Duration -> Int` clock-math coercion was withdrawn at v0.90, so every
+**through `Instant`** — `now + 5.minutes` is `Instant + Duration`; there is no
+`Int + Duration -> Int` coercion, so every
 `Instant`↔`Int` mix is a `no_numeric_coercion` error. See
 [Operators](/reference/operators/#duration--instant-arithmetic).
 
@@ -252,7 +251,7 @@ millis is `t.toEpochMillis() -> Int`; the zero is the epoch. Timestamp math goes
 `YYYY-MM-DDTHH:mm:ss.sssZ`: three fraction digits and `Z`, so the text sorts in
 time order. Outside the years 0000 to 9999 the year takes the expanded `±YYYYYY`
 form, and an instant beyond ±8.64e15 ms (past any date) faults. `toString()` is the same text
-(#3977; it used to give the epoch milliseconds, which `toEpochMillis()` still does), an `Instant`
+(`toEpochMillis()` gives the epoch milliseconds), an `Instant`
 fills an interpolation hole as `toString()` does (`"expires at \(expiry)"`), and the JSON codec
 still writes a number.
 
@@ -291,34 +290,34 @@ which work on the UTF-8 bytes.
 | Method | Returns | |
 |---|---|---|
 | `s.length()` | `Int` | the code-unit count |
-| `s.isEmpty()` | `Bool` | `s` has no characters (#3978) |
+| `s.isEmpty()` | `Bool` | `s` has no characters |
 | `s.concat(t: String)` | `String` | `s`, then `t` (the same as `"\(s)\(t)"`) |
 | `s.trim()` | `String` | without leading and trailing whitespace |
-| `s.trimStart()` | `String` | without leading whitespace, as `trim` defines it (#3978) |
-| `s.trimEnd()` | `String` | without trailing whitespace (#3978) |
+| `s.trimStart()` | `String` | without leading whitespace, as `trim` defines it |
+| `s.trimEnd()` | `String` | without trailing whitespace |
 | `s.toUpper()` | `String` | upper-cased (locale-independent) |
 | `s.toLower()` | `String` | lower-cased (locale-independent) |
 | `s.contains(sub: String)` | `Bool` | `sub` occurs somewhere in `s` |
 | `s.startsWith(sub: String)` | `Bool` | `s` begins with `sub` |
 | `s.endsWith(sub: String)` | `Bool` | `s` ends with `sub` |
 | `s.indexOf(sub: String)` | `Option[Int]` | where `sub` first occurs; `None` when it does not, never `-1` |
-| `s.lastIndexOf(sub: String)` | `Option[Int]` | where `sub` last occurs, a code-unit index like `indexOf`'s (#3978) |
+| `s.lastIndexOf(sub: String)` | `Option[Int]` | where `sub` last occurs, a code-unit index like `indexOf`'s |
 | `s.slice(start: Int, end: Int)` | `String` | the code units from `start` up to `end`; a negative index is `0`, with no wrap-around |
 | `s.replace(from: String, to: String)` | `String` | **every** occurrence of `from` replaced by `to`, inserted literally (no `$1` or `$&`) |
-| `s.replaceFirst(from: String, to: String)` | `String` | the **first** occurrence of `from` replaced by `to`, inserted literally (#3978) |
+| `s.replaceFirst(from: String, to: String)` | `String` | the **first** occurrence of `from` replaced by `to`, inserted literally |
 | `s.split(sep: String)` | `List[String]` | the pieces between each `sep` |
 | `s.chars()` | `List[String]` | one string per **code point**, so an astral character is one element |
-| `s.lines()` | `List[String]` | split on `\n` and `\r\n` (not a lone `\r`); a trailing line break gives no empty last element, and `""` gives `[]` (#3978) |
-| `s.padStart(width: Int, fill: String)` | `String` | `fill` repeated at the start until `s` is `width` **code points** wide, the last repeat cut to fit; unchanged if already that wide. An empty `fill` literal is `bynk.string.empty_pad_fill`, a computed one faults (#3978) |
-| `s.padEnd(width: Int, fill: String)` | `String` | the same at the end (#3978) |
-| `s.repeat(n: Int)` | `String` | `n` copies of `s`; a negative `n` faults (#3978) |
+| `s.lines()` | `List[String]` | split on `\n` and `\r\n` (not a lone `\r`); a trailing line break gives no empty last element, and `""` gives `[]` |
+| `s.padStart(width: Int, fill: String)` | `String` | `fill` repeated at the start until `s` is `width` **code points** wide, the last repeat cut to fit; unchanged if already that wide. An empty `fill` literal is `bynk.string.empty_pad_fill`, a computed one faults |
+| `s.padEnd(width: Int, fill: String)` | `String` | the same at the end |
+| `s.repeat(n: Int)` | `String` | `n` copies of `s`; a negative `n` faults |
 | `s.percentEncode()` | `String` | RFC 3986 percent-encoding of the UTF-8 bytes: every byte outside `A–Z a–z 0–9 - . _ ~` becomes `%XX` |
 | `s.percentDecode()` | `Option[String]` | reverses `percentEncode`; `None` for a `%` not followed by two hex digits, or bytes that are not UTF-8. `+` stays `+` |
 | `s.matchesRegex(pattern)` | `Bool` | the whole string matches; see [Regular expressions](#regular-expressions) |
 | `s.containsRegex(pattern)` | `Bool` | a match occurs anywhere |
 | `s.findRegex(pattern)` | `Option[List[Option[String]]]` | the first match and its groups |
 | `s.findAllRegex(pattern)` | `List[List[Option[String]]]` | every match and its groups |
-| `s.findRegexNamed(pattern)` | `Option[Map[String, Option[String]]]` | the first match's **named** groups, by name; see [Regular expressions](#regular-expressions) (#3979) |
+| `s.findRegexNamed(pattern)` | `Option[Map[String, Option[String]]]` | the first match's **named** groups, by name; see [Regular expressions](#regular-expressions) |
 | `s.replaceRegex(pattern, with: String)` | `String` | every match replaced; `with` reads `$1`, `$<name>`, `$&` and `$$` |
 | `s.splitRegex(pattern)` | `List[String]` | the pieces between each match |
 
@@ -465,7 +464,7 @@ but is not reachable from Bynk, so `e.value` is refused
 
 ## Connection
 
-`Connection[F]` (v0.102) is a **held resource** — a typed handle to a long-lived
+`Connection[F]` is a **held resource** — a typed handle to a long-lived
 WebSocket connection, where `F` is the type of frames the server can send. It is
 the one concrete instance of the closed **`Held`** kind. Held values are
 **runtime-produced** (there is no constructor — they arrive from a capability
@@ -545,7 +544,7 @@ fn label(s: Status) -> String {
 }
 
 fn refund(o: Order) -> Effect[Result[(), RefundError]] {
-  todo("refunds — #1234")
+  todo("refunds")
 }
 ```
 
@@ -603,7 +602,7 @@ Generic records emit an **erased** TypeScript generic interface — `type
 Paginated[T]` becomes `export interface Paginated<T>` — exactly as a generic
 function erases to `function f<A>(…)`.
 
-### Generic records and sums at the boundary (v0.174)
+### Generic records and sums at the boundary {#generic-records-and-sums-at-the-boundary-v0174}
 
 A generic-record or [generic-sum](#generic-sums) instantiation is
 **serialisable** — it may appear in a field of another record, a sum payload, a
@@ -789,8 +788,8 @@ witness, which writes the tagged form, so encode at a concrete type. `Queue.send
 and the other typed capability writes stay tagged, because a Bynk consumer reads them.
 
 `DecodeError` is a record of two `String` fields and a `DecodeErrorKind`, so a failed
-decode can be explained in Bynk. It was called `JsonError` before it became the error type of
-every decoder: the old spelling still compiles, as the same type, with a
+decode can be explained in Bynk. It is the error type of every decoder. The spelling `JsonError`
+still compiles, as the same type, with a
 `bynk.types.deprecated_json_error` warning whose fix rewrites it (`bynk fmt`
 rewrites it too). Its fields let a failed decode be explained in Bynk:
 
@@ -829,8 +828,7 @@ fn explain(e: DecodeError) -> String {
 Comparing `e.kind` with a string, `e.kind == "Malformed"`, is a type error with a fix to
 `e.kind == Malformed` (`bynk check --fix`); a string that names no kind gets no fix, and
 the error says so. An HTTP `400` body still writes the kind as text. A single-file
-program cannot reach `bynk.decode`, so it can no longer read `e.kind` at all (it was a `String` there
-before): `e.kind` is available in a project only, as `e.rule` on a `ValidationError` is.
+program cannot reach `bynk.decode`, so it cannot read `e.kind` at all: `e.kind` is available in a project only, as `e.rule` on a `ValidationError` is.
 
 `Json.decode` accepts the tagged form and also the forms other JSON producers
 use for an optional value:
@@ -984,7 +982,7 @@ A `store` `Map`, `Set` or `Cache`, and an `@indexed` field, still take only
 
 ## List methods
 
-`List[T]` (v0.88; ADR 0116) carries the query algebra's **eager, in-memory**
+`List[T]` carries the query algebra's **eager, in-memory**
 combinator vocabulary as kernel methods, so a chain reads
 `xs.filter((x) => x > 2).map((x) => x * 2)` (the same names the lazy
 [`Query`](#query) carries over storage; the receiver decides eager vs lazy).
@@ -1006,21 +1004,21 @@ combinator vocabulary as kernel methods, so a chain reads
 | `xs.concat(other: List[T])` | `List[T]` | `xs`, then `other` |
 | `xs.map(f: T -> U)` | `List[U]` | `f` applied to each element |
 | `xs.filter(p: T -> Bool)` | `List[T]` | the elements for which `p` holds |
-| `xs.filterMap(f: T -> Option[U])` | `List[U]` | the `Some` results of `f`, in order (#3963) |
+| `xs.filterMap(f: T -> Option[U])` | `List[U]` | the `Some` results of `f`, in order |
 | `xs.flatMap(f: T -> List[U])` | `List[U]` | each element's list, joined in order |
 | `xs.sortBy(key: T -> K)` | `List[T]` | smallest key first; stable |
 | `xs.sortByDescending(key: T -> K)` | `List[T]` | largest key first; stable |
 | `xs.sort()` | `List[T]` | the elements themselves, smallest first; stable (`T` must be `Ord`) |
 | `xs.sortWith(compare: (T, T) -> Ordering)` | `List[T]` | ordered by your comparator, which returns an [`Ordering`](#ordering); stable |
 | `xs.take(n: Int)` | `List[T]` | the first `n` elements (all of them when there are fewer) |
-| `xs.takeWhile(p: T -> Bool)` | `List[T]` | the longest prefix for which `p` holds (#3963) |
+| `xs.takeWhile(p: T -> Bool)` | `List[T]` | the longest prefix for which `p` holds |
 | `xs.skip(n: Int)` | `List[T]` | all but the first `n` |
-| `xs.skipWhile(p: T -> Bool)` | `List[T]` | what is left after the longest prefix for which `p` holds (#3963) |
+| `xs.skipWhile(p: T -> Bool)` | `List[T]` | what is left after the longest prefix for which `p` holds |
 | `xs.distinct()` | `List[T]` | repeats dropped, each element at its first position |
 | `xs.distinctBy(key: T -> K)` | `List[T]` | the first element for each key |
 | `xs.fold(init: U, step: (U, T) -> U)` | `U` | `step` applied from `init` across the list, in order |
 | `xs.count()` | `Int` | the element count (the same as `length()`) |
-| `xs.count(p: T -> Bool)` | `Int` | how many elements satisfy `p`, counted without building a list (#3963) |
+| `xs.count(p: T -> Bool)` | `Int` | how many elements satisfy `p`, counted without building a list |
 | `xs.any(p: T -> Bool)` | `Bool` | `p` holds for at least one element; `false` when empty |
 | `xs.all(p: T -> Bool)` | `Bool` | `p` holds for every element; `true` when empty |
 | `xs.sum(key: T -> K)` | `K` | the total of the keys; the zero when empty |
@@ -1032,9 +1030,9 @@ combinator vocabulary as kernel methods, so a chain reads
 | `xs.joinOn(other, left, right, into)` | `List[V]` | equi-join; see [Joins and grouping](#joins-and-grouping) |
 | `xs.leftJoin(other, left, right, into)` | `List[V]` | left outer join |
 | `xs.join(other, on, into)` | `List[V]` | predicate join |
-| `xs.join(sep: String)` | `String` | for a `List[String]`: the elements joined with `sep`, `""` when empty. Any other element type is `bynk.types.method_not_found`: map to `String` first (#3978) |
+| `xs.join(sep: String)` | `String` | for a `List[String]`: the elements joined with `sep`, `""` when empty. Any other element type is `bynk.types.method_not_found`: map to `String` first |
 | `xs.groupBy(key, into)` | `List[V]` | one result per key, in first-seen key order |
-| `xs.zipWith(other: List[U], f: (T, U) -> V)` | `List[V]` | `f` applied to the elements of `xs` and `other` pairwise; stops at the shorter list (#3963) |
+| `xs.zipWith(other: List[U], f: (T, U) -> V)` | `List[V]` | `f` applied to the elements of `xs` and `other` pairwise; stops at the shorter list |
 | `rs.sequenceAll()` | `Result[List[T], List[E]]` | for a `List[Result[T, E]]`: every value, or every error |
 | `rs.sequenceTry()` | `Result[List[T], E]` | for a `List[Result[T, E]]`: every value, or the first error |
 | `xs.foldEff(init: U, step: (U, T) -> Effect[U])` | `Effect[U]` | `fold` with an effectful step |
@@ -1058,13 +1056,13 @@ The effect methods form one grid of names:
 | in order | `forEach` | `traverse` | `traverseAll` | `traverseTry` |
 | concurrently | `parForEach` | `parTraverse` | `parTraverseAll` | `parTraverseTry` |
 
-**An empty seed (#4193).** `fold` takes its accumulator type from `init`, so an empty collection as the seed (`List.empty()`, `Set.empty()`, `Map.empty()`) has nothing to take a type from unless the fold itself is expected to produce one. It then takes it from there: a typed `let` (`let tags: Set[String] = posts.fold(Set.empty(), (acc, p) => acc.union(p.tags))`), a function's return type, or an argument position. `Set.fold` and `Map.fold` follow the same rule. A fold with an empty seed and no such context is `bynk.types.uninferable_element_type`, and its note says to annotate the result or pass a typed seed. The step function does not settle the type.
+**An empty seed.** `fold` takes its accumulator type from `init`, so an empty collection as the seed (`List.empty()`, `Set.empty()`, `Map.empty()`) has nothing to take a type from unless the fold itself is expected to produce one. It then takes it from there: a typed `let` (`let tags: Set[String] = posts.fold(Set.empty(), (acc, p) => acc.union(p.tags))`), a function's return type, or an argument position. `Set.fold` and `Map.fold` follow the same rule. A fold with an empty seed and no such context is `bynk.types.uninferable_element_type`, and its note says to annotate the result or pass a typed seed. The step function does not settle the type.
 
-Before #3967 `parTraverse` returned `()`; that is now `parForEach`. A `parTraverse` whose step returns `Effect[()]` still type-checks, so it gets the warning `bynk.list.par_traverse_unit`, whose fix (`bynk check --fix`) renames the call. A concurrent call that faults waits for every step to settle, then raises the first fault in input order, as `par` does; results are in input order whatever order the steps finish in.
+`parForEach` is the concurrent step that returns `()`. A `parTraverse` whose step returns `Effect[()]` still type-checks, with the warning `bynk.list.par_traverse_unit`, whose fix (`bynk check --fix`) renames the call. A concurrent call that faults waits for every step to settle, then raises the first fault in input order, as `par` does; results are in input order whatever order the steps finish in.
 
-**Bounding a fan-out (#3968).** The plain `par…` forms start every step at once. The four `…With` forms take a second argument, a [`ParOptions`](#par-options) record `{ limit: Int }` from the first-party `bynk` adapter (`consumes bynk { ParOptions }`); it has no default, so a call always states its bound. `limit` is a whole number from 1 to 1000, and the steps run on a sliding pool: a new step starts as soon as any in-flight step settles. Results stay in input order and faults follow the plain forms (every started step settles, the first fault in input order is raised). A `limit` that is a literal or constant outside 1 to 1000 is the error `bynk.list.par_limit_range`; a `limit` of 1 is the warning `bynk.list.par_limit_one`, since nothing then overlaps (the sequential `forEach`, `traverse`, `traverseAll` or `traverseTry` says so directly, though they also stop at the first failed step, where the pool still starts the rest). A limit only known at run time is checked by the runtime, which faults the call. The closure rules, including `bynk.par.store_write_in_closure`, are the plain forms'. General named arguments are proposal [#4194](https://github.com/bynk-lang/bynk/issues/4194), which would give the future spelling `limit:`; it is not implemented.
+**Bounding a fan-out.** The plain `par…` forms start every step at once. The four `…With` forms take a second argument, a [`ParOptions`](#par-options) record `{ limit: Int }` from the first-party `bynk` adapter (`consumes bynk { ParOptions }`); it has no default, so a call always states its bound. `limit` is a whole number from 1 to 1000, and the steps run on a sliding pool: a new step starts as soon as any in-flight step settles. Results stay in input order and faults follow the plain forms (every started step settles, the first fault in input order is raised). A `limit` that is a literal or constant outside 1 to 1000 is the error `bynk.list.par_limit_range`; a `limit` of 1 is the warning `bynk.list.par_limit_one`, since nothing then overlaps (the sequential `forEach`, `traverse`, `traverseAll` or `traverseTry` says so directly, though they also stop at the first failed step, where the pool still starts the rest). A limit only known at run time is checked by the runtime, which faults the call. The closure rules, including `bynk.par.store_write_in_closure`, are the plain forms'. General named arguments are not supported, so `limit` is a field of a `ParOptions` record.
 
-**Building a list of integers (#5158).** `List.range(start: Int, end: Int)` is a static, beside
+**Building a list of integers.** `List.range(start: Int, end: Int)` is a static, beside
 `List.empty()`, that returns a `List[Int]`: the integers from `start` up to, **but not
 including**, `end`, ascending. It is half-open, like `s.slice(start, end)`, so `List.range(0, 3)`
 is `[0, 1, 2]`, `List.range(-2, 2)` is `[-2, -1, 0, 1]`, and `start >= end` is `[]`; there is no
@@ -1227,7 +1225,7 @@ unguarded arm with the same pattern can always follow it.
 ### Binding the whole value
 
 A pattern can check a value's shape but, on its own, cannot keep the value. `pattern as name`
-binds `name` to the whole value the pattern matched (#3971):
+binds `name` to the whole value the pattern matched:
 
 ```bynk,fragment
 match o {
@@ -1272,7 +1270,7 @@ let totals = orders.map((Order { id, .. } as order) => order.total)
 
 ### Decimal literal patterns
 
-A `Decimal` literal is a pattern that matches **by value** (#3973), as `==` compares:
+A `Decimal` literal is a pattern that matches **by value**, as `==` compares:
 
 ```bynk
 fn band(rate: Decimal) -> String {
@@ -1317,7 +1315,7 @@ listed twice in one record pattern is the separate
 
 ### Exhaustiveness and reachability
 
-Both checks are one rule (patterns track, slice 3, #2665): an arm is reachable
+Both checks are one rule: an arm is reachable
 when it matches some value the unguarded arms before it do not, and a `match` is
 exhaustive when nothing is left over. It applies at any depth, so a payload with
 several fields, a record, or a nested pattern needs no wildcard once its arms
@@ -1360,8 +1358,7 @@ non-exhaustive, with a note asking for a `_` arm; it is never accepted unproved.
 
 ### List patterns
 
-A `List` is matched by its length and elements with a list pattern (patterns
-track, slice 4, #2680):
+A `List` is matched by its length and elements with a list pattern:
 
 ```bynk,fragment
 match items {
@@ -1418,8 +1415,7 @@ so an `else` on one is `bynk.types.unreachable_arm`; write `let rest = xs`. See
 
 ### Range patterns
 
-An `Int` is matched by the band it falls in with a range pattern (patterns track,
-slice 5, #2699; the same production `via schema(...)` takes, events slice 4b, #990):
+An `Int` is matched by the band it falls in with a range pattern (the same production `via schema(...)` takes):
 
 ```bynk,fragment
 match age {
@@ -1472,8 +1468,7 @@ See [Match on a range of numbers](/book/guides/type-system/match-on-a-range-of-n
 
 ### Record patterns
 
-A record is matched by its fields with a record pattern, `TypeName { f1, f2: pattern, .. }`
-(patterns track, slice 1, #2641):
+A record is matched by its fields with a record pattern, `TypeName { f1, f2: pattern, .. }`:
 
 ```bynk,fragment
 match order {
@@ -1510,7 +1505,7 @@ if o is (Order { status: Cancelled, .. }) { "cancelled" } else { "live" }
   `Order { status: Cancelled, .. }` needs no `_` arm. See
   [Exhaustiveness and reachability](#exhaustiveness-and-reachability).
 
-A record pattern also destructures in a `let` (#2654):
+A record pattern also destructures in a `let`:
 
 ```bynk,fragment
 let Item { sku, qty, .. } = item
@@ -1525,7 +1520,7 @@ names are in scope for the rest of the block. An `else` on a pattern that cannot
 fail is `bynk.types.unreachable_arm`, and the editor offers to remove it. See
 [Destructure a record with `let`](/book/guides/type-system/destructure-a-record-with-let/).
 
-A lambda parameter may be an irrefutable record pattern too (#2712):
+A lambda parameter may be an irrefutable record pattern too:
 
 ```bynk,fragment
 let skus = items.map((Item { sku, .. }) => sku)
@@ -1551,8 +1546,7 @@ type Id = Int
 
 A named type is a **distinct nominal type**, not a transparent synonym: an `Id`
 is not an `Int`, and it is branded in the emitted TypeScript. It carries a `.of`
-constructor (like any refined type, it has no `.unsafe` — that is opaque-only;
-ADR 0182). While the type has no predicate, `Id.of(n)` cannot fail and returns
+constructor (like any refined type, it has no `.unsafe` — that is opaque-only). While the type has no predicate, `Id.of(n)` cannot fail and returns
 `Id` directly; adding a `where` clause turns it into
 `Result[Id, ValidationError]`, so every call site that can now fail becomes a type
 error until it handles the failure. (The rule is "no predicate and no implicit base
@@ -1720,7 +1714,7 @@ implicitly. Using `<` or a sort key on one is `bynk.types.not_orderable`, whose
 
 ## ParOptions {#par-options}
 
-`ParOptions` (#3968) is the options record taken by the bounded fan-out methods `parForEachWith`, `parTraverseWith`, `parTraverseAllWith` and `parTraverseTryWith` (see [List methods](#list-methods)). It is exported by the first-party `bynk` adapter, beside `FetchOptions`, so a context brings it in with `consumes bynk { ParOptions }`.
+`ParOptions` is the options record taken by the bounded fan-out methods `parForEachWith`, `parTraverseWith`, `parTraverseAllWith` and `parTraverseTryWith` (see [List methods](#list-methods)). It is exported by the first-party `bynk` adapter, beside `FetchOptions`, so a context brings it in with `consumes bynk { ParOptions }`.
 
 ```bynk,fragment
 type ParOptions = {
@@ -1728,11 +1722,11 @@ type ParOptions = {
 }
 ```
 
-`limit` is the most steps in flight at once. It has no default: a call always states it. It must be a whole number from 1 to 1000. A literal or constant outside that range is the error `bynk.list.par_limit_range`, a `limit` of 1 is the warning `bynk.list.par_limit_one` (nothing then overlaps), and a limit only known at run time is checked by the runtime, which faults the call. General named arguments are proposal [#4194](https://github.com/bynk-lang/bynk/issues/4194); if accepted they would give the future spelling `limit:`.
+`limit` is the most steps in flight at once. It has no default: a call always states it. It must be a whole number from 1 to 1000. A literal or constant outside that range is the error `bynk.list.par_limit_range`, a `limit` of 1 is the warning `bynk.list.par_limit_one` (nothing then overlaps), and a limit only known at run time is checked by the runtime, which faults the call. General named arguments are not supported, so `limit` is a field of the record.
 
 ## Query
 
-`Query[T]` (v0.92; ADRs 0115/0119) is a **lazy read over a `store`'s storage** —
+`Query[T]` is a **lazy read over a `store`'s storage** —
 the lazy receiver of the same combinator vocabulary the eager [`List`
 methods](#list-methods) carry, dispatched by **receiver provenance**: a chain
 rooted in a `store reservations: Map[K, V]` field is a `Query`, while the same
@@ -1743,7 +1737,7 @@ returnable from a pure helper, passable. A query is **agent-local** and reads
 **staged** state (read-your-writes).
 
 **Builders** are pure and return a further `Query` — `filter`, `map`, `flatMap`,
-`sortBy`, `sortByDescending`, `take`, `skip`, `distinct`, plus the joins and `groupBy` below. `filterMap(f)`, `takeWhile(p)` and `skipWhile(p)` are the [`List`](#list-methods) combinators of the same names (#4246): [`takeWhile` and `skipWhile` need an ordered query](#order-while).
+`sortBy`, `sortByDescending`, `take`, `skip`, `distinct`, plus the joins and `groupBy` below. `filterMap(f)`, `takeWhile(p)` and `skipWhile(p)` are the [`List`](#list-methods) combinators of the same names: [`takeWhile` and `skipWhile` need an ordered query](#order-while).
 
 **Terminals** execute the query and are `Effect`-typed (awaited with `<-`), folding
 into the storage capability the `store` fields already carry (no new `given`):
@@ -1753,20 +1747,20 @@ into the storage capability the `store` fields already carry (no new `given`):
 | `.collect()` | `Effect[List[T]]` |
 | `.first()` | `Effect[Option[T]]` |
 | `.count()` | `Effect[Int]` |
-| `.count(p)` | `Effect[Int]`, the elements `p` holds for (#4246) |
+| `.count(p)` | `Effect[Int]`, the elements `p` holds for |
 | `.sum(key)` / `.min(key)` / `.max(key)` / `.average(key)` | `Effect[…]` (empty-total: `Option`, or the zero for `sum`) |
 | `.any(p)` / `.all(p)` | `Effect[Bool]` |
 | `.fold(init, f)` | `Effect[acc]` |
 | `.forEach(f)` | `Effect[()]` |
 | `.parForEach(f)` | `Effect[()]`, running the steps concurrently |
 
-On a `Query`, and so on a store or held `Map`, the concurrent step that returns `()` is `parForEach`, the name it has on a `List`. Before #4177 it was `parTraverse`; that spelling is now the error `bynk.query.par_traverse_renamed`, whose fix (`bynk check --fix`) renames the call. A `Query` has no value-returning `parTraverse`: `collect()` it, then `parTraverse` the list.
+On a `Query`, and so on a store or held `Map`, the concurrent step that returns `()` is `parForEach`, the name it has on a `List`. The spelling `parTraverse` for it is the error `bynk.query.par_traverse_renamed`, whose fix (`bynk check --fix`) renames the call. A `Query` has no value-returning `parTraverse`: `collect()` it, then `parTraverse` the list.
 
 <!-- sorted: headings -->
 
 ### Joins and grouping
 
-Joins and grouping (v0.92+; ADR 0120) take an **`into:` combiner** that projects
+Joins and grouping take an **`into:` combiner** that projects
 each result through a lambda into a **user-named type** — bynk has no anonymous
 pair/tuple, so a join row is always a named record. The arguments are positional
 (`left:`/`right:`/`into:` name them for readability):
@@ -1784,7 +1778,7 @@ whose probed key is [`@indexed`](/reference/agents/) routes through the index.
 
 ### Map key accessors
 
-A `store Map[K, V]` roots three key-aware queries (v0.158; ADR 0184):
+A `store Map[K, V]` roots three key-aware queries:
 
 | Accessor | Yields |
 |---|---|
@@ -1794,9 +1788,9 @@ A `store Map[K, V]` roots three key-aware queries (v0.158; ADR 0184):
 
 `.entries` exposes each entry as a **`MapEntry[K, V]`** — a compiler-known nominal
 record `{ key: K, value: V }`, read with `.key`/`.value`. bynk has no tuple/pair
-(ADR 0120), so an entry is a *named* record; the whole single-argument vocabulary
+so an entry is a *named* record; the whole single-argument vocabulary
 above applies to `.entries` unchanged. `MapEntry` is
-[non-boundary](#query) (it is a generic-record instantiation, ADR 0183), so a read
+[non-boundary](#query) (it is a generic-record instantiation), so a read
 handler projects each entry into a named type before its terminal:
 
 ```bynk,fragment
@@ -1812,7 +1806,7 @@ in-memory `Map` value methods `.keys()`/`.values()` that return `List`s.
 
 `q.filterMap(f: T -> Option[U])` is `Query[U]`, the `Some` results of `f`; `q.takeWhile(p)` is the
 longest prefix of `q` whose elements all satisfy `p`; `q.skipWhile(p)` is what is left after that
-prefix. All three have the `List` signatures and meanings (#3963), and `q.count(p)` counts the
+prefix. All three have the `List` signatures and meanings, and `q.count(p)` counts the
 elements `p` holds for.
 
 `takeWhile` and `skipWhile` stop where `p` first fails, so what they keep depends on the order the
@@ -1944,7 +1938,7 @@ on `ChargeSucceeded` and `Ping`, and a diagnostic says `captured`. Only the code
 document, the typed test drivers and a decode error's path use the wire name, so a bad
 `amount_captured` is reported at `$.amount_captured`. The sum above reads
 `{"type": "charge.succeeded", "data": { … }}` and writes the same; its default key `kind`, and
-the Bynk variant name `ChargeSucceeded`, no longer read. An `enum` whose variants are named reads
+the Bynk variant name `ChargeSucceeded`, is not read. An `enum` whose variants are named reads
 the bare string too (`"opened"`), whatever its discriminator, and a path, query, header or cookie
 value of that enum is the wire name. `Option` and `Result` keep their fixed shapes.
 
@@ -2232,14 +2226,14 @@ the immutable collection described here.
 
 ## Stream
 
-`Stream[T]` (v0.100) is a **lazy, pull-shaped sequence of values produced over
+`Stream[T]` is a **lazy, pull-shaped sequence of values produced over
 time** — the primitive for incremental output, distinct from `Effect[T]` (which
 resolves exactly once) and `Query[T]` (a snapshot read over storage). Like those
 neighbours it is **non-serialisable, non-storable, non-boundary, and not
 value-comparable**: a live source is built and consumed in place, never persisted,
 sent across a context boundary, or compared with `==`.
 
-Within a Worker a stream moves freely (#2623):
+Within a Worker a stream moves freely:
 
 - **Through a capability.** An operation may take or return a stream
   (`fn read(key: String) -> Effect[Download]`), since a capability's provider runs
@@ -2343,7 +2337,7 @@ the message lists the qualified forms (`DbError.Failed(...)` or
 `MailError.Failed(...)`). A `match` arm or `is` pattern never needs
 qualifying, because it reads its scrutinee's sum.
 
-### Error embeddings (v0.154) {#error-embeddings}
+### Error embeddings {#error-embeddings}
 
 A sum used as an error type may declare **embeddings** — a trailing
 `embeds <type> as <Variant>` clause naming a single-payload variant that wraps a

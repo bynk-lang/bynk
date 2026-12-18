@@ -86,8 +86,8 @@ Concretely, the implementing PR must, *where the increment touches them*:
   language/tooling feature gets its reference page **and** its guide entry — and,
   for a genuinely new *concept*, the "Understand" on-ramp, not just a "Do"
   recipe. The spec is for lookup; the guides are the learning path.
-- **Keep currency claims true.** Advance the "written against vX.Y" banner and
-  `spec/appendix-version-history.md`; the stamp adds the changelog row to
+- **Keep currency claims true.** The "written against vX.Y" banners are advanced by
+  the release tooling (`scripts/bump-version.sh`); the stamp adds the changelog row to
   `reference/releases/unreleased.md` from your pending file. The
   version the book *claims* to describe and the version it *does* describe must
   match.

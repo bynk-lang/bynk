@@ -540,7 +540,7 @@ already `Ok`. An unread body holds its connection until the request ends.
 type InboundRequest = opaque String
 ```
 
-The request an `on ANY(…)` pass-through route received (#3752), as only
+The request an `on ANY(…)` pass-through route received, as only
 `Upstream.forward` sends it on: `method()` (upper case), `headers()` (the
 same view a `headers: RequestHeaders` parameter gets, the route's consumed
 credential hidden) and `query()` (the raw query string, without `?`). Its
@@ -556,7 +556,7 @@ takes one (`bynk.http.inbound_request_not_pass_through`).
 type Forwarded = opaque String
 ```
 
-An upstream's answer, as `Upstream.forward` returns it (#3752): its status,
+An upstream's answer, as `Upstream.forward` returns it: its status,
 headers and streamed body, passed through by `Forward(…)`. There is no
 constructor, so a handler can't fabricate one, and it can't carry a status or
 header that didn't come from the declared origin. `status()` and
@@ -571,7 +571,7 @@ type PassThrough = enum {
 }
 ```
 
-What an `on ANY(…)` pass-through route answers (#3752): `Forward(response)`
+What an `on ANY(…)` pass-through route answers: `Forward(response)`
 sends an upstream's answer through, with the router's own `ETag`, `HEAD`,
 `OPTIONS`, `405` and CORS behaviour suspended; `Respond(result)` answers
 locally with any `HttpResult[()]`, shaped by the router as on an ordinary
@@ -587,7 +587,7 @@ type UpstreamError = enum {
 }
 ```
 
-Why `Upstream.forward` sent nothing, or got no answer (#3752). `Timeout` is
+Why `Upstream.forward` sent nothing, or got no answer. `Timeout` is
 no response head within the instance's `@timeout`; `Unreachable` is a
 connection that failed; `InvalidPath` is a `path` refused before anything was
 sent (not starting with `/`, holding `?`, `#` or a control character, or a
@@ -605,7 +605,7 @@ type UpstreamRequest = {
 }
 ```
 
-What `Upstream.forward` sends, once its policy has built it (#3752, D20): the
+What `Upstream.forward` sends, once its policy has built it: the
 method, the full URL, the headers it forwards (lower-case names) and whether a
 body follows. A suite observes it on `exchange`, the network step beneath the
 policy: `expect Pages.exchange called once with sent.url == "https://…/x"`.
@@ -622,8 +622,7 @@ type EventEnvelope = {
 }
 ```
 
-Runtime metadata carried alongside an event payload (Events track, slice
-2; ADR 0293, spine #936), available as an `on event`
+Runtime metadata carried alongside an event payload, available as an `on event`
 handler's optional second parameter. `eventId` is minted once per
 emission — every subscriber of that emission sees the same value, making
 it the dedup key for the `Idempotency` capability's `dedup`/`remember`
@@ -631,20 +630,19 @@ idiom. `publisherId` is the emitting context's qualified name, not the
 emitting agent's instance identity: `Events.emit` is legal from a plain,
 keyless service handler with no agent to report, so a context-scoped
 identifier is the only one available uniformly at every legal emission
-site (an amendment to design/bynk-design-notes.md §7's "the publisher is
-the emitting agent" framing). `schemaVersion` is the version the
-cross-build schema registry (`bynk.schema.lock`, Events slice 3c) computes
+site. `schemaVersion` is the version the
+cross-build schema registry (`bynk.schema.lock`) computes
 for the emitting event: unchanged shape keeps its stored version, a purely
 additive shape change (only new defaulted fields) auto-bumps it, and a
 non-additive change fails the build. An explicit `@schema(N)` annotation
-(slice 3b) is checked against that computed value rather than trusted
+is checked against that computed value rather than trusted
 outright — a mismatch is a build error, not a silent override.
 
 `trace` is the id of the trace the emission happened in (32 lowercase hex
 digits, the trace id of the W3C `traceparent` the delivery carries), so a
 handler can tie what it does to the request that caused the event. It is
 `None` when the event was emitted outside a trace, and for an envelope from a
-publisher built before traces existed: the field is additive, defaulted, and
+publisher that carries none: the field is additive, defaulted, and
 never changes whether an event is delivered.
 
 ### `Clock`
@@ -849,7 +847,7 @@ capability Upstream {
 }
 ```
 
-A declared upstream origin a pass-through route forwards to (#3752):
+A declared upstream origin a pass-through route forwards to:
 `capability Pages = Upstream @origin("https://pages.example") @timeout(30.seconds)`.
 The origin is a literal or a `String` constant, never a value computed at run
 time, so no request can steer the proxy to another host. `forward` builds the
@@ -874,7 +872,7 @@ An operation of capability `Upstream`.
 
 **Suite-only.** A program forwards with `forward`, whose path and origin checks run before anything is sent; calling `exchange` outside a suite is `bynk.test.upstream_exchange_outside_suite`.
 
-The network step beneath `forward`'s policy (#3752, D20): it sends `sent`
+The network step beneath `forward`'s policy: it sends `sent`
 and answers the upstream's response head. Only a suite reaches it, to stub
 what the upstream answers (`stub Pages.exchange(_) returns Ok(Forwarded.of(…))`)
 while the real `forward` runs around it, and to observe what was sent.
@@ -1016,8 +1014,7 @@ capability Events {
 }
 ```
 
-Emits an event declared by the calling context (Events track, slice 0;
-ADRs 0288, 0289, spine #936). Owner-only: the compiler rejects
+Emits an event declared by the calling context. Owner-only: the compiler rejects
 `emit[E]` when `E` is not an event declared in the emitting context, even
 when `E` is otherwise visible via `consumes`. Fire-and-forget: releases at
 handler commit, so an aborted handler emits nothing — a `dedup`/`remember`-

@@ -9,14 +9,14 @@ type Username = String where MinLength(3) && MaxLength(20)
 ```
 
 Predicates are combined with `&&`. A refined type emits a branded type plus a
-constructor object with `.of` — its only runtime constructor (ADR 0182). A value
+constructor object with `.of` — its only runtime constructor. A value
 enters the type through `.of` (checked) or compile-time literal admission; there
 is no `.unsafe` escape hatch (that is opaque-only).
 
 ## Predicates
 
 Every argument below is a literal of the type it names, or a constant under one
-rule ([ADR 0826](/reference/constants/)): the constant is declared exactly that type
+rule (see [Constants](/reference/constants/)): the constant is declared exactly that type
 (not a refined one), is bound to a literal or to another such constant, and may
 come from a commons the unit `uses`. The compiler replaces it with its literal
 before the refinement is read, so `InRange(1, MaxQty)` with `const MaxQty: Int = 100`
@@ -192,7 +192,7 @@ bound added to a request is a breaking change where one added to a response is n
 field is part of an agent's stored-state schema, so adding, tightening, loosening or removing it warns
 `bynk.agent.refinement_changed` and bumps the schema version, as it does for a `String`. A value `for all` draws
 stays inside the bound. An `event` whose collection field has an upper bound
-(`MaxLength` or `Length`) no longer draws `bynk.event.unbounded_payload`; a lower bound alone says nothing about
+(`MaxLength` or `Length`) does not draw `bynk.event.unbounded_payload`; a lower bound alone says nothing about
 how large it can grow.
 
 ### Bytes

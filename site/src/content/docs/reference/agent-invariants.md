@@ -213,7 +213,7 @@ agent Order {
 ```
 
 Declaration order is the order, so `Pending < Placed < Paid` here, and reordering
-the variants changes what `forward_only` accepts (a check for a reordered `derives Ord` type is proposed in [#3956](https://github.com/bynk-lang/bynk/issues/3956)). A type without `derives Ord`
+the variants changes what `forward_only` accepts (the compiler does not yet check for a reordered `derives Ord` type). A type without `derives Ord`
 is not ordered, and `>=` on it is `bynk.types.not_orderable`.
 
 Transitions are checked at the **commit boundary**, alongside the snapshot
@@ -253,11 +253,11 @@ for constraints).
 > the *staged state is never written* — the handler's `store` writes commit all-or-
 > nothing at the boundary. It does **not** undo effects the handler already
 > performed (an awaited `<-` call) before it faulted. The handler is not
-> transactional. (ADR 0107.)
+> transactional.
 
 ### Observability limit (MVP)
 
-In v0.80, a violation surfaces to a programmatic caller as a bare **500-class
+A violation surfaces to a programmatic caller as a bare **500-class
 fault** — observationally identical to any other internal fault. The compiler
 *does* `console.error` the agent type and invariant name (never the key value, to
 keep domain identifiers out of logs) at the commit site, so a refusal is

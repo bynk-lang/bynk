@@ -19,9 +19,8 @@ build contract, or any particular editor tooling.
 > [!NOTE]
 > Planned-but-unshipped features — sagas, event replay, and the other directions
 > the appendix names — are **out of scope** and are not part of the normative language. They are
-> sketched in a planned-features appendix purely to record design intent. The
-> design decisions behind shipped increments are recorded separately in
-> `design/decisions/`. Nothing in this paragraph is normative.
+> sketched in a planned-features appendix purely to record design intent. Nothing in
+> this paragraph is normative.
 
 ## §1.2 Conformance language
 

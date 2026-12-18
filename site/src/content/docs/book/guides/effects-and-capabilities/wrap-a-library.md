@@ -13,7 +13,7 @@ and pin its npm dependency.
 
 Configuration the binding needs — here the signing secret — is a **capability
 dependency** (`consumes bynk { Secrets }` + `given Secrets`), not an operation
-parameter (v0.18).
+parameter.
 
 ```bynk,fragment
 adapter tokens {

@@ -118,7 +118,7 @@ whole thing off (`bynk.debug.semanticValues: false`) to see them and the raw sha
 
 ## How it works
 
-Per ADR 0104 (the debug-launch model) this is *glue, not a Debug Adapter*: the
+This is *glue, not a Debug Adapter*: the
 extension contributes a `bynk` debug type whose
 configuration provider starts the inspector by shelling the
 [`--inspect` CLIs](/reference/tooling/bynk-cli/) and hands off to VS Code's

@@ -46,10 +46,13 @@ rollback and live logs. Where Encore is ahead — and this is the honest part:
 
 - **Reach.** Encore targets AWS and GCP as well as its own cloud; Bynk's deploy
   path is Cloudflare-only.
-- **Tracing.** Encore ships built-in distributed tracing. Bynk's is
-  [still planned](https://github.com/bynk-lang/bynk/issues/555).
+- **Tracing.** Encore ships built-in distributed tracing. Bynk carries a trace
+  id through every call and event and writes it on each log line, as a W3C
+  `traceparent` that OpenTelemetry tools read
+  ([Follow a request across contexts](/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/)),
+  but has no tracing backend of its own.
 - **Maturity and track record.** Encore is production-proven, with a company
-  behind it, and is years and many production users ahead of a pre-1.0 language.
+  behind it, and is years and many production users ahead of Bynk.
 
 Reach for **Bynk** when you want the architecture *enforced by the type system*
 rather than by a framework you can step around, and Cloudflare Workers is your
@@ -118,8 +121,8 @@ The difference is **library versus language**:
 
 Where Effect is ahead: it is a library in a language your team probably already
 uses, so adopting it is incremental and needs no new toolchain, and it sits
-beside the whole npm ecosystem. It is also a more established project than a
-pre-1.0 language. (How well it runs on Workers is a question for its own
+beside the whole npm ecosystem. It is also a more established project than
+Bynk. (How well it runs on Workers is a question for its own
 documentation; this page makes no claim either way.)
 
 ## Bynk vs Rust on Workers
@@ -189,8 +192,7 @@ The other two are different jobs:
 
 - [Workflows](https://developers.cloudflare.com/workflows/) are for durable,
   multi-step applications. Bynk has no equivalent yet: sagas and compensation
-  are designed but deferred until after 1.0
-  ([#3185](https://github.com/bynk-lang/bynk/issues/3185)). If you need durable
+  are designed but deferred until after 1.0. If you need durable
   multi-step orchestration today, use Workflows directly.
 - The [Agents SDK](https://developers.cloudflare.com/agents/) builds and hosts AI
   agents on Cloudflare, with each agent running in a Durable Object and with
@@ -216,7 +218,8 @@ structured boundary errors, a security-header policy, `HEAD` handling, fault
 reporting, and the cross-context and migration endpoints.
 
 Everything ran locally under workerd (through Miniflare) on one 4-vCPU Xeon
-container at 2.1 GHz, with Node 22, on `bynk 0.526.0`. Nothing was deployed.
+container at 2.1 GHz, with Node 22. Nothing was deployed. The figures were measured on an earlier
+release: they are indicative and will be re-measured.
 Bundle sizes are exact. Start-up and latency are medians of several runs, shown
 with their range, and differences of a few tenths of a millisecond are noise.
 
@@ -273,18 +276,16 @@ smallest route, which is the same for both, so compare the columns rather than
 reading the absolute numbers as a deployed Worker's.
 
 For stateless routes, and for validation and rejection, Bynk is within a tenth or
-so of a millisecond of the hand-written Worker. The visible cost is in the agent.
-A Bynk agent loads and commits its whole state on every call, whereas the
-hand-written Durable Object reads and writes the records it needs, so reads
-through an index and above all writes cost more, and the gap grows with the
+so of a millisecond of the hand-written Worker. The visible cost was in the agent.
+The Bynk agent measured here loaded and committed its whole state on every call,
+whereas the hand-written Durable Object reads and writes the records it needs, so
+reads through an index and above all writes cost more, and the gap grew with the
 state. `POST /lines` against an `orders` book holding 0, 500 and 2,000 lines took
 3.9, 5.0 and 7.5 ms at p50 for Bynk, against 3.0, 3.0 and 2.7 ms for the twin (the
-medians of three runs, which agreed to within about 0.8 ms). This is a known
-property of the current storage layout
-([#3159](https://github.com/bynk-lang/bynk/issues/3159)), and the accepted
-per-entry storage work ([#3189](https://github.com/bynk-lang/bynk/issues/3189))
-is expected to change it, so the agent rows here will be re-measured when it
-lands.
+medians of three runs, which agreed to within about 0.8 ms). An agent now stores
+each entry of a `Map`, `Set`, `Cache` and `Log` under a key of its own (see
+[Agents](/reference/agents/#size-and-cost-of-an-agents-state)), so the agent rows here describe the earlier
+layout and will be re-measured.
 
 Not measured: deployed latency, network time, cold isolates on Cloudflare's
 fleet, or CPU and memory use. The twins, the harness and the recorded results are

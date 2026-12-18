@@ -102,7 +102,7 @@ rules are in [§7.3](/reference/spec/emission/).
   `Err` on failure. This is the checked path, emitted for every aliased, refined, or
   opaque type; prefer it at the edges.
 - **`.unsafe(value)`** brands without checking, and is emitted **only for opaque
-  types** (ADR 0182). A refined or alias type has no `.unsafe`, so integrating code
+  types**. A refined or alias type has no `.unsafe`, so integrating code
   cannot brand a value past its predicate — an admitted literal lowers to an inline
   `(literal as T)` cast instead, not a constructor call.
 
@@ -303,8 +303,8 @@ service, every agent, every trigger.
 ### The event queue consumer
 
 Each `from Events(E)` service has a compiler-owned event queue,
-`bynk-ev-<slug>-<hash>`, and a dead-letter queue, `bynk-dl-<slug>-<hash>`
-([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Both names are
+`bynk-ev-<slug>-<hash>`, and a dead-letter queue, `bynk-dl-<slug>-<hash>`.
+Both names are
 environment-qualified like any queue's. The subscriber's Worker consumes the event
 queue. Its `wrangler.toml` gains:
 
@@ -347,9 +347,7 @@ next 00:00 UTC, and `EventDelivery deferred: D1 daily limit` is logged once per
 isolate. It is never handled without a claim.
 
 Publishers send to the event queues, and only to the queues of subscribers whose
-pattern and `via schema` guard admit the event. The `/_bynk/event/` route is gone:
-a publisher built before durable event delivery must be deployed again before it
-can deliver to a current subscriber.
+pattern and `via schema` guard admit the event. Delivery is only through the queues: there is no `/_bynk/event/` route.
 
 ## The cross-Worker boundary
 
@@ -391,7 +389,7 @@ faults in turn, so its log names the Worker whose log holds the cause.
 header. The callee threads this into a handler's `by c: Caller` binding so it can
 present a live `CallerId`.
 
-The callee proves that name (#1971). Each pair of contexts that talk, a caller
+The callee proves that name. Each pair of contexts that talk, a caller
 and a callee or a publisher and a subscriber, shares a key of its own:
 `BYNK_CALL_TO_<CALLEE>` on the sender, `BYNK_CALL_FROM_<CALLER>` on the
 receiver. `callService` signs every request with it, and a publisher signs each

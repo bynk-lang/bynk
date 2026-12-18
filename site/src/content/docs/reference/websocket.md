@@ -34,7 +34,7 @@ service <Name> from websocket(in: ClientFrame, out: ServerFrame) {
   Connection[out]` the framework supplies. The handler must **dispose** of it; the
   canonical disposal is transfer into an agent (`Room(roomId).join(…,
   connection)`), an undisposed connection being `bynk.held.leak`.
-- **`on message`** — an inbound frame arrived (v0.106). Its parameters are the
+- **`on message`** — an inbound frame arrived. Its parameters are the
   route params plus the decoded `frame: <in>`.
 - **`on close` — exactly one, required.** The connection ended. `on open` always hands its
   connection to an agent's state, and the runtime cannot tell which store entry holds it, so
@@ -76,10 +76,10 @@ upgrade, and only on success forwards it.
 An actor sum (`by who: User | Visitor`) takes `None` and `Bearer` members. A `SignedCookie` or `Oidc` actor
 is a single actor on `on open`, not a sum member (`bynk.actor.scheme_not_admissible`).
 
-A request that offers no token, or a bad one, is `401`. The old form, `new WebSocket(url,
-[token])`, offering the token alone, is refused with `400` and a fixed message naming the pair
+A request that offers no token, or a bad one, is `401`. Offering the token alone, `new WebSocket(url,
+[token])`, is refused with `400` and a fixed message naming the pair
 (`["bynk.bearer", <token>]`, or `["bynk.oidc", <token>]` for an `Oidc` actor):
-it only worked for clients that do not enforce the standard, and a `401` would hide the cause.
+that form only works for clients that do not enforce the standard, and a `401` would hide the cause.
 
 ### Authenticate with a session cookie
 
@@ -146,8 +146,7 @@ releases the connection.
 - The runtime closes the connection; the handler does not decide. Running `on message` for a frame
   sent after the credential expired would act on an identity that is no longer verified.
 - A `None` connection, and one resolved to a `None` member of an actor sum, has no expiry and is
-  unaffected. A connection accepted before this check was added has no `exp` in its attachment and
-  never expires, until it reconnects.
+  unaffected. A connection whose attachment has no `exp` never expires, until it reconnects.
 - Use short-lived tokens for WebSocket connections, minutes to hours: a client reconnects with a
   fresh one when it is closed with `1008`.
 
@@ -182,8 +181,7 @@ service Audio from websocket(in: Bytes, out: Bytes) {
   ("text frame not accepted"). With `out: Bytes`, `connection.send(bytes)` sends a binary message.
   `in` and `out` are independent.
 - **Any other frame type stays JSON text.** A **binary** message to such a service is closed with `1003`
-  ("binary frame not accepted"); it used to be read as UTF-8 and parsed, which accepted a JSON
-  document sent as a binary message.
+  ("binary frame not accepted"), so a JSON document sent as a binary message is not accepted.
 - **`maxFrame` also bounds what the server sends.** A frame over it **faults the send**, so a server
   bug cannot push oversized frames at clients. A JSON frame counts the UTF-8 of its JSON. The ceiling
   is recorded in the socket's attachment at the upgrade, so it holds after the Durable Object has
@@ -193,8 +191,8 @@ service Audio from websocket(in: Bytes, out: Bytes) {
   handed directly is not bounded.
 - **A per-connection frame *rate* limit is not provided.** A counter would not survive hibernation,
   so any limit would be approximate.
-- A service whose clients send frames of 1 MiB to 32 MiB now sets `maxFrame` explicitly; they were
-  accepted before and are closed with `1009` after this change.
+- A service whose clients send frames of more than 1 MiB (up to 32 MiB) sets `maxFrame` explicitly: a frame over
+  the ceiling is closed with `1009`.
 
 ## The wire form of a frame
 
@@ -251,7 +249,7 @@ agent Room {
 
 - **`forEach`** broadcasts **sequentially**; **`parForEach`** broadcasts in
   **parallel**, so one slow or half-dead connection
-  does not head-of-line-block the room — the production-correct form (v0.107).
+  does not head-of-line-block the room — the production-correct form.
   Every send is issued, then the call waits for all of them to settle; if sends
   fault it raises the **first fault in connection order**, after the rest have
   settled, as a `par` block does. A dead connection still raises (use
@@ -340,7 +338,6 @@ does not run it again.
 | `bynk.ws.cookie_needs_origins` | a `SignedCookie` `on open` with no `cors` list of exact origins to check the upgrade's `Origin` against |
 | `bynk.ws.open_transfer_shape` | the `on open` does not transfer the connection to exactly one routable agent |
 | `bynk.ws.open_transfer_key` | on Workers, the transfer's key is not an `on open` parameter, a context `const` or a literal |
-| `bynk.target.websocket_workers_unsupported` | (historical) retired once the Workers wire path landed |
 
 ## Related
 

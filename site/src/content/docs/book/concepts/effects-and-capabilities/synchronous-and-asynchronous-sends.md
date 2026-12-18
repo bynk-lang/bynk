@@ -132,10 +132,9 @@ finishes.
 
 ## The removed spelling, `~>`
 
-Before `detach`, the spelling was `~> e`. It is removed: a program that uses it is refused with
+The `~> e` spelling is refused with
 [`bynk.parse.removed_send_arrow`](/reference/diagnostics/), which names the replacement.
-Write `do e.detach()`. On v0.603.x, `bynk check --fix` rewrites each one for you; see
-[Upgrading](/reference/upgrading/). Unlike `~>`, `detach` accepts an effect of any type,
+Write `do e.detach()` in its place; [Upgrading](/reference/upgrading/) covers moving an old project. Unlike `~>`, `detach` accepts an effect of any type,
 because a failure is reported rather than dropped.
 
 **See also:** [Understand the capability model](/book/concepts/effects-and-capabilities/understand-the-capability-model/),

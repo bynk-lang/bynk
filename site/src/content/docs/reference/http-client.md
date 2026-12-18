@@ -468,7 +468,7 @@ still coming, and `events` and `body` read it as they do over the network.
 unless the call names an origin, exactly as a server-side `fetch` does (see
 [Cookies and CSRF](#cookies-and-csrf)): pass `origin` with one of the service's credentialed
 CORS origins. Forward the browser's `Cookie` header with `headers`. The front end's own
-server must authenticate its caller, because the Bynk Worker no longer sees the browser.
+server must authenticate its caller, because the Bynk Worker does not see the browser.
 
 The client's types use the DOM `fetch` types (`Request`, `Response`, `Headers`), which a
 SvelteKit or Next.js project has; a project that loads only `@cloudflare/workers-types`

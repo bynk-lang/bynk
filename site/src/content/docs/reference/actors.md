@@ -765,8 +765,8 @@ by <binder>: <A> | <B> | …      // an ordered sum of peer actors, first-wins
   `403`, never an admission. The seam runs in a fixed order — verify (`401`), project the
   identity (`401`), evaluate the predicate (`403`) — and projects the identity only when the
   handler has a binder or the predicate reads `identity`; so a token that fails both the
-  predicate and the identity's own refinement is `401`, where the predicate used to run
-  first and answer `403`. The closed `hasClaim("n")` and `claimEquals("n","v")` forms are **retired**: a call to
+  predicate and the identity's own refinement is `401` (the identity's own refinement is
+  checked before the predicate). The closed `hasClaim("n")` and `claimEquals("n","v")` forms are **retired**: a call to
   either, in any form (bare, qualified or as a method, with a literal argument or not, anywhere in the
   predicate), is the error `bynk.actor.claim_predicate_retired`, so nothing is built from it.
   `claimEquals("n","v")` is exactly `claims.get("n") == Some("v")`, and the fix writes that, each

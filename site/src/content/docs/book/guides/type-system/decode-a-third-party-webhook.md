@@ -55,7 +55,7 @@ fn describe(event: StripeEvent) -> String {
 ```
 
 A variant without a `@name` keeps its own name (`Ping`). The default key `kind`, and the Bynk name
-`ChargeSucceeded`, no longer read: the sum is read and written the one way.
+`ChargeSucceeded`, are not read: the sum is read and written the one way.
 
 ## Map a payload field
 

@@ -11,26 +11,27 @@ title: "Appendix A — Planned features"
 Two directions are designed but not yet shipped:
 
 - **Sagas** — long-running, multi-step workflows with compensation, coordinating
-  effects across contexts. Deferred until after 1.0; tracked in
-  [#3185](https://github.com/bynk-lang/bynk/issues/3185).
+  effects across contexts. Deferred until after 1.0.
 - **Event replay** — re-delivering past events to a subscriber that joins late or
   recovers, with ordering across concurrent publishes. Events themselves have
   shipped ([§5.7b](/reference/spec/static-semantics/#events)), range patterns in a
   `via schema(...)` clause included; replay has not.
 
 Two named follow-ons extend [agent invariants](/reference/spec/static-semantics/#541-invariants-v080)
-(shipped runtime-checked in v0.80):
+(shipped runtime-checked):
 
 - **Static provable-violation analysis** — a compile-time error for a handler all
   of whose paths provably commit a state that violates an invariant; a layer on
   top of runtime checking (static *satisfaction* proving remains further
-  deferred).
+  deferred). Today the checker warns, as `bynk.transition.may_violate`, when it
+  can see a handler make a move that a `transition` refuses.
 - **A general typed-agent-fault channel** — making an `InvariantViolation` (and
   every other uncaught agent fault, such as a non-exhaustive match) a
-  caller-distinguishable fault envelope, rather than the present bare 500. The
-  surface stays a *fault*, never a `Result` variant.
+  caller-distinguishable fault envelope. A call written `.outcome(…)` already
+  reports a fault to its caller as `Faulted`, without saying which fault it was.
+  The surface stays a *fault*, never a `Result` variant.
   A deliberate `unreachable(…)` / `todo(…)` fault
-  ([§5.2](/reference/spec/static-semantics/#52-well-typedness), #2620) is one more
+  ([§5.2](/reference/spec/static-semantics/#52-well-typedness)) is one more
   source for the channel, carrying its kind, message and source location.
 
 These are sketches of intent, not specifications: this appendix deliberately

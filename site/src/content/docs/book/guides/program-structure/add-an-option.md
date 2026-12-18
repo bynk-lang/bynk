@@ -61,7 +61,7 @@ stored or sent `ExportOptions` that predates the field: a body without the
 migration step is needed.
 
 A field added **without** a default is a breaking change: every literal must
-now give it (`bynk.resolve.missing_field`). Leave a field undefaulted only when
+give it (`bynk.resolve.missing_field`). Leave a field undefaulted only when
 there is no neutral choice and every caller must decide.
 
 ## Things to know

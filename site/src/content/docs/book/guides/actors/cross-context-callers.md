@@ -8,7 +8,7 @@ When one context [consumes another's services](/book/guides/program-structure/co
 the call goes over a Cloudflare Service Binding. Every call is **signed**: the
 caller signs it with a key it shares with the callee (one key per pair of
 contexts), and the callee checks the signature before it looks at anything else.
-The prelude actor `Caller` yields the **calling context's name**, now proved by
+The prelude actor `Caller` yields the **calling context's name**, proved by
 that signature, as its identity.
 
 ```bynk

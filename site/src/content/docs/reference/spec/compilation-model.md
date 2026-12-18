@@ -36,7 +36,7 @@ registry its organisation routes to (`[registries]`), at the version
 `bynk.lock` records — the highest satisfying every range that reaches it —
 to the store entry its checksum names. Compilation never fetches: a `git` or
 `version` dependency with no lock entry or no store entry is an error, and a
-locked registry package whose organisation now routes to another registry
+locked registry package whose organisation routes to another registry
 is an error.
 
 - **Reaching a dependency's unit.** In a file of package *P*, a `uses` or
@@ -133,7 +133,7 @@ enables `strict` and targets `ES2022` with `NodeNext` module resolution; a
 generated `package.json` declaring `"type": "module"` makes that resolve and
 build the output as ES modules.
 
-**First-party commons** (v0.20b). Alongside the injected first-party
+**First-party commons**. Alongside the injected first-party
 *adapters* (the `bynk` surface and platform adapters,
 [§7.3.6](/reference/spec/emission/#736-adapters)), the toolchain ships first-party
 *library* units inside the reserved `bynk.*` prefix, ordinary commons **written in Bynk**
@@ -172,7 +172,7 @@ output (`bynk-cloudflare.ts` / `bynk-node.ts`,
 provider symbols, changing platform changes only that one imported module;
 porting Bynk to a new host means supplying this one binding.
 
-As of v0.19 the axis also carries the **platform lock**: a deployment unit
+The axis also carries the **platform lock**: a deployment unit
 whose closure reaches a platform-native capability MUST be built with the
 matching `--platform`
 ([§5.8](/reference/spec/static-semantics/#58-boundaries--cross-context)).

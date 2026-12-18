@@ -1,6 +1,6 @@
 ---
 The toolchain's own test support: an in-memory store whose reads are typed, so
-the compiler's call-site decode of a first-party capability reply (#3458) is
+the compiler's call-site decode of a first-party capability reply is
 exercised end to end. It is experimental and not part of the language surface:
 no program is expected to depend on it, and it may change or go in any release.
 ---

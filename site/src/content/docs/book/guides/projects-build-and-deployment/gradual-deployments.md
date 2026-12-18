@@ -184,7 +184,7 @@ revert steps callers first).
 stable callers expected when the split began. A caller deployed since, expecting another contract, is
 refused (`bynk.split.contract_not_accepted`): revert the callee's split and split it again so the
 candidate is built accepting the caller. A different Worker deployed with `--context` while a split is
-open is held to both versions of the callee, as before, and is reported as
+open is held to both versions of the callee, and is reported as
 `bynk.deploy.contract_skew`, not as `bynk.split.contract_not_accepted`.
 
 **A worked example.** `shop-orders` (the callee) gives its `price` response a new optional field,

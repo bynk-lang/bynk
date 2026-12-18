@@ -7,12 +7,12 @@ Events(E)` trio is in-system pub-sub: one context declares a typed fact and
 emits it, any number of others subscribe to it, and the compiler — not your
 code — wires the delivery.
 
-This page is the mental model for the emit/subscribe core (slice 0),
-subscription pattern filtering (slice 1), the runtime envelope (slice 2),
-event field defaults (slice 3a), `@schema(N)` event versioning (slice 3b),
-the cross-build schema registry that verifies it (slice 3c), and
-version-aware dispatch with `via schema(N)` (slice 4) and its ranges (slice 4b).
-For the track's remaining scope (replay), see
+This page is the mental model for emitting and subscribing,
+subscription pattern filtering, the runtime envelope,
+event field defaults, `@schema(N)` event versioning,
+the cross-build schema registry that verifies it, and
+version-aware dispatch with `via schema(N)` and its ranges.
+For what is still planned (replay), see
 [Versioning & roadmap](/project/versioning-and-roadmap/).
 
 ## The three pieces
@@ -249,8 +249,8 @@ default:
 
 In the last two cases the field was sent, just empty, which is a different fact
 from "this field didn't exist yet." An `Option` field with no default decodes an
-absent key as `None`. Any other field with no default still fails with a
-structural-mismatch error if its key is missing, exactly as before.
+absent key as `None`. Any other field with no default fails with a
+structural-mismatch error if its key is missing.
 
 ## The schema registry: automatic versions, verified
 
@@ -281,7 +281,7 @@ registry last recorded:
   older wire event to decode. Give the new shape a new event type name
   instead (see [Only the declaring context may
   emit](#only-the-declaring-context-may-emit) below for why that's cheap) —
-  this track's prescribed path for an actual breaking change.
+  the prescribed path for an actual breaking change.
 
 ```bynk,fragment
 event PaymentConfirmed = {
@@ -389,8 +389,8 @@ service OnPaymentV2 from Events(PaymentConfirmed) via schema(2) {
 ```
 
 `N` must be a positive `Int` literal, matched against `env.schemaVersion` by
-exact equality. A subscriber with no `via` clause receives every version,
-same as before this slice. `via schema(...)` is independent of the payload
+exact equality. A subscriber with no `via` clause receives every version.
+`via schema(...)` is independent of the payload
 pattern from [Filtering delivery with a
 pattern](#filtering-delivery-with-a-pattern) — a service may carry either,
 both, or neither, in any combination.
@@ -551,7 +551,7 @@ is built: a record's own bounds hold wherever it is constructed (see
 
 ## Keeping an event small
 
-Durable event delivery ([#3898](https://github.com/bynk-lang/bynk/issues/3898))
+Durable event delivery
 carries each event to each subscriber as one Cloudflare Queue message. A message
 holds at most 128 KB, so the budget for an event's message, envelope and
 signature included, is **127,000 bytes**. An emission over it faults its handler
@@ -649,21 +649,21 @@ On Workers a publisher binds no subscriber: it sends to the subscriber's queue,
 so a subscriber that also **calls** a service of its publisher is an ordinary
 call, and `bynk deploy` uploads the publisher first and the subscriber second. A
 `--context` deploy of a publisher is refused (`bynk.deploy.event_subscriber_not_ready`)
-until each subscriber has been deployed once by this release, because a message
+until each subscriber has been deployed once with durable event delivery, because a message
 waits in a queue only as long as its retention (14 days on Workers Paid, 24 hours
 on Free) and is then deleted; deploy the subscribers first, or the whole project.
 The reverse is refused too: a `--context` deploy of a subscriber is refused
 (`bynk.deploy.event_publisher_pre_cutover`) while a publisher of its events, outside
 the run, was last deployed before durable event delivery and still delivers through
-the old fan-out, which a current subscriber no longer serves; deploy the publisher
+the earlier fan-out, which a current subscriber does not serve; deploy the publisher
 first, or the whole project.
 
 What events do **not** give you: a durable log to replay from, or ordering
 across messages. A subscriber that needs a total order must carry its own
 sequence number in the event payload.
 
-A subscriber's Worker no longer serves the older `/_bynk/event/` route that the
-fan-out used before queues carried events: a publisher deployed before durable
+A subscriber's Worker does not serve the `/_bynk/event/` route that the earlier
+fan-out used, before queues carried events: a publisher deployed before durable
 event delivery cannot deliver to a current subscriber until it is redeployed, which
 is why `bynk deploy` refuses to deploy the subscriber alone ahead of it. A subscriber Worker declares the
 `D1_IDEMPOTENCY` database it claims `eventId`s in, and a `system` test case

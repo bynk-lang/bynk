@@ -124,8 +124,8 @@ language.
 
 ## What Bynk is *not* (yet)
 
-Bynk is pre-1.0. Some designed features — sagas and event replay — are
-**deferred, not missing**, and land in later increments on the road to v1.
+Some designed features — sagas and event replay — are
+**deferred, not missing**, and will land in later increments.
 This book documents only what compiles today and marks planned features as
 planned. See [Versioning & roadmap](/project/versioning-and-roadmap/).
 

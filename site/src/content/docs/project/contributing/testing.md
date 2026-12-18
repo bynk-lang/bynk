@@ -145,8 +145,8 @@ when neither is available:
   you);
 - in CI — set **`BYNK_REQUIRE_TSC=1`** to make a missing `tsc` a hard failure.
 
-The same file checks that every emitted `.ts` is erasable by pure type-stripping
-(ADR 0136), which `bynk test --inspect` and in-browser evaluation depend on.
+The same file checks that every emitted `.ts` is erasable by pure type-stripping,
+which `bynk test --inspect` and in-browser evaluation depend on.
 `embedded_runtime_strips_types_under_node` needs Node ≥ 22.6;
 `all_emitted_typescript_strips_under_node` needs Node ≥ 22.13 (for
 `stripTypeScriptTypes`). **`BYNK_REQUIRE_TSC=1` governs them too:** with it set,
@@ -170,7 +170,7 @@ whose `suite`s should **run** carries an `expected_run.txt`:
 ```text
 # comments and blank lines are ignored
 passed=3 failed=1
-# #1649: enum state faults on reload
+# enum state faults on reload
 fail an enum Cell reads back after a reload
 ```
 

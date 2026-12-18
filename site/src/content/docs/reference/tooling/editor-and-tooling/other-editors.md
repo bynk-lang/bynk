@@ -97,8 +97,8 @@ language-servers = ["bynk-lsp"]
 [[grammar]]
 name = "bynk"
 # The grammar lives in the tree-sitter-bynk/ directory of the bynk repository.
-# rev is the commit the v0.661.1 release tag points to.
-source = { git = "https://github.com/bynk-lang/bynk", rev = "4bf9d9dca7befda0cfef8925919f5cd7f74286ea", subpath = "tree-sitter-bynk" }
+# rev is the commit the <tag> release tag points to.
+source = { git = "https://github.com/bynk-lang/bynk", rev = "<commit>", subpath = "tree-sitter-bynk" }
 ```
 
 The `[language-server]` table names the command; the `[[language]]` stanza
@@ -111,7 +111,7 @@ rejects a tag name there. To pin the grammar to the release you installed,
 look up the commit its tag points to:
 
 ```sh
-git ls-remote https://github.com/bynk-lang/bynk 'refs/tags/v0.661.1^{}'
+git ls-remote https://github.com/bynk-lang/bynk 'refs/tags/<tag>^{}'
 ```
 
 Then fetch and build the grammar, and copy the highlight queries from the
@@ -176,8 +176,8 @@ repository = "https://github.com/your-name/zed-bynk"
 
 [grammars.bynk]
 repository = "https://github.com/bynk-lang/bynk"
-# The commit the v0.661.1 release tag points to.
-rev = "4bf9d9dca7befda0cfef8925919f5cd7f74286ea"
+# The commit the <tag> release tag points to.
+rev = "<commit>"
 path = "tree-sitter-bynk"
 
 [language_servers.bynk-lsp]
@@ -188,15 +188,14 @@ languages = ["Bynk"]
 `path` points Zed at the grammar's directory inside the repository. Use the same
 commit as the queries you copy below.
 
-The `rev` above goes out of date with each release. To pin the grammar to the
-release you installed, look up the commit its tag points to, as for Helix, and
-put that full commit hash in `rev`:
+To pin the grammar to the release you installed, look up the commit its tag
+points to, as for Helix, and put that full commit hash in `rev`:
 
 ```sh
-git ls-remote https://github.com/bynk-lang/bynk 'refs/tags/v0.661.1^{}'
+git ls-remote https://github.com/bynk-lang/bynk 'refs/tags/<tag>^{}'
 ```
 
-Use the tag of the release you installed in place of `v0.661.1`.
+Use the tag of the release you installed in place of `<tag>`.
 
 `languages/bynk/config.toml` defines the language. Its `name` must match the
 entry in `languages` above, and `path_suffixes` associates `.bynk` files:

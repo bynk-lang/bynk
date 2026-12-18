@@ -31,8 +31,8 @@ capability Edge = EdgeCache
 ```
 
 The declaration is the switch. The context's Worker gets `[cache] enabled =
-true` in its `wrangler.toml`, and a context without an instance is built
-exactly as before. A context has one Worker, so it declares at most one
+true` in its `wrangler.toml`, and a context without an instance gets no
+cache configuration. A context has one Worker, so it declares at most one
 instance, and a bare `given EdgeCache` is refused.
 
 ## Mark what may be cached
@@ -158,7 +158,7 @@ without running your Worker.
 - **Bynk has no Cache API capability yet.** The Cache API is a different
   Cloudflare feature from the Workers Cache that `EdgeCache` uses. A Worker
   reaches it through `caches.default`, and Bynk offers no way to call it, so it
-  is not an option today. Whether to add one waits for a user who needs it: say so on [#3520](https://github.com/bynk-lang/bynk/issues/3520).
+  is not an option today. Whether to add one waits for a user who needs it: say so by opening an issue.
 - **The Cache API is per data centre.** What one data centre stores or deletes
   is not seen by another, so it is only ever a speed-up, never a place to keep
   something that must be right everywhere.

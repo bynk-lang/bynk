@@ -1,7 +1,7 @@
 ---
 title: Install
 ---
-Bynk is pre-1.0 and is not yet in a package registry, but every
+Bynk is not yet in a package registry, but every
 [GitHub Release](https://github.com/bynk-lang/bynk/releases) ships prebuilt
 binaries. Download one (below), or [build from source](#build-from-source) with
 a recent Rust toolchain, or, in a container, use the
@@ -20,13 +20,13 @@ the same build:
 | macOS Apple silicon   | `bynk-<tag>-aarch64-apple-darwin.tar.gz`        |
 | Windows x86_64        | `bynk-<tag>-x86_64-pc-windows-msvc.zip`         |
 
-`<tag>` is the release tag, such as `v0.330.4`. The Linux binaries are built on
+`<tag>` is the release tag, such as `vX.Y.Z`. The Linux binaries are built on
 Ubuntu 24.04 and need a glibc at least that new. Each release also has a
 `SHA256SUMS` file covering every archive. Check the archive against it before
 you unpack it. On Linux, for example:
 
 ```sh
-tag=v0.330.4
+tag=vX.Y.Z
 target=x86_64-unknown-linux-gnu
 base=https://github.com/bynk-lang/bynk/releases/download/$tag
 curl -fLO "$base/bynk-$tag-$target.tar.gz"
@@ -91,10 +91,8 @@ See the [CLI reference](/reference/tooling/bynk-cli/) for every flag and exit co
 
 ## Editor support
 
-> **Renamed from `bynkc-lsp`** — The server was called `bynkc-lsp` in earlier
-> releases, which also shipped a `bynkc-lsp` copy next to `bynk-lsp` so old
-> editor configs kept working. That copy is gone. If your editor config still
-> names `bynkc-lsp`, change the command to `bynk-lsp`.
+> The language server's command is `bynk-lsp`. There is no `bynkc-lsp` binary:
+> if your editor config names `bynkc-lsp`, change the command to `bynk-lsp`.
 
 
 `bynk-lsp`, the language server, is in the release archive. Most users run it
@@ -150,7 +148,7 @@ The feature's options:
 
 | Option       | Default  | Meaning                                                                         |
 |--------------|----------|---------------------------------------------------------------------------------|
-| `version`    | `latest` | The release to install, such as `v0.330.4`. Pin it for a reproducible image.    |
+| `version`    | `latest` | The release to install, such as `vX.Y.Z`. Pin it for a reproducible image.      |
 | `wrangler`   | `true`   | Install `wrangler@4.173.1` globally, for `bynk dev` and deploys. Needs Node.          |
 | `typescript` | `true`   | Install TypeScript globally, the `tsc` that `bynk test` type-checks with. Needs Node. |
 

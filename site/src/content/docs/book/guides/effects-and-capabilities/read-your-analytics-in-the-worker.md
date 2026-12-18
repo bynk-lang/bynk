@@ -127,9 +127,9 @@ entry in the generated configuration, `BYNK_DATASET_ANALYTICS_SIGNUPS` for `Sign
 qualifies for each environment the same way it qualifies the dataset the Worker writes to. Names starting
 `BYNK_DATASET_` are reserved: a `[test.targets]` `vars` entry with one is a manifest error.
 
-If you built a query by interpolating `Signups.dataset()` into the text, which this guide used to show,
-Bynk now refuses it with `bynk.types.sql_not_literal`: replace the interpolation with `{dataset}` and pass
-`Signups` first. `Signups.dataset()` is still there for anything else that needs the name.
+A query built by interpolating `Signups.dataset()` into the text is refused with
+`bynk.types.sql_not_literal`: use `{dataset}` and pass `Signups` first.
+`Signups.dataset()` is still available for anything else that needs the name.
 
 ## Handle the two errors
 
