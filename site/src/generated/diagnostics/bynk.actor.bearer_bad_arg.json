@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "actor Learner { auth = Bearer(secret = \"AUTH_SECRET\", issuer = \"\"), identity = UserId }      // ✗ an empty issuer\nactor Learner { auth = Bearer(secret = \"AUTH_SECRET\", issuer = \"web\"), identity = UserId }   // ✓",
   "severity": "error",
-  "summary": "A `Bearer` actor's `issuer`, `audience` or `trustFrom` is not a non-empty string (#3821)."
+  "summary": "A `Bearer` actor's `issuer`, `audience` or `trustFrom` is not a non-empty string."
 }

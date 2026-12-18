@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "service gateway from websocket(in: Frame, out: Frame) {   // ✗ no `on close`\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId) -> Effect[()] by user: Member { … }\n    on close (room: RoomId, close: CloseInfo) -> Effect[()] by user: Member { … }   // ✓ releases the connection\n}",
   "severity": "error",
-  "summary": "A `from websocket` service has no `on close` handler, so a departed client's connection, held in an agent by `on open`, is never released (#3902)."
+  "summary": "A `from websocket` service has no `on close` handler, so a departed client's connection, held in an agent by `on open`, is never released."
 }

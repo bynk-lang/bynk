@@ -3627,7 +3627,7 @@ pub(crate) fn check_none(span: Span, expected: Option<TyId>, ctx: &mut Ctx) -> O
         err = err.with_note(
             "inside a lambda, make the body a block and put `let none: Option[T] = None` on its \
              own line, then use `none` where the `None` was: \
-             `xs.map((x) => { let none: Option[T] = None … })`. An inline form is tracked in #4991",
+             `xs.map((x) => { let none: Option[T] = None … })`. There is no inline form yet",
         );
     }
     ctx.errors.push(err);

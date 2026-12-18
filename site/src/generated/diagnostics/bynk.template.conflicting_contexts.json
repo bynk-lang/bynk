@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntype Card = {\n    next: Href,\n    nextText: String,   // ✓\n}\n\n// embeds/page.html\n<a href=\"\\(next)\">\\(next)</a>   // ✗ a URL and text\n<a href=\"\\(next)\">\\(nextText)</a>   // ✓",
   "severity": "error",
-  "summary": "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another (#3927)."
+  "summary": "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another."
 }

@@ -8,5 +8,5 @@
   ],
   "example": "type Box[T] = { value: T }\n\nfn open(b: Box[Int, String]) -> Int {   // ✗ `Box` takes one type argument\n    0\n}\n\nfn open(b: Box[Int]) -> Int {           // ✓\n    0\n}",
   "severity": "error",
-  "summary": "A user-declared generic type is applied to the wrong number of type arguments, or a generic type is named without its `[…]` arguments (v0.157, ADR 0183)."
+  "summary": "A user-declared generic type is applied to the wrong number of type arguments, or a generic type is named without its `[…]` arguments."
 }

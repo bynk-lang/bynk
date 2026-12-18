@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate card: Card = \"embeds/page.html\"\n\n// embeds/page.html\n<title>\\(heading)</title>   // ✗ markup where only text is read\n<h1>\\(heading)</h1>   // ✓",
   "severity": "error",
-  "summary": "An `Html` value fills the text of `<title>` or `<textarea>` (#3927)."
+  "summary": "An `Html` value fills the text of `<title>` or `<textarea>`."
 }

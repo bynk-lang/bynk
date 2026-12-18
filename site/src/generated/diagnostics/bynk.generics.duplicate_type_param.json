@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "type Pair[T, T] = { a: T, b: T }    // ✗ `T` declared twice\n\ntype Pair[A, B] = { a: A, b: B }    // ✓ one name for each",
   "severity": "error",
-  "summary": "A `type` or `fn` declares the same type-parameter name more than once (v0.157, ADR 0183)."
+  "summary": "A `type` or `fn` declares the same type-parameter name more than once."
 }

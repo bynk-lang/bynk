@@ -1,2 +1,2 @@
-bynk.lex.legacy_doc_line `--|` no longer starts a doc
+bynk.lex.legacy_doc_line `--|` does not start a doc
 # exact

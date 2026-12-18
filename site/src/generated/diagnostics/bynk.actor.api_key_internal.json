@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "let same <- ApiKey.equal(a, b)   // ✗ internal to the generated key store\n\nlet same <- Crypto.equal(a, b)   // ✓",
   "severity": "error",
-  "summary": "A program names `ApiKey.equal`, the generated key store's internal comparison (#3939)."
+  "summary": "A program names `ApiKey.equal`, the generated key store's internal comparison."
 }

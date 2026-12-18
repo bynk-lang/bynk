@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "agent Room {\n    key id: String\n    on call kick(conn: Connection[Frame]) -> Effect[()] {\n        let _ <- conn.close(1006, \"gone\")   // ✗ `1006` is never sent on the wire\n        ()\n    }\n}\n\nagent Room {\n    key id: String\n    on call kick(conn: Connection[Frame]) -> Effect[()] {\n        let _ <- conn.close(4001, \"room archived\")   // ✓ an application code\n        ()\n    }\n}",
   "severity": "error",
-  "summary": "A WebSocket `connection.close(code, reason)` names a literal close code an application may not send — only `1000` and `3000`–`4999` (#3902)."
+  "summary": "A WebSocket `connection.close(code, reason)` names a literal close code an application may not send — only `1000` and `3000`–`4999`."
 }

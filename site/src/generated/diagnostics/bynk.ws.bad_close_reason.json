@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "        let _ <- conn.close(4001, \"the room was archived by an administrator after twelve months without any activity, and its members were moved to the general room\")   // ✗ over the protocol's limit\n        let _ <- conn.close(4001, \"room archived\")   // ✓",
   "severity": "error",
-  "summary": "A WebSocket `connection.close(code, reason)` names a literal reason over the protocol's 123 bytes of UTF-8 (#3902)."
+  "summary": "A WebSocket `connection.close(code, reason)` names a literal reason over the protocol's 123 bytes of UTF-8."
 }

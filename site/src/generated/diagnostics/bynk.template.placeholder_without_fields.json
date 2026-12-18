@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\ntemplate footer = \"embeds/page.html\"   // ✗\ntemplate footer: Footer = \"embeds/page.html\"   // ✓\n\n// embeds/page.html\n<p>\\(year)</p>   // ✗ nothing fills it",
   "severity": "error",
-  "summary": "A template declared without a fields type has a placeholder (#3927)."
+  "summary": "A template declared without a fields type has a placeholder."
 }

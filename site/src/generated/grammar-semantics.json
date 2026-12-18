@@ -69,7 +69,7 @@
   "applied_type_ref": [
     {
       "code": "bynk.generics.type_arg_count",
-      "summary": "A user-declared generic type is applied to the wrong number of type arguments, or a generic type is named without its `[…]` arguments (v0.157, ADR 0183)."
+      "summary": "A user-declared generic type is applied to the wrong number of type arguments, or a generic type is named without its `[…]` arguments."
     }
   ],
   "as_pattern": [
@@ -279,11 +279,11 @@
     },
     {
       "code": "bynk.generics.codable_op_return_not_first_party",
-      "summary": "A user-declared capability operation's `Codable` type parameter appears in its return type. A typed read, the call site decoding the provider's reply as the instantiated payload, is accepted only for the standard library's own operations (#3458, lifting ADR 0696 decision 5)."
+      "summary": "A user-declared capability operation's `Codable` type parameter appears in its return type. A typed read, the call site decoding the provider's reply as the instantiated payload, is accepted only for the standard library's own operations."
     },
     {
       "code": "bynk.generics.internal_op_annotation",
-      "summary": "A capability operation carries an annotation outside the standard library, or a first-party operation's is not `@onUndecodable(miss)` or `@onUndecodable(fault)`: the reply policy of a typed read is internal to first-party operations (#3458)."
+      "summary": "A capability operation carries an annotation outside the standard library, or a first-party operation's is not `@onUndecodable(miss)` or `@onUndecodable(fault)`: the reply policy of a typed read is internal to first-party operations."
     },
     {
       "code": "bynk.parse.expected_capability_op",
@@ -329,7 +329,7 @@
     },
     {
       "code": "bynk.test.expired_needs_bearer_route",
-      "summary": "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it (#3939)."
+      "summary": "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it."
     },
     {
       "code": "bynk.test.extra_headers_authorization",
@@ -715,7 +715,7 @@
   "decimal_literal": [
     {
       "code": "bynk.lex.decimal_literal_too_large",
-      "summary": "A decimal literal has more than 100 fraction digits or more than 1000 characters, the most any `Decimal` may have (#2622)."
+      "summary": "A decimal literal has more than 100 fraction digits or more than 1000 characters, the most any `Decimal` may have."
     }
   ],
   "delivery_policy": [
@@ -755,7 +755,7 @@
     },
     {
       "code": "bynk.parse.removed_send_arrow",
-      "summary": "The `~>` send was removed; write `do e.detach()`."
+      "summary": "The `~>` send is not part of the language; write `do e.detach()`."
     }
   ],
   "effect_let_stmt": [
@@ -969,27 +969,27 @@
   "fn_decl": [
     {
       "code": "bynk.generics.ambiguous_instantiation",
-      "summary": "A generic function with an `Ord` bound is used as a value, and its type arguments cannot be determined from the type expected at that reference; annotate the expected type (constrained-generics slice 1)."
+      "summary": "A generic function with an `Ord` bound is used as a value, and its type arguments cannot be determined from the type expected at that reference; annotate the expected type."
     },
     {
       "code": "bynk.generics.method_on_generic_type",
-      "summary": "A *static* method on a generic type never mentions one of the type's parameters in its parameter or return types, so no call could determine it from the arguments or the expected type. Mention the parameter in the signature, or make the method a free function (constrained-generics slice 4; instance methods are supported, #594)."
+      "summary": "A *static* method on a generic type never mentions one of the type's parameters in its parameter or return types, so no call could determine it from the arguments or the expected type. Mention the parameter in the signature, or make the method a free function (instance methods are supported)."
     },
     {
       "code": "bynk.generics.missing_codable_bound",
-      "summary": "A type parameter is encoded or decoded with `Json.encode`/`Json.decode`, or passed to a `Codable`-bounded parameter of another generic or of a capability operation, but is not declared `Codable` (`[T: Codable]`, or `where A: Codable` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Codable`, beside an existing `Eq`, which `Codable` does not imply (constrained-generics slice 3)."
+      "summary": "A type parameter is encoded or decoded with `Json.encode`/`Json.decode`, or passed to a `Codable`-bounded parameter of another generic or of a capability operation, but is not declared `Codable` (`[T: Codable]`, or `where A: Codable` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Codable`, beside an existing `Eq`, which `Codable` does not imply."
     },
     {
       "code": "bynk.generics.missing_eq_bound",
-      "summary": "A type parameter is compared with `==`/`!=`, or passed to an `Eq`-bounded parameter of another generic, but is not declared `Eq` (`[T: Eq]`, or `where A: Eq` for a receiver type's parameter). The diagnostic carries a machine-applicable fix (ADR 0430, amended by constrained-generics slice 0)."
+      "summary": "A type parameter is compared with `==`/`!=`, or passed to an `Eq`-bounded parameter of another generic, but is not declared `Eq` (`[T: Eq]`, or `where A: Eq` for a receiver type's parameter). The diagnostic carries a machine-applicable fix."
     },
     {
       "code": "bynk.generics.missing_key_bound",
-      "summary": "A type parameter keys a `Map` or `Set` (a `Map` key, a `Set` element, a `distinct`/`groupBy`/join key), or is passed to a `Key`-bounded parameter of another generic, but is not declared `Key` (`[K: Key]`, or `where A: Key` for a receiver type's parameter; on the type for a generic type's own parameter). The diagnostic carries a machine-applicable fix that declares `Key`, replacing an existing `Eq`, which `Key` implies (constrained-generics slice 2)."
+      "summary": "A type parameter keys a `Map` or `Set` (a `Map` key, a `Set` element, a `distinct`/`groupBy`/join key), or is passed to a `Key`-bounded parameter of another generic, but is not declared `Key` (`[K: Key]`, or `where A: Key` for a receiver type's parameter; on the type for a generic type's own parameter). The diagnostic carries a machine-applicable fix that declares `Key`, replacing an existing `Eq`, which `Key` implies."
     },
     {
       "code": "bynk.generics.missing_ord_bound",
-      "summary": "A type parameter is ordered (`<`, `<=`, `>`, `>=`, an ordering kernel key), or passed to an `Ord`-bounded parameter of another generic, but is not declared `Ord` (`[T: Ord]`, or `where A: Ord` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Ord`, replacing an existing `Eq`, which `Ord` implies (constrained-generics slice 1)."
+      "summary": "A type parameter is ordered (`<`, `<=`, `>`, `>=`, an ordering kernel key), or passed to an `Ord`-bounded parameter of another generic, but is not declared `Ord` (`[T: Ord]`, or `where A: Ord` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Ord`, replacing an existing `Eq`, which `Ord` implies."
     },
     {
       "code": "bynk.generics.redundant_eq_bound",
@@ -1051,7 +1051,7 @@
     },
     {
       "code": "bynk.types.not_keyable",
-      "summary": "A `Map` key, `Set` element, or `distinct`/`distinctBy`/`groupBy`/join key, or an argument to a `Key`-bounded parameter, is not `Key`. `String`, `Int`, `Bool`, `Instant`, `Duration`, `Bytes`, `Option`/`List` of a key type, refined and opaque types over them, and records, sums and enums made only of key types are; a `Float` is never one, at any depth, because `NaN` is not equal to itself (constrained-generics slice 2)."
+      "summary": "A `Map` key, `Set` element, or `distinct`/`distinctBy`/`groupBy`/join key, or an argument to a `Key`-bounded parameter, is not `Key`. `String`, `Int`, `Bool`, `Instant`, `Duration`, `Bytes`, `Option`/`List` of a key type, refined and opaque types over them, and records, sums and enums made only of key types are; a `Float` is never one, at any depth, because `NaN` is not equal to itself."
     }
   ],
   "given_clause": [
@@ -1545,11 +1545,11 @@
     },
     {
       "code": "bynk.types.ai_value_shape",
-      "summary": "`Ai.generateValue[T]` asks the model for a type that has no JSON Schema: one that contains itself, a generic type, or a `Map` with a key that is not a `String` (#4099)."
+      "summary": "`Ai.generateValue[T]` asks the model for a type that has no JSON Schema: one that contains itself, a generic type, or a `Map` with a key that is not a `String`."
     },
     {
       "code": "bynk.types.analytics_point_shape",
-      "summary": "`Analytics.writeValue`'s record is not a data point's shape: a field with no column (anything but `String`, a payload-less enum, `Bool`, `Int`, `Float`, `Decimal`, `Duration`, `Instant`, or a refined or opaque type over one), more than twenty blob or twenty double fields, an `@index` field that is not a `String`, or two `@index` fields (#4105)."
+      "summary": "`Analytics.writeValue`'s record is not a data point's shape: a field with no column (anything but `String`, a payload-less enum, `Bool`, `Int`, `Float`, `Decimal`, `Duration`, `Instant`, or a refined or opaque type over one), more than twenty blob or twenty double fields, an `@index` field that is not a `String`, or two `@index` fields."
     },
     {
       "code": "bynk.types.json_uncodable",
@@ -1593,7 +1593,7 @@
     },
     {
       "code": "bynk.types.sql_row_shape",
-      "summary": "`Json.decodeSql[T]`'s (or `select[T]`'s, `firstAs[T]`'s) `T` is not a SQL row: a record whose fields are `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal`, `Instant`, `Duration` or a payload-less enum (or a refined or opaque type over a scalar one, or an `Option` of either), or a `List` of such records, one set for `D1`, `Postgres` and `MySql` (standard-library P4c, #4046)."
+      "summary": "`Json.decodeSql[T]`'s (or `select[T]`'s, `firstAs[T]`'s) `T` is not a SQL row: a record whose fields are `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal`, `Instant`, `Duration` or a payload-less enum (or a refined or opaque type over a scalar one, or an `Option` of either), or a `List` of such records, one set for `D1`, `Postgres` and `MySql`."
     },
     {
       "code": "bynk.within.in_agent_handler",
@@ -2223,11 +2223,11 @@
   "type_decl": [
     {
       "code": "bynk.generics.generic_non_record",
-      "summary": "A `type` declaration carries type parameters on a refined, opaque or alias body; only a record (`type Name[T] = { … }`) or sum (`type Name[T] = | … | …`) body may be generic (v0.157/#593, ADRs 0183/0197)."
+      "summary": "A `type` declaration carries type parameters on a refined, opaque or alias body; only a record (`type Name[T] = { … }`) or sum (`type Name[T] = | … | …`) body may be generic."
     },
     {
       "code": "bynk.generics.generic_sum_embeds",
-      "summary": "A generic sum type carries an `embeds` clause; embedding into a generic sum is not supported (#593)."
+      "summary": "A generic sum type carries an `embeds` clause; embedding into a generic sum is not supported."
     },
     {
       "code": "bynk.resolve.duplicate_type",
@@ -2259,11 +2259,11 @@
     },
     {
       "code": "bynk.types.derives_automatic",
-      "summary": "A `derives` clause names `Eq`, `Key` or `Codable`, which hold for a type automatically; only `Ord` is opted into. The diagnostic carries a machine-applicable fix that removes the name (constrained-generics slice 1)."
+      "summary": "A `derives` clause names `Eq`, `Key` or `Codable`, which hold for a type automatically; only `Ord` is opted into. The diagnostic carries a machine-applicable fix that removes the name."
     },
     {
       "code": "bynk.types.derives_field_not_orderable",
-      "summary": "A type declares `derives Ord`, but one of its fields or payloads is not `Ord` (for example a `Map`, a `Set`, a `Bool`, a function, or a record that does not itself derive `Ord`); every part must be orderable for the declaration order to be a total order (constrained-generics slice 1)."
+      "summary": "A type declares `derives Ord`, but one of its fields or payloads is not `Ord` (for example a `Map`, a `Set`, a `Bool`, a function, or a record that does not itself derive `Ord`); every part must be orderable for the declaration order to be a total order."
     },
     {
       "code": "bynk.types.discriminator_bad_arg",
@@ -2325,7 +2325,7 @@
     },
     {
       "code": "bynk.val.generic_type",
-      "summary": "A `Val[…]` fabricates a value of a generic type; per-instantiation value fabrication is not yet wired (ADR 0197). The type itself may cross a boundary through its monomorphised codec (v0.174). Named `bynk.generics.generic_record_at_boundary` before #3379."
+      "summary": "A `Val[…]` fabricates a value of a generic type; per-instantiation value fabrication is not yet wired. The type itself may cross a boundary through its monomorphised codec."
     },
     {
       "code": "bynk.val.literal_violates",

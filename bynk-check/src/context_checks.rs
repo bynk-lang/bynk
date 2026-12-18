@@ -4578,7 +4578,7 @@ fn validate_store_annotations(
                             .join(", ")
                     ),
                 )
-                .with_note("storage annotations are a closed set (ADR 0111)"),
+                .with_note("storage annotations are a closed set"),
             );
             continue;
         };
@@ -7794,7 +7794,7 @@ fn validate_handler_annotations(
                             "a `@raw` route needs a request-body cap",
                         )
                         .with_note(
-                            "add `@limit(maxBody: …)` to the handler or `limits { maxBody = … }` to the service; an unbounded binary upload is the denial of service ADR 0165 exists to stop",
+                            "add `@limit(maxBody: …)` to the handler or `limits { maxBody = … }` to the service; an unbounded binary upload is a denial of service",
                         ),
                     );
                 }
@@ -7903,7 +7903,7 @@ fn validate_handler_annotations(
                             "unknown handler annotation `@{other}` — the handler annotations are `@cache`, `@limit`, `@raw`, `@form`, `@multipart`, `@json`, `@errors` and `@rateLimit`"
                         ),
                     )
-                    .with_note("handler annotations are a closed set (ADR 0163, ADR 0165)"),
+                    .with_note("handler annotations are a closed set"),
                 );
             }
         }

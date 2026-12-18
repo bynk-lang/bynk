@@ -367,7 +367,7 @@ fn the_five_hints_name_forms_that_compile() {
             "bynk.types.cannot_infer_option_type_param",
             &[
                 "`let none: Option[T] = None` on its own line",
-                "tracked in #4991",
+                "There is no inline form yet",
             ][..],
         ),
     ] {

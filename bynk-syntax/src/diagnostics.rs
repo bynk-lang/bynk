@@ -1655,7 +1655,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.cron.bad_params",
-        blurb: "A scheduled trigger carries two things: the time it fired and the schedule that fired it. So an `on schedule` handler takes at most two parameters, told apart by type and in either order: an `Instant` (the scheduled time) and exactly `CronSchedule` (the schedule expression that fired this run). A second parameter of the same type, a third parameter, or any other type is this error. A parameter typed `Int` (the old spelling of the time) is too: write `at: Instant`, and use `at.toEpochMillis()` where the body needs the number. Drop the parameter if the handler does not need it.",
+        blurb: "A scheduled trigger carries two things: the time it fired and the schedule that fired it. So an `on schedule` handler takes at most two parameters, told apart by type and in either order: an `Instant` (the scheduled time) and exactly `CronSchedule` (the schedule expression that fired this run). A second parameter of the same type, a third parameter, or any other type is this error. A parameter typed `Int` is refused too: write `at: Instant`, and use `at.toEpochMillis()` where the body needs the number. Drop the parameter if the handler does not need it.",
         example: "on schedule(\"*/5 * * * *\") (at: Int) -> Effect[Result[(), String]] { … }   // ✗ the time is an `Instant`\n\non schedule(\"*/5 * * * *\") (at: Instant) -> Effect[Result[(), String]] { … }          // ✓",
     },
     Explain {
@@ -2214,7 +2214,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.expect.ambiguous_invariant",
-        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or that the named `requires` clause refused the call (#5274). `<name>` is declared twice among what this suite reaches: by two agents, or by an agent and the `requires` clause of the function the claim calls directly, so the claim does not say which one. Qualify it: `violates Account.non_negative` for an agent's, `violates charge.non_negative` for a function's.",
+        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or that the named `requires` clause refused the call. `<name>` is declared twice among what this suite reaches: by two agents, or by an agent and the `requires` clause of the function the claim calls directly, so the claim does not say which one. Qualify it: `violates Account.non_negative` for an agent's, `violates charge.non_negative` for a function's.",
         example: "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negative           // ✗ `Account` and `Wallet` both declare it\nexpect Account(\"a\").withdraw(5) violates Account.non_negative   // ✓",
     },
     Explain {
@@ -2282,7 +2282,7 @@ fn wait() -> Duration { 5.hours }     // ✓",
     },
     Explain {
         code: "bynk.expect.unknown_invariant",
-        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or (#5274) that the named `requires` clause refused the call. A bare name is first a `requires` clause of the function the claim calls directly, then an invariant or transition of an agent this suite reaches, or a `@unique` constraint by its field and key (`customers.email`); `fn.clause` names a precondition breached deeper in the call chain. A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
+        blurb: "`expect <call> violates <name>` claims that the named invariant, transition or `@unique` constraint refused the call's commit, or that the named `requires` clause refused the call. A bare name is first a `requires` clause of the function the claim calls directly, then an invariant or transition of an agent this suite reaches, or a `@unique` constraint by its field and key (`customers.email`); `fn.clause` names a precondition breached deeper in the call chain. A name nothing declares could never be raised, so the claim could never hold. The note lists the names that are reachable.",
         example: "// tests/ledger.test.bynk\nexpect Account(\"a\").withdraw(5) violates non_negatve   // ✗ no such invariant\nexpect Account(\"a\").withdraw(5) violates non_negative  // ✓",
     },
     Explain {
@@ -2767,7 +2767,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.http.body_cap_defaulted",
-        blurb: "Every body-taking HTTP route has a request-body cap, 1 MiB (1,048,576 bytes) unless the route's `@limit(maxBody: …)` or the service's `limits { maxBody: … }` says otherwise. This hint lists, once per service, the routes that take the default, so a service that used to accept larger bodies finds out at build and not in production: a larger body is answered `413`, and its `details` say that `@limit(maxBody: …)` raises the cap. It is a hint, not an error: if 1 MiB is what you want, leave it, or state it with `limits { maxBody: 1_048_576 }` to silence the hint. A `@raw` route has no default and must declare its cap (`bynk.http.raw_body_unbounded`).",
+        blurb: "Every body-taking HTTP route has a request-body cap, 1 MiB (1,048,576 bytes) unless the route's `@limit(maxBody: …)` or the service's `limits { maxBody: … }` says otherwise. This hint lists, once per service, the routes that take the default, so a service that accepts larger bodies finds out at build and not in production: a larger body is answered `413`, and its `details` say that `@limit(maxBody: …)` raises the cap. It is a hint, not an error: if 1 MiB is what you want, leave it, or state it with `limits { maxBody: 1_048_576 }` to silence the hint. A `@raw` route has no default and must declare its cap (`bynk.http.raw_body_unbounded`).",
         example: "type Import = { rows: List[String] }\n\nservice api from http {\n    on POST(\"/imports\") (body: Import) -> Effect[HttpResult[String]] by v: Visitor { … }   // hint: takes the default 1 MiB cap\n}\n\nservice api from http {\n    @limit(maxBody: 26_214_400)   // ✓ the cap is stated\n    on POST(\"/imports\") (body: Import) -> Effect[HttpResult[String]] by v: Visitor { … }\n}",
     },
     Explain {
@@ -3483,24 +3483,24 @@ agent Cart {
     },
     Explain {
         code: "bynk.lex.legacy_comment",
-        blurb: "A `--` no longer starts a comment; a line comment is `//`. The old \
+        blurb: "A `--` does not start a comment; a line comment is `//`. The `--` \
                 spelling is refused rather than reread, so a file written for it \
                 never changes meaning: `x = 1 -- note` is not quietly taken for `1 \
                 - -note`. The fix is machine-applicable: `bynk check --fix` \
                 applies it and `bynk fmt` rewrites a whole project. For a real `a \
                 - -b`, write the space.",
-        example: "const Limit: Int = 100 -- the cap     // ✗ `--` is the old comment\n\
+        example: "const Limit: Int = 100 -- the cap     // ✗ `--` is not a comment\n\
                   const Limit: Int = 100        // ✓ a comment is `//`",
     },
     Explain {
         code: "bynk.lex.legacy_doc_line",
-        blurb: "A one-line doc is `--- text`. The older `--|` spelling is \
+        blurb: "A one-line doc is `--- text`. The `--|` spelling is \
                 refused rather than reread, so no file written for it changes \
                 meaning unnoticed. The fix is machine-applicable: `bynk check \
                 --fix` applies it and `bynk fmt` rewrites a whole project. A \
                 `--|` with no text has no one-line form; write a doc block \
                 between two `---` lines.",
-        example: "--| Doubles a number.                  // ✗ the old spelling\n\
+        example: "--| Doubles a number.                  // ✗ `--|` is not a doc\n\
                   fn double(n: Int) -> Int { n * 2 }\n\
                   \n\
                   --- Doubles a number.                  // ✓\n\
@@ -4574,7 +4574,7 @@ agent Cart {
     },
     Explain {
         code: "bynk.parse.removed_send_arrow",
-        blurb: "`~>` was removed. It started an effect and carried on without waiting, which `e.detach()` now says as an ordinary effect statement: it works for any `Effect[T]`, inside a lambda, `forEach` or helper, and reports a fault or an `Err` instead of losing it. Write `do e.detach()` where you wrote `~> e`. For a unit effect that does not need to outlive the handler, plain `do e` is enough, since `Logger` calls finish before they return. On v0.603.x, `bynk check --fix` rewrites each `~> e` for you. See the Book's Upgrading page.",
+        blurb: "`~>` is not part of the language. It started an effect and carried on without waiting, which `e.detach()` says as an ordinary effect statement: it works for any `Effect[T]`, inside a lambda, `forEach` or helper, and reports a fault or an `Err` instead of losing it. Write `do e.detach()` where you wrote `~> e`. For a unit effect that does not need to outlive the handler, plain `do e` is enough, since `Logger` calls finish before they return.",
         example: "service api from http {\n    on GET(\"/\") () -> Effect[HttpResult[String]] by Visitor given Logger {\n        ~> Logger.info(\"served\")                    // ✗ removed\n        Ok(\"ok\")\n    }\n}\n\n\
                   service api from http {\n    on GET(\"/\") () -> Effect[HttpResult[String]] by Visitor given Logger {\n        do Logger.info(\"served\").detach()    // ✓ an ordinary statement\n        Ok(\"ok\")\n    }\n}",
     },
@@ -7345,7 +7345,7 @@ let up <- c.startTls()    // ✓ upgraded before anything is sent",
     },
     Explain {
         code: "bynk.types.cannot_infer_option_type_param",
-        blurb: "`None` carries no value, so its `Option[T]` takes `T` from where it is used: an annotation, a parameter, or the function's return type. A `let` of a bare `None` has none, and the compiler will not guess, because `T` becomes part of everything the binding touches. Annotate it, as in `let missing: Option[Int] = None`, or use `None` where an `Option` is expected. Inside a lambda, make the body a block and put the annotated `let` on its own line before the expression that uses it (an inline form is tracked in #4991).",
+        blurb: "`None` carries no value, so its `Option[T]` takes `T` from where it is used: an annotation, a parameter, or the function's return type. A `let` of a bare `None` has none, and the compiler will not guess, because `T` becomes part of everything the binding touches. Annotate it, as in `let missing: Option[Int] = None`, or use `None` where an `Option` is expected. Inside a lambda, make the body a block and put the annotated `let` on its own line before the expression that uses it (there is no inline form yet).",
         example: "fn run() -> Int {\n    let missing = None    // ✗ an `Option` of what?\n    1\n}\n\nfn run() -> Int {\n    let missing: Option[Int] = None    // ✓\n    1\n}",
     },
     Explain {
@@ -8738,7 +8738,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.actor.claim_predicate_deprecated",
         last_release: "0.902.18",
-        why: "The closed claim catalogue (`hasClaim`, `claimEquals`) is removed, so it is no longer a deprecated spelling: a call to either is now an error.",
+        why: "The closed claim catalogue (`hasClaim`, `claimEquals`) is not part of the language, so a call to either is an error.",
         replacement: Some(
             "`bynk.actor.claim_predicate_retired`, with the exact fix for `claimEquals`: write an ordinary expression over `claims`, such as `claims.get(\"role\") == Some(\"admin\")`",
         ),
@@ -8746,7 +8746,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.actor.oidc_not_in_sum",
         last_release: "0.661.1",
-        why: "An `Oidc` actor may now be a member of a multi-actor sum (#3936): the sum's seam checks its members in order, asynchronously, so a JWKS fetch fits.",
+        why: "An `Oidc` actor may be a member of a multi-actor sum: the sum's seam checks its members in order, asynchronously, so a JWKS fetch fits.",
         replacement: Some(
             "a sum such as `by who: User | ApiClient`, whose members are tried in declared order",
         ),
@@ -8754,7 +8754,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.actor.signed_cookie_not_in_sum",
         last_release: "0.661.1",
-        why: "A `SignedCookie` actor may now be a member of a multi-actor sum (#3936): its CSRF check belongs to the cookie arm, so a token client that sends no cookie never meets it.",
+        why: "A `SignedCookie` actor may be a member of a multi-actor sum: its CSRF check belongs to the cookie arm, so a token client that sends no cookie never meets it.",
         replacement: Some(
             "a sum such as `by who: User | ApiClient`, whose cookie arm applies the CSRF check only when it is tried",
         ),
@@ -8762,7 +8762,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.given.fn_outside_context",
         last_release: "0.661.1",
-        why: "A commons free function may now declare `given` (#3959): capability parameters, which every call binds, and shared capabilities; an adapter's helper that declares `given` is `bynk.given.fn_unsupported`.",
+        why: "A commons free function may declare `given`: capability parameters, which every call binds, and shared capabilities; an adapter's helper that declares `given` is `bynk.given.fn_unsupported`.",
         replacement: Some(
             "`given Store: Kv, Logger` on a commons function, bound at each call with `given Store = Sessions`",
         ),
@@ -8770,7 +8770,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.html.rewriter_construction",
         last_release: "0.923.1",
-        why: "`HtmlRewriter` is now a built-in type with no fields, so there is no record or `Rule` to write out by hand, and the checks on `.on` and `.onEnd` cannot be bypassed (it was added and replaced within the same experimental slice, #3519).",
+        why: "`HtmlRewriter` is a built-in type with no fields, so there is no record or `Rule` to write out by hand, and the checks on `.on` and `.onEnd` cannot be bypassed.",
         replacement: Some(
             "`HtmlRewriter.empty()` and the calls that add steps; a rewriter held in a record field, sum payload or any boundary position is `bynk.types.rewriter_at_boundary`",
         ),
@@ -8778,15 +8778,13 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.http.multipart_body_unbounded",
         last_release: "0.661.1",
-        why: "Every body-taking route now has a default 1 MiB body cap (#3921), so a multipart body can no longer be unbounded.",
-        replacement: Some(
-            "the default body cap (#3921), reported as `bynk.http.body_cap_defaulted`",
-        ),
+        why: "Every body-taking route has a default 1 MiB body cap, so a multipart body is never unbounded.",
+        replacement: Some("the default body cap, reported as `bynk.http.body_cap_defaulted`"),
     },
     Retired {
         code: "bynk.list.deprecated_function",
         last_release: "0.923.1",
-        why: "The `bynk.list` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.list` is now an unknown unit.",
+        why: "The `bynk.list` commons is not part of the language, so `uses bynk.list` is an unknown unit.",
         replacement: Some(
             "the `List` method form, such as `xs.map(f)`; on the release before this one, `bynk check --fix=bynk.list.deprecated_function` rewrites every call site",
         ),
@@ -8794,7 +8792,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.map.deprecated_function",
         last_release: "0.923.1",
-        why: "The `bynk.map` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.map` is now an unknown unit.",
+        why: "The `bynk.map` commons is not part of the language, so `uses bynk.map` is an unknown unit.",
         replacement: Some(
             "the `Map` method form, such as `m.getOrElse(k, d)`; on the release before this one, `bynk check --fix=bynk.map.deprecated_function` rewrites every call site",
         ),
@@ -8802,7 +8800,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.set.deprecated_function",
         last_release: "0.923.1",
-        why: "The `bynk.set` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.set` is now an unknown unit.",
+        why: "The `bynk.set` commons is not part of the language, so `uses bynk.set` is an unknown unit.",
         replacement: Some(
             "the `Set` method form, such as `a.union(b)`; on the release before this one, `bynk check --fix=bynk.set.deprecated_function` rewrites every call site",
         ),
@@ -8810,7 +8808,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.split.not_yet",
         last_release: "0.915.0",
-        why: "`bynk deploy --percentage` and `--promote` now apply a gradual deployment, so a real run is no longer refused for being planned but not applied.",
+        why: "`bynk deploy --percentage` and `--promote` apply a gradual deployment, so a real run is not refused for being planned but not applied.",
         replacement: Some(
             "`bynk deploy --percentage N`, which starts, adjusts and resumes a split, and `bynk deploy --promote`, which promotes it",
         ),
@@ -8818,7 +8816,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.string.deprecated_function",
         last_release: "0.923.1",
-        why: "The `bynk.string` commons is removed, so its free functions are no longer a deprecated spelling: `uses bynk.string` is now an unknown unit.",
+        why: "The `bynk.string` commons is not part of the language, so `uses bynk.string` is an unknown unit.",
         replacement: Some(
             "the `List[String]` method form, such as `parts.join(sep)`; on the release before this one, `bynk check --fix=bynk.string.deprecated_function` rewrites every call site",
         ),
@@ -8826,7 +8824,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.test.event_needs_in_process",
         last_release: "0.661.1",
-        why: "A `system` case may now deliver an event with `svc.event(e)` (#3898): it is sent, signed as the event's owner, through the subscriber Worker's event queue entry.",
+        why: "A `system` case may deliver an event with `svc.event(e)`: it is sent, signed as the event's owner, through the subscriber Worker's event queue entry.",
         replacement: Some(
             "`svc.event(e)` in a `system` case, which drives the subscriber's `queue` entry",
         ),
@@ -8834,7 +8832,7 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.test.ws_needs_in_process",
         last_release: "0.661.1",
-        why: "A `system` case now drives a `from websocket` service by address (#3901): `open` performs a real upgrade through the deployed Worker, so a case keeps its meaning at every tier.",
+        why: "A `system` case drives a `from websocket` service by address: `open` performs a real upgrade through the deployed Worker, so a case keeps its meaning at every tier.",
         replacement: Some(
             "`svc.open(tc, …)`, `svc.message(tc, frame)` and `svc.close(tc)` in a `suite … as system`",
         ),
@@ -8842,19 +8840,19 @@ pub const RETIRED: &[Retired] = &[
     Retired {
         code: "bynk.types.field_name_not_request_record",
         last_release: "0.661.1",
-        why: "A wire name (`@name`) is now part of a type's one encoding and legal on a field of any record (#3975), so it is no longer limited to a request record.",
+        why: "A wire name (`@name`) is part of a type's one encoding and legal on a field of any record, not only a request record.",
         replacement: Some("`@name(\"…\")` on any record field, which applies at every boundary"),
     },
     Retired {
         code: "bynk.types.field_name_record_not_boundary",
         last_release: "0.661.1",
-        why: "A record's `@name` fields now name its keys at every boundary (#3975), so the record may be a body, a result, a store field, an event or a call argument.",
+        why: "A record's `@name` fields name its keys at every boundary, so the record may be a body, a result, a store field, an event or a call argument.",
         replacement: Some("`@name(\"…\")` on any record field, which applies at every boundary"),
     },
     Retired {
         code: "bynk.uses.second_spelling",
         last_release: "0.661.1",
-        why: "Every spelling of a used declaration (`Status`, `Y.Status`, `lib.y.Status`) now resolves to the one declaration (#4352), so reading it by a second spelling is no longer an error.",
+        why: "Every spelling of a used declaration (`Status`, `Y.Status`, `lib.y.Status`) resolves to the one declaration, so reading it by a second spelling is not an error.",
         replacement: Some(
             "any spelling of the declaration, which are all one type, function or constant",
         ),
@@ -8909,51 +8907,51 @@ pub fn lookup(code: &str) -> Option<&'static DiagnosticInfo> {
 pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.api_key_agent_name_reserved",
-        "An author's declaration takes the name of an agent the compiler generates for an `ApiKey` actor (`<Actor>Keys`, `<Actor>KeyOwner`) (#3939).",
+        "An author's declaration takes the name of an agent the compiler generates for an `ApiKey` actor (`<Actor>Keys`, `<Actor>KeyOwner`).",
     ),
     d(
         "bynk.actor.api_key_bad_arg",
-        "An `ApiKey` config value has the wrong kind, or a key is repeated (#3939).",
+        "An `ApiKey` config value has the wrong kind, or a key is repeated.",
     ),
     d(
         "bynk.actor.api_key_identity_not_string_constructible",
-        "An `ApiKey` actor's identity is not a string-constructible type (#3939).",
+        "An `ApiKey` actor's identity is not a string-constructible type.",
     ),
     d(
         "bynk.actor.api_key_internal",
-        "A program names `ApiKey.equal`, the generated key store's internal comparison (#3939).",
+        "A program names `ApiKey.equal`, the generated key store's internal comparison.",
     ),
     d(
         "bynk.actor.api_key_member_in_provider",
-        "An `ApiKey` actor's `list`, `revoke` or `revokeAll` is called outside a service or agent handler (#3939).",
+        "An `ApiKey` actor's `list`, `revoke` or `revokeAll` is called outside a service or agent handler.",
     ),
     d(
         "bynk.actor.api_key_mint_outside_handler",
-        "`Actor.mint` or `Actor.sweep` on an `ApiKey` actor is called outside a service handler, where the pepper is not (#3939).",
+        "`Actor.mint` or `Actor.sweep` on an `ApiKey` actor is called outside a service handler, where the pepper is not.",
     ),
     d(
         "bynk.actor.api_key_missing_secret",
-        "An `ApiKey` actor does not name its pepper (#3939).",
+        "An `ApiKey` actor does not name its pepper.",
     ),
     d(
         "bynk.actor.api_key_prefix_shared",
-        "Two `ApiKey` actors in one context share a key prefix (#3939).",
+        "Two `ApiKey` actors in one context share a key prefix.",
     ),
     d(
         "bynk.actor.api_key_secret_shared",
-        "An `ApiKey` actor's pepper is also another actor's secret (#3939).",
+        "An `ApiKey` actor's pepper is also another actor's secret.",
     ),
     d(
         "bynk.actor.api_key_unknown_key",
-        "An `ApiKey` config has a key outside the closed set (#3939).",
+        "An `ApiKey` config has a key outside the closed set.",
     ),
     warn(d(
         "bynk.actor.api_key_unlimited",
-        "A route guarded by an `ApiKey` actor applies no rate limit before authentication (warning, #3939).",
+        "A route guarded by an `ApiKey` actor applies no rate limit before authentication (warning).",
     )),
     d(
         "bynk.actor.bearer_bad_arg",
-        "A `Bearer` actor's `issuer`, `audience` or `trustFrom` is not a non-empty string (#3821).",
+        "A `Bearer` actor's `issuer`, `audience` or `trustFrom` is not a non-empty string.",
     ),
     d(
         "bynk.actor.bearer_identity_not_string_constructible",
@@ -8965,11 +8963,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.actor.bearer_secret_shared",
-        "Two `Bearer` actors read one secret without each declaring a different `audience`, so a token minted for one is accepted by the other (#3821).",
+        "Two `Bearer` actors read one secret without each declaring a different `audience`, so a token minted for one is accepted by the other.",
     ),
     d(
         "bynk.actor.bearer_unknown_key",
-        "A `Bearer` actor's config has a key other than `secret`, `issuer`, `audience` and `trustFrom`, which would have been ignored (#3821).",
+        "A `Bearer` actor's config has a key other than `secret`, `issuer`, `audience` and `trustFrom`, which would have been ignored.",
     ),
     d(
         "bynk.actor.binder_shadows_param",
@@ -9153,7 +9151,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     warn(d(
         "bynk.actor.signed_cookie_issue_on_safe_method",
-        "A `GET` route issues a `SignedCookie` session, so it is outside the login-CSRF check a state-changing route gets (warning, #3825).",
+        "A `GET` route issues a `SignedCookie` session, so it is outside the login-CSRF check a state-changing route gets (warning).",
     )),
     d(
         "bynk.actor.signed_cookie_issue_outside_handler",
@@ -9556,7 +9554,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.codegen.tsc_failed",
-        "`tsc` rejected the TypeScript the compiler generated for a program that passed the checker. This is a bug in the Bynk compiler, not in the program: the diagnostic points at the Bynk code the failing generated line came from, with the TypeScript error attached (#3068).",
+        "`tsc` rejected the TypeScript the compiler generated for a program that passed the checker. This is a bug in the Bynk compiler, not in the program: the diagnostic points at the Bynk code the failing generated line came from, with the TypeScript error attached.",
     ),
     warn(dg(
         "bynk.commons.capability_unused",
@@ -9877,7 +9875,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.deploy.event_publisher_pre_cutover",
-        "`bynk deploy --context NAME` selected a subscriber of events, but a publisher of those events outside the run was last deployed before durable event delivery (v0.884) and still delivers through the old fan-out Durable Object, over the `/_bynk/event/` route this version of the subscriber no longer serves. Every event that publisher emits to the subscriber would be dropped until it is redeployed. Deploy each publisher first, or the whole project, or pass `--force` to deploy anyway (a warning on stderr then names the publishers). With `--format json` the plan's `refusals` carries it with the `worker` and its `publishers`.",
+        "`bynk deploy --context NAME` selected a subscriber of events, but a publisher of those events outside the run was last deployed before durable event delivery and still delivers through the fan-out Durable Object, over the `/_bynk/event/` route this version of the subscriber does not serve. Every event that publisher emits to the subscriber would be dropped until it is redeployed. Deploy each publisher first, or the whole project, or pass `--force` to deploy anyway (a warning on stderr then names the publishers). With `--format json` the plan's `refusals` carries it with the `worker` and its `publishers`.",
     ),
     d(
         "bynk.deploy.event_subscriber_not_ready",
@@ -10076,7 +10074,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.effect.unbound_effect",
-        "An `Effect` value in an effectful body was built but not bound with `<-`, sequenced with `do` or returned — in a plain `let`, a list element or a constructor payload — so it runs eagerly and unawaited (#1658).",
+        "An `Effect` value in an effectful body was built but not bound with `<-`, sequenced with `do` or returned — in a plain `let`, a list element or a constructor payload — so it runs eagerly and unawaited.",
     ),
     d(
         "bynk.email.bad_params",
@@ -10429,7 +10427,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.fmt.mixed_comment_syntax",
-        "A file mixes the retired `--` comment or `--|` doc spellings with a line that reads differently under the old and new comment rules (#2203), so the formatter leaves it unchanged.",
+        "A file mixes the retired `--` comment or `--|` doc spellings with a line that reads differently under the `--` and `//` comment rules, so the formatter leaves it unchanged.",
     ),
     d(
         "bynk.fmt.roundtrip",
@@ -10437,7 +10435,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.generics.ambiguous_instantiation",
-        "A generic function with an `Ord` bound is used as a value, and its type arguments cannot be determined from the type expected at that reference; annotate the expected type (constrained-generics slice 1).",
+        "A generic function with an `Ord` bound is used as a value, and its type arguments cannot be determined from the type expected at that reference; annotate the expected type.",
         &["fn_decl"],
     ),
     dg(
@@ -10447,62 +10445,62 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.generics.codable_op_return_not_first_party",
-        "A user-declared capability operation's `Codable` type parameter appears in its return type. A typed read, the call site decoding the provider's reply as the instantiated payload, is accepted only for the standard library's own operations (#3458, lifting ADR 0696 decision 5).",
+        "A user-declared capability operation's `Codable` type parameter appears in its return type. A typed read, the call site decoding the provider's reply as the instantiated payload, is accepted only for the standard library's own operations.",
         &["capability_op"],
     ),
     dg(
         "bynk.generics.duplicate_type_param",
-        "A `type` or `fn` declares the same type-parameter name more than once (v0.157, ADR 0183).",
+        "A `type` or `fn` declares the same type-parameter name more than once.",
         &[],
     ),
     dg(
         "bynk.generics.generic_non_record",
-        "A `type` declaration carries type parameters on a refined, opaque or alias body; only a record (`type Name[T] = { … }`) or sum (`type Name[T] = | … | …`) body may be generic (v0.157/#593, ADRs 0183/0197).",
+        "A `type` declaration carries type parameters on a refined, opaque or alias body; only a record (`type Name[T] = { … }`) or sum (`type Name[T] = | … | …`) body may be generic.",
         &["type_decl"],
     ),
     dg(
         "bynk.generics.generic_sum_embeds",
-        "A generic sum type carries an `embeds` clause; embedding into a generic sum is not supported (#593).",
+        "A generic sum type carries an `embeds` clause; embedding into a generic sum is not supported.",
         &["type_decl"],
     ),
     dg(
         "bynk.generics.internal_op_annotation",
-        "A capability operation carries an annotation outside the standard library, or a first-party operation's is not `@onUndecodable(miss)` or `@onUndecodable(fault)`: the reply policy of a typed read is internal to first-party operations (#3458).",
+        "A capability operation carries an annotation outside the standard library, or a first-party operation's is not `@onUndecodable(miss)` or `@onUndecodable(fault)`: the reply policy of a typed read is internal to first-party operations.",
         &["capability_op"],
     ),
     dg(
         "bynk.generics.method_on_generic_type",
-        "A *static* method on a generic type never mentions one of the type's parameters in its parameter or return types, so no call could determine it from the arguments or the expected type. Mention the parameter in the signature, or make the method a free function (constrained-generics slice 4; instance methods are supported, #594).",
+        "A *static* method on a generic type never mentions one of the type's parameters in its parameter or return types, so no call could determine it from the arguments or the expected type. Mention the parameter in the signature, or make the method a free function (instance methods are supported).",
         &["fn_decl"],
     ),
     dg(
         "bynk.generics.missing_codable_bound",
-        "A type parameter is encoded or decoded with `Json.encode`/`Json.decode`, or passed to a `Codable`-bounded parameter of another generic or of a capability operation, but is not declared `Codable` (`[T: Codable]`, or `where A: Codable` for a receiver type\'s parameter). The diagnostic carries a machine-applicable fix that declares `Codable`, beside an existing `Eq`, which `Codable` does not imply (constrained-generics slice 3).",
+        "A type parameter is encoded or decoded with `Json.encode`/`Json.decode`, or passed to a `Codable`-bounded parameter of another generic or of a capability operation, but is not declared `Codable` (`[T: Codable]`, or `where A: Codable` for a receiver type\'s parameter). The diagnostic carries a machine-applicable fix that declares `Codable`, beside an existing `Eq`, which `Codable` does not imply.",
         &["fn_decl"],
     ),
     dg(
         "bynk.generics.missing_eq_bound",
-        "A type parameter is compared with `==`/`!=`, or passed to an `Eq`-bounded parameter of another generic, but is not declared `Eq` (`[T: Eq]`, or `where A: Eq` for a receiver type's parameter). The diagnostic carries a machine-applicable fix (ADR 0430, amended by constrained-generics slice 0).",
+        "A type parameter is compared with `==`/`!=`, or passed to an `Eq`-bounded parameter of another generic, but is not declared `Eq` (`[T: Eq]`, or `where A: Eq` for a receiver type's parameter). The diagnostic carries a machine-applicable fix.",
         &["fn_decl"],
     ),
     dg(
         "bynk.generics.missing_key_bound",
-        "A type parameter keys a `Map` or `Set` (a `Map` key, a `Set` element, a `distinct`/`groupBy`/join key), or is passed to a `Key`-bounded parameter of another generic, but is not declared `Key` (`[K: Key]`, or `where A: Key` for a receiver type's parameter; on the type for a generic type's own parameter). The diagnostic carries a machine-applicable fix that declares `Key`, replacing an existing `Eq`, which `Key` implies (constrained-generics slice 2).",
+        "A type parameter keys a `Map` or `Set` (a `Map` key, a `Set` element, a `distinct`/`groupBy`/join key), or is passed to a `Key`-bounded parameter of another generic, but is not declared `Key` (`[K: Key]`, or `where A: Key` for a receiver type's parameter; on the type for a generic type's own parameter). The diagnostic carries a machine-applicable fix that declares `Key`, replacing an existing `Eq`, which `Key` implies.",
         &["fn_decl"],
     ),
     dg(
         "bynk.generics.missing_ord_bound",
-        "A type parameter is ordered (`<`, `<=`, `>`, `>=`, an ordering kernel key), or passed to an `Ord`-bounded parameter of another generic, but is not declared `Ord` (`[T: Ord]`, or `where A: Ord` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Ord`, replacing an existing `Eq`, which `Ord` implies (constrained-generics slice 1).",
+        "A type parameter is ordered (`<`, `<=`, `>`, `>=`, an ordering kernel key), or passed to an `Ord`-bounded parameter of another generic, but is not declared `Ord` (`[T: Ord]`, or `where A: Ord` for a receiver type's parameter). The diagnostic carries a machine-applicable fix that declares `Ord`, replacing an existing `Eq`, which `Ord` implies.",
         &["fn_decl"],
     ),
     dg(
         "bynk.generics.polymorphic_recursion",
-        "A generic type refers to itself with arguments other than its own type parameters, in order (`Weird[List[T]]` inside `Weird[T]`, or `Pair[B, A]` inside `Pair[A, B]`), or to a mutually recursive partner with an argument that wraps one of its own parameters (`Inner[List[T]]` inside `Outer[T]`). Such polymorphic recursion generates an unbounded set of instantiations and is refused at the declaration; a self-reference that passes the parameters through unchanged, and a partner applied to the declaration's own parameters or to types that mention none (of any arity), are accepted (#3192).",
+        "A generic type refers to itself with arguments other than its own type parameters, in order (`Weird[List[T]]` inside `Weird[T]`, or `Pair[B, A]` inside `Pair[A, B]`), or to a mutually recursive partner with an argument that wraps one of its own parameters (`Inner[List[T]]` inside `Outer[T]`). Such polymorphic recursion generates an unbounded set of instantiations and is refused at the declaration; a self-reference that passes the parameters through unchanged, and a partner applied to the declaration's own parameters or to types that mention none (of any arity), are accepted.",
         &[],
     ),
     dg(
         "bynk.generics.recursive_generic_at_boundary",
-        "A recursive generic type (a record or sum that transitively contains itself, through any wrapper or generic argument) is used where a codec is required: a service or agent handler signature, an agent store field or key, an event field, an actor identity type, a `Json.encode`/`decode` target or a `Codable` witness. It declares and works inside a context, but has no codec yet, so it cannot cross a boundary; when it is reached through another type, the note names the field path (#3192, ADR 0197).",
+        "A recursive generic type (a record or sum that transitively contains itself, through any wrapper or generic argument) is used where a codec is required: a service or agent handler signature, an agent store field or key, an event field, an actor identity type, a `Json.encode`/`decode` target or a `Codable` witness. It declares and works inside a context, but has no codec yet, so it cannot cross a boundary; when it is reached through another type, the note names the field path.",
         &[],
     ),
     warn(dg(
@@ -10512,7 +10510,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     )),
     dg(
         "bynk.generics.type_arg_count",
-        "A user-declared generic type is applied to the wrong number of type arguments, or a generic type is named without its `[…]` arguments (v0.157, ADR 0183).",
+        "A user-declared generic type is applied to the wrong number of type arguments, or a generic type is named without its `[…]` arguments.",
         &["applied_type_ref"],
     ),
     dg(
@@ -10617,15 +10615,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     )),
     d(
         "bynk.held.branch_divergence",
-        "Branches of a conditional leave a held value (e.g. `Connection[F]`) in inconsistent ownership states — one consumes or stores it, another leaves it owned (§2.9.5, real-time track slice 2).",
+        "Branches of a conditional leave a held value (e.g. `Connection[F]`) in inconsistent ownership states — one consumes or stores it, another leaves it owned (§2.9.5).",
     ),
     d(
         "bynk.held.consume_on_borrow",
-        "A consuming operation (`close`/`put`/`take`) is called on a *borrowed* held reference — borrows admit only non-consuming operations like `send` (§2.9.3, real-time track slice 2).",
+        "A consuming operation (`close`/`put`/`take`) is called on a *borrowed* held reference — borrows admit only non-consuming operations like `send` (§2.9.3).",
     ),
     d(
         "bynk.held.leak",
-        "A held value (`Connection[F]`) is still owned at scope exit — it must be disposed (stored, closed, or transferred) before the handler or function returns (§2.9.1, real-time track slice 2).",
+        "A held value (`Connection[F]`) is still owned at scope exit — it must be disposed (stored, closed, or transferred) before the handler or function returns (§2.9.1).",
     ),
     d(
         "bynk.held.query_accessor_on_held_map",
@@ -10633,63 +10631,63 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.held.unsupported_map_op",
-        "A held `Map[K, Connection]` is given an `update`/`upsert` — a held resource cannot be transformed by a `(Connection) -> Connection` function; use `put`/`get`/`remove` (real-time track slice 3b-ii).",
+        "A held `Map[K, Connection]` is given an `update`/`upsert` — a held resource cannot be transformed by a `(Connection) -> Connection` function; use `put`/`get`/`remove`.",
     ),
     d(
         "bynk.held.unsupported_storage",
-        "A held value (`Connection[F]`) is stored in a `Set`/`Log`/`Cache` — held values may only live in `Cell[Option[Connection]]` or `Map[K, Connection]` (§2.9.3, real-time track slice 2).",
+        "A held value (`Connection[F]`) is stored in a `Set`/`Log`/`Cache` — held values may only live in `Cell[Option[Connection]]` or `Map[K, Connection]` (§2.9.3).",
     ),
     d(
         "bynk.held.use_after_consume",
-        "A held value (`Connection[F]`) is used after a consuming operation (`close`/`put`/`take`) ended its lifetime (§2.9.2, real-time track slice 2).",
+        "A held value (`Connection[F]`) is used after a consuming operation (`close`/`put`/`take`) ended its lifetime (§2.9.2).",
     ),
     d(
         "bynk.history.not_an_agent",
-        "A `for all run: History[T]` names a `T` that is not an agent — only an agent has handlers to sequence and reachable states to observe (testing track slice 7, ADR 0155).",
+        "A `for all run: History[T]` names a `T` that is not an agent — only an agent has handlers to sequence and reachable states to observe.",
     ),
     d(
         "bynk.history.not_generable",
-        "A `for all run: History[Agent]` targets an agent with a handler parameter whose type cannot be generated (e.g. a `Matches` pattern with a lookahead), so its call-history cannot be driven (testing track slice 7, ADR 0155).",
+        "A `for all run: History[Agent]` targets an agent with a handler parameter whose type cannot be generated (e.g. a `Matches` pattern with a lookahead), so its call-history cannot be driven.",
     ),
     d(
         "bynk.history.outside_property",
-        "`History[Agent]` appears outside a `property`'s `for all` binding — it is a test-only generator, not a value type (testing track slice 7, ADR 0155).",
+        "`History[Agent]` appears outside a `property`'s `for all` binding — it is a test-only generator, not a value type.",
     ),
     d(
         "bynk.history.restates_invariant",
-        "A history property merely re-checks a guarantee a declared `invariant`/`transition` already enforces on every reached state (testing track slice 7, ADR 0155).",
+        "A history property merely re-checks a guarantee a declared `invariant`/`transition` already enforces on every reached state.",
     ),
     d(
         "bynk.html.at_boundary",
-        "A type that is or holds `Html` or `Href` is decoded, stored, received or sent (#3927).",
+        "A type that is or holds `Html` or `Href` is decoded, stored, received or sent.",
     ),
     d(
         "bynk.html.edit_not_constant",
-        "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes (#3519).",
+        "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes.",
     ),
     d(
         "bynk.html.end_edit_unsupported",
-        "An edit `.onEnd` takes other than `Append` or `AppendText`, which are the only edits that mean anything at the end of a document (#3519).",
+        "An edit `.onEnd` takes other than `Append` or `AppendText`, which are the only edits that mean anything at the end of a document.",
     ),
     d(
         "bynk.html.no_constructor",
-        "`Html.of(s)` is called outside `bynk.html` (#3927).",
+        "`Html.of(s)` is called outside `bynk.html`.",
     ),
     d(
         "bynk.html.rewrite_unsafe_attribute",
-        "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string (#3519).",
+        "A rewriter edit sets or removes an attribute it may not, or names one that is not a string literal: `on…`, `srcdoc`, `style` and a URL-bearing name cannot be set from a string.",
     ),
     d(
         "bynk.html.selector_invalid",
-        "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes (#3519).",
+        "A rewriter's selector is not a literal or a constant, or is not in the selector grammar the engine takes.",
     ),
     hint(d(
         "bynk.html.unsafe_literal",
-        "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (#3927, hint).",
+        "`Html.unsafe`'s markup is a literal, which `html\"…\"` would check (hint).",
     )),
     d(
         "bynk.html.unsafe_reason_not_literal",
-        "`Html.unsafe`'s reason is not a non-empty string literal (#3927).",
+        "`Html.unsafe`'s reason is not a non-empty string literal.",
     ),
     hint(d(
         "bynk.http.body_cap_defaulted",
@@ -11285,7 +11283,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.lex.decimal_literal_too_large",
-        "A decimal literal has more than 100 fraction digits or more than 1000 characters, the most any `Decimal` may have (#2622).",
+        "A decimal literal has more than 100 fraction digits or more than 1000 characters, the most any `Decimal` may have.",
         &["decimal_literal"],
     ),
     dg(
@@ -11305,11 +11303,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.lex.legacy_comment",
-        "A `--` line comment, the spelling before #2203; a comment is `//` (auto-fixable; `bynk fmt` rewrites it).",
+        "A `--` line comment, a retired spelling; a comment is `//` (auto-fixable; `bynk fmt` rewrites it).",
     ),
     d(
         "bynk.lex.legacy_doc_line",
-        "A `--|` one-line doc, the spelling before #2203; a one-line doc is `--- text` (auto-fixable; `bynk fmt` rewrites it).",
+        "A `--|` one-line doc, a retired spelling; a one-line doc is `--- text` (auto-fixable; `bynk fmt` rewrites it).",
     ),
     dg(
         "bynk.lex.multiline_close_not_own_line",
@@ -11824,7 +11822,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.parse.removed_send_arrow",
-        "The `~>` send was removed; write `do e.detach()`.",
+        "The `~>` send is not part of the language; write `do e.detach()`.",
         &["do_stmt"],
     ),
     dg(
@@ -12522,19 +12520,19 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.service.websocket_header",
-        "The `from websocket` header is malformed — it binds frame types as `websocket(in: <type>, out: <type>)` (real-time track slice 3).",
+        "The `from websocket` header is malformed — it binds frame types as `websocket(in: <type>, out: <type>)`.",
     ),
     d(
         "bynk.service.websocket_multiple",
-        "A context holds more than one `from websocket` service — at v1 the Workers upgrade routes by the `Upgrade: websocket` header alone, so one WebSocket service per context (real-time track slice 3b).",
+        "A context holds more than one `from websocket` service — at v1 the Workers upgrade routes by the `Upgrade: websocket` header alone, so one WebSocket service per context.",
     ),
     d(
         "bynk.service.websocket_open_arity",
-        "A `from websocket` service must hold exactly one `on open` handler (the edge upgrade), and at most one `on message` (inbound) and one `on close` (real-time track slice 3/3b-iii).",
+        "A `from websocket` service must hold exactly one `on open` handler (the edge upgrade), and at most one `on message` (inbound) and one `on close`.",
     ),
     d(
         "bynk.service.websocket_param_not_stringy",
-        "A `from websocket` service's `on open` parameter has a type not constructible from `String`; it arrives as a query-string value (#1657).",
+        "A `from websocket` service's `on open` parameter has a type not constructible from `String`; it arrives as a query-string value.",
     ),
     warn(d(
         "bynk.split.accept_schema_ahead_unused",
@@ -12937,99 +12935,99 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.template.ambiguous_placeholder",
-        "A template placeholder's name is both a field and an asset in scope (#3927).",
+        "A template placeholder's name is both a field and an asset in scope.",
     ),
     d(
         "bynk.template.code_loading_not_asset",
-        "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value (#3927).",
+        "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value.",
     ),
     d(
         "bynk.template.conflicting_contexts",
-        "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another (#3927).",
+        "A template field is the whole value of a URL attribute in one place and text or another attribute's value in another.",
     ),
     d(
         "bynk.template.context_type",
-        "A template field's type is not one its placeholder's context accepts (#3927).",
+        "A template field's type is not one its placeholder's context accepts.",
     ),
     d(
         "bynk.template.fields_not_record",
-        "A template's fields type is not a non-generic record (#3927).",
+        "A template's fields type is not a non-generic record.",
     ),
     d(
         "bynk.template.fill_required",
-        "A template with fields is named as a value instead of being filled (#3927).",
+        "A template with fields is named as a value instead of being filled.",
     ),
     d(
         "bynk.template.foreign_unbalanced",
-        "A template opens an `<svg>` or `<math>` it does not close, closes one it did not open, or holds an integration point or an HTML element inside one (#3927).",
+        "A template opens an `<svg>` or `<math>` it does not close, closes one it did not open, or holds an integration point or an HTML element inside one.",
     ),
     d(
         "bynk.template.fragment_unclosed_state",
-        "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>` (#3927).",
+        "An `html\"…\"` fragment ends inside a tag, an attribute, a comment, or raw or RCDATA text, or contains `<plaintext>`.",
     ),
     d(
         "bynk.template.html_in_rcdata",
-        "An `Html` value fills the text of `<title>` or `<textarea>` (#3927).",
+        "An `Html` value fills the text of `<title>` or `<textarea>`.",
     ),
     d(
         "bynk.template.json_not_codable",
-        "A JSON data block's value has no JSON codec: it is `Html`, an `Href`, an `Asset`, a function or a stream (#3927).",
+        "A JSON data block's value has no JSON codec: it is `Html`, an `Href`, an `Asset`, a function or a stream.",
     ),
     d(
         "bynk.template.needs_bynk_html",
-        "A unit declares a `template` without `uses bynk.html` (#3927).",
+        "A unit declares a `template` without `uses bynk.html`.",
     ),
     d(
         "bynk.template.placeholder_in_code_attribute",
-        "A template placeholder is in an event handler, `srcdoc`, or another attribute whose value is code or decides how markup is read (#3927).",
+        "A template placeholder is in an event handler, `srcdoc`, or another attribute whose value is code or decides how markup is read.",
     ),
     d(
         "bynk.template.placeholder_in_raw_text",
-        "A template placeholder is inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<plaintext>` or `<noscript>`, or a `<noscript>` is left open (#3927).",
+        "A template placeholder is inside `<xmp>`, `<iframe>`, `<noembed>`, `<noframes>`, `<plaintext>` or `<noscript>`, or a `<noscript>` is left open.",
     ),
     d(
         "bynk.template.placeholder_in_script",
-        "A template placeholder is inside `<script>` and is not the whole body of a JSON data block (#3927).",
+        "A template placeholder is inside `<script>` and is not the whole body of a JSON data block.",
     ),
     d(
         "bynk.template.placeholder_in_style",
-        "A template placeholder is inside `<style>` or a `style` attribute (#3927).",
+        "A template placeholder is inside `<style>` or a `style` attribute.",
     ),
     d(
         "bynk.template.placeholder_position",
-        "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, a `<base>` attribute, or inside `<svg>` or `<math>` (#3927).",
+        "A template placeholder is in a tag or attribute name, a comment, a doctype, CDATA, a `<base>` attribute, or inside `<svg>` or `<math>`.",
     ),
     d(
         "bynk.template.placeholder_without_fields",
-        "A template declared without a fields type has a placeholder (#3927).",
+        "A template declared without a fields type has a placeholder.",
     ),
     d(
         "bynk.template.secret_placeholder",
-        "A secret kind (`Secret`, `Authorization`, `ApiKeyValue`) reaches a template placeholder or fields type (#3927).",
+        "A secret kind (`Secret`, `Authorization`, `ApiKeyValue`) reaches a template placeholder or fields type.",
     ),
     d(
         "bynk.template.srcset",
-        "A template placeholder is in `srcset` or `imagesrcset` (#3927).",
+        "A template placeholder is in `srcset` or `imagesrcset`.",
     ),
     d(
         "bynk.template.unknown_placeholder",
-        "A template placeholder names no field of its fields record (#3927).",
+        "A template placeholder names no field of its fields record.",
     ),
     d(
         "bynk.template.unquoted_attribute",
-        "A template placeholder fills an unquoted attribute value (#3927).",
+        "A template placeholder fills an unquoted attribute value.",
     ),
     d(
         "bynk.template.unsupported_markup",
-        "A template holds markup the compiler does not model, or markup a browser reads only by error recovery that changes a context (#3927).",
+        "A template holds markup the compiler does not model, or markup a browser reads only by error recovery that changes a context.",
     ),
     d(
         "bynk.template.unused_field",
-        "A template's fields record has a field no placeholder uses (#3927).",
+        "A template's fields record has a field no placeholder uses.",
     ),
     d(
         "bynk.template.url_prefix",
-        "A template placeholder in a URL attribute follows literal text that leaves the scheme or host open, or text after an `Href` does not start with `?` or `#` (#3927).",
+        "A template placeholder in a URL attribute follows literal text that leaves the scheme or host open, or text after an `Href` does not start with `?` or `#`.",
     ),
     dg(
         "bynk.test.actor_identity_required",
@@ -13088,7 +13086,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.test.expired_needs_bearer_route",
-        "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it (#3939).",
+        "A case drives `by Expired` at an address that is not an http route with a `Bearer` actor (alone, or as a member of an actor sum) or an `Oidc` actor; it sends a correctly signed token whose `exp` has passed, so only a `Bearer` or `Oidc` seam, or an `ApiKey` seam whose actor declares a `ttl`, can refuse it.",
         &["case"],
     ),
     dg(
@@ -13121,7 +13119,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.test.key_principal_needs_api_key_route",
-        "`by Malformed` or `by Unknown` on a route no `ApiKey` actor guards (#3939).",
+        "`by Malformed` or `by Unknown` on a route no `ApiKey` actor guards.",
     ),
     dg(
         "bynk.test.no_subject_needs_oidc_route",
@@ -13209,7 +13207,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.test.remote_unsupported_api_key",
-        "A case acting as an `ApiKey` actor, or driving `by Malformed` or `by Unknown`, under `bynk test --against` (#3939).",
+        "A case acting as an `ApiKey` actor, or driving `by Malformed` or `by Unknown`, under `bynk test --against`.",
     ),
     dg(
         "bynk.test.remote_unsupported_asset",
@@ -13503,12 +13501,12 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.types.ai_value_shape",
-        "`Ai.generateValue[T]` asks the model for a type that has no JSON Schema: one that contains itself, a generic type, or a `Map` with a key that is not a `String` (#4099).",
+        "`Ai.generateValue[T]` asks the model for a type that has no JSON Schema: one that contains itself, a generic type, or a `Map` with a key that is not a `String`.",
         &["method_call"],
     ),
     dg(
         "bynk.types.analytics_point_shape",
-        "`Analytics.writeValue`'s record is not a data point's shape: a field with no column (anything but `String`, a payload-less enum, `Bool`, `Int`, `Float`, `Decimal`, `Duration`, `Instant`, or a refined or opaque type over one), more than twenty blob or twenty double fields, an `@index` field that is not a `String`, or two `@index` fields (#4105).",
+        "`Analytics.writeValue`'s record is not a data point's shape: a field with no column (anything but `String`, a payload-less enum, `Bool`, `Int`, `Float`, `Decimal`, `Duration`, `Instant`, or a refined or opaque type over one), more than twenty blob or twenty double fields, an `@index` field that is not a `String`, or two `@index` fields.",
         &["method_call"],
     ),
     dg(
@@ -13571,11 +13569,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.decimal_division_unscaled",
-        "`/` was used on `Decimal` operands. A quotient has no exact decimal answer, so division states its scale and rounding mode: `a.div(b, 2, RoundingMode.HalfEven)` (#2622).",
+        "`/` was used on `Decimal` operands. A quotient has no exact decimal answer, so division states its scale and rounding mode: `a.div(b, 2, RoundingMode.HalfEven)`.",
     ),
     d(
         "bynk.types.decimal_negation_too_large",
-        "A negated decimal literal would have more than 1000 characters of canonical text once its sign is counted, the most any `Decimal` may have (#2622).",
+        "A negated decimal literal would have more than 1000 characters of canonical text once its sign is counted, the most any `Decimal` may have.",
     ),
     warn(d(
         "bynk.types.deprecated_json_error",
@@ -13583,12 +13581,12 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     )),
     dg(
         "bynk.types.derives_automatic",
-        "A `derives` clause names `Eq`, `Key` or `Codable`, which hold for a type automatically; only `Ord` is opted into. The diagnostic carries a machine-applicable fix that removes the name (constrained-generics slice 1).",
+        "A `derives` clause names `Eq`, `Key` or `Codable`, which hold for a type automatically; only `Ord` is opted into. The diagnostic carries a machine-applicable fix that removes the name.",
         &["type_decl"],
     ),
     dg(
         "bynk.types.derives_field_not_orderable",
-        "A type declares `derives Ord`, but one of its fields or payloads is not `Ord` (for example a `Map`, a `Set`, a `Bool`, a function, or a record that does not itself derive `Ord`); every part must be orderable for the declaration order to be a total order (constrained-generics slice 1).",
+        "A type declares `derives Ord`, but one of its fields or payloads is not `Ord` (for example a `Map`, a `Set`, a `Bool`, a function, or a record that does not itself derive `Ord`); every part must be orderable for the declaration order to be a total order.",
         &["type_decl"],
     ),
     dg(
@@ -13755,11 +13753,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.held_at_boundary",
-        "A held value (`Connection[F]`) appears in a serialisable or boundary position — a held resource is built and disposed in place, never persisted or sent across a boundary (§2.9, real-time track slice 2).",
+        "A held value (`Connection[F]`) appears in a serialisable or boundary position — a held resource is built and disposed in place, never persisted or sent across a boundary (§2.9).",
     ),
     d(
         "bynk.types.held_not_comparable",
-        "A held value (`Connection[F]`) is compared with `==`/`!=` — held values have identity, not value-equality (§2.9.3, real-time track slice 2).",
+        "A held value (`Connection[F]`) is compared with `==`/`!=` — held values have identity, not value-equality (§2.9.3).",
     ),
     dg(
         "bynk.types.if_branch_mismatch",
@@ -13919,20 +13917,20 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.not_codable",
-        "A type is instantiated at a `Codable`-bounded parameter (of a generic function, or of a capability operation) but is outside the domain `Json.decode` accepts: top-level `()`, a function, `Effect`, `Query`, a `Stream` or a type that carries one, a connection, the HTTP and queue result types, `Asset`, request headers, token claims, or an actor (constrained-generics slice 3).",
+        "A type is instantiated at a `Codable`-bounded parameter (of a generic function, or of a capability operation) but is outside the domain `Json.decode` accepts: top-level `()`, a function, `Effect`, `Query`, a `Stream` or a type that carries one, a connection, the HTTP and queue result types, `Asset`, request headers, token claims, or an actor.",
     ),
     d(
         "bynk.types.not_comparable",
-        "A value compared with `==`/`!=` contains a function, `Effect`, or `Query` somewhere inside it — those have no value equality, so the type is not equality-supporting (type-system §2.3.5, #1652).",
+        "A value compared with `==`/`!=` contains a function, `Effect`, or `Query` somewhere inside it — those have no value equality, so the type is not equality-supporting (type-system §2.3.5).",
     ),
     dg(
         "bynk.types.not_keyable",
-        "A `Map` key, `Set` element, or `distinct`/`distinctBy`/`groupBy`/join key, or an argument to a `Key`-bounded parameter, is not `Key`. `String`, `Int`, `Bool`, `Instant`, `Duration`, `Bytes`, `Option`/`List` of a key type, refined and opaque types over them, and records, sums and enums made only of key types are; a `Float` is never one, at any depth, because `NaN` is not equal to itself (constrained-generics slice 2).",
+        "A `Map` key, `Set` element, or `distinct`/`distinctBy`/`groupBy`/join key, or an argument to a `Key`-bounded parameter, is not `Key`. `String`, `Int`, `Bool`, `Instant`, `Duration`, `Bytes`, `Option`/`List` of a key type, refined and opaque types over them, and records, sums and enums made only of key types are; a `Float` is never one, at any depth, because `NaN` is not equal to itself.",
         &["generic_type_ref"],
     ),
     d(
         "bynk.types.not_orderable",
-        "A value is ordered (`<`, `<=`, `>`, `>=`), or passed to an `Ord`-bounded parameter, but its type is not `Ord`. `Int`, `Float`, `String`, `Duration`, `Instant`, `Bytes`, `Option`/`List` of an orderable type, refined types over those, and types that declare `derives Ord` are; adding `derives Ord` is offered as a fix that is never applied automatically, because it makes declaration order significant (constrained-generics slice 1).",
+        "A value is ordered (`<`, `<=`, `>`, `>=`), or passed to an `Ord`-bounded parameter, but its type is not `Ord`. `Int`, `Float`, `String`, `Duration`, `Instant`, `Bytes`, `Option`/`List` of an orderable type, refined types over those, and types that declare `derives Ord` are; adding `derives Ord` is offered as a fix that is never applied automatically, because it makes declaration order significant.",
     ),
     dg(
         "bynk.types.ok_value_mismatch",
@@ -13990,7 +13988,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.query_at_boundary",
-        "A `Query` type appears in a storable or boundary-crossing position — a query is built and executed in place, never persisted or sent (ADR 0115).",
+        "A `Query` type appears in a storable or boundary-crossing position — a query is built and executed in place, never persisted or sent.",
     ),
     dg(
         "bynk.types.question_error_mismatch",
@@ -14024,7 +14022,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.refined_own_of",
-        "A unit declares a static `of` on a refined or opaque type, the type's checked constructor, which codecs decode through (#3927).",
+        "A unit declares a static `of` on a refined or opaque type, the type's checked constructor, which codecs decode through.",
     ),
     dg(
         "bynk.types.regex_duplicate_group_name",
@@ -14059,19 +14057,19 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.rewriter_at_boundary",
-        "An `HtmlRewriter` appears in a storable or boundary-crossing position — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises (#3519).",
+        "An `HtmlRewriter` appears in a storable or boundary-crossing position — a rewriter is built and run in place, its callbacks are closures, and nothing about it serialises.",
     ),
     d(
         "bynk.types.rounding_mode_position",
-        "`RoundingMode.<mode>` was used outside the mode argument of a `Decimal`'s `round` or `div`. A mode is read where the rounding happens and is not a first-class value (#2622).",
+        "`RoundingMode.<mode>` was used outside the mode argument of a `Decimal`'s `round` or `div`. A mode is read where the rounding happens and is not a first-class value.",
     ),
     d(
         "bynk.types.secret_at_boundary",
-        "A `bynk` `Secret` or `Authorization` appears in a storable or boundary-crossing position (a record, event or `store` field, a handler parameter or result): a secret is never persisted, sent or encoded (#4111).",
+        "A `bynk` `Secret` or `Authorization` appears in a storable or boundary-crossing position (a record, event or `store` field, a handler parameter or result): a secret is never persisted, sent or encoded.",
     ),
     d(
         "bynk.types.secret_not_comparable",
-        "`==` or `!=` on a `bynk` `Secret` or `Authorization`, or on a type that holds one: comparing text is variable-time, so a secret is compared with `matches` (#4111).",
+        "`==` or `!=` on a `bynk` `Secret` or `Authorization`, or on a type that holds one: comparing text is variable-time, so a secret is compared with `matches`.",
     ),
     dg(
         "bynk.types.select_tail_has_select",
@@ -14095,7 +14093,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.types.sql_row_shape",
-        "`Json.decodeSql[T]`'s (or `select[T]`'s, `firstAs[T]`'s) `T` is not a SQL row: a record whose fields are `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal`, `Instant`, `Duration` or a payload-less enum (or a refined or opaque type over a scalar one, or an `Option` of either), or a `List` of such records, one set for `D1`, `Postgres` and `MySql` (standard-library P4c, #4046).",
+        "`Json.decodeSql[T]`'s (or `select[T]`'s, `firstAs[T]`'s) `T` is not a SQL row: a record whose fields are `Int`, `Float`, `String`, `Bool`, `Bytes`, `Decimal`, `Instant`, `Duration` or a payload-less enum (or a refined or opaque type over a scalar one, or an `Option` of either), or a `List` of such records, one set for `D1`, `Postgres` and `MySql`.",
         &["method_call"],
     ),
     d(
@@ -14104,15 +14102,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.stream_at_boundary",
-        "A `Stream` type, or a record or sum carrying one in a field, appears in a storable or boundary-crossing position — a stream is a live value-over-time source, never persisted or sent across a boundary (real-time track slice 0; #2623 admits it in capability signatures and record fields).",
+        "A `Stream` type, or a record or sum carrying one in a field, appears in a storable or boundary-crossing position — a stream is a live value-over-time source, never persisted or sent across a boundary (it is admitted in capability signatures and record fields).",
     ),
     d(
         "bynk.types.stream_not_comparable",
-        "A `Stream` value is compared with `==`/`!=` — a stream is a live value-over-time source, not a comparable value (real-time track slice 0).",
+        "A `Stream` value is compared with `==`/`!=` — a stream is a live value-over-time source, not a comparable value.",
     ),
     d(
         "bynk.types.streaming_element",
-        "The second argument of `HttpResult[T, E]`, the element a `Streaming` body carries, is not `String` or `SseEvent` (#4394).",
+        "The second argument of `HttpResult[T, E]`, the element a `Streaming` body carries, is not `String` or `SseEvent`.",
     ),
     d(
         "bynk.types.type_mismatch",
@@ -14140,7 +14138,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.types.unknown_rounding_mode",
-        "A `Decimal` `round` or `div` was not given a rounding mode written `RoundingMode.<mode>`; the modes are `Down`, `Up`, `Floor`, `Ceiling`, `HalfUp`, `HalfDown` and `HalfEven` (#2622).",
+        "A `Decimal` `round` or `div` was not given a rounding mode written `RoundingMode.<mode>`; the modes are `Down`, `Up`, `Floor`, `Ceiling`, `HalfUp`, `HalfDown` and `HalfEven`.",
     ),
     dg(
         "bynk.types.unknown_static_member",
@@ -14171,7 +14169,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     warn(d(
         "bynk.types.wire_name_shadowed",
-        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning, #4560).",
+        "An enum declares its own `wireName` method or `fromWireName` static, which hides the built-in that reads the codecs' wire names (warning).",
     )),
     dg(
         "bynk.uses.ambiguous_name",
@@ -14220,7 +14218,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.val.generic_type",
-        "A `Val[…]` fabricates a value of a generic type; per-instantiation value fabrication is not yet wired (ADR 0197). The type itself may cross a boundary through its monomorphised codec (v0.174). Named `bynk.generics.generic_record_at_boundary` before #3379.",
+        "A `Val[…]` fabricates a value of a generic type; per-instantiation value fabrication is not yet wired. The type itself may cross a boundary through its monomorphised codec.",
         &["val_expr"],
     ),
     dg(
@@ -14308,15 +14306,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.ws.bad_close_code",
-        "A WebSocket `connection.close(code, reason)` names a literal close code an application may not send — only `1000` and `3000`–`4999` (#3902).",
+        "A WebSocket `connection.close(code, reason)` names a literal close code an application may not send — only `1000` and `3000`–`4999`.",
     ),
     d(
         "bynk.ws.bad_close_reason",
-        "A WebSocket `connection.close(code, reason)` names a literal reason over the protocol's 123 bytes of UTF-8 (#3902).",
+        "A WebSocket `connection.close(code, reason)` names a literal reason over the protocol's 123 bytes of UTF-8.",
     ),
     d(
         "bynk.ws.cookie_needs_origins",
-        "A `from websocket` service whose `on open` authenticates a `SignedCookie` actor does not declare `cors { origins: [...], credentials: true }` with exact origins, so there is nothing to check the upgrade's `Origin` against (#3904).",
+        "A `from websocket` service whose `on open` authenticates a `SignedCookie` actor does not declare `cors { origins: [...], credentials: true }` with exact origins, so there is nothing to check the upgrade's `Origin` against.",
     ),
     d(
         "bynk.ws.lifecycle_by_mismatch",
@@ -14324,15 +14322,15 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.ws.message_frame_param",
-        "A WebSocket `on message` handler does not have exactly one parameter of the service's inbound (`in:`) frame type — the decoded frame (real-time track slice 3b-iii).",
+        "A WebSocket `on message` handler does not have exactly one parameter of the service's inbound (`in:`) frame type — the decoded frame.",
     ),
     d(
         "bynk.ws.missing_close",
-        "A `from websocket` service has no `on close` handler, so a departed client's connection, held in an agent by `on open`, is never released (#3902).",
+        "A `from websocket` service has no `on close` handler, so a departed client's connection, held in an agent by `on open`, is never released.",
     ),
     d(
         "bynk.ws.open_given_unsupported",
-        "A WebSocket `on open` handler declares `given` capabilities — unsupported at v1, since on Workers the handler runs inside the connection-hosting Durable Object, which has no composition root to supply them (real-time track slice 3b).",
+        "A WebSocket `on open` handler declares `given` capabilities — unsupported at v1, since on Workers the handler runs inside the connection-hosting Durable Object, which has no composition root to supply them.",
     ),
     d(
         "bynk.ws.open_transfer_cross_file",
@@ -14344,11 +14342,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.ws.open_transfer_shape",
-        "A WebSocket `on open` handler does not transfer its `connection` into exactly one agent, so the Workers upgrade has no single Durable Object to route to (real-time track slice 3b).",
+        "A WebSocket `on open` handler does not transfer its `connection` into exactly one agent, so the Workers upgrade has no single Durable Object to route to.",
     ),
     d(
         "bynk.ws.route_param_mismatch",
-        "A WebSocket `on message`/`on close` route parameter does not match the `on open` parameter at the same position — route values are recovered positionally from the connection, so they must be a type-compatible prefix of the `on open` parameters (real-time track slice 3b-iii).",
+        "A WebSocket `on message`/`on close` route parameter does not match the `on open` parameter at the same position — route values are recovered positionally from the connection, so they must be a type-compatible prefix of the `on open` parameters.",
     ),
 ];
 

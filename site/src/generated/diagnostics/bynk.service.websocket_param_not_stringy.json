@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "service gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId, limit: Int) -> Effect[()] by user: Member { … }   // ✗ a query value is a string\n}\n\nservice gateway from websocket(in: Frame, out: Frame) {\n    on open (room: RoomId, limit: String) -> Effect[()] by user: Member { … }   // ✓ parse the number in the body\n}",
   "severity": "error",
-  "summary": "A `from websocket` service's `on open` parameter has a type not constructible from `String`; it arrives as a query-string value (#1657)."
+  "summary": "A `from websocket` service's `on open` parameter has a type not constructible from `String`; it arrives as a query-string value."
 }

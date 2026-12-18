@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "fn same(a: Stream[Int], b: Stream[Int]) -> Bool {\n    a == b                            // ✗ a stream has no value to compare\n}\n\nfn same(a: Stream[Int], b: Stream[Int]) -> Effect[Bool] {\n    let xs <- a.collect()             // ✓ read them first\n    let ys <- b.collect()\n    Effect.pure(xs == ys)\n}",
   "severity": "error",
-  "summary": "A `Stream` value is compared with `==`/`!=` — a stream is a live value-over-time source, not a comparable value (real-time track slice 0)."
+  "summary": "A `Stream` value is compared with `==`/`!=` — a stream is a live value-over-time source, not a comparable value."
 }

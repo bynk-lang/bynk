@@ -6,5 +6,5 @@
   "constructs": [],
   "example": null,
   "severity": "error",
-  "summary": "A negated decimal literal would have more than 1000 characters of canonical text once its sign is counted, the most any `Decimal` may have (#2622)."
+  "summary": "A negated decimal literal would have more than 1000 characters of canonical text once its sign is counted, the most any `Decimal` may have."
 }

@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nasset app = \"assets/app.js\"\n\n// embeds/page.html\n<script src=\"/static/\\(name).js\"></script>   // ✗ a built path\n<script src=\"\\(app)\"></script>   // ✓ the asset",
   "severity": "error",
-  "summary": "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value (#3927)."
+  "summary": "A template's code-loading attribute (`<script src>`, a stylesheet `<link href>`, `<object data>`, `<embed src>`, an unisolated `<iframe src>`) holds something other than one asset as its whole value."
 }

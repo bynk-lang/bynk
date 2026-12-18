@@ -6,5 +6,5 @@
   "constructs": [],
   "example": "// t/page.bynk\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(name)])   // ✗ `name` is not a constant\n}\n\nfn banner(name: String) -> HtmlRewriter {\n    HtmlRewriter.empty().on(\"body\", [Edit.AppendText(\"Welcome\")])   // ✓ a literal\n}",
   "severity": "error",
-  "summary": "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes (#3519)."
+  "summary": "The edits `HtmlRewriter.on` or `.onEnd` take are not constants: written out where it is called, from literals, constants and `html\"…\"` fragments with no holes."
 }

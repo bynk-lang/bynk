@@ -411,7 +411,7 @@ fn secret_refusal(e: &EmbedDecl, fields: &TypeRef, record: &TypeDecl) -> Compile
             e.name.name, record.name.name
         ),
     )
-    .with_note("`Secret`, `Authorization` and `ApiKeyValue` have no string form and are refused in every context (ADR 1038); a page shows a secret only through an explicit `reveal()`")
+    .with_note("`Secret`, `Authorization` and `ApiKeyValue` have no string form and are refused in every context; a page shows a secret only through an explicit `reveal()`")
 }
 
 /// The record's fields, by name, with their types and name spans.
@@ -1051,7 +1051,7 @@ pub(crate) fn treatment(context: &Context, kind: &FieldKind) -> Result<Treatment
         (_, FieldKind::Secret) => Err((
             SECRET_PLACEHOLDER,
             "a secret can never reach a page".to_string(),
-            "`Secret`, `Authorization` and `ApiKeyValue` are refused in every context (ADR 1038)".to_string(),
+            "`Secret`, `Authorization` and `ApiKeyValue` are refused in every context".to_string(),
         )),
         (Context::Text, FieldKind::Scalar(b)) | (Context::SelectText, FieldKind::Scalar(b)) => {
             Ok(Treatment::Text(*b))
