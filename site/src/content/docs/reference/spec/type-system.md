@@ -16,7 +16,7 @@ named type in one of six kinds.
 
 {{#grammar base_type}}
 
-The primitive types are `Int`, `String`, `Bool`, and `Float` (v0.21). Their
+The primitive types are `Int`, `String`, `Bool`, and `Float`. Their
 values are, respectively, integer literals, string literals, the two booleans
 `true` and `false`, and float literals
 ([§3.2.1a](/reference/spec/lexical-grammar/#321a-float_literal)). The **unit type** is
@@ -31,7 +31,7 @@ the numeric kernel (also §5.2). Both erase to the same TypeScript `number`
 ([§7.3.1](/reference/spec/emission/#731-types)) — the distinction is enforced entirely by
 the checker.
 
-`Decimal` (#2622) is a further base type: an **exact base-10 number**, an
+`Decimal` is a further base type: an **exact base-10 number**, an
 arbitrary-precision integer coefficient with a non-negative scale. Its values are
 decimal literals
 ([§3.2.1b](/reference/spec/lexical-grammar/#321b-decimal_literal)). It is distinct from
@@ -59,7 +59,7 @@ transparent alias), carrying the same `.of` constructor and compile-time literal
 admission, but admitting every value of the base. With no predicate (annotations
 alone are not predicates) and no implicit base check, `.of` is total and returns
 the type itself, not a `Result`; a `Float` named type is the exception, since
-its finite-number check (ADR 0040) keeps `.of` fallible.
+its finite-number check keeps `.of` fallible.
 
 ### §6.1.3 Opaque types
 
@@ -83,7 +83,7 @@ naming a variant (with its payload arguments, if any) and is consumed by `match`
 ([§4.6.5](/reference/spec/syntactic-grammar/#465-is_expr)). A sum type is represented as a
 discriminated union over a tag.
 
-A sum type MAY be **recursive** (#2613): a variant's payload may have the sum's
+A sum type MAY be **recursive**: a variant's payload may have the sum's
 own type, directly, through another sum or record, or inside an `Option`,
 `List` or `Map`, and declarations may recurse mutually:
 
@@ -113,8 +113,7 @@ to it (`type A = { b: B }` with `type B = { a: A }`), is
 value of such a type could never be built, and the compiler could not
 synthesise the default value it needs for one (for a `store` field, say). A
 cycle that passes through an `Option`, `List` or `Map`, or through a sum type,
-is permitted, because that position can hold a value that ends the chain
-(#2613):
+is permitted, because that position can hold a value that ends the chain:
 
 ```bynk
 commons files {
@@ -154,32 +153,32 @@ surface.
   Effects are how a program reaches the outside world ([§5.5](/reference/spec/static-semantics/#55-effects-capabilities--providers)).
 - **`HttpResult[T]`** — an HTTP response, the return shape of HTTP handlers
   (see [§5.7](/reference/spec/static-semantics/#57-handlers)).
-- **`List[T]`** (v0.20b) — an **immutable** ordered sequence, constructed by
+- **`List[T]`** — an **immutable** ordered sequence, constructed by
   the list literal `[a, b, c]` or `List.empty()`; every operation returns a
   new list, none mutates. Kernel operations and the eager method vocabulary
   (`map`/`filter`/`flatMap`/`sortBy`/`sortByDescending`/… builders, `count`/`sum`/`first`/…
-  terminals; v0.88, ADR 0116): [§5.10](/reference/spec/static-semantics/#510-collections).
-  The predecessor `bynk.list` free functions (each has a method form) were
-  deprecated in v0.91 and are **removed**; `uses bynk.list` is now an unknown commons.
-- **`Map[K, V]`** (v0.20b) — an **immutable**, insertion-ordered key→value
+  terminals): [§5.10](/reference/spec/static-semantics/#510-collections).
+  There are no `bynk.list` free functions: every operation has a method form, and
+  `uses bynk.list` is an unknown commons.
+- **`Map[K, V]`** — an **immutable**, insertion-ordered key→value
   map, constructed by `Map.empty()` and grown with `insert`; updating an
   existing key keeps its position. The key type is
   confined to the **`Key`** types ([§6.2.1](/reference/spec/type-system/#621-the-key-constraint),
   `bynk.types.not_keyable` otherwise). A type parameter in key position MUST be
   declared `K: Key` (`bynk.generics.missing_key_bound`).
-- **`Stream[T]`** (v0.100) — a **lazy, pull-shaped sequence of values produced
+- **`Stream[T]`** — a **lazy, pull-shaped sequence of values produced
   over time**, distinct from `Effect[T]` (resolves once) and `Query[T]` (a
   snapshot read). Built with `Stream.of(xs)`, transformed lazily (`map`/`take`),
   and drained with the terminal `collect() -> Effect[List[T]]`. It is
   **non-boundary** (§6.5): a live source is built and consumed in place, never
   persisted nor sent across a boundary (`bynk.types.stream_at_boundary`), and not
   value-comparable (`bynk.types.stream_not_comparable`).
-- **`Query[T]`** (v0.92) — a **lazy read over a `store`'s storage**, carrying the
+- **`Query[T]`** — a **lazy read over a `store`'s storage**, carrying the
   same combinator vocabulary as the eager `List` methods but dispatched by
   receiver provenance; builders are pure and terminals are `Effect`-typed
   ([§5.10](/reference/spec/static-semantics/#510-collections)). It is first-class by reference
   but **non-boundary** (§6.5): `bynk.types.query_at_boundary`.
-- **`Connection[F]`** (v0.102) — a **held resource**: a typed handle to a
+- **`Connection[F]`** — a **held resource**: a typed handle to a
   long-lived WebSocket connection whose server-sent frame type is `F`, the one
   concrete instance of the closed **`Held`** kind. Held values are
   **runtime-produced** (no constructor — they arrive from a capability operation
@@ -192,7 +191,7 @@ surface.
 the error type produced by a refined or opaque `.of` constructor when validation
 fails.
 
-`DecodeError` (v0.22b) is the error type produced by `Json.decode`
+`DecodeError` is the error type produced by `Json.decode`
 ([§5.2](/reference/spec/static-semantics/#52-well-typedness)) — a compiler-known **record**
 with `String` fields `kind`, `path`, and `message`, inspectable by ordinary
 field access. Like `ValidationError` it is a built-in name, not a declarable
@@ -207,7 +206,7 @@ shape; neither error builtin passes through the JSON codec itself
 
 ### 6.2.1 The `Key` constraint
 
-*(constrained-generics slice 2, #2684)* `Key` admits a type as a `Map` key, a
+`Key` admits a type as a `Map` key, a
 `Set` member, and the key of `distinct`, `distinctBy`, `groupBy` and the joins of a
 `List`. It is automatic, never derived. A type is `Key` when it is:
 
@@ -254,7 +253,7 @@ built-in predicates joined by `&&`. Each predicate applies to a specific base
 | `AtMost(hi)` | value ≤ hi (inclusive) |
 
 `InRange`, `AtLeast` and `AtMost` bounds are literals whose type must **match
-the base** (v0.21): integer bounds on `Int` (`InRange(0, 10)`), float bounds on
+the base**: integer bounds on `Int` (`InRange(0, 10)`), float bounds on
 `Float` (`InRange(0.0, 1.0)`), decimal bounds on `Decimal` (`InRange(0.00d, 1.00d)`,
 compared by value), `Duration` literals on `Duration` (`AtLeast(60.seconds)`,
 compared in milliseconds). A bound of another type — or a mix — is
@@ -324,7 +323,7 @@ The flow-sensitive counterpart to `.of` is the `is` narrowing
 ([§4.6.5](/reference/spec/syntactic-grammar/#465-is_expr)): in a guard, an identifier of the
 base type is narrowed to the refined type without constructing a `Result`.
 
-## §6.4a Function types (v0.20a)
+## §6.4a Function types {#64a-function-types-v020a}
 
 `A -> B` is a type form: a value of it is a lambda, a named function used as
 a value, or a function-typed parameter/local. It is **effectful** exactly
@@ -361,7 +360,7 @@ shape is preserved and its brand is changed to the receiver's. A mismatch is
 type be shared across contexts without a shared nominal identity. A type
 need not be exported to cross: a `commons` type the consumer does not `uses`,
 and a type the providing context declares but does not export, cross the same
-way (#1932). `exports` decides what a consumer may *name* and how it may build
+way. `exports` decides what a consumer may *name* and how it may build
 or inspect a value, not whether the value may cross.
 
 A returned value is projected **by name**: where the receiving context declares
@@ -370,13 +369,13 @@ structurally compatible (`bynk.boundary.structural_mismatch` at the call
 otherwise). Where it declares none, the value keeps the providing context's
 type, which the receiver can hold though it cannot name it, and pass on across
 the boundary like any other value: back to the context it came from, or to
-another consumed context whose parameter is structurally compatible (#1941). A value's type records its name, not the context it
+another consumed context whose parameter is structurally compatible. A value's type records its name, not the context it
 came from, so when two consumed contexts declare differently shaped types of
 one name, neither of which the receiver declares, a value of that name cannot
 cross back: it is rejected, with a note saying why.
 
 A refinement on the **sending** side is admitted where the **receiving** side
-expects another when it *entails* it (#2802): every predicate of the receiver
+expects another when it *entails* it: every predicate of the receiver
 follows from the conjunction of the sender's predicates. A refinement is a
 conjunction of side-effect-free predicates, so their order carries no meaning
 (`String where NonEmpty && MaxLength(10)` and `String where MaxLength(10) &&
@@ -429,7 +428,7 @@ value too: a context MUST NOT decode such a type through `Json.decode`,
 handler's input (`bynk.context.external_decode`); the value comes from a service
 of the owning context.
 
-**Reading a field of a value from a consumed context** (#1948) follows what the
+**Reading a field of a value from a consumed context** follows what the
 consumer may inspect. A field read on a value whose type is an `exports opaque`
 type of another context is an inspection, rejected
 (`bynk.context.opaque_inspection`) however the value was bound: from a call, a
@@ -457,15 +456,14 @@ built by the binding under the same emitted-constructors convention
 convention enforced by review and the emitted constructors' shapes, not by a
 `bynk.*` diagnostic — the binding is, by design, beyond the compiler's reach.
 
-**Recursive types at boundaries** (#2613). A non-generic recursive type — a
+**Recursive types at boundaries**. A non-generic recursive type — a
 recursive sum, or a record that recurses through an `Option`, a collection or a
 sum (§6.1.4, §6.1.5) — is an ordinary boundary-legal type. It MAY cross a
 context boundary, be a `store` field, be a field of an event payload, and pass
 through `Json.encode`, `Json.decode` and `Yaml.decode`; its codec is recursive. A **generic**
 recursive type (`type Node[T] = { value: T, next: Option[Node[T]] }`) is
 rejected where a codec is required (`bynk.generics.recursive_generic_at_boundary`):
-a generic type crosses through a codec monomorphised per instantiation (ADR 0197,
-0237), and the recursive form has none yet. It declares and is usable inside a
+a generic type crosses through a codec monomorphised per instantiation, and the recursive form has none yet. It declares and is usable inside a
 context. The refusal is made at the use, not the declaration: a record field, a
 sum payload and a capability operation signature do not require a codec, so a
 type that only *contains* a recursive generic is itself refused where it appears
@@ -479,7 +477,7 @@ that mention none. Any other recursive edge is polymorphic recursion and is
 a declaration error (`bynk.generics.polymorphic_recursion`), because it yields an
 unbounded set of instantiations.
 
-**Nesting is bounded** (#2656). A boundary codec accepts a value of a
+**Nesting is bounded**. A boundary codec accepts a value of a
 recursive type nested at most **256 levels** deep. The outermost value of a
 recursive type is one level, and each value of a recursive type nested inside
 it, through fields, variants, `Option`, collections or other recursive types, is
@@ -494,7 +492,7 @@ encoding a non-finite `Float` does
 ([§7.2](/reference/spec/emission/#72-targets)), so a context never sends or stores a
 value its peer, or its own rehydration, would refuse.
 
-**Collections are covariant in their element and value positions** (v0.20b):
+**Collections are covariant in their element and value positions**:
 a `List[T]` is usable where a `List[U]` is expected iff `T` is usable where
 `U` is expected, and likewise a `Map`'s value type. A `Map`'s **key** type
 MUST match exactly — widening a refined key to its base would split a map's
@@ -528,7 +526,7 @@ single exception to "never stored": it may be stored, but **only** in
 
 A `Stream[T]` MAY appear in a **capability operation's** parameters and result,
 since every provider runs in the caller's isolate and nothing in the signature is
-serialised (#2623), as a `bynk.crypto` key may. A `Stream` MAY also be a
+serialised, as a `bynk.crypto` key may. A `Stream` MAY also be a
 **record field or sum payload**. The declaring type, and any type that reaches it
 through a field, payload, container or generic argument, is then
 **stream-carrying**: it is confined exactly as `Stream` is, rejected at each
