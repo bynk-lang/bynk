@@ -88,7 +88,7 @@ The handler never calls an ack API itself — it returns a verdict and the
 framework routes it. The verdict is **independent of success/failure**: `Ack` a
 logical failure to drop a poison message, or `Retry` despite partial success.
 This is why queue handlers return `QueueResult` rather than `Result[(), E]`
-(the agency rule, ADR 0078), the same way an HTTP handler names its wire outcome
+(the agency rule), the same way an HTTP handler names its wire outcome
 with `HttpResult`.
 
 ## Batch handler
@@ -236,8 +236,7 @@ plan, before anything is created.
 
 ## Reserved names
 
-Bynk is moving event delivery onto queues it creates and names itself
-([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Each `from Events` service
+Event delivery uses queues that Bynk creates and names itself. Each `from Events` service
 gets an event queue, `bynk-ev-<slug>-<hash>`, and a dead-letter queue,
 `bynk-dl-<slug>-<hash>`. So a queue the program names may not start with either
 prefix, wherever it is named, and the compiler refuses it with
@@ -396,7 +395,7 @@ the consumer's `delivery { }`:
 - Without a dead-letter queue the fault is reported through `waitUntil`, so the invocation
   shows as faulted. Every message in the batch still gets an explicit `ack()` or `retry()`,
   which the platform honours over the rejected promise, so nothing is redelivered.
-- A body that decoded before a consumer's message type changed fails now and is
+- A body that decoded before a consumer's message type changed fails and is
   dead-lettered, which is correct: a message that cannot be read is not the handler's to run.
 
 At the `system` tier the address yields `Undecodable` for such a body

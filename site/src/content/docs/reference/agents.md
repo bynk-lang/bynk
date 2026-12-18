@@ -208,7 +208,7 @@ state record beside the schema and layout markers. On the SQLite-backed
 Durable Objects Bynk emits, one stored value is limited to about **8 MB** (key and
 value combined; see Cloudflare's
 [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)),
-so that limit now applies to a single entry, or to all the agent's `Cell`s taken
+so that limit applies to a single entry, or to all the agent's `Cell`s taken
 together, not to the whole state; an agent as a whole is bounded by the platform's
 storage limit for one object instead. A handler writes only the entries it changed,
 so the storage it writes is proportional to what it touches, not to the size of the
@@ -234,8 +234,7 @@ equality `filter` on an `@indexed` field reads that value's posting list, and `a
 (`update`, `upsert`, `put`, `remove`) is atomic and runs one after another per key, so
 two concurrent branches' `update` or `upsert` calls on the same key both apply. A `get`
 followed by a separate `put` is two operations, so the checker refuses a store write
-written inside a `par` block or a `parTraverse`-family closure
-([ADR 0797](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0797-par-closure-store-write.md)):
+written inside a `par` block or a `parTraverse`-family closure:
 use `update` or `upsert` for a read-modify-write, or move the write out of the
 concurrent form.
 
@@ -284,7 +283,7 @@ initialiser. The vocabulary is a closed registry of five; an unknown name
 
 ### `@indexed` routing
 
-`@indexed(by: k)` (v0.93, ADR 0118) declares a **runtime-maintained secondary
+`@indexed(by: k)` declares a **runtime-maintained secondary
 index** on a `store Map`. The runtime maintains it inside the same atomic commit,
 and the compiler **routes an equality filter** through it: a query that filters the
 map by equality on the indexed field becomes an index lookup rather than a full
@@ -379,7 +378,7 @@ observes.
 ## Rehydration validation
 
 An agent's persisted state is **stored in the wire shape and validated when it is
-loaded** (v0.97; wire-shaped storage since #1649). A commit serialises each value
+loaded**. A commit serialises each value
 position — a `Cell`'s `T`, a `Map`/`Cache`'s `V`, a `Log`'s `T` — with the same
 boundary codec the HTTP and queue seams use. A load runs each stored value, and
 textual `Set` elements / `Map` keys, back through the boundary deserialiser, against
@@ -580,7 +579,7 @@ any stored instance can still hold. Only [`bynk migrate sweep`](/reference/tooli
 raises it, after it has woken every stored instance in every environment the
 project deploys to. Raising it drops the lock's snapshots below it.
 
-- **A step below the floor** (`migrate from N` with `N` below it) can no longer
+- **A step below the floor** (`migrate from N` with `N` below it) cannot
   run, because no instance holds version `N`. It warns
   `bynk.agent.migrate_below_floor`, emits nothing, and can be deleted.
 - **A step straddling the floor** keeps working for the versions at or above it.
@@ -629,7 +628,7 @@ storage.
 
 ## Data residency: `@jurisdiction` {#jurisdiction}
 
-`@jurisdiction("eu")` (or `"fedramp"` or `"us"`) before `agent` (#3819) keeps every instance's state in that
+`@jurisdiction("eu")` (or `"fedramp"` or `"us"`) before `agent` keeps every instance's state in that
 Cloudflare jurisdiction:
 
 ```bynk,fragment
@@ -772,7 +771,7 @@ is no separate agent-reference type to declare.
 
 A failed agent call is a fault in the caller: a service that calls `Basket(id).add(item)`
 cannot tell "busy, try again" from "the handler faulted", cannot answer differently, and its
-`let … else` compensation does not run. Writing `.outcome` after the operation (#3933)
+`let … else` compensation does not run. Writing `.outcome` after the operation
 returns the failure as a value instead, the same `CallOutcome` a
 [cross-context call](/reference/wire-format/#what-a-caller-makes-of-a-failure) returns:
 
@@ -809,7 +808,7 @@ in `.outcome` only where a different answer or a compensation is needed.
 
 At `unit`, nothing else makes an agent busy or fault on demand: a test
 [stubs the operation](/reference/testing/#stub-agents), as in `stub Basket.add(_) unreachable`,
-to drive the `Unreachable` and `Faulted` arms (#4215).
+to drive the `Unreachable` and `Faulted` arms.
 
 ### One handler at a time
 
@@ -834,7 +833,7 @@ Two faults keep the queue from hanging, and they are different faults:
   no cycle at all, which is why it is not reported as re-entrancy. It is transient load, so
   it is not answered as a bug: see below.
 
-An agent can lower the 30-second wait with `@busyAfter(d)` before `agent` (#3932):
+An agent can lower the 30-second wait with `@busyAfter(d)` before `agent`:
 
 ```bynk,fragment
 @busyAfter(5.seconds)
@@ -861,7 +860,7 @@ What `AgentBusy` becomes depends on who made the call:
   `500`. The hint is short and fixed: a queue wait is seconds, and clients should back off
   themselves. The fault is logged once, as `AgentBusy <Agent>` with the queue depth, and is
   not reported as a fault, so load does not raise a fault alert. The body is plain text
-  until the service error format lands (#3916).
+  until the service error format is supported.
 - **A cross-context call** reaches its caller as `503` with no fault marker, which
   `<context>.<service>.outcome(…)` reads as `Unreachable(Some(503))`: the call may not
   have run.

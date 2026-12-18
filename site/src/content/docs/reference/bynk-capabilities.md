@@ -200,7 +200,7 @@ service api from http {
 
 ### The `Idempotency` capability
 
-`Idempotency` makes at-least-once delivery (a retried command, a resent webhook) safe. It is also the habit to carry into event subscribers: a Workers event subscriber already runs once per `eventId`, but claiming `env.eventId` is still the habit for the Bundle target and for a duplicate you cause yourself ([#3898](https://github.com/bynk-lang/bynk/issues/3898)):
+`Idempotency` makes at-least-once delivery (a retried command, a resent webhook) safe. It is also the habit to carry into event subscribers: a Workers event subscriber already runs once per `eventId`, but claiming `env.eventId` is still the habit for the Bundle target and for a duplicate you cause yourself:
 check `dedup` for a cached outcome, and on a miss, cache the value you compute with
 `remember` so a later call with the same key gets it back instead of recomputing:
 
@@ -2641,7 +2641,7 @@ Cloudflare's dashboards and logs. The first call to an instance starts its conta
 which takes noticeable time, longer for a larger image, and a container's disk is
 ephemeral: a container is not storage. Bynk adds no queue: the container serves
 concurrent requests as its own server does. A slow call from inside an agent handler
-holds that agent's queue (ADR 0781), so call from a service and hand the result to the
+holds that agent's queue, so call from a service and hand the result to the
 agent.
 
 A `ContainerError` is `StartFailed(message)` (the image would not start, or its port
@@ -3542,7 +3542,7 @@ type is untouched unless it also writes `uses bynk.url`.
 
 ### HTML escaping: `bynk.html`
 
-`uses bynk.html` brings in two pure functions (#3924), written in Bynk over `String.replace`,
+`uses bynk.html` brings in two pure functions, written in Bynk over `String.replace`,
 available on every target with no capability. Escaping a value you substitute into markup is
 yours to do, since an embed hands you text and nothing more, and a missing or incomplete escape
 around request data is a cross-site scripting hole.
@@ -3565,7 +3565,7 @@ each placeholder's context, and refuses a placeholder where neither is enough.
 
 #### `Html` and templates (experimental)
 
-Behind `bynk.html.typed` in `[unstable] allow`, `bynk.html` also declares `Html` (#3927):
+Behind `bynk.html.typed` in `[unstable] allow`, `bynk.html` also declares `Html`:
 markup a page includes as is. It is an opaque type, not a `String`, so text reaches markup only
 through the escape its context needs.
 
@@ -3681,10 +3681,9 @@ the `Html` itself is `bynk.test.snapshot_not_codable`, which says so.
 
 `uses bynk.html.rewriter` (its own unit, so only a project that uses it emits it) brings in a rewriter
 for markup a service did not build, such as an upstream's page: inject a stylesheet, add a
-script nonce, upgrade a link, add a banner (#3519). It is experimental: it needs `bynk.html.rewriter` in
+script nonce, upgrade a link, add a banner. It is experimental: it needs `bynk.html.rewriter` in
 `[unstable] allow`, and the `Html` and `Href` it takes need `bynk.html.typed`. **A rewriter runs over
-bytes (`transform`), in a test and on a Worker.** Applying one to a forwarded answer's stream comes in the
-next slices of the track.
+bytes (`transform`), in a test and on a Worker.** Applying one to a forwarded answer's stream is not yet supported.
 
 A rewriter is a value of the built-in type `HtmlRewriter`, built with `HtmlRewriter.empty()`, `.on(selector, edits)` for each element a
 selector matches and `.onEnd(edits)` for the end of the document, in the order the steps are added:
@@ -3792,8 +3791,7 @@ the same to every request.
 `RewriteError` is `Unavailable` (the platform has no `HTMLRewriter` and no engine is registered), `Refused(reason)`
 (an edit met an element it may not touch, above) or `Failed(reason)` (the engine rejected the stream; `reason` is the
 engine's text, never the input). Malformed markup is not an
-error: the engine repairs it. Input is bytes only for now. Streaming a forwarded answer through a rewriter comes
-with `Forwarded.rewrite`.
+error: the engine repairs it. Input is bytes only. Streaming a forwarded answer through a rewriter is not yet supported.
 
 **In a test.** `bynk test` runs in Node, which has no `HTMLRewriter`, so a project that `uses bynk.html.rewriter`
 tests on `html-rewriter-wasm`, the same parser compiled to WASM, which `bynk` installs for that project's test
@@ -3802,7 +3800,7 @@ build only. A suite checks a callback with no engine at all by building an `Elem
 
 ### `If-Range`: `bynk.range`
 
-`uses bynk.range` brings in `ifRangeHolds(ifRange: Option[String], etag: String) -> Bool` (#4466), pure
+`uses bynk.range` brings in `ifRangeHolds(ifRange: Option[String], etag: String) -> Bool`, pure
 and available on every target. It says whether a `Range` request may be answered with the part: `true`
 with no `If-Range`, and when the `If-Range` entity tag is exactly `etag` and neither is weak. A date
 `If-Range` never holds, so the handler answers the whole body. See
@@ -3819,13 +3817,10 @@ consuming that bundle should `uses` only `bynk.locale.types`, since
 `bynk.locale` and every message-bundle commons both export a `render`. See
 [Localisation](/book/guides/localisation/).
 
-> **Removed.** The `bynk.list`, `bynk.map`, `bynk.set` and `bynk.string` commons were deprecated
-> in favour of the `List`, `Map`, `Set` and `List[String]` methods (v0.91 for `bynk.list`, ADR 0116
-> D6; #3961 and #3978 for the rest) and are gone: `uses bynk.list` is
-> `bynk.uses.unknown_commons`, with a note naming the replacement. On the last release that still
-> had them, `bynk check --fix=bynk.list.deprecated_function` (and the `map`, `set` and `string`
-> equivalents) rewrites every call: `map(xs, f)` → `xs.map(f)`, `reverse(xs)` → `xs.reverse()`,
-> and so on. See [Upgrading](/reference/upgrading/) and the
+> **Not available.** There are no `bynk.list`, `bynk.map`, `bynk.set` or `bynk.string` commons:
+> `uses bynk.list` is `bynk.uses.unknown_commons`, with a note naming the replacement. Their
+> functions are the `List`, `Map`, `Set` and `List[String]` methods: `map(xs, f)` is `xs.map(f)`,
+> `reverse(xs)` is `xs.reverse()`, and so on. See the
 > [`List` methods](/reference/types/#list-methods).
 
 **See also:** [Capabilities & providers](/reference/capabilities/),

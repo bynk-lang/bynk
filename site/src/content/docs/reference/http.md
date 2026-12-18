@@ -667,7 +667,7 @@ body.
 | `GatewayTimeout(message)` | 504 | message |
 
 A handler that faults answers `500` and is logged and reported as a fault. One fault is
-answered differently (#3932): an agent call that waited past its queue limit
+answered differently: an agent call that waited past its queue limit
 (`AgentBusy`, see [one handler at a time](/reference/agents/#one-handler-at-a-time)) is
 load, not a bug, so the route answers `503 Service Unavailable` with `Retry-After: 1`,
 logs it as busy with the queue depth, and does not report it as a fault. A
@@ -677,8 +677,7 @@ logs it as busy with the queue depth, and does not report it as a fault. A
 > A bare `Ok(…)` builds whatever the expected type says (a `let` annotation, a
 > match arm, an argument) and otherwise follows the handler's return type. So in a
 > handler returning `HttpResult[_]`, `let r: Result[Int, String] = Ok(1)` is a
-> `Result`. Qualify it (`Result.Ok(…)`, `HttpResult.Ok(…)`) to choose explicitly
-> (#1659).
+> `Result`. Qualify it (`Result.Ok(…)`, `HttpResult.Ok(…)`) to choose explicitly.
 
 ## Error bodies
 
@@ -827,7 +826,7 @@ any actor is known) and no `given` (`bynk.http.rejected_signature`). The `401`s 
 actor's Bearer or OIDC seam returns, and the body refusals of a route whose `by`
 is a sum of actors, are not rendered through it yet.
 
-## Lifting an `Option` with `?` (v0.153)
+## Lifting an `Option` with `?`
 
 Inside a handler returning `HttpResult[T]` (or `Effect[HttpResult[T]]`), the `?`
 operator lifts an `Option`: `Some(v)` yields `v`, and `None` **early-returns
@@ -847,7 +846,7 @@ enclosing return is an `HttpResult`, it becomes a `404`. In a `Result`-returning
 the checker rejects it with `bynk.types.question_option_outside_http` (use `.okOr(err)` to
 turn an `Option` into a `Result`). A `Result`
 under `?` is unchanged: its `Err` propagates as before. `?` on a `Result` never picks a status:
-mapping a **domain error** into an `HttpResult` is handler policy (ADR 0178, decision F), made in
+mapping a **domain error** into an `HttpResult` is handler policy, made in
 the handler where the call is, so a status decision is not hidden in a table elsewhere. To reuse
 a mapping, write it once as a function returning `HttpResult[T]` and call it at each site (see
 [Map a domain error to a status once](/book/guides/entry-points/map-a-domain-error-to-a-status/));
@@ -1909,7 +1908,7 @@ service archives from http {
     bytes back, answer from what you collected. If a streamed answer is the point, take the
     stream from a capability, not from the request.
   - *Why there is no warning.* It is unconfirmed on the edge, and a diagnostic would be a new
-    one; see [#3396](https://github.com/bynk-lang/bynk/issues/3396) for the status.
+    one.
 - **Retries and idempotency.** A request body cannot be replayed, so a client that retries
   sends it again. Take an [`Idempotency`](/reference/bynk-capabilities/#the-idempotency-capability)
   key from the request's head (a path segment or a header), not the body.
@@ -2624,7 +2623,7 @@ Everything else about the encoding is unchanged: a sum with a payload variant
 keeps its `{"kind": …}` object, and a `Map` with any other key stays a pair array.
 `bynk openapi` describes a plain route's response this way (a string `enum`, an
 object with `additionalProperties`, `format: date-time`). Bynk's own decoder reads
-the plain shapes too ([ADR 0450](/reference/types/#the-json-codec)), so a Bynk
+the plain shapes too (see [the JSON codec](/reference/types/#the-json-codec)), so a Bynk
 client still reads the response.
 
 ### The `json { }` section and `@json`
@@ -2654,7 +2653,7 @@ distinction as a sum type, or keep that route `tagged`.
 Only `Ok`, `Created` and `Accepted` **response bodies** of `from http` routes.
 Request bodies already decode plain JSON, and they do under the default `tagged` mode
 too: an `Option` is read from an absent field, `null`, a bare value or the tagged
-form ([ADR 0450](/reference/types/#the-json-codec)). So the policy decides what a response **writes** and never what a request
+form (see [the JSON codec](/reference/types/#the-json-codec)). So the policy decides what a response **writes** and never what a request
 may **send**; without `plain`, a response writes an `Option` and an `enum` as
 `{"kind": …}` objects. Cross-context calls, queue messages,
 agent state, `Json.encode`, `Streaming` (SSE) events and the contract hashes keep
@@ -2722,7 +2721,7 @@ unchanged; adding or removing `@rateLimit` moves the route's hash.
   annotations are written in: the `clientIp` limiter is asked first of all, the route's actor is
   verified, then the `identity` limiter is asked, then the body is read. So a request from an address
   over its limit gets `429` before its credential is looked at, a bad credential from an address within
-  it gets `401` or `403` and spends no caller's budget (ADR 1023 D), and a verified caller over their own
+  it gets `401` or `403` and spends no caller's budget, and a verified caller over their own
   limit gets `429` before any `415`, `413` or body work. Each refusal is the same `RateLimited` rejection,
   with the `Retry-After` of the limiter that refused it. The route's contract lists one `429`.
   `@rateLimit(PerIp, key: clientIp)` beside `@rateLimit(PerClient, key: identity)` is the usual shape for

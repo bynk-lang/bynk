@@ -64,7 +64,7 @@ a path, and one path cannot be a folder of another (`bynk.asset.path_conflict`).
 
 The platform answers a fixed path before the Worker runs, for every method, so
 a route at exactly that path is unreachable (`bynk.asset.shadows_route`), and a
-route with a parameter that matches it (`/:page`) no longer sees it (a warning,
+route with a parameter that matches it (`/:page`) does not see it (a warning,
 `bynk.asset.may_shadow_route`). A fixed path is not content-hashed, so it gets
 the platform's default caching rather than the year-long one.
 

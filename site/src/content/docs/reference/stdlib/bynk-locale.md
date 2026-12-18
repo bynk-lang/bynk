@@ -16,10 +16,10 @@ This is the commons `bynk.locale`, shipped with the toolchain. In an editor, go-
 fn render(tag: LocaleTag, msg: Message) -> String
 ```
 
-Renders `msg`. Slice 1 has no bundle/lookup mechanism: the output is
+Renders `msg`. There is no bundle/lookup mechanism: the output is
 always `msg.code`, plus a deterministic (key-sorted) "{k=v, k=v}" suffix
-when `params` is non-empty. `tag` is accepted and reserved for a later
-slice — it is not yet consulted.
+when `params` is non-empty. `tag` is accepted and reserved: it is not
+consulted.
 
 ### `renderArg`
 
@@ -36,8 +36,7 @@ fn message(code: String) -> Message
 Starts a `Message` with no substitution values. Building `Message`/
 `MessageArg` through this constructor and the `withX` helpers below (rather
 than a record/sum literal) is deliberate: a consuming context's own `uses
-bynk.locale.types` gets a per-context-rebranded view of the *types* (v0.4
-§3.4), but a plain `fn` mixed in from a commons is a value import and is
+bynk.locale.types` gets a per-context-rebranded view of the *types*, but a plain `fn` mixed in from a commons is a value import and is
 never rebranded — so building a `Message` exclusively through these
 functions keeps `MessageArg`/`Message` values flowing untyped end to end,
 sidestepping the rebrand entirely.

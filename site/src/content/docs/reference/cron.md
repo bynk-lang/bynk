@@ -26,8 +26,8 @@ service <Name> from cron {
   or any other type is `bynk.cron.bad_params`, as is a `CronSchedule` that the
   context declares itself rather than takes from `bynk`. `schedule` is the expression
   that fired this run, not "the next run"; it equals the expression as written,
-  since a schedule is single-spaced. For the `Instant`, an `Int` parameter (the
-  spelling before v0.90's `Instant` reached cron) is that error too: write
+  since a schedule is single-spaced. For the `Instant`, an `Int` parameter
+  is that error too: write
   `at: Instant`, and `at.toEpochMillis()` where the body needs the number. For
   "now", use `Clock.now()`; the parameter is the exact,
   schedule-aligned instant, which stays the same when a run starts late (useful

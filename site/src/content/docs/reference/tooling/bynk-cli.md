@@ -8,8 +8,8 @@ with nothing else installed. This page is the argument and exit-code reference
 for its subcommands.
 
 The everyday commands — [`bynk check`](#bynk-check), [`bynk compile`](#bynk-compile), [`bynk build`](#bynk-build),
-[`bynk fmt`](#bynk-fmt), and [`bynk test`](#bynk-test) — are what the retired
-`bynkc` binary used to provide, with the same flags, output and exit codes.
+[`bynk fmt`](#bynk-fmt), and [`bynk test`](#bynk-test) — are the compiler's own
+commands, run in-process: there is no separate compiler binary.
 
 ## Build progress
 
@@ -1492,7 +1492,7 @@ sources can be overlaid; a `bynk.toml` edit is read from disk.
 ## `bynk client`
 
 Write a typed TypeScript client for the project's `from http` services, as one
-module a front end imports (experimental, #3508): one function per route, the
+module a front end imports (experimental): one function per route, the
 boundary types as TypeScript types (an optional value is `T | null`), the server's
 refinement checks on the way out and on the way in, and a union of each route's own
 responses keyed by `status`. The module inlines a small browser-safe runtime. The
@@ -2242,7 +2242,7 @@ reaches the case, which sees a `CalleeFaulted` or a response that is not `Ok`. A
 ## `bynk eval`
 
 Evaluate a snippet in a unit's scope against the project, and print the value it
-ends in as JSON (#3585). It is what an editor notebook runs for a cell, and the
+ends in as JSON. It is what an editor notebook runs for a cell, and the
 guide [Try an expression against your project](/book/guides/testing/try-an-expression/)
 walks through it.
 
@@ -2255,7 +2255,7 @@ bynk eval [INPUT] --unit UNIT [--expr SNIPPET] [--sources-stdin] [--suite UNIT] 
 | `INPUT` | `.` | Project root directory. |
 | `--unit UNIT` | required | The `commons` or `context`, by dotted name, whose scope the snippet is evaluated in. |
 | `--expr SNIPPET` | stdin | The snippet. Without it, the snippet is read from standard input. |
-| `--sources-stdin` | off | Evaluate against unsaved buffers: a JSON object `{ "<absolute path>": "<text>" }` on stdin wins over the files on disk, as for [`bynk compile`](#bynk-compile) (ADR 0626). Stdin then holds the buffers, so the snippet must be `--expr`; asking for both is an error. |
+| `--sources-stdin` | off | Evaluate against unsaved buffers: a JSON object `{ "<absolute path>": "<text>" }` on stdin wins over the files on disk, as for [`bynk compile`](#bynk-compile). Stdin then holds the buffers, so the snippet must be `--expr`; asking for both is an error. |
 | `--suite UNIT` | — | Build `--unit`'s own suite into the evaluation and put the snippet inside it, so the suite's `stub`s, `fn`s and fixtures apply. `UNIT` must be the unit named by `--unit`; any other is refused. A suite that does not compile is reported. It is an error when the unit has no suite of the evaluated tier (`--tier`): a suite of another tier cannot hold a snippet. |
 | `--tier unit\|system` | `unit` | The test tier the snippet runs at. `system` runs it as a `system` case over the project's workers (the runtime `bynk test` uses for that tier), where `Wire(…)` and the HTTP boundary are available; see [the system tier](#bynk-eval-system). With `--suite`, the suite that holds the snippet is the unit's suite of that tier. |
 | `--timeout SECONDS` | `60` | Kill the evaluation after this many seconds and report it as timed out. |
@@ -2278,7 +2278,7 @@ build, so a suite that does not compile cannot stop an evaluation.
 
 This is an explicit, local run of code the user wrote in their own workspace, at
 the trust level of `bynk test`. It does not change how the refined-type explorer
-evaluates a hover (ADR 0638).
+evaluates a hover.
 
 **Result.** One document on stdout, in this order (when the project's dependencies cannot be prepared, the reason goes to stderr as for the other commands, and the document is a `setup` error):
 
@@ -2295,7 +2295,7 @@ evaluates a hover (ADR 0638).
 | `error` | Present only when the snippet checked, or could not be set up, and produced no value: `kind` is `runtime` (a fault: an unstubbed capability, a value with no wire shape such as a bare effect), `timeout`, or `setup` (no such unit, a bad flag combination, no suite to build the snippet into), and `message` says why. With an `error`, `value` and `type` are left out: `{"diagnostics": [], "error": {"kind": "runtime", "message": "…"}}`. |
 
 **A handler's answer and a capability's trace.** A snippet that drives a handler at the unit
-tier (`let r <- api.POST("/todos", "x") by Visitor`) can end in the answer (#3700). An `HttpResult`
+tier (`let r <- api.POST("/todos", "x") by Visitor`) can end in the answer. An `HttpResult`
 is reported as `{ "variant", "status", … }` with the fields its variant carries, and a
 `QueueResult` as `{ "variant", … }`:
 
@@ -2324,7 +2324,7 @@ operation's parameters: `[{"to":"bob"}]`, or `[]` when it was not called. `type`
 <a id="bynk-eval-system"></a>**The system tier.** At the unit tier a route's refined inputs are
 enforced by the HTTP boundary, which a unit-tier case does not pass through: a bad value written as a
 literal is a compile error (`bynk.refine.literal_violates`), and `Wire(…)` is refused
-(`bynk.test.wire_needs_system`). `--tier system` (#3798) runs the snippet as a synthetic `system`
+(`bynk.test.wire_needs_system`). `--tier system` runs the snippet as a synthetic `system`
 case, so it can send the route a raw body and see the boundary answer:
 
 ```sh
@@ -2346,9 +2346,8 @@ project's workers, so it is slower than a unit one. A snippet with `--suite` at 
 the unit's `system` suite, so its `stub`s and `fn`s apply; a unit with no such suite is an error.
 
 **`expect` in a snippet.** An `expect` statement does not end the run: it records its
-outcome and the snippet goes on, so one run reports the value and every `expect`
-(#3776). `bynk test` is unchanged: there a case still stops at its first failed
-`expect`. A fault that is not an `expect` (an unstubbed capability, say) still ends
+outcome and the snippet goes on, so one run reports the value and every `expect`.
+In `bynk test`, a case stops at its first failed `expect`. A fault that is not an `expect` (an unstubbed capability, say) still ends
 the run, reported as an `error` with the `expectations` recorded before it, and so does a failed `expect … is P(x)` that binds names (`x` would be read off a value that did not match). An `expect`
 written as an expression, a `match` arm's `expect false`, is not recorded: it still ends
 the run at its first failure.
@@ -2634,8 +2633,8 @@ bynk lock accept-analytics <INSTANCE> [--path PATH]
 bynk lock accept-analytics --all [--path PATH]
 ```
 
-Accepts the new column mapping of an `Analytics` instance written with `writeValue`
-(#4105): rewrites its entry under `[analytics]` to the mapping now written. Points already
+Accepts the new column mapping of an `Analytics` instance written with `writeValue`:
+rewrites its entry under `[analytics]` to the mapping written. Points already
 written keep their old column positions, so a build refuses a reorder, a retyped field or a removed
 field of the written record
 ([`bynk.analytics.mapping_changed`](/reference/diagnostics/bynk.analytics.mapping_changed/))
@@ -3077,7 +3076,7 @@ bynk book [WORDS… | --search QUERY [--detail full|titles] [--releases] | --sec
 
 | Argument | Default | Meaning |
 |---|---|---|
-| *(none)* | | Print the whole Book as plain text. The first line names the version (`Bynk Book v0.406.0`). |
+| *(none)* | | Print the whole Book as plain text. The first line names the version (`Bynk Book v<version>`). |
 | `WORDS…` | | Bare words are a search: `bynk book Clock` is `bynk book --search Clock`, and `bynk book Log since` searches `Log since`. They take the same `--detail`, `--releases` and `--format`, and are not combined with `--search` or `--section`. |
 | `--search QUERY` | | Print the five sections that best match the words in `QUERY` instead, each with its page link and the version it came from. A word in a heading counts for more than one in the body, and a section holding every word beats one holding some. A section's page also weighs on its score: recipes (pages under `/by-example/recipes/`, when the Book has them) rank a little higher, the specification and the diagnostic index a little lower, and release notes are left out (see `--releases`). |
 | `--detail` | `full` | With a search: `full` prints an excerpt of each of the best five sections; `titles` prints one line for each of the best ten, ``n. Page › Heading — `<section id>` — first sentence``, so you can choose before reading. |
@@ -3106,7 +3105,7 @@ names no section; `2` for arguments that do not go together.
 ## `bynk upgrade-notes`
 
 Print the [Upgrading](/reference/upgrading/) entries between the version you are on and
-the `bynk` you run, so a long jump (`0.639.1` to `0.923.1` is ninety-nine entries) is
+the `bynk` you run, so a long jump across many releases is
 one command rather than a page to scroll. The page is embedded in the binary when it is
 built from the same file the site publishes, so the entries are those of this toolchain
 and need no network.
@@ -3117,10 +3116,10 @@ bynk upgrade-notes --from VERSION
 
 | Argument | Meaning |
 |---|---|
-| `--from VERSION` | The version you are upgrading from, with or without the leading `v` (`0.639.1`, `v0.639.1`, `1.0.0-rc.1`). The entries printed are those after it, up to and including the running toolchain, oldest first. |
+| `--from VERSION` | The version you are upgrading from, with or without the leading `v` (`X.Y.Z`, `vX.Y.Z`, `X.Y.Z-rc.N`). The entries printed are those after it, up to and including the running toolchain, oldest first. |
 
 Versions are ordered by [semver](https://semver.org/), so a pre-release sorts before the
-release it leads to: `1.0.0-rc.1` < `1.0.0-rc.2` < `1.0.0`. A `--from` that is not a
+release it leads to: `X.Y.Z-rc.1` < `X.Y.Z-rc.2` < `X.Y.Z`. A `--from` that is not a
 version, is newer than this toolchain, or is not a version any release carried is an
 error rather than an empty answer. When no entry falls in the range it says so: nothing
 in that span is recorded as breaking.
@@ -3171,13 +3170,11 @@ not a readable directory.
 
 ## `bynkc` (removed)
 
-`bynkc` is gone: the executable, the `bynkc` crate's shim and the `bynkc-<target>`
-release asset. Use `bynk`: `bynk check`, `bynk fmt`, `bynk compile` and `bynk test`
-take the same flags. `BYNK_BYNKC`, `BYNK_ALLOW_SKEW` and the hidden `--allow-skew`
-flag are gone too: there is no separate compiler to pin or to drift from, so
-passing `--allow-skew` is now an unknown-flag error. (`--accept-compatible-skew`
-on `bynk deploy` is unrelated: it concerns the contracts between deployed
-services, and is unchanged.)
+There is no `bynkc` executable, and no `bynkc-<target>` release asset. Use `bynk`: `bynk check`,
+`bynk fmt`, `bynk compile` and `bynk test`. `BYNK_BYNKC`, `BYNK_ALLOW_SKEW` and a
+`--allow-skew` flag do not exist either: there is no separate compiler to pin or to drift from, so
+passing `--allow-skew` is an unknown-flag error. (`--accept-compatible-skew` on `bynk deploy` is
+unrelated: it concerns the contracts between deployed services.)
 
 ---
 

@@ -135,7 +135,7 @@ version = "1.4.0"           # semver; no default
 description = "Money and currency commons"
 license = "MIT"
 repository = "https://github.com/acme/money"
-toolchain = "0.925.0"       # the oldest bynk it compiles with; no default
+toolchain = "X.Y.Z"          # the oldest bynk it compiles with; no default
 exports = ["currency", "money"]   # default: every commons and adapter
 
 [dependencies]
@@ -242,7 +242,7 @@ dependency is fetched and locked (see [`[dependencies]`](#dependencies)).
 | `description` | string | — | A one-line description. |
 | `license` | string | — | The licence, as an SPDX expression. |
 | `repository` | string | — | The source repository's URL. |
-| `toolchain` | string | — | The oldest `bynk` the package compiles with, as a bare version like `0.925.0`, never a range. See [the minimum toolchain](#the-minimum-toolchain). |
+| `toolchain` | string | — | The oldest `bynk` the package compiles with, as a bare version like `X.Y.Z`, never a range. See [the minimum toolchain](#the-minimum-toolchain). |
 | `exports` | array of strings | every commons and adapter | The units the package shares. |
 
 ### The minimum toolchain
@@ -251,7 +251,7 @@ dependency is fetched and locked (see [`[dependencies]`](#dependencies)).
 [package]
 name = "acme/money"
 version = "1.4.0"
-toolchain = "0.925.0"   # the oldest `bynk` this package compiles with
+toolchain = "X.Y.Z"      # the oldest `bynk` this package compiles with
 ```
 
 `toolchain` names a **released** `bynk` version that you have tested the package
@@ -499,7 +499,7 @@ for which commands run where.
 ## `[paths]`
 
 The project's source tree. Test-ness is structural — a `suite` is a test
-wherever it lives (since v0.113) — so the layout is a flat `include`/`exclude`,
+wherever it lives — so the layout is a flat `include`/`exclude`,
 not a source/test role split. Each path is resolved relative to the project root
 (the directory containing `bynk.toml`).
 

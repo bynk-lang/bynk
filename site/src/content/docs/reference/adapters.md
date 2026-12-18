@@ -17,7 +17,7 @@ providers are **external** (bodiless).
 ```bynk,fragment
 adapter tokens {
 	binding "./tokens.binding.ts" requires { "jose": "^5" }
-	consumes bynk { Secrets }  // v0.18: adapter-to-adapter dependency
+	consumes bynk { Secrets }  // adapter-to-adapter dependency
 	exports capability { Jwt }
 	exports transparent { Claims, JwtError }
 
@@ -71,13 +71,13 @@ adapter tokens {
   the compiler emits no class, and the binding must `export class Name implements
   Cap`. The `implements` is checked by `tsc --strict` — that is the contract
   between the two halves.
-- **`consumes U { Cap, … }`** (v0.18) brings another adapter's capabilities into
+- **`consumes U { Cap, … }`** brings another adapter's capabilities into
   scope for the adapter's providers — see
   [Adapter dependencies](#adapter-dependencies) below.
 
 ## Adapter dependencies
 
-An adapter may depend on **another adapter's** capabilities (v0.18). Its
+An adapter may depend on **another adapter's** capabilities. Its
 `consumes` is restricted on two axes, each with its own diagnostic:
 
 - **braced form only** — an adapter has no services to call, so the whole-unit
@@ -123,7 +123,7 @@ the toolchain. The `bynk` root namespace is reserved — no user unit may be
 named `bynk` or `bynk.*` — and every first-party adapter lives inside it: the
 surface unit `bynk` (consuming only it keeps code **portable**) and the
 `bynk.<platform>` platform adapters (consuming one **locks** the deployment
-unit — the prefix means *first-party*, not *portable*). As of v0.18 the surface
+unit — the prefix means *first-party*, not *portable*). The surface
 carries the full ambient set:
 
 | Capability | Ops | Notes |
@@ -156,8 +156,7 @@ a new runtime means implementing this one adapter's interfaces.
 ### Platform adapters & the lock
 
 A **platform adapter** exposes a platform's real infrastructure as it is — no
-portable intersection. The toolchain ships `bynk.cloudflare` (`Kv` since
-v0.19; `putTtl`/`list` since v0.23):
+portable intersection. The toolchain ships `bynk.cloudflare`:
 
 | Capability | Ops | Binding maps to |
 |---|---|---|
@@ -166,9 +165,9 @@ v0.19; `putTtl`/`list` since v0.23):
 `putTtl` writes with an `expirationTtl`. `list` is a **drain**: the binding
 follows the cursor internally and returns every matching key name — eager
 and unbounded, so prefer a prefix on large namespaces (cursor-paging is
-deferred; see ADR 0050).
+not supported).
 
-**Structured values** are composition with the v0.22 codec, not extra ops —
+**Structured values** are composition with the `Json` codec, not extra ops —
 store `Json.encode(entry)`, read back through `Json.decode[Entry]`:
 
 ```bynk,fragment
@@ -211,8 +210,7 @@ Building with a different `--platform` is `bynk.target.vendor_required`;
 spanning two native platforms in one deployment unit is
 `bynk.target.vendor_conflict`. The `bynk` surface and library adapters never
 lock; a remote vendor API over HTTPS belongs in a library adapter (`given
-bynk.Fetch`), which stays portable. `Kv.list`, structured values, and `Queue`
-arrive with the v0.22 extension.
+bynk.Fetch`), which stays portable.
 
 ## Consuming an adapter
 
@@ -253,7 +251,7 @@ To avoid coupling to the emitter's lowering, bindings construct boundary values
 `runtime.js`, a sum type's `T.Variant`, a record as an object literal, and a
 **refined type through its validating `.of`** (handling the `Result`; a raw cast
 bypasses the predicate and is disallowed — and a refined type emits no `.unsafe`
-to call in the first place, ADR 0182).
+to call in the first place).
 
 ## See also
 

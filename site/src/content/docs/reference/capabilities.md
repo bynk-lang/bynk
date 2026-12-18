@@ -323,7 +323,7 @@ It is legal exactly where [`within`](#within) is, and refused in the same places
 | Where | Code | Why |
 |---|---|---|
 | an agent handler, a lambda in one included | `bynk.race.in_agent_handler` | no execution context to hand the loser to |
-| a provider operation, a WebSocket handler or a test `case` body | `bynk.race.outside_handler` | none of them has an execution context. An effectful `fn` or method is allowed (#2719), as for `within` |
+| a provider operation, a WebSocket handler or a test `case` body | `bynk.race.outside_handler` | none of them has an execution context. An effectful `fn` or method is allowed, as for `within` |
 | a pure body | `bynk.race.in_pure_context` | it needs an effectful body |
 
 See [ask two sources and take the first answer](/book/guides/effects-and-capabilities/ask-two-sources-and-take-the-first-answer/).
@@ -369,7 +369,7 @@ It is legal exactly where [`within`](#within) is, and an agent handler or a pure
 
 ## Generic operations
 
-A capability operation may declare its own type parameter (v0.235, ADR 0281) —
+A capability operation may declare its own type parameter —
 useful when the value it hands back is of whatever type the *calling* handler
 determines, not a type the capability's author can know ahead of time. The
 example below is also the real shape of the first-party `Idempotency`
@@ -400,7 +400,7 @@ service reserve {
 
 Written type arguments bind the operation's **leading** type parameters, and the arguments
 determine the rest: for `fn dedup[T: Codable, K: Key](key: K)`, `Idempotency.dedup[Quote](id)`
-names `T` and takes `K` from `id` (#4116). Omitting a type argument that no argument determines is
+names `T` and takes `K` from `id`. Omitting a type argument that no argument determines is
 `bynk.generics.uninferable_type_arg`; more type arguments than parameters is
 `bynk.generics.type_arg_mismatch`. A qualified cross-context call (`B.Cap.op(…)`) infers a
 left-out type parameter only from an argument whose parameter is exactly that parameter

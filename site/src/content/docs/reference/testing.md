@@ -148,7 +148,7 @@ At `unit` and `integration` the address calls the generated handler directly. No
 queue is involved and no deduplication runs: the case is a test of the handler.
 
 At `system` the event travels the way its publisher will send it once delivery
-is durable ([#3898](https://github.com/bynk-lang/bynk/issues/3898)). The case builds
+is durable. The case builds
 the signed queue message the event's owner would send: the
 [signed queue message](/reference/wire-format/#signed-queue-messages) format, signed under the owner's
 edge key, for the subscriber's own event queue, with the envelope's `eventId` as
@@ -1086,8 +1086,7 @@ because no handler's result is involved: a `405` is
 line in a `case` body) and expression form (e.g. inside a `match` arm). The
 predicate must be `Bool` (`bynk.expect.not_bool`), and `expect` is valid **only**
 inside a `case` (`bynk.expect.outside_case`). It is the **same predicate surface**
-as `invariant`/`ensures` — `is`, `implies`, the operators, pure methods (one
-predicate surface, ADR 0144) — so it pairs naturally with `is`: `expect r is
+as `invariant`/`ensures` — `is`, `implies`, the operators, pure methods — so it pairs naturally with `is`: `expect r is
 Ok(_)`. When the predicate is a top-level comparison (`==`, `!=`, `<`, `<=`, `>`,
 `>=`), a failure reports the predicate and its **expected-vs-actual** operands, not
 just a location.
@@ -1285,7 +1284,7 @@ the case failing, not the call faulting, and propagates as usual.
   `ServerError(...)` on purpose (even an empty message is a legal return): at
   `system`, the response is all there is to observe.
 - **It takes a call-site `by` clause** between the call and `faults`, as `let r <-`
-  does, so a handler that reads a caller identity can be claimed against (#1812):
+  does, so a handler that reads a caller identity can be claimed against:
 
   ```bynk,fragment
   case "a store fault faults bob's order" {
@@ -1381,7 +1380,7 @@ case "a precondition breached deeper in the chain" {
 - A name nothing can raise stays `bynk.expect.unknown_invariant`.
 - Only free-function `requires` clauses are enforced today; a method's `requires`
   is not yet checked at run time, so it cannot be claimed.
-- `bynk test --mutate` now kills a weakened `requires` (`>` to `>=`) when a case claims it.
+- `bynk test --mutate` kills a weakened `requires` (`>` to `>=`) when a case claims it.
 
 ### Snapshotting a value — `expect <value> matches snapshot "<name>"` {#snapshots}
 
@@ -1547,8 +1546,7 @@ suite pricing {
 
 This substitutes a consumed seam of the unit under test — the third of the seam
 triad: `consumes` *declares* a seam, `given` *requires* it, and `stub`
-*substitutes* it under test (its own keyword since #548; formerly a pun on the
-production `provides`).
+*substitutes* it under test.
 
 A [generic operation](/reference/capabilities/#generic-operations) is stubbed at a
 type argument, written as at a call site: `stub Idempotency.dedup[Int](_) returns
@@ -1635,7 +1633,7 @@ suite shop.orders {
   none, the last segment of its path).
 - A service stub still ends at `system` as a capability's does:
   `bynk.stub.at_system`.
-- **At `integration` a stubbed call crosses the wire codecs** (#4190). Its
+- **At `integration` a stubbed call crosses the wire codecs**. Its
   arguments are encoded and decoded, and so is its result, through the consumed
   context's own codecs, as a real call does. At `unit` the values reach the
   handler directly. A value the wire cannot carry (a `Float` that is `NaN` or
@@ -1643,7 +1641,7 @@ suite shop.orders {
   codec's error. A bare `Float`, `Int` or other base-typed argument or result crosses
   its codec too. The wire needs the consumed context's `workers` output, which
   `bynk test` builds for a suite that stubs a service at `integration`.
-- **A call's failure is stubbed with `rejected`, `faulted` and `unreachable`** (#3894),
+- **A call's failure is stubbed with `rejected`, `faulted` and `unreachable`**,
   the outcomes `<context>.<service>.outcome(args)` hands back as a `CallOutcome`:
 
   ```bynk,fragment
@@ -1671,7 +1669,7 @@ suite shop.orders {
 
 An agent call goes through the agent's own factory, not through `deps`, so nothing else makes an
 agent busy or fault on demand at `unit`. `stub <Agent>.<op>(<args>)` with `faulted` or
-`unreachable` (#4215) makes the calls it matches end as that outcome:
+`unreachable` makes the calls it matches end as that outcome:
 
 ```bynk,fragment
 suite shop.basket {
@@ -1735,7 +1733,7 @@ stub Net.fetch(_)  returns each [fails, fails, ok(resp)] // fails twice, then su
   `bynk.stub.bad_sequence`.
 - A collaborator that must *compute* its next return (a delta-advancing clock, a
   threaded cursor) exceeds a fixed sequence and is a reserved **virtual fixture** —
-  a named follow-on, not shipped in v0.118.
+  a named follow-on, not yet supported.
 
 ### Scripting a TCP connection — `connects` {#stub-connects}
 
@@ -2428,7 +2426,7 @@ case "a record from a newer build faults on load" {
   build at schema version `N` wrote, so a case can prove a `migrate from N` step without
   knowing how the record is stored. The version is an integer literal naming a version
   `bynk.schema.lock` holds a snapshot of (`bynk.test.seed_unknown_version`). A build that reads
-  no lock, such as an editor session, types the values against the agent as it is declared now
+  no lock, such as an editor session, types the values against the agent as it is declared
   and leaves the version and field names to a build that does (a lock that was read yet holds
   no history of the agent is `bynk.test.seed_needs_lock`). Each field is one that version stored
   (`bynk.test.seed_unknown_field`), every field a seed can write is written
@@ -2500,8 +2498,8 @@ case "a record from a newer build faults on load" {
 | `String where MinLength(k)` / `Length(k)` | a string of length `k` |
 | `String where Matches(…)` / `IsoDate` | its `@example` ([below](#val-example)); **error** without one — must pin (`bynk.val.needs_pin`) |
 | sum | the first variant (payloads recursively fabricated) |
-| `List[T]`, `Set[T]`, `Map[K, V]` | the empty collection (#4120) |
-| `Option[T]` | `None` (#4120) |
+| `List[T]`, `Set[T]`, `Map[K, V]` | the empty collection |
+| `Option[T]` | `None` |
 | record | every field fabricated, an inline `where` on a field narrowing it as a refined type's does (`qty: Int where Positive` is `1`; a field `where Matches(…)` takes its `@example`, or must pin) |
 | opaque over a base | as its base would be, with the refinement honoured: the same rows as above (an `@example` first, then the predicates; `bynk.val.needs_pin` for a `Matches` or `IsoDate` refinement with no example), built with the type's `.unsafe` wrapper |
 
@@ -2595,9 +2593,9 @@ Generation draws from `T`'s **refinement domain** and includes boundary values:
 | `String where Matches(…)` | members of the pattern's language, drawn by a random walk of the pattern that includes the shortest member and members at each repeat's bounds (`{3,8}` gives 3- and 8-character runs); shrinks to shorter members, then to earlier characters. Length predicates bound the walk; any other predicate (a second `Matches`, `IsoDate`) filters the draws, and a draw budget that runs out fails the property naming the combination. Every draw is re-checked against the pattern, so a disagreement fails loudly. A pattern the walk cannot honour (a lookaround, a backreference, a word boundary or an anchor inside the pattern, a Unicode property escape, a negated class under `(?i)`) is `bynk.val.needs_pin`, naming the construct |
 | `String where IsoDate` | real calendar dates across 0000 to 9999, mostly the present era, biased to leap days, month ends and the first and last years; shrinks toward `0000-01-01` |
 | sum | each variant |
-| `List[T]`, `Set[T]` | up to eight elements, each drawn from `T`: the empty and the one-element collection lead, and a `Set` keeps distinct members. Nested collections share a size budget, so a `List[List[T]]` stays small. Shrinks by dropping elements (all, each half, one at a time) and then shrinking those left (#4120) |
-| `Map[K, V]` | as a `Set[K]`, each key with a value drawn from `V` (#4120) |
-| `Option[T]` | `None` or `Some` of a `T`; shrinks to `None`, then shrinks its payload (#4120) |
+| `List[T]`, `Set[T]` | up to eight elements, each drawn from `T`: the empty and the one-element collection lead, and a `Set` keeps distinct members. Nested collections share a size budget, so a `List[List[T]]` stays small. Shrinks by dropping elements (all, each half, one at a time) and then shrinking those left |
+| `Map[K, V]` | as a `Set[K]`, each key with a value drawn from `V` |
+| `Option[T]` | `None` or `Some` of a `T`; shrinks to `None`, then shrinks its payload |
 | record | each field generated; under `for all`, a field with an inline `where` (`qty: Int where Positive`) draws from that refinement, as the rows above |
 | opaque | over the base type |
 | plain `Bool` | `true` and `false` |
@@ -2617,8 +2615,8 @@ binding whose range admits it (at most 16 values per attack, the lowest and high
 there are more), and takes its magnitude as a draw tier. A named `const` of type `Int` counts as
 the literal it denotes, whether declared in the unit or imported through `uses`, and one defined
 from another follows the chain; a constant of any other type (a refined one, a `String`) and a
-computed value are not read. Because the attack now reaches edges it used to miss, a contract
-or property that passed before can fail now.
+computed value are not read. Because the attack reaches the edges of a range, a contract
+or property can fail on a boundary value.
 
 A **refinement narrows the draw**: `Int where InRange(a, b)` stays in `[a, b]`, `Float
 where InRange(…)` in its range, `String where MaxLength(k)` within `k` characters, and
@@ -2634,8 +2632,8 @@ draws from the same range, but without the boundary values or shrinking: a recor
 is led by its all-default value and is not shrunk. A refined `Decimal`, `Float` and
 `Int` take their bounds from the refinement.
 
-Widening the draws changed which counterexamples a given seed finds, so a seed
-recorded from an earlier version may now reproduce a different failure (or none).
+A recorded seed is meant to be replayed on the release that recorded it: another release may draw
+different values, and the seed may then reproduce a different failure (or none).
 
 Records and sums containing these types are generable too, including a type that recurses through one (`Tree = { children: List[Tree] }`): the empty collection and `None` end the recursion. A counterexample prints as it is
 written (`[0,0,0]`, `Some(0)`, `Set.of([…])`, `Map.of([…])`). When a binding cannot be generated,
@@ -2673,7 +2671,7 @@ counterexample with a copy-paste reproduce line — see
 
 A `property` generates *values*; a **history property** generates a *run* of an
 agent. `for all run: History[Wallet]` binds `run` to a generated, driven
-call-history of the `Wallet` agent — the generative sibling of `property` now spans
+call-history of the `Wallet` agent — the generative sibling of `property`, spanning
 values *and* whole behaviours:
 
 ```bynk,fragment
@@ -2745,9 +2743,7 @@ held stock.
 Generation stays deterministic for a seed. A value that a call reused shrinks in the call that drew
 it and in every call that reused it, together (so the link between the calls survives shrinking);
 two draws that happen to be equal are not linked. When the linked shrink no longer reproduces the
-failure, each call's argument shrinks on its own as before. A sequence changes
-for any agent whose handler parameters repeat a type, which includes one handler called twice,
-so a seed that found a failure before may find another sequence now.
+failure, each call's argument shrinks on its own.
 
 ### What the runs reached {#history-reached}
 
@@ -2847,8 +2843,8 @@ fn discount(p: Int, pct: Int) -> Int
    and names `q`. What it prints is fixed when the code is built, from the source of each part,
    and nothing is evaluated again: the values are the arguments and `result` the message
    already shows. An agent `invariant` keeps its message (the agent and the invariant, never
-   a value): it runs in the deployed Worker, where agent state stays out of the logs
-   (ADR 0107), so it is not extended
+   a value): it runs in the deployed Worker, where agent state stays out of the logs,
+   so it is not extended
    to name a part.
 2. **By the runner.** For every contracted function reachable from a test target,
    the runner **generates** arguments over the parameter domains (the same engine
@@ -3108,7 +3104,7 @@ suite checkout as system {
   double in. A case that needs a stubbed seam stays at `unit` or `integration`.
 
 Cross-context capabilities (`given B.Cap`) are wired as in production: the
-provider is instantiated locally in the consumer Worker (v0.15 model A1).
+provider is instantiated locally in the consumer Worker.
 **Agents** (Durable Objects) work too: a participant's agents are backed by
 in-memory Durable Object instances — same key, same instance **within a case**;
 state starts empty and is **fresh per case**. See
@@ -3276,19 +3272,19 @@ the URL it prints.
 
 Attach any JavaScript debugger to that URL (VS Code's built-in Node debugger,
 Chrome DevTools, …). Breakpoints set in your **`.bynk` sources** bind and pause
-there — the compiler emits source maps (since v0.68) and, under `--inspect`, runs
+there — the compiler emits source maps and, under `--inspect`, runs
 the emitted TypeScript directly so those maps resolve breakpoints back to `.bynk`.
 This requires **Node ≥ 22.6** (it relies on Node's TypeScript type-stripping) and
 does not run `tsc`. Breakpoints bind on the statement you click — both in the code a
-test exercises and **inside the test body itself** (since v0.70 maps test-case and
-handler bodies per-statement). A one-click VS Code launch is in progress.
+test exercises and **inside the test body itself** (test-case and
+handler bodies are mapped per statement). A one-click VS Code launch is in progress.
 
 ### Logs {#case-logs}
 
 A `system` case runs the deployable Worker in the runner's own process, so the Worker's
 `Logger.*` calls and `console.*` writes would land among the result lines, and where they landed
-depended on timing. A run that has a `system` suite now keeps them with the case instead (a run of
-`unit` and `integration` suites only is unchanged: their platform `Logger` is a
+depended on timing. A run that has a `system` suite keeps them with the case (a run of
+`unit` and `integration` suites only has none to keep: their platform `Logger` is a
 [recording double](#platform-doubles) that prints nothing). Each case's console lines
 (`debug`, `info`, `log`, `warn`, `error`; an object is one line of JSON) are held until the case
 finishes, and a case that wrote logs waits for further ones until 50 ms pass with no new line, or
