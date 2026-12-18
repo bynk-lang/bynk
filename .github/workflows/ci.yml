@@ -1756,6 +1756,13 @@ jobs:
       # changelog are exempt).
       - name: British-English lint
         run: bash scripts/check-british-english.sh
+      # The user docs describe the current release: no ADR, issue or PR number and
+      # no `v0.N` version, in the pages or the committed generated output (the
+      # failure names the source to edit).
+      - name: Test the meta-reference guard
+        run: node --test scripts/check-no-meta-references.test.mjs
+      - name: No ADR, issue or version references in the docs
+        run: node scripts/check-no-meta-references.mjs
       # The Book's ```mermaid diagrams render to inline SVG at build time via
       # rehype-mermaid, which drives a headless Chromium. The action serves
       # `--with-deps`' apt packages from the Actions cache: the runner's Ubuntu
