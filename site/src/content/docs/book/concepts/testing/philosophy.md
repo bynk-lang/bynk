@@ -19,7 +19,7 @@ ensures   nonneg: result >= 0   // on a function
 ```
 
 There is no second assertion grammar and no matcher library to learn — one
-predicate surface across production code and tests (ADR 0144). Moving from writing
+predicate surface across production code and tests. Moving from writing
 code to verifying it introduces no new vocabulary; a failure reports the structure
 of the predicate — `expected` versus `actual` — because there is one predicate
 shape to render.
@@ -127,22 +127,21 @@ want in a test. A test double is simply an **alternative provider of a
 capability** — it substitutes at the very seam the design already has, exactly
 where production spells "supply an implementation" with `provides`. It uses the
 same seam and the same wiring; the test does not reach around the design. What it
-does *not* share is the keyword: a test double is written **`stub`**, its own word
-since the keyword-hygiene batch (#548), so the reader never has to disambiguate a
-three-way pun on `provides` (a provider declaration, an external provider, and —
-formerly — a test double) by squinting at the shape that follows.
+does *not* share is the keyword: a test double is written **`stub`**, its own word,
+so the reader never has to tell a provider declaration, an external provider and a test
+double apart by squinting at the shape that follows `provides`.
 
 This completes a **seam triad**: `consumes` *declares* a seam, `given` *requires*
 it, and `provides` *supplies* it in production — while `stub` supplies it, scoped
 to a case or suite, in a test. A `stub` names the method with a call pattern (the
 one predicate surface — `_`, literals, `is`) and returns a *value* or `fails`, never a
 computed body: a double that wants logic is the signal to change tier, a deliberate
-friction that stops a stub growing into a parallel program. (This is why the old
-`mocks` re-implementation block — a whole alternative body — is gone; with it, the
-word "mock" leaves the language.)
+friction that stops a stub growing into a parallel program. (This is why there is no
+`mocks` block that re-implements a capability with a whole alternative body, and why the
+word "mock" is not part of the language.)
 
-At `unit`, the tier's *intent* is that every collaborator is doubled; in v0.118 an
-un-overridden seam still keeps its real provider, and a `stub` clause overrides
+At `unit`, the tier's *intent* is that every collaborator is doubled; an
+un-overridden seam keeps its real provider, and a `stub` clause overrides
 one seam. Full `unit` auto-stubbing — a synthesised return for every collaborator,
 surfaced in the trace — is a **documented follow-on**, not yet enforced; the
 distinction between `unit` and `integration` today is the *default provision

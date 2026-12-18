@@ -118,7 +118,7 @@ A package can also come from a git repository, at a tag, a branch or a commit:
 
 ```toml
 [dependencies]
-ledger = { package = "acme/ledger", git = "https://git.acme.internal/ledger", rev = "v0.3.0" }
+ledger = { package = "acme/ledger", git = "https://git.acme.internal/ledger", rev = "v1.2.0" }
 ```
 
 The first `bynk check` (or `test`, `dev`, `deploy`, or `bynk fetch`) clones it,

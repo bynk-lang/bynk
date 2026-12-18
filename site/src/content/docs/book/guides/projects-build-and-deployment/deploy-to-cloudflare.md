@@ -293,9 +293,9 @@ There's no `[[migrations]]` block and no migration tag. On every deploy,
 Cloudflare compares the classes your config declares with the Durable Object
 namespaces the Worker already has, and creates whichever are missing. So adding
 an agent to a context you've already deployed just works: the next
-`bynk deploy` registers it. (Events no longer use a Durable Object: a publisher sends
-to each subscriber's queue. A Worker deployed by an earlier release that hosted the old
-events fan-out pushes a tombstone for its class, and the plan says it is retiring a
+`bynk deploy` registers it. (Events do not use a Durable Object: a publisher sends
+to each subscriber's queue. A Worker deployed earlier that still hosts the events
+fan-out class pushes a tombstone for it, and the plan says it is retiring a
 stateless class.)
 
 The plan's Durable Object lines are **advisory**, and worth understanding:
@@ -683,13 +683,13 @@ bynk: warning: 1 foreign caller has no pin in bynk.foreign.toml, so a contract c
 #### Upgrading from the shared call secret
 
 A project deployed before edge keys used one secret, `BYNK_CALL_SECRET`, on
-every Worker. Workers built now no longer read it, and the new ones refuse
+every Worker. Workers read their edge keys, not that secret, and refuse
 calls from Workers still on it, and the other way round. So:
 
 1. Redeploy the **whole project** once (`bynk deploy`, not `--context`). Every
    edge lacks its key, so the deploy mints and sets them all. Calls between a
    Worker already pushed and one not yet pushed fail until the run finishes.
-2. Optionally delete the old secret from each Worker, which nothing reads now:
+2. Optionally delete the old secret from each Worker, which nothing reads:
    `wrangler secret delete BYNK_CALL_SECRET --name <worker>` for each Worker
    (the context's name with its dots as dashes, as the plan shows it).
 
@@ -898,7 +898,7 @@ they started with until they stop. This is read from Cloudflare's documentation 
 has not been confirmed on a real account.
 
 **Orphans.** A renamed capability is a new class and an orphaned one, so the push
-fails loudly as it does for an agent (ADR 0443). Nothing here tombstones a
+fails loudly as it does for an agent. Nothing here tombstones a
 container class.
 
 ### Rate limiters
@@ -1199,8 +1199,7 @@ binding as a link to be made, with no action:
 will link ai-search support-docs (AI_SEARCH_KB; not created; not checked in a dry run)
 ```
 
-`--dry-run` stays offline and does not ask (plans are built offline,
-[#3494](https://github.com/bynk-lang/bynk/issues/3494)), so the plan says "will
+`--dry-run` stays offline and does not ask (plans are built offline), so the plan says "will
 link" and has not verified that the instance exists or whether it is paused. The lookup uses Cloudflare's API, so
 it needs `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, the token with the
 "AI Search: Edit" and "AI Search: Run" permissions (Cloudflare's reference names
@@ -1536,9 +1535,7 @@ before the move opens, so the old script verifies a call signed with either, whe
 reaches it directly or through the receiver's forward). The old key is not retired: a move that is
 cancelled leaves the callers on it. An old script that keeps running (a group that loses one member)
 is left as it is, so its callers fail from the rebind on as well: expect the longer window there.
-An older release did not set it, so the caller's call was refused with `401` by the old script
-from the rebind on, and the caller answered `500`: that added about 7 of the 12 seconds an earlier
-Scratch run measured. Now the window is roughly 2–8 seconds (the latest three moves on a live
+The window is roughly 2–8 seconds (three recent moves on a live
 account ran 1.9 to 8.0 seconds, mean 5.1; most of the spread is the time the new version takes to
 reach every location, so a slow account can run longer: do not treat 8 as a limit). It is the
 same whatever the size of the set, because every push of a phase runs at once. It spans the

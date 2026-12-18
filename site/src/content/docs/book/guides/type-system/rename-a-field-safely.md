@@ -18,7 +18,7 @@ type Order = {
 }
 ```
 
-Decoding now accepts both names: `{"amount": 5}` from a caller built against the old contract and
+Decoding accepts both names: `{"amount": 5}` from a caller built against the old contract and
 `{"total": 5}` from a new one both give `total` of `5`, and when both arrive the new key wins. Encoding
 writes `total` only. Compile with the clause in place, deploy, and the callers that still send `amount`
 keep working while you move them.

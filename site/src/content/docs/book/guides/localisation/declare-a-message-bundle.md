@@ -58,7 +58,7 @@ messages "fr" {
 }
 ```
 
-The compiler now holds you to the reference:
+The compiler holds you to the reference:
 
 - Drop `"cart.empty"` from `fr` and you get `bynk.messages.incomplete`, one
   diagnostic per missing code, anchored at the `fr` block.
@@ -208,7 +208,7 @@ export const __messagesLocales: readonly LocaleTag[];
 ```
 
 The `__` prefix is one no Bynk identifier can spell, so these never collide with
-a declaration of your own (#1697). On the Cloudflare platform they are what
+a declaration of your own. On the Cloudflare platform they are what
 `Locale.current()` negotiates an
 inbound `Accept-Language` header against, wired up automatically when a context
 has exactly one detectable bundle. A context reaching two or more bundles has

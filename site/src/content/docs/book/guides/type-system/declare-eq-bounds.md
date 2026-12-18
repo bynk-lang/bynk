@@ -51,7 +51,7 @@ receiver type parameters may need a second pass, since both fixes extend the sam
 `where` clause.
 
 Without an editor, `bynk check --fix`
-([#2642](https://github.com/bynk-lang/bynk/issues/2642)) applies the same fixes
+applies the same fixes
 from the command line, repeating until none is left.
 
 ## What a bound changes for callers

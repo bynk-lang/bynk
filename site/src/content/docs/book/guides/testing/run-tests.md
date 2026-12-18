@@ -219,8 +219,8 @@ counted in the total.
 **`system` cases are measured.** A `system` case runs your Workers in the same process,
 through the platform's doubles, and the lines it reaches there count: a route tested only at
 `system`, or an actor's predicate that only a `system` case evaluates, shows as covered. The
-Worker's own scaffold (its entry and wiring) is not source of yours and is left out, as before.
-A context that only runs inside a Worker (its own code is reached by `system` cases alone) now
+Worker's own scaffold (its entry and wiring) is not source of yours and is left out.
+A context that only runs inside a Worker (its own code is reached by `system` cases alone)
 appears as a row, so a project's total can drop when such a context is listed with lines no case runs.
 Select the cases with `--suite` and `--case` and the rows follow: a context's handlers that the
 selected cases never run read as uncovered.
@@ -285,8 +285,7 @@ percentage, and the editor gutter marks the lines that ran and the lines that
 didn't. On one test case it measures that case alone, and the run is named for the
 case; on a suite, several cases or a file it measures the whole project, and says
 so. A case's report is not a slice of the whole project's report: the two can
-disagree about a line that ran, for a reason unrelated to what the tests cover
-([#2270](https://github.com/bynk-lang/bynk/issues/2270)). Where coverage can't run
+disagree about a line that ran, for a reason unrelated to what the tests cover. Where coverage can't run
 (only `tsx` on `PATH`), the run reports the driver's reason and offers **Run
 Doctor**.
 

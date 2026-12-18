@@ -28,7 +28,7 @@ committed, and the logged fault names the message and the source location.
 
 ```bynk,fragment
 fn refund(o: Order) -> Effect[Result[(), RefundError]] {
-  todo("refunds — #1234")
+  todo("refunds — not written yet")
 }
 ```
 

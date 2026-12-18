@@ -117,8 +117,7 @@ To check a generated input end to end, promote *that witness* as a concrete
 For `system` the compiler already knows which contexts to stand up: it walks the
 unit under test's transitive **`consumes` graph**. There is **no
 participant list to maintain** — an explicit list could only drift from the real
-dependency graph. (The old `suite integration "…" { wires … }` form and its
-`wires` clause are retired.)
+dependency graph. (There is no `wires` clause.)
 
 A `system` case whose inferred set is fewer than two contexts — the target and at
 least one consumed context — is

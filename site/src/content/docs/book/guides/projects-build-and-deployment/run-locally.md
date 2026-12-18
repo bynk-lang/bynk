@@ -187,8 +187,8 @@ already taken, `bynk dev` says so before starting wrangler, and it does the same
 
 It prints an inspector URL per context on start. Attach any CDP client — VS Code's built-in
 JavaScript debugger, Chrome DevTools — and breakpoints set in `.bynk` bind and
-pause on real requests: the compiler emits source maps (since v0.68, per-statement
-in handler bodies since v0.70), and `wrangler`/esbuild composes them into the
+pause on real requests: the compiler emits source maps (per statement
+in handler bodies), and `wrangler`/esbuild composes them into the
 worker bundle, so the debugger resolves the running code back to your `.bynk`
 lines.
 

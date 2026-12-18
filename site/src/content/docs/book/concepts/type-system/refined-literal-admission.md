@@ -48,7 +48,7 @@ known-good literal should be ergonomic.
 
 - **Overload `.of` to sometimes return `T` and sometimes `Result[T, …]`.** This
   breaks the single most useful property of `.of` — that it has one type and
-  always returns a `Result`. Callers could no longer rely on it.
+  always returns a `Result`. Callers could not rely on it.
 - **Add a separate `T.lit` (or similar) constructor for literals.** This adds a
   second spelling for "make one of these", which users must learn and choose
   between, for no semantic gain.
@@ -78,7 +78,7 @@ flowchart TD
 
 *Literals are proven correct at compile time; values from the outside world go
 through `.of` and a `Result`. A refined type has only these two doors — there is
-no unchecked `.unsafe` escape hatch (ADR 0182).*
+no unchecked `.unsafe` escape hatch.*
 
 Text equivalent: to get a value into a refined type `T`, a literal known at
 compile time is checked against the predicate — if it satisfies it the literal is

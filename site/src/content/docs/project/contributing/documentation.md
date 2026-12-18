@@ -339,7 +339,7 @@ rest are Rust drift-guard tests and Node `--check` scripts that CI runs.
    `site/src/generated/diagnostics/<code>.json`, one committed file per code, which
    `diagnostics_registry.rs` guards (a file out of date, missing, or left behind for a removed
    code fails). One file per code means two changes that add different codes touch different files
-   and never conflict (#4286). The diagnostic index at `reference/diagnostics.md` is assembled from
+   and never conflict. The diagnostic index at `reference/diagnostics.md` is assembled from
    those files at site build time by `site/scripts/build-diagnostics-index.mjs` (the `prebuild` and
    `predev` hooks) and is gitignored: run that script once before a bare
    `node scripts/generate-sidebar.mjs --check`, which needs the page to exist. A page lists the Book pages that explain its

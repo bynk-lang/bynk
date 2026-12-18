@@ -5,8 +5,7 @@ title: Receive email
 accept it, reject it, forward it to a person, or reply.
 
 :::note
-Receiving email is **experimental**
-([#3328](https://github.com/bynk-lang/bynk/issues/3328)).
+Receiving email is **experimental**.
 :::
 
 An email service goes in a `service` inside a `context`. The address is bound

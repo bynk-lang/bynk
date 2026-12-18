@@ -306,7 +306,7 @@ service web from http {
 }
 ```
 
-The service now sends `script-src 'self'` and `style-src 'self'` with the SHA-256 of each inline
+The service sends `script-src 'self'` and `style-src 'self'` with the SHA-256 of each inline
 `<script>` and `<style>` in its templates and fragments, and the commons it uses. A browser runs those
 and refuses any other inline code. It also sends `object-src 'none'` and `base-uri 'none'`, and the
 framing rule from the previous section. Nothing is listed by hand: change a script and the hash changes
