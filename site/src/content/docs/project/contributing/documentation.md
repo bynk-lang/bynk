@@ -383,6 +383,17 @@ rest are Rust drift-guard tests and Node `--check` scripts that CI runs.
    current-version banners; `scripts/bump-version.sh` rewrites them, so there is
    no manual bump step (see *Docs ship with the feature*).
 
+6. **No meta-references.** `site/scripts/check-no-meta-references.mjs` fails on an
+   ADR reference (`ADR 0064`), an issue or pull request number (`#3939`, or a
+   link to one) and a `v0.N` version anywhere in the Markdown and MDX under
+   `site/src/content/docs`, code fences included. It skips the release notes,
+   the upgrade guide, and the generated pages (`reference/stdlib/**` and any page
+   whose banner says it is generated). A heading anchor (`#732-expressions`), a
+   numeric entity (`&#106;`) and a heading id without a dot (`{#indexes-v093}`)
+   are not hits. A line that must keep a match goes in the script's `ALLOWLIST`
+   with its reason; keep that list short. Its tests are
+   `node --test site/scripts/check-no-meta-references.test.mjs`.
+
 ## Machine-readable Book
 
 Two files under `site/public/` give tools a text view of the Book:
@@ -408,7 +419,29 @@ node site/scripts/build-llms-full.mjs --check     # CI: fail if out of date
   spellings in the Book's prose (it ignores fenced code). It is an advisory lint,
   not a CI gate — treat British spelling as a review-time convention.
 - **Document the present.** Write what compiles today; mark planned features as
-  planned.
+  planned. The Book, By Example, the Reference and these Project pages describe
+  the current release, which they do not name: a reader is using it, so how it
+  got there is noise. So leave out:
+  - **ADR references** (`ADR 0064`) and links into `design/`. If the reasoning
+    matters to the reader, say it in a plain sentence where it applies.
+  - **Issue and pull request numbers** (`#3939`, or a link to one). For a planned
+    feature, keep the statement and drop the number.
+  - **Version history** (`v0.110`, "since 0.90", "as of rc.6", "before 1.0", a
+    link to the release notes used as history). An example version a reader must
+    type is a placeholder (`vX.Y.Z`), not a named release.
+  - **Before-and-after wording** ("previously", "used to", "no longer", "was
+    renamed from") where it narrates a change. Say what is true now. "No longer"
+    is fine for behaviour inside a program ("the handle can no longer be used").
+    A retired spelling the compiler still recognises is documented as current
+    behaviour: "`foo` is refused with `bynk.x.y`; write `bar`".
+
+  The release notes (`reference/releases/`), the upgrade guide
+  (`reference/upgrading.md`) and the blog are history by nature and exempt, and
+  so are the generated pages: fix their source. When a heading loses a version or
+  an ADR, give it an explicit id equal to its old slug (`## Indexes {#indexes-v093}`)
+  so links to it keep working. `site/scripts/check-no-meta-references.mjs` finds
+  the first three kinds (see *The guardrails*); a line that has to keep one goes
+  in its `ALLOWLIST`, with the reason.
 - **Payloadless sums use the `enum` form.** A sum whose variants all carry no
   payload is written `enum { A, B, C }` in examples — it is the canonical spelling
   ([`types`](/reference/types/#sum-types)). Reserve the `| A | B` pipe form
