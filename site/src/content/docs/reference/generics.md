@@ -414,10 +414,10 @@ TypeScript (`bynk.provider.generic_op_requires_external`).
 
 ## Where this is going
 
-`Eq`, `Ord`, `Key` and `Codable` are the constraints of the constrained-generics track.
-`Eq` replaced the equality requirement the compiler used to infer, so the requirement
-a caller must meet is declared in the callee's signature rather than discovered
-from an error. Typed reads for a capability you declare are the open follow-up.
+`Eq`, `Ord`, `Key` and `Codable` are the constraints a type parameter can declare.
+`Eq` is declared in the callee's signature, so the requirement
+a caller must meet is stated up front rather than discovered
+from an error.
 
 ## See also
 
