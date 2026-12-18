@@ -25,7 +25,7 @@ codes the compiler actually emits; this chapter does not restate it.
 ## §9.1 Severity and the build gate
 
 Each diagnostic carries a **severity** — `Error` or `Warning` — and the severity
-decides whether it **fails compilation** (v0.89, ADR 0117):
+decides whether it **fails compilation**:
 
 - An **`Error`** is a well-formedness violation: the program is rejected and the
   compiler exits non-zero. No output is produced.

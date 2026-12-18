@@ -68,11 +68,10 @@ variants carry a body that bypasses JSON serialisation: `Streaming` (an
 SSE-framed `Stream[String]`), `Raw` (a `Bytes` body written under an
 author-declared `content-type`, with `serialiseValue` bypassed entirely — no
 codec runs), `RawTagged` (a `Raw` body plus the entity tag sent as its
-`ETag`), and `RawStreamed` (#2623: a `Stream[Bytes]` body written chunk by chunk
+`ETag`), and `RawStreamed` (a `Stream[Bytes]` body written chunk by chunk
 as it is pulled, with no `ETag` whatever `opts.weakEtag` says, since its bytes
 can't be hashed without buffering them). `RawCreated` writes a `Raw` body at `201`, with no `ETag` whatever
-`opts.weakEtag` says, and `RawError` one at an author-chosen 4xx/5xx status. `Page` (#3927,
-experimental) writes an `Html` body at `200` as `text/html; charset=utf-8`, with `Raw`'s weak `ETag` rule,
+`opts.weakEtag` says, and `RawError` one at an author-chosen 4xx/5xx status. `Page` (experimental) writes an `Html` body at `200` as `text/html; charset=utf-8`, with `Raw`'s weak `ETag` rule,
 and `PageError` one at an author-chosen 4xx/5xx status, with no `ETag`; neither sets a `Cache-Control`. See
 the [HTTP reference](/reference/http/) for the full table.
 The runtime maps each variant to an HTTP response:
@@ -100,7 +99,7 @@ the CORS preflight and the `404`) and do not touch the `HttpResult` sum — the
 author-returnable `MethodNotAllowed` variant is a distinct, deliberate deny.
 `HEAD`/`OPTIONS` are not author-declarable methods.
 
-The entry router also lowers **conditional caching** (v0.140) around the same
+The entry router also lowers **conditional caching** around the same
 `GET` responses. Every `GET` invokes `httpResultToResponse` with `weakEtag`, which
 derives a weak `ETag` for an eligible response — the JSON `Ok` variant over its
 serialised body, or a `Raw` body of at most 1 MiB (1,048,576 bytes) over its
@@ -125,7 +124,7 @@ synthesised **router** response and does not touch the `HttpResult` sum;
 and are never answered `304`. Non-`GET` responses carry the CORS and security headers but are
 otherwise byte-for-byte unchanged.
 
-**Security headers** (v0.141) are stamped on **every** `from http` response, not
+**Security headers** are stamped on **every** `from http` response, not
 only opt-in ones: the compiler synthesises a default policy (`nosniff: true`, no
 HSTS) for every `from http` service, and `applySecurityHeaders` stamps
 `X-Content-Type-Options: nosniff` unless the service declares `security { nosniff:
@@ -135,7 +134,7 @@ variants and the synthesised preflight, `405`/`OPTIONS`, and `304`.
 `Content-Security-Policy` and `X-Frame-Options` are never emitted (the surface
 serves bytes, not markup).
 
-**Request body limits** (v0.142) are enforced differently from the header
+**Request body limits** are enforced differently from the header
 policies above: they are a **request-side** check, not a response-stamping helper.
 For a body-taking route (`POST`/`PUT`/`PATCH`) with an effective cap
 ([§5.7.4](/reference/spec/static-semantics/#body-limits)), the entry router compares the
@@ -167,10 +166,10 @@ or a `+json` type; parameters stripped, case-insensitive), and a mismatch is the
 read as UTF-8 text and decoded by `formObject`, which reads the URL-standard key/value
 pairs into the record's JSON form by the rules of the static semantics.
 
-`QueueResult` (v0.44) is the analogous built-in for the queue protocol: a
+`QueueResult` is the analogous built-in for the queue protocol: a
 non-generic `tag`-discriminated sum with a constructor namespace, variants `Ack`
 (confirm the message), `Retry` (redeliver, carrying a `String` reason) and
-`RetryAfter` (#3881: redeliver after a `Duration`, carrying a `String` reason). A
+`RetryAfter` (redeliver after a `Duration`, carrying a `String` reason). A
 queue handler returns `Effect[QueueResult]`; the runtime routes `Ack` →
 `msg.ack()`, `Retry` → log the reason + `msg.retry()` and `RetryAfter` → log the
 reason + `msg.retry({ delaySeconds })`, the delay rounded up to whole seconds and
@@ -180,7 +179,7 @@ clamped to 1 second to 24 hours (a clamp is logged).
 |---|---|
 | `QueueResult` | the verdict type and its `Ack` / `Retry(reason)` / `RetryAfter(reason, delay)` constructor namespace |
 
-`EmailVerdict` (#3328) is the verdict of the email protocol, by the same agency
+`EmailVerdict` is the verdict of the email protocol, by the same agency
 rule, but declared in `bynk.cloudflare` as an ordinary sum rather than built in:
 `Accept`, `Reject(reason: String)`, `Forward(to: String)` and `Reply(message:
 EmailReply)`. It travels with `InboundEmail` (the message, whose `from` is a
@@ -192,7 +191,7 @@ them is a later slice.
 
 ## §7.4.3a Composite keys
 
-*(constrained-generics slice 2, #2684)* A value `Map` or `Set` whose key type is a
+A value `Map` or `Set` whose key type is a
 `Key` type other than a primitive holds its keys under a **canonical encoding**.
 This is internal to the runtime and not part of the published ABI.
 
@@ -227,14 +226,14 @@ Durable Object ([§7.3.3](/reference/spec/emission/#733-agents)).
 | Export | Role |
 |---|---|
 | `DurableObjectStorage`, `DurableObjectState` | the storage and state interfaces an agent class consumes |
-| `KVNamespace` | the Worker KV namespace shape the `bynk.cloudflare` binding consumes — `get`/`put` (with `expirationTtl` options, v0.23)/`delete`/`list` (the cursor-page shape the drain follows) |
+| `KVNamespace` | the Worker KV namespace shape the `bynk.cloudflare` binding consumes — `get`/`put` (with `expirationTtl` options)/`delete`/`list` (the cursor-page shape the drain follows) |
 | `InMemoryStorage` | an in-memory `DurableObjectStorage`, used in `bundle` mode and tests |
 | `makeTestState(name)` | builds an in-memory `DurableObjectState` |
 | `serialiseAgentKey(value)` | serialises an agent key to a stable string — semantically-equal keys (records compared by sorted fields) MUST serialise identically |
 | `StateRegistry<K>` | a serialised-key-to-state map with `getOrCreate(key)` and `reset()`; `reset()` clears all state so a fresh test sees a clean slate |
 | `DurableObjectStub`, `DurableObjectNamespace` | a minimal structural view of the Cloudflare Durable Object surface |
 | `callDurableObjectMethod(stub, method, args, deps)` | routes a `workers`-mode agent method call through the stub under the `/_bynk/agent/<method>` protocol; `args` arrive encoded and the result returns as raw JSON |
-| `AgentWire`, `WireCodec`, `AGENT_WIRE_PASS` | an agent's wire table: a boundary codec pair (`enc`/`dec`) per handler parameter and result, and the pass-through codec for a position with no wire form (#1678) |
+| `AgentWire`, `WireCodec`, `AGENT_WIRE_PASS` | an agent's wire table: a boundary codec pair (`enc`/`dec`) per handler parameter and result, and the pass-through codec for a position with no wire form |
 | `decodeAgentArgs(wire, method, args)`, `encodeAgentResult(wire, method, result)` | the Durable Object side of the wire: decode a call's arguments (throwing a boundary error on failure, an internal fault) and encode its result |
 | `makeWorkersAgent(binding, key, wire?)` | a typed proxy over a Durable Object stub; with a wire table it encodes each call's arguments and decodes its result |
 | `makeAgent(registry, binding, key, constructBundle, wire?)` | the single construction helper: a present binding selects the `workers` path (passing `wire` to the proxy), an absent one the `bundle` registry path, so call sites are identical across targets |
@@ -263,15 +262,15 @@ export type BoundaryError =
 | Export | Role |
 |---|---|
 | `ServiceBinding` | the `fetch`-shaped binding a consumer calls |
-| `callService(binding, servicePath, argsJson, deserialiseResult, callerContext, contractHash, env, calleeContext)` | issues the call to `/_bynk/call/<servicePath>`, decodes the response, and raises a `BoundaryError` on transport or shape failure. v0.54: `callerContext` (the calling context's qualified name) is stamped into the `X-Bynk-Caller` header so the callee's `by c: Caller` handler reads a live `CallerId`; the args body is unchanged. v0.177: `contractHash` is stamped into `X-Bynk-Contract`. #1971: the request is signed under the key for the edge to `calleeContext` (`BYNK_CALL_TO_<CALLEE>`, read from the calling Worker's `env`), sending `X-Bynk-Timestamp` and `X-Bynk-Signature`; with the key unset the call throws before it is sent. #1969: the request is a `POST` stating `X-Bynk-Wire: 1`, the [wire format](/reference/wire-format/) version it speaks |
-| `verifyCall(request, env, callee)` | #1971: the request's body as text when it is signed for `callee` by a caller this Worker holds a key for (`BYNK_CALL_FROM_<CALLER>`), within the timestamp window; otherwise the refusal to return: `413` for a body over 1 MiB, `401` for anything else. Fails closed when the Worker holds no key for the caller. The first step of every `/_bynk/call/` and `/_bynk/event/` dispatch |
-| `callServiceOutcome(binding, servicePath, argsJson, deserialiseResult, callerContext, contractHash, env, calleeContext)` | #3894: `callService` for `<context>.<service>.outcome(args)`, returning a `CallOutcome` instead of throwing. A callee's refusal (`413`, `401`, `400` unsupported wire version, `404`, `403`, `409`, any other `400`) is `Rejected` with the matching `Refusal`; a marked `500` is `Faulted`; any other status is `Unreachable(Some(status))` and a `fetch` that throws is `Unreachable(None)`. A `200` that cannot be decoded still throws. The failure is logged once: `ContractMismatch` and `CalleeFaulted` as `callService` logs them, any other as `Call<Variant> <caller> -> <service> status <status>` |
-| `callAgentOutcome(call, target)` | #3933: `Agent(key).op.outcome(args)`: awaits the agent call. `Handled` on a result; `AgentBusy` is `Unreachable(None)`; a fault in the handler, an invariant violation and a rehydration violation are `Faulted`, logged once as `AgentFaulted <Agent>.<op>`. `ReentrantAgentCall` and a failure to encode the call or decode its answer (a `BoundaryError`) are rethrown. A Durable Object's contention fault is recognised by the kind its message begins with |
-| `callOutcome(call)` | #3894: the `bundle` target's `.outcome(args)`: awaits the in-process call, `Handled` on a result and `Faulted` on a fault. A test `stub` that is `rejected` or `unreachable` throws an error carrying `bynkCallStub`, which reads back as that outcome |
+| `callService(binding, servicePath, argsJson, deserialiseResult, callerContext, contractHash, env, calleeContext)` | issues the call to `/_bynk/call/<servicePath>`, decodes the response, and raises a `BoundaryError` on transport or shape failure. `callerContext` (the calling context's qualified name) is stamped into the `X-Bynk-Caller` header so the callee's `by c: Caller` handler reads a live `CallerId`; the args body is unchanged. `contractHash` is stamped into `X-Bynk-Contract`. The request is signed under the key for the edge to `calleeContext` (`BYNK_CALL_TO_<CALLEE>`, read from the calling Worker's `env`), sending `X-Bynk-Timestamp` and `X-Bynk-Signature`; with the key unset the call throws before it is sent. The request is a `POST` stating `X-Bynk-Wire: 1`, the [wire format](/reference/wire-format/) version it speaks |
+| `verifyCall(request, env, callee)` | the request's body as text when it is signed for `callee` by a caller this Worker holds a key for (`BYNK_CALL_FROM_<CALLER>`), within the timestamp window; otherwise the refusal to return: `413` for a body over 1 MiB, `401` for anything else. Fails closed when the Worker holds no key for the caller. The first step of every `/_bynk/call/` and `/_bynk/event/` dispatch |
+| `callServiceOutcome(binding, servicePath, argsJson, deserialiseResult, callerContext, contractHash, env, calleeContext)` | `callService` for `<context>.<service>.outcome(args)`, returning a `CallOutcome` instead of throwing. A callee's refusal (`413`, `401`, `400` unsupported wire version, `404`, `403`, `409`, any other `400`) is `Rejected` with the matching `Refusal`; a marked `500` is `Faulted`; any other status is `Unreachable(Some(status))` and a `fetch` that throws is `Unreachable(None)`. A `200` that cannot be decoded still throws. The failure is logged once: `ContractMismatch` and `CalleeFaulted` as `callService` logs them, any other as `Call<Variant> <caller> -> <service> status <status>` |
+| `callAgentOutcome(call, target)` | `Agent(key).op.outcome(args)`: awaits the agent call. `Handled` on a result; `AgentBusy` is `Unreachable(None)`; a fault in the handler, an invariant violation and a rehydration violation are `Faulted`, logged once as `AgentFaulted <Agent>.<op>`. `ReentrantAgentCall` and a failure to encode the call or decode its answer (a `BoundaryError`) are rethrown. A Durable Object's contention fault is recognised by the kind its message begins with |
+| `callOutcome(call)` | the `bundle` target's `.outcome(args)`: awaits the in-process call, `Handled` on a result and `Faulted` on a fault. A test `stub` that is `rejected` or `unreachable` throws an error carrying `bynkCallStub`, which reads back as that outcome |
 | `boundaryError(error)` | wraps a call error (a `BoundaryError`, `ContractMismatch` or `CalleeFaulted`) as a throwable `Error` |
-| `faultResponse(context, route)` | #2193: the `500` a Worker entry answers when a handler faults. A fault in an `on call` service (`route` is `call <service>`) carries `X-Bynk-Fault: <context>`, which `callService` raises as `CalleeFaulted { context, service, status }` |
+| `faultResponse(context, route)` | the `500` a Worker entry answers when a handler faults. A fault in an `on call` service (`route` is `call <service>`) carries `X-Bynk-Fault: <context>`, which `callService` raises as `CalleeFaulted { context, service, status }` |
 
-### Dev-only inspection (#3581)
+### Dev-only inspection {#dev-only-inspection-3581}
 
 A build made by `bynk dev` adds a runtime module, `inspect`, that a deploy build
 does not emit (the module is emitted only when emitted code imports it). It
@@ -313,7 +312,7 @@ Two parts of the surface have **no** runtime export, by design:
 > `assert` lowers to an inline check that throws on failure
 > ([§7.3.5](/reference/spec/emission/#735-tests)). This note is informative.
 
-## §7.4.7 Prelude actors (v0.45)
+## §7.4.7 Prelude actors {#747-prelude-actors-v045}
 
 The compiler provides four **prelude actors** — boundary contracts available
 without a declaration: `Visitor` (`auth = None`; identity `()`), and the
@@ -324,20 +323,20 @@ the calling-context identity; the other prelude actors carry no identity payload
 brands, an actor is a compile-time contract; the zero-crypto schemes mint no
 runtime verification code (see [§7.3](/reference/spec/emission/)).
 
-## §7.4.8 Authenticated-scheme verifiers (v0.47, v0.51, v0.151)
+## §7.4.8 Authenticated-scheme verifiers {#748-authenticated-scheme-verifiers-v047-v051-v0151}
 
 The authenticated schemes do export runtime verification helpers, emitted into
 the per-Worker runtime module and called from the boundary seam ([§7.3.4a](/reference/spec/emission/)):
 
-- **`verifyBearerJwtHs256`** (`Bearer`, v0.47) — HS256-verifies a JWT with
+- **`verifyBearerJwtHs256`** (`Bearer`) — HS256-verifies a JWT with
   WebCrypto (`crypto.subtle.verify`, constant-time), rejects any `alg ≠ HS256`,
   enforces `exp`/`nbf` (rejecting malformed NumericDate claims), and returns the
-  `sub` claim — plus, since v0.53, the full verified `claims` object for
+  `sub` claim — plus the full verified `claims` object for
   refinement-actor authorisation — on success; any failure is reported so the
   seam maps it to a 401. The authorisation predicate of a refinement actor is
   lowered inline over those claims (no new runtime export), a failed invariant
   mapping to 403.
-- **`verifySignatureHmacSha256`** (`Signature`, v0.51) — recomputes HMAC-SHA256
+- **`verifySignatureHmacSha256`** (`Signature`) — recomputes HMAC-SHA256
   over the raw request body (or `<timestamp>.<body>` when a timestamp is bound)
   with the sourced secret and constant-time-compares (`crypto.subtle.verify`)
   against the configured signature header, accepting a bare hex digest or a
@@ -345,7 +344,7 @@ the per-Worker runtime module and called from the boundary seam ([§7.3.4a](/ref
   number within `tolerance` seconds of now; a malformed hex signature, an absent
   header, or a stale/non-numeric timestamp returns `false`. Returns a boolean —
   the seam maps `false` to a 401.
-- **`verifyOidcJwt`** (`Oidc`, v0.151) — verifies an asymmetrically-signed
+- **`verifyOidcJwt`** (`Oidc`) — verifies an asymmetrically-signed
   (RS256/ES256) JWT against a provider's published JWKS. It fetches the key set
   (cached ~10 min, refetched on a `kid` miss so key rotation heals without a
   redeploy — the `kid`-miss refetch rate-limited by a ~30 s cooldown so an
@@ -365,7 +364,7 @@ the per-Worker runtime module and called from the boundary seam ([§7.3.4a](/ref
 the verifier and never logged. `verifyOidcJwt` sources no secret — it fetches the
 provider's public keys over the network.
 
-## §7.4.9 Streams and connections (v0.100, v0.102+)
+## §7.4.9 Streams and connections {#749-streams-and-connections-v0100-v0102}
 
 A **`Stream[T]`** lowers to a host `AsyncIterable<T>` emitted inline
 ([§7.3.10](/reference/spec/emission/#7310-streams-and-websockets-v0100-v0102)), so
@@ -394,7 +393,7 @@ Held connections are never serialised into the durable state record; on Workers 
 `Map[K, Connection]` lives in an in-memory side-table keyed alongside the durable
 state.
 
-## §7.4.10 Generative properties and contracts (v0.114, v0.115)
+## §7.4.10 Generative properties and contracts {#7410-generative-properties-and-contracts-v0114-v0115}
 
 A generative `property` has **no** runtime-library export: like the expectation
 helpers, the generator, the seeded PRNG, the case loop, and the shrinker are
@@ -412,7 +411,7 @@ emission satisfies, not an exported API.
   floor/ceiling, minimum-length strings, each sum variant), then random
   inhabitants. Generated subjects are branded to their type — an opaque value
   through its `.unsafe` constructor, a refined value through an inline brand cast
-  (ADR 0182) — so a generated subject is valid by construction.
+  — so a generated subject is valid by construction.
 - **Case loop.** The runner draws up to a bounded number of accepted cases per
   property; a `where` filter that rejects a tuple skips it without consuming a
   case. The body is the property's `expect`s, which throw an `ExpectationError` on
@@ -425,10 +424,10 @@ emission satisfies, not an exported API.
   `expect`. The report rides the existing runner `message` field; the pinned
   `--format json` shape is unchanged.
 
-### Contract runner attack (v0.115)
+### Contract runner attack {#contract-runner-attack-v0115}
 
 A contracted pure function reachable from a test target is **attacked** by the
-same generative runtime (ADR 0150): the runner draws arguments over the
+same generative runtime: the runner draws arguments over the
 parameters' refinement domains, filters them by the conjunction of the function's
 `requires` (exactly as a `where` filters — a rejected tuple skips without
 consuming a case), and calls the function. The dev/test call-site guard
@@ -441,9 +440,9 @@ guard (dev/test only), never in the release build. `Int` arguments are coerced t
 `number` at the call (generation produces `bigint`; functions do `number`
 arithmetic).
 
-## §7.4.11 The observation recorder (v0.117)
+## §7.4.11 The observation recorder {#7411-the-observation-recorder-v0117}
 
-A `case` that observes a capability (ADR 0152) records its calls through a
+A `case` that observes a capability records its calls through a
 **recording proxy** emitted into the test module, dev/test build only. The proxy
 wraps the case's `deps` object: for each observed capability operation, the seam
 function is replaced by a wrapper that appends the call to a per-operation log and
@@ -476,9 +475,9 @@ the log is per-case (a fresh `__obs` per case), so counts are scoped to the case
 The sugar and `trace(Cap.op)` are two views of this one log — they cannot disagree.
 The proxy is emitted only under `bynk test`; the deploy build carries none of it.
 
-## §7.4.12 The `stub` clause (v0.118)
+## §7.4.12 The `stub` clause {#7412-the-stub-clause-v0118}
 
-A `stub` clause (ADR 0154) lowers to a **stub** that stands behind a capability
+A `stub` clause lowers to a **stub** that stands behind a capability
 seam in place of the real provider, emitted into the test module, dev/test build
 only. It sits *behind* the recording proxy (§7.4.11), so a case can both stub a
 return and observe the call at one seam.
@@ -529,7 +528,7 @@ cannot observe (`bynk.test.faults_needs_in_process`). The fault's `500` carries
 no `error` payload, so the driver decodes it as `ServerError("")`; a handler's
 deliberate `ServerError(m)` decodes as `ServerError(m)`. An empty message is the
 only difference, and `ServerError("")` is itself a legal return, so it does not
-reliably tell the two apart: by design (#1811), a `system` case observes
+reliably tell the two apart: by design, a `system` case observes
 responses, not faults.
 
 ## §7.4.12b The snapshot claim
@@ -562,7 +561,7 @@ a stored snapshot. The contract:
   object on the JSON document and on the NDJSON `run-end`, and a summary line in
   the `rich` output; none for a project that takes no snapshot.
 
-## §7.4.13 The `par` join (#2640)
+## §7.4.13 The `par` join {#7413-the-par-join-2640}
 
 `__bynkSettleAll(thunks)` is the runtime half of a `par` block (§4.8.7b). `thunks` is
 the tuple of functions the block compiled, one per binding in source order, each
@@ -582,11 +581,11 @@ settle (`Promise.allSettled`), so nothing the block started is running when it
 returns or throws. If none rejected it returns the values. If any rejected it throws
 the **first rejection in input order** — not the first in time — and attaches the
 later reasons to it as a `suppressed` array, in input order, when the first is an
-object. Callers are the `par` block and, since #2662, the `parTraverse`, `parTraverseAll` and `parTraverseTry` lowerings (list and query/broadcast receivers), which pass `xs.map((x) => () => f(x))`; the result is then an array of the awaited values, in input order. The helper is codegen, not part of the published emit ABI (ADR 0310): it
+object. Callers are the `par` block and the `parTraverse`, `parTraverseAll` and `parTraverseTry` lowerings (list and query/broadcast receivers), which pass `xs.map((x) => () => f(x))`; the result is then an array of the awaited values, in input order. The helper is codegen, not part of the published emit ABI: it
 lives in the `settle` runtime module, which a project emits only when a module
 imports it.
 
-## §7.4.14 The `within` race (#2683)
+## §7.4.14 The `within` race {#7414-the-within-race-2683}
 
 `__bynkWithin(promise, ms, exec)` is the runtime half of `e.within(d)` (§5.5). `promise`
 is the effect, `ms` the deadline in milliseconds, and `exec` the handler's execution
@@ -610,10 +609,10 @@ caller's. A tie goes to the promise. A deadline that is not over zero and at mos
 already running is not left unseen. The helper reads `exec.timers` (`set(fn, ms)` and
 `clear(handle)`) in place of `setTimeout` when it is present: the test harness supplies
 virtual time that way, and no emitted handler does. Like `__bynkSettleAll`, it is
-codegen, not part of the published emit ABI (ADR 0310), and lives in the `settle`
+codegen, not part of the published emit ABI, and lives in the `settle`
 runtime module.
 
-## §7.4.15 The `race` helper (#2711)
+## §7.4.15 The `race` helper {#7415-the-race-helper-2711}
 
 `__bynkRace(promises, exec)` is the runtime half of `a.race(b)` (§5.5). `promises` are
 the effects in source order, and `exec` the handler's execution context
@@ -636,9 +635,9 @@ rejection **in source order**, with the rest attached as an array `suppressed`, 
 `__bynkSettleAll` does; none is handed to `waitUntil`, since none is left running. A
 chain `a.race(b).race(c)` lowers to one call over `[a, b, c]`, so a nested race cannot
 settle a microtask late and lose a tie. Like `__bynkSettleAll`, it is codegen, not part
-of the published emit ABI (ADR 0310), and lives in the `settle` runtime module.
+of the published emit ABI, and lives in the `settle` runtime module.
 
-## §7.4.16 The deliberate fault (#2620)
+## §7.4.16 The deliberate fault {#7416-the-deliberate-fault-2620}
 
 `unreachable(message)` and `todo(message)` ([§5.2](/reference/spec/static-semantics/#52-well-typedness))
 lower to a call of `__fault`, the runtime half that raises them. It lives in the `errors`
@@ -665,9 +664,9 @@ project-relative `path:line:col` (the form an `expect` failure uses). A single-f
 effect. It rides the same uncaught-fault channel as an invariant violation: the handler
 faults, the agent's commit does not happen, and the caller observes a fault, not an outcome;
 a fault claim (§7.4.12a) holds for it. Like the other runtime helpers it is codegen, not
-part of the published emit ABI (ADR 0310).
+part of the published emit ABI.
 
-## §7.4.17 The `detach` reporter (#3437)
+## §7.4.17 The `detach` reporter {#7417-the-detach-reporter-3437}
 
 `__bynkDetach(promise, exec, site, errType?)` is the runtime half of `e.detach()` (§5.5). `promise`
 is the effect, already running, `exec` the execution context (`deps.__exec`), `site` the
@@ -687,7 +686,7 @@ The contract: it returns at once, never awaiting `promise`, after handing the ef
 `exec.waitUntil`. A failure is **reported, never lost**, by the runtime and not through `Logger`:
 
 - A **fault** (the promise rejects) is passed on **unchanged** as a rejected promise into
-  `waitUntil`, the mechanism of the entry's own fault report (#2192), so the platform records an
+  `waitUntil`, the mechanism of the entry's own fault report, so the platform records an
   exception with the original stack. The rejection is handled first, so a host that never awaits
   `waitUntil` sees no unhandled rejection, and `site` is attached to an object reason as
   `detachedAt`.
@@ -698,12 +697,12 @@ The contract: it returns at once, never awaiting `promise`, after handing the ef
 - `Ok`, and any payload that is not a `Result`, report nothing.
 
 When `exec` has a `report` hook, as the test harness's double does, each report is handed to it
-and not logged, and it does not fail the case (ADR 0478). The cron, queue and email doubles
-supply it too (#3541), so a detached `Err` there is counted in the case's `detached_failures`.
+and not logged, and it does not fail the case. The cron, queue and email doubles
+supply it too, so a detached `Err` there is counted in the case's `detached_failures`.
 A Bundle build has no platform to record an exception: its composition root hands handlers
 `__bynkProcessExec()`, whose `waitUntil` reports a fault as one structured `console.error`
 record, `{ message: "a detached effect faulted", level: "error", fields: { site, error } }`,
 with `site` read from the reason's `detachedAt` (empty for an effect abandoned by `within`).
 Like `__bynkSettleAll`, it is
-codegen, not part of the published emit ABI (ADR 0310), and lives in the `settle` runtime
+codegen, not part of the published emit ABI, and lives in the `settle` runtime
 module.

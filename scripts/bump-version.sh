@@ -100,7 +100,7 @@ sed -i.bak -E "s/written against v[0-9]+\.[0-9]+$cand/written against v$banner/"
 sed -i.bak -E "s/written against \*\*v[0-9]+\.[0-9]+$cand\*\*/written against **v$banner**/" \
 	"$ref/releases/index.md"
 sed -i.bak -E "s/current version, v[0-9]+\.[0-9]+$cand/current version, v$banner/" \
-	"$ref/spec/scope.md" "$ref/spec/appendix-version-history.md" "$ref/spec/index.md"
+	"$ref/spec/scope.md" "$ref/spec/index.md"
 find "$book" "$ref" "$proj" -name '*.bak' -delete
 
 # The LLM primer states the current version too (#2464), so an agent reading it

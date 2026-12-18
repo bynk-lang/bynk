@@ -478,8 +478,7 @@ that directory's README). Much of the spec stays current for free: the
 links (§5) re-render from the grammar and the registry, so syntax and the
 diagnostic catalogue never drift. The **prose** is hand-maintained — when
 behaviour changes, review §5 (static semantics), §6 (the type system), §7 / §7.4
-(emission and the runtime library), §8 (compilation), §10 (conformance), and
-Appendix B (version history).
+(emission and the runtime library), §8 (compilation), and §10 (conformance).
 
 **Verify against the compiler.** Specification and reference claims are checked
 against the **actual compiler** — the emitter, the checker, and the fixtures —

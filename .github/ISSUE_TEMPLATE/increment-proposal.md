@@ -64,7 +64,7 @@ not a no-op — the same rule the docs and tooling deltas hold themselves to.
 book is untouched; silence is an oversight. See design/proposals/README.md §"Documentation is part of done". -->
 
 - **Reference / Guide / Spec:** <which book pages the increment adds or changes; a genuinely new *concept* earns an "Understand" on-ramp, a refinement earns a reference/recipe update.>
-- **Changelog + version history:** <advance the currency banner and appendix-version-history to the version this increment ships as (not a pre-assigned one); changelog entry.>
+- **Changelog:** <the changelog entry in your pending file; the stamp adds its row to the release notes, and the release tooling advances the version banners.>
 - **Roadmap:** <kept honest in both directions.>
 
 ## Tooling delta (ADR 0156 — silence is an oversight)

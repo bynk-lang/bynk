@@ -100,7 +100,6 @@
   - [§10 Conformance & test corpus](spec/conformance.md)
   - [§11 Complete grammar](spec/grammar-appendix.md)
   - [Appendix A — Planned features](spec/appendix-planned.md)
-  - [Appendix B — Version history](spec/appendix-version-history.md)
 
 # Releases
 

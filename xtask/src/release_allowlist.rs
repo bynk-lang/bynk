@@ -100,11 +100,6 @@ const RULES: &[Rule] = &[
         why: "the spec's version banner",
     },
     Rule {
-        pattern: "site/src/content/docs/reference/spec/appendix-version-history.md",
-        allowed: &[Modified],
-        why: "the spec's version banner",
-    },
-    Rule {
         pattern: "site/src/content/docs/reference/spec/index.md",
         allowed: &[Modified],
         why: "the spec's version banner",
