@@ -112,7 +112,7 @@ claims to read, pass them in the principal:
 [the failure principals](/reference/testing/#failure-principals) and
 [`Oidc` routes at `system`](/reference/testing/#oidc-issuer).
 
-## Limits
+## Limits {#scope-this-slice}
 
 `Oidc` is HTTP-only and used as a **single** actor: it is not yet a member of a
 [multi-actor sum](/book/guides/actors/multiple-callers/), nor a refinement base

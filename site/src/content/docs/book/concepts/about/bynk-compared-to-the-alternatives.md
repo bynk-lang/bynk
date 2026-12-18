@@ -46,8 +46,11 @@ rollback and live logs. Where Encore is ahead — and this is the honest part:
 
 - **Reach.** Encore targets AWS and GCP as well as its own cloud; Bynk's deploy
   path is Cloudflare-only.
-- **Tracing.** Encore ships built-in distributed tracing. Bynk's is
-  still planned.
+- **Tracing.** Encore ships built-in distributed tracing. Bynk carries a trace
+  id through every call and event and writes it on each log line, as a W3C
+  `traceparent` that OpenTelemetry tools read
+  ([Follow a request across contexts](/book/guides/projects-build-and-deployment/follow-a-request-across-contexts/)),
+  but has no tracing backend of its own.
 - **Maturity and track record.** Encore is production-proven, with a company
   behind it, and is years and many production users ahead of Bynk.
 
@@ -215,7 +218,8 @@ structured boundary errors, a security-header policy, `HEAD` handling, fault
 reporting, and the cross-context and migration endpoints.
 
 Everything ran locally under workerd (through Miniflare) on one 4-vCPU Xeon
-container at 2.1 GHz, with Node 22. Nothing was deployed.
+container at 2.1 GHz, with Node 22. Nothing was deployed. The figures were measured on an earlier
+release: they are indicative and will be re-measured.
 Bundle sizes are exact. Start-up and latency are medians of several runs, shown
 with their range, and differences of a few tenths of a millisecond are noise.
 
@@ -272,16 +276,16 @@ smallest route, which is the same for both, so compare the columns rather than
 reading the absolute numbers as a deployed Worker's.
 
 For stateless routes, and for validation and rejection, Bynk is within a tenth or
-so of a millisecond of the hand-written Worker. The visible cost is in the agent.
-A Bynk agent loads and commits its whole state on every call, whereas the
-hand-written Durable Object reads and writes the records it needs, so reads
-through an index and above all writes cost more, and the gap grows with the
+so of a millisecond of the hand-written Worker. The visible cost was in the agent.
+The Bynk agent measured here loaded and committed its whole state on every call,
+whereas the hand-written Durable Object reads and writes the records it needs, so
+reads through an index and above all writes cost more, and the gap grew with the
 state. `POST /lines` against an `orders` book holding 0, 500 and 2,000 lines took
 3.9, 5.0 and 7.5 ms at p50 for Bynk, against 3.0, 3.0 and 2.7 ms for the twin (the
-medians of three runs, which agreed to within about 0.8 ms). This is a known
-property of the current storage layout, and
-planned per-entry storage work is expected to change it, so the agent rows here will be re-measured when it
-lands.
+medians of three runs, which agreed to within about 0.8 ms). An agent now stores
+each entry of a `Map`, `Set`, `Cache` and `Log` under a key of its own (see
+[Agents](/reference/agents/#size-and-cost-of-an-agents-state)), so the agent rows here describe the earlier
+layout and will be re-measured.
 
 Not measured: deployed latency, network time, cold isolates on Cloudflare's
 fleet, or CPU and memory use. The twins, the harness and the recorded results are
