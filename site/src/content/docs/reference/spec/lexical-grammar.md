@@ -65,13 +65,13 @@ shape.
 A run of decimal digits. A number literal is unsigned; a leading `-` is the unary
 negation operator ([§4.6](/reference/spec/syntactic-grammar/)), not part of the token. An
 integer literal whose magnitude exceeds 2^53 − 1 (9007199254740991), the largest
-safe integer and so the `Int` range (#1657), is `bynk.lex.integer_overflow`.
+safe integer and so the `Int` range, is `bynk.lex.integer_overflow`.
 
 ### §3.2.1a float_literal {#321a-float_literal}
 
 {{#grammar float_literal}}
 
-A `Float` literal (v0.21): a fraction with a **digit required on both sides**
+A `Float` literal: a fraction with a **digit required on both sides**
 of the `.` (`1.0`, `0.5`), an exponent (`1e10`, `1.5e-3`), or both. `1.` and
 `.5` are rejected as `bynk.parse.malformed_float_literal`. Like
 `number_literal` the token is unsigned. A literal that does not fit a finite
@@ -89,7 +89,7 @@ under maximal munch: `2.5.round()` lexes as `2.5` `.` `round`, and
 
 {{#grammar decimal_literal}}
 
-A `Decimal` literal (#2622): digits with an optional fraction, then a trailing
+A `Decimal` literal: digits with an optional fraction, then a trailing
 `d` (`1.20d`, `5d`, `0.005d`). Like the other numeric literals the token is
 unsigned, a `_` may separate digits, and the `.` needs a digit on both sides.
 There is no exponent form, and a literal has at most 100 fraction digits and 1000 characters (`bynk.lex.decimal_literal_too_large`). The **scale** is the number of fraction digits as
@@ -101,7 +101,7 @@ the literal's lexeme through formatting. A decimal literal has no `Int` or
 
 {{#grammar string_literal}}
 
-A string literal has three **forms** (#2619). All three denote a `String`; they
+A string literal has three **forms**. All three denote a `String`; they
 differ in how the source text maps to the value.
 
 **Ordinary** — `"…"`, on one line. The escape sequences are:
@@ -130,7 +130,7 @@ eight characters `\d+\.\d+`. The `#` form lets the text hold a `"`
 the `#`s and the `"`; `r "x"` is an identifier `r` and a string. A raw literal is
 on one line; use the raw multi-line form for several.
 
-**Html fragment** — `html"…"` and `html"""…"""` (#3927): a string with the prefix `html`
+**Html fragment** — `html"…"` and `html"""…"""`: a string with the prefix `html`
 directly against its opening quote. Its escapes, interpolation and (for the multi-line form) its
 indentation rule are an ordinary string's; its value is `Html`, not `String` (§3.2.2c′).
 
@@ -160,7 +160,7 @@ delimiter has a line of its own (`bynk.lex.multiline_close_not_own_line` when a
   are found, and never inside a hole; the newline right after the opening
   delimiter is not part of the value; a lone `\r` is not a line break.
 
-A **language tag** (#2958) names the language of a multi-line literal's text,
+A **language tag** names the language of a multi-line literal's text,
 for editors to highlight it: `"""sql`, `r"""regex`. It is a lowercase letter
 followed by lowercase letters, digits, `_` or `-` (`[a-z][a-z0-9_-]*`), written
 directly against the opening delimiter, and may be followed by spaces or tabs
@@ -187,9 +187,9 @@ whose text starts with `"""` closes the literal unless a letter, digit, `_` or
 `"` follows it, in which case the `"""` is a stray delimiter
 (`bynk.lex.multiline_close_not_own_line`).
 
-Design choices (#2619): the closing delimiter has a line to itself, a
+Design choices: the closing delimiter has a line to itself, a
 single-line raw literal cannot span lines, and `#` delimiters belong to the
-single-line raw form only (there is no `r#"""`). The language tag (#2958) sits on `"""`, not on
+single-line raw form only (there is no `r#"""`). The language tag sits on `"""`, not on
 Markdown-style backtick fences, because Bynk source is so often shown inside
 Markdown fences; and the compiler keeps no list of tags, so a new editor
 mapping never needs a compiler release.
@@ -197,13 +197,11 @@ mapping never needs a compiler release.
 Indentation is removed *before* escapes are read, so `\t` is a tab in the value
 whatever the margin.
 
-A string may also contain **interpolation holes** of the form `\(expr)`
-(v0.43): the text `\(` opens a hole whose body runs to its matching `)`
+A string may also contain **interpolation holes** of the form `\(expr)`: the text `\(` opens a hole whose body runs to its matching `)`
 (parentheses balance, and a nested `"…"` inside a hole is skipped so its
 parens do not close the hole), and the body is an ordinary
 [expression](/reference/spec/syntactic-grammar/). `\\(` is the escape for a literal `\(`,
-so existing literals are unaffected (a bare `\(` was previously an invalid
-escape). A string containing one or more holes is an *interpolated string*; one
+so a bare `\(` is not a valid escape. A string containing one or more holes is an *interpolated string*; one
 with none is the plain string literal above. The hole rule and emission are
 specified in [§5.2 well-typedness](/reference/spec/static-semantics/#52-well-typedness) and
 [§7 emission](/reference/spec/emission/).
@@ -212,20 +210,20 @@ specified in [§5.2 well-typedness](/reference/spec/static-semantics/#52-well-ty
 
 {{#grammar escape_sequence}}
 
-One escape sequence inside an ordinary or multi-line string literal (#2619); the
+One escape sequence inside an ordinary or multi-line string literal; the
 table in §3.2.2 gives each value.
 
 ### §3.2.2a string_interpolation {#322a-string_interpolation}
 
 {{#grammar string_interpolation}}
 
-One interpolation hole, `\(expr)`, inside a string literal (v0.43).
+One interpolation hole, `\(expr)`, inside a string literal.
 
 ### §3.2.2c raw_string
 
 {{#grammar raw_string}}
 
-A raw string literal (#2619). The single-line forms and the multi-line opener
+A raw string literal. The single-line forms and the multi-line opener
 `r"""` are external tokens; the multi-line form's opening line and body are as
 in §3.2.2.
 
@@ -233,7 +231,7 @@ in §3.2.2.
 
 {{#grammar html_string}}
 
-A typed-HTML fragment (#3927). `html` immediately before a `"` or `"""` (no space) is a
+A typed-HTML fragment. `html` immediately before a `"` or `"""` (no space) is a
 prefix of the literal, like the `r` of a raw string: the body is an ordinary or multi-line
 string's, with the same escapes, indentation rule and `\(expr)` holes, and the value is `Html`
 rather than `String`. `html "x"` is an identifier and a string, `"""html` remains a language
@@ -244,14 +242,13 @@ semantics: §5.12a (Html fragments).
 
 {{#grammar _multiline_opener_rest}}
 
-The rest of a multi-line string's opening line: a newline, or a language tag
-(#2958), optional spaces or tabs, and a newline.
+The rest of a multi-line string's opening line: a newline, or a language tag, optional spaces or tabs, and a newline.
 
 ### §3.2.2e string_tag
 
 {{#grammar string_tag}}
 
-A multi-line string's language tag (#2958). It is not part of the value
+A multi-line string's language tag. It is not part of the value
 (§3.2.2).
 
 ### §3.2.2f string_body
@@ -280,7 +277,7 @@ empty parenthesis pair.
 
 {{#grammar line_comment}}
 
-A comment runs from `//` to the end of the line, anywhere on a line (#2203).
+A comment runs from `//` to the end of the line, anywhere on a line.
 Line comments are trivia ([§3.4](#34-trivia)). Bynk has no prefix `/`, so `//`
 cannot mean anything else and needs no whitespace rule, and `--` is two `-`
 operators: `a--b` lexes as `a - -b` (a subtraction of a negation), and `x--` as
@@ -335,7 +332,7 @@ fn f() -> Int { 2 }
 ```
 
 **The one-line form.** A **one-line doc** is a marker of three or more hyphens,
-**at least one space or tab**, then text, all on one line (#2203). It is an
+**at least one space or tab**, then text, all on one line. It is an
 external token too, and trivia in the same way. It is a doc only when it is the
 **first thing on its line**, after optional horizontal whitespace; after code
 on a line, `---` is three `-` operators, so there is no end-of-line doc. A
@@ -362,7 +359,7 @@ it is marked as a doc on purpose, so no pair of dividers can turn code into one
 by accident.
 
 **Where a doc may go.** A doc of either shape documents the declaration that
-follows it and, since #1888, each of these members: a record field, a sum
+follows it and each of these members: a record field, a sum
 variant of either form (`| V` or an `enum { V }` tag), a variant's payload
 field, and a `messages` entry. A function's or handler's parameters are
 documented in the function's own doc. A doc separated from what follows by a
@@ -384,9 +381,9 @@ fn answer() -> Int { 42 }
 
 ### §3.3.3 Retired spellings
 
-Before #2203 a comment was `--` and a one-line doc was `--|`. Both are
-**errors**, each with a machine-applicable fix, so an old file never silently
-changes meaning (an old `x = 1 -- note` is not read as `1 - -note`):
+The spellings `--` for a comment and `--|` for a one-line doc are
+**errors**, each with a machine-applicable fix, so a file written with them never silently
+changes meaning (`x = 1 -- note` is not read as `1 - -note`):
 
 - `bynk.lex.legacy_comment`: a `--` at the start of a line or after whitespace,
   followed by a space or the end of the line. The fix is `//`. For a real

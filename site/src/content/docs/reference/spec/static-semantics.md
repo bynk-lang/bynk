@@ -35,7 +35,7 @@ parameters are each rejected (the `bynk.resolve.duplicate_*` codes). A `let`
 binding MUST NOT shadow a function or a type (`bynk.resolve.let_shadows_fn`,
 `bynk.resolve.let_shadows_type`), but a `let` MAY re-bind a name already bound
 by a prior `let` in the same scope — a deliberate ML-family idiom the
-locals-in-scope tooling (ADR 0064) resolves as "latest in-scope def wins" —
+locals-in-scope tooling resolves as "latest in-scope def wins" —
 with each occurrence free to change type. The emitter gives a re-bound name
 its own emitted identifier so each `let` still lowers to a distinct binding.
 
@@ -48,7 +48,7 @@ event, are `bynk.resolve.duplicate_type`; two constants are
 `bynk.resolve.duplicate_const`). They are all one scope of the emitted module.
 
 A bare reference to a **named function** is a value only where a function
-type is expected (v0.20a); elsewhere it MUST be called
+type is expected; elsewhere it MUST be called
 (`bynk.resolve.fn_without_call`). A call on an in-scope **value** is legal
 only when the value's type is a function type
 (`bynk.resolve.param_as_function` otherwise) — both judgments are made by the
@@ -159,8 +159,7 @@ meaning.
 A `type`, `fn` (a free function or a method), `messages`, `asset`, `embed` or
 `const` declaration in a `commons` or `context` MAY carry the `private` modifier
 ([§4.1.12d](/reference/spec/syntactic-grammar/#4112d-visibility_modifier)). A
-declaration without it is public, as every declaration was before the modifier
-existed. A private declaration is visible throughout its own unit, across all
+declaration without it is public. A private declaration is visible throughout its own unit, across all
 of the unit's files, and to the unit's suites (§5.9). It is never visible
 through `uses`.
 
@@ -183,7 +182,7 @@ through `uses`.
   type is exempt. Signatures of services, agents, capabilities, providers,
   actors and events are not constrained by this rule: how far they reach is
   governed by `exports` and `consumes` (§5.8), and the cross-context
-  structural rule of §6.5 is unchanged.
+  structural rule of §6.5 is not affected.
 - `private` MUST NOT modify a `service`, `agent`, `capability`, `provides`,
   `actor` or `event` declaration, nor any declaration in an `adapter`
   (`bynk.visibility.private_not_allowed`).
@@ -224,7 +223,7 @@ types over one base) agree at the base, but unrelated types do not
 `Ok`, `Err`, `Some`, and the like MUST match the expected component type (the
 `bynk.types.*_value_mismatch` codes). A bare `Ok` takes `Result` or `HttpResult`
 from its expected type when that type is either, and otherwise from the enclosing
-return type, so it is never ambiguous (#1659).
+return type, so it is never ambiguous.
 
 The operands of `==` and `!=` are same-typed, so one operand's type is the
 expected type for the other. An operand that can take its type only from its
@@ -233,9 +232,9 @@ or `QueueResult` variant (`NotFound`, `BadRequest("…")`, `HttpResult.NotFound`
 `Ack`, `Retry("…")`) — is typed against the other operand, so
 `r == BadRequest("msg")` and `r != NotFound` type-check for
 `r: HttpResult[String]`. A variant with nothing to infer from keeps the `()`
-payload fallback; `expect r is …` is unchanged (#2839).
+payload fallback; `expect r is …` is not affected.
 
-**The bottom type and deliberate faults** (#2620). `unreachable(message)` and
+**The bottom type and deliberate faults**. `unreachable(message)` and
 `todo(message)` are ambient built-in functions, not keywords: each takes one
 `String` (`bynk.types.argument_mismatch`, `bynk.types.call_arity`), and a `fn`,
 parameter or local of the same name shadows the built-in, as `Json` is shadowed.
@@ -245,13 +244,13 @@ two `Never`s is `Never` — so such a call fits a `match` arm, an `if` branch, a
 function body or a lambda body of any type without poisoning the type of the
 whole. `Never` is not nameable in source (there is no `-> Never`); diagnostics
 and hover render it as "never returns". An `unreachable` arm is still an arm, so
-exhaustiveness is unchanged. Both are valid in pure and
+exhaustiveness is unaffected. Both are valid in pure and
 effectful positions; in an `Effect[T]` position the fault happens when the effect runs.
-`todo` additionally reports the non-failing warning `bynk.fault.todo` (ADR 0117),
+`todo` additionally reports the non-failing warning `bynk.fault.todo`,
 which `check --deny-warnings` turns into a refusal. Errors-as-values remains the
 rule for expected failure: there is deliberately no general `panic`.
 
-**Lambdas** (v0.20a). Against an expected function type, a lambda's
+**Lambdas**. Against an expected function type, a lambda's
 parameters take the expected types (an annotation MUST agree), its body is
 checked against the expected return — a pure body auto-lifts into an
 effectful expectation — and arity MUST match (`bynk.types.lambda_mismatch`).
@@ -264,11 +263,10 @@ of effect operations, never by a pre-declared result type, which is what
 dissolves the apparent circularity. A nested lambda's effects are its own.
 Where the lambda is an argument of a built-in collection method, the type the
 call is declared to produce reaches its body when the body
-cannot be typed without it (#4991, described with the built-in methods below).
+cannot be typed without it (described with the built-in methods below).
 
-A lambda parameter MAY be an irrefutable record pattern (#2712, patterns track
-slice 6; [§4.6.9b](/reference/spec/syntactic-grammar/#469b-lambda_param)). The pattern
-counts as one parameter, so the arity rule is unchanged. Its type is the expected
+A lambda parameter MAY be an irrefutable record pattern ([§4.6.9b](/reference/spec/syntactic-grammar/#469b-lambda_param)). The pattern
+counts as one parameter, so the arity rule applies to it as to any parameter. Its type is the expected
 parameter type when there is an expected function type — and the pattern is then
 checked against it by the record-pattern rules below, so a pattern naming another
 type is `bynk.types.pattern_type_mismatch` at the pattern and a generic record
@@ -279,11 +277,11 @@ generic; a generic one has nothing to supply its type arguments, so it is
 `bynk.context.opaque_inspection` are the record pattern's own (§5.6). The names
 the pattern binds are in scope in the lambda body.
 
-**Value application** (v0.20a). Applying a function-typed value checks
+**Value application**. Applying a function-typed value checks
 arguments against the function type's parameters
 (`bynk.types.argument_mismatch`, `bynk.types.call_arity`).
 
-**Recursion** (#2612). A function MAY call itself, and functions MAY call one
+**Recursion**. A function MAY call itself, and functions MAY call one
 another in a cycle: a free function, a generic function, and a method alike. A
 call cycle stays within one unit, because `uses` clauses may not form a cycle;
 a recursive function in a unit another `uses` is called like any other function.
@@ -320,15 +318,15 @@ family, [§5.10](#510-collections)), which needs no recursion and has no depth
 limit; recursion is for structures and loops the kernel does not cover, and a loop
 written as a self tail call (an accumulator) has no depth limit either.
 
-**Numeric operators** (v0.21). The arithmetic operators `+ - * /` are
+**Numeric operators**. The arithmetic operators `+ - * /` are
 defined on `Int` operands (yielding `Int`) and on `Float` operands
 (yielding `Float`). They MUST NOT mix the two: an `Int` and a `Float`
 operand in the same operation is `bynk.types.no_numeric_coercion` — there
 is **no implicit numeric coercion** in either direction. The same rule
 applies to the comparison operators `< <= > >=` and to `==`/`!=`. Refined
-numeric types widen to their base in operator positions, as before.
+numeric types widen to their base in operator positions.
 
-**Ordering** (constrained generics, slice 1). `< <= > >=` accept two operands
+**Ordering**. `< <= > >=` accept two operands
 of the **same `Ord` type**; a type that is not `Ord` is
 `bynk.types.not_orderable`. A type is `Ord` when it is one of:
 
@@ -364,7 +362,7 @@ follows:
   used as an order, that is the ordering kernels (`sortBy`, `min`, `max`),
   the `List` methods `sort`/`min`/`max`, and every `T: Ord` witness. The operators
   `< <= > >=` on `Float` keep the IEEE meaning (`NaN < x` is `false`), and
-  `==` is unchanged.
+  `==` is not affected.
 - `Option` orders `None` before every `Some`, and `Some` by payload.
 - `List` orders lexicographically by element, a proper prefix first.
 - A record orders by its fields in **declaration order**, the first differing
@@ -376,7 +374,7 @@ Reordering the fields or variants of a `derives Ord` declaration therefore
 changes how its values sort. The contract hash ignores field and variant
 order, so the change is not a contract change.
 
-**Equality is structural** (#1652). `==`/`!=` compare **values**, not
+**Equality is structural**. `==`/`!=` compare **values**, not
 references. Two records are equal when every field is equal; two sum values when
 they are the same variant with equal payloads; two `Option`/`Result`/`List`/`Map`
 values element by element; two `Bytes` byte by byte. This holds at any depth, and
@@ -403,7 +401,7 @@ falls back to comparing such values by identity: a record imported from another
 unit is not walked through its fields. A nullary variant read from storage or decoded
 from JSON equals the same variant written in source.
 
-**`Decimal` arithmetic** (#2622). `Decimal` is an exact base-10 type. `+`, `-` and
+**`Decimal` arithmetic**. `Decimal` is an exact base-10 type. `+`, `-` and
 `*` on two `Decimal` operands, and unary `-`, are exact: a sum or difference has
 the larger of the two scales, a product the sum of them, and the result is never
 rounded. `/` is rejected (`bynk.types.decimal_division_unscaled`); division is
@@ -422,7 +420,7 @@ whole number in the safe-`Int` range) and `toFloat()`; the statics are
 `Decimal.parse(s) -> Option[Decimal]` (plain decimal text only) and
 `Decimal.fromInt(n)`.
 
-**`Float` equality** (v0.21). `==`/`!=` on `Float` follow the host's IEEE
+**`Float` equality**. `==`/`!=` on `Float` follow the host's IEEE
 754 semantics, and both classic surprises apply: `0.1 + 0.2 != 0.3`
 (decimal fractions are not exact doubles), and a `NaN` produced by
 arithmetic is **unequal to itself**, including inside a record or a list
@@ -433,7 +431,7 @@ for a quantity that must be exact, such as money
 the host (`Infinity`/`NaN`); no Bynk-level guard applies **in arithmetic**
 (boundaries are guarded: [§7.2](/reference/spec/emission/#72-targets)).
 
-**The `Int` domain** (#1657). An `Int` is a JS **safe integer**, from
+**The `Int` domain**. An `Int` is a JS **safe integer**, from
 −(2^53 − 1) to 2^53 − 1 (±9007199254740991), the range the runtime represents
 exactly. Every entry point enforces it:
 - **literals:** an integer literal with a larger magnitude is
@@ -447,26 +445,25 @@ exactly. Every entry point enforces it:
   safe integer (a non-finite `Float`, or one past ±2^53).
 
 Overflow in `Int` `+`, `-` and `*` is not checked: past 2^53 the result is
-imprecise, as host arithmetic is (ADR 0042, "arithmetic host-defined,
-boundaries guarded"). Such a value can still not leave through a boundary
+imprecise, as host arithmetic is is: arithmetic is host-defined and the boundaries are guarded. Such a value can still not leave through a boundary
 undetected.
 
-**The numeric kernel** (v0.21, extended v0.22a). Conversion between the
+**The numeric kernel**. Conversion between the
 numeric types is explicit, via built-in value methods on the bare base
 types: `i.toFloat() -> Float` (total) on `Int`; `f.round()`, `f.floor()`,
 `f.ceil()`, `f.truncate()` (each `-> Int`, named and lossy) on `Float` —
-there is deliberately no ambiguous `toInt`. v0.22a (ADR 0048) adds, on
-**both** numeric types, `x.abs()`, `a.min(b)`, `a.max(b)`, and
+there is deliberately no ambiguous `toInt`. On
+**both** numeric types there are also `x.abs()`, `a.min(b)`, `a.max(b)`, and
 `x.clamp(lo, hi)` (arguments take the receiver's type — mixing is the
 no-coercion error), and on `Float` only, `f.isNaN()` and `f.isFinite()`
-(`-> Bool`). v0.42 (ADR 0074) adds `x.toString() -> String` on **both** types
+(`-> Bool`). `x.toString() -> String` is available on **both** types
 (total — the render direction `Int.parse` lacks); for `Float` the result is the
 **host's number→string** (ECMAScript `Number::toString` — shortest round-trip),
-pinned to the platform the same way ADR 0046 pins the string kernel. Wrong arity
+pinned to the platform, as the string kernel is. Wrong arity
 is `bynk.types.method_arity`; an unknown method on a numeric receiver is
 `bynk.types.method_not_found`.
 
-**Integer division companions and power** (standard-library K6b, #2598). On
+**Integer division companions and power**. On
 `Int`, each faulting on a zero divisor as `/` does:
 - `a.rem(b)` is the remainder of `/` (which truncates). It takes the
   dividend's sign: `(-7).rem(2) == -1`, and `a == b * (a / b) + a.rem(b)`.
@@ -479,7 +476,7 @@ is `bynk.types.method_arity`; an unknown method on a numeric receiver is
   is unchecked, `pow` overflows too readily for an imprecise result to be
   tolerable. `0.pow(0) == 1`.
 
-**Bitwise operations** (#2621). On `Int`, as methods (no operator, so no
+**Bitwise operations**. On `Int`, as methods (no operator, so no
 grammar change): `a.and(b)`, `a.or(b)`, `a.xor(b)`, `a.andNot(mask)` (the bits
 of `a` not in `mask`), `a.shl(n)` and `a.shr(n)`, each `-> Int`. They are exact
 over the whole safe-integer range, not the 32 bits of the host's own operators,
@@ -494,14 +491,13 @@ count outside `0..52` faults, as does an `shl` whose result passes 2^53 − 1;
 `f.tan()`, `f.asin()`, `f.acos()`, `f.atan()` and `y.atan2(x)` (the angle of
 the point `(x, y)`), each `-> Float`. They are the host's `Math` functions, so
 outside a function's domain the result is host-defined like the rest of `Float`
-arithmetic (ADR 0042): `(0.0 - 1.0).sqrt()` is `NaN` and `0.0.ln()` is
+arithmetic: `(0.0 - 1.0).sqrt()` is `NaN` and `0.0.ln()` is
 `-Infinity`, with no fault. The statics `Float.pi()` and `Float.e()` give the
 two constants.
 
-**The numeric parse statics** (v0.22a). `Int.parse(s) -> Option[Int]` and
+**The numeric parse statics**. `Int.parse(s) -> Option[Int]` and
 `Float.parse(s) -> Option[Float]` — statics, per 0041's rule (ways to
-*obtain* a value). Parsing is **full-string** in a strict decimal grammar
-(#1657): `Int.parse` accepts `[+-]?[0-9]+` only, and `Float.parse` accepts
+*obtain* a value). Parsing is **full-string** in a strict decimal grammar: `Int.parse` accepts `[+-]?[0-9]+` only, and `Float.parse` accepts
 `[+-]?` then digits with an optional fraction (`5.`, `.5`), then an optional
 exponent (`1e3`). Anything else is `None`: surrounding whitespace, a
 `0x`/`0b`/`0o` prefix, an exponent or fraction in an `Int`, the empty string.
@@ -509,7 +505,7 @@ A value outside the safe-integer range (`Int`) or non-finite (`Float`) is `None`
 and `Int.parse("-0")` is `0`. `parse` is the only static on the numeric types
 (`bynk.resolve.unknown_static_member`).
 
-**The string kernel** (v0.22a, ADR 0046). `String` is opaque — no direct
+**The string kernel**. `String` is opaque — no direct
 character access — so its operations are built-in value methods:
 `s.length() -> Int`, `s.split(sep) -> List[String]`, `s.trim()`,
 `s.toUpper()`, `s.toLower()`, `s.concat(t)`, `s.contains(sub)`,
@@ -518,13 +514,13 @@ character access — so its operations are built-in value methods:
 and `s.chars() -> List[String]`. **Semantics are UTF-16 code units**,
 normatively, with two pinned exceptions: `replace` replaces **every**
 occurrence (not TS's first-only string form) and inserts `b` **literally**
-(no `$&`, `$1`, `` $` ``, `$'` or `$$` expansion, #1650), and `chars()` splits by
+(no `$&`, `$1`, `` $` ``, `$'` or `$$` expansion), and `chars()` splits by
 **code points** (so `s.length() != s.chars().length()` when `s` contains
 astral characters). `slice` clamps negative indices to `0` — there is no
 wrap-around. `indexOf` returns `None` for a missing substring, never a
 sentinel `-1`.
 
-**Percent-encoding** (standard-library K2, #2594) works on the **UTF-8 bytes**,
+**Percent-encoding** works on the **UTF-8 bytes**,
 not code units. `s.percentEncode() -> String` keeps RFC 3986's unreserved set
 (`A–Z a–z 0–9 - . _ ~`) and writes every other byte as `%XX` in upper-case hex,
 so `! ' ( ) *` are encoded too, and a lone surrogate is encoded as U+FFFD.
@@ -533,7 +529,7 @@ for a `%` without two hex digits after it, or for bytes that are not UTF-8; it
 leaves `+` as `+`. `percentDecode(percentEncode(s))` is `Some(s)`. URL structure
 is the `bynk.url` commons, written in Bynk over these.
 
-**Regular expressions** (standard-library K6c, #2600). Six string methods take a
+**Regular expressions**. Six string methods take a
 pattern: `s.matchesRegex(p)` (the whole string, anchored as `Matches` is) and
 `s.containsRegex(p)` (anywhere), `-> Bool`; `s.findRegex(p) ->
 Option[List[Option[String]]]` (the first match: element 0 the whole match,
@@ -549,7 +545,7 @@ groups it would splice in).
   cannot prove unambiguous, and no ambiguity it finds (`bynk.types.catastrophic_regex`,
   `bynk.types.polynomial_regex`; no length bound can excuse a polynomial one
   here).
-- Semantics are JS `RegExp` in Unicode mode (`u`), as for `Matches` (#3950): `.`
+- Semantics are JS `RegExp` in Unicode mode (`u`), as for `Matches`: `.`
   and classes work on code points, and `\w`, `\d` and `\b` stay ASCII. A pattern may open with one inline-flag
   group, `(?i)`, `(?m)`, `(?s)` or a combination, which becomes the `RegExp`
   flags; an unknown or repeated flag is `invalid_regex`. The ambiguity analysis
@@ -558,7 +554,7 @@ groups it would splice in).
 - `matchesRegex` anchors with lookarounds, `(?<![\s\S])(?:…)(?![\s\S])`,
   not `^…$`, so an `m` flag cannot turn it into a line match.
 
-**Refined receivers inherit the base kernel** (v0.143, ADR 0168). A method
+**Refined receivers inherit the base kernel**. A method
 call whose receiver is a **refined** type resolves against that type's declared
 instance methods first; on a miss, it resolves against its **base type's
 read-only kernel** — the numeric, string, `Duration`, `Instant`, and `Bytes`
@@ -571,22 +567,22 @@ does **not** widen and therefore inherits nothing — a kernel call on an opaque
 receiver stays `bynk.types.method_not_found`. Refined arguments to an inherited
 method widen to the base like any other argument.
 
-**String interpolation** (v0.43, ADR 0075). An interpolated string
+**String interpolation**. An interpolated string
 `"… \(e) …"` has type `String`. Each hole expression `e` must have type
 `String`, `Int`, `Float`, `Bool`, `Decimal`, `Instant`, `Duration`, or a **refinement** of one of
 those (which widens to its base for display) — these are the types with a well-defined
-string form (`Int`/`Float` via the ADR 0074 `toString` contract, `Bool` as
-`true`/`false`, `Decimal` as its canonical text per ADR 0698, and (#3977) `Instant` as RFC 3339
+string form (`Int`/`Float` via their `toString` contract, `Bool` as
+`true`/`false`, `Decimal` as its canonical text, and `Instant` as RFC 3339
 text in UTC, `2026-11-22T10:00:00.000Z`, and `Duration` as units, largest first,
 `1h30m` — the text their `toString()` gives, see [Types](/reference/types/#duration)). Any other hole type — `record`, `sum`, `Option`, `Result`,
 `List`, an opaque type (whose base is hidden — `.raw` it first), … — is a
 static error (`bynk.types.interpolation_non_scalar`): map the value to a
 `String` first. This includes `Bytes` (`toHex()`, `toBase64()`), whose string form is a
 choice, not a default. The conversion is implicit only here, in a display context; it
-does **not** generalise to arithmetic or comparison (ADR 0046 is unchanged —
-`+` stays numeric, `concat` stays a method).
+does **not** generalise to arithmetic or comparison (`+` stays numeric, `concat`
+stays a method).
 
-**The `Option`/`Result` kernel** (v0.22a, ADR 0048). The combinators are
+**The `Option`/`Result` kernel**. The combinators are
 built-in value methods on the compiler-known generic receivers — *not*
 free functions, which would collide by bare name on `uses` import
 (`bynk.resolve.duplicate_fn`). On `Option[T]`: `o.map(f)`,
@@ -596,16 +592,15 @@ on `None`), `o.filter(p)` (`p: T -> Bool`), `o.okOr(e) -> Result[T, E]`.
 On `Result[T, E]`: `r.map(f)`,
 `r.andThen(f)` (the function MUST return a `Result` with the receiver's
 error type), `r.mapErr(f)`, `r.getOrElse(x)`, `r.isOk()`, `r.isErr()`,
-`r.ok() -> Option[T]` (#2838; there is no `flatMap` alias of `andThen`
+`r.ok() -> Option[T]` (there is no `flatMap` alias of `andThen`
 on either type). The function
 argument's parameters type contextually from the receiver and its return
-is read from the actual (the v0.20a pass-2 rule). A lambda body that itself
+is read from the actual (the pass-2 rule). A lambda body that itself
 needs an expected type (a bare `Ok`/`Err`/`None`/`[]`, or a literal a refined
-element type admits) takes it from the type the call is **declared** to produce
-(#4991): for `xs.map(f)` expected `List[R]`, the lambda returns `R`; for
+element type admits) takes it from the type the call is **declared** to produce: for `xs.map(f)` expected `List[R]`, the lambda returns `R`; for
 `flatMap`, `andThen` and `orElse`, the container itself; for `traverse`,
 `traverseAll` and `traverseTry`, the `Effect` of the element. This is a rescue,
-never a change: the lambda is typed as before first, and the declared type is
+never an override: the lambda is typed without it first, and the declared type is
 used only for one that cannot be typed without it or whose result the declared
 type would not accept. The retry is accepted only if it types cleanly and the
 body itself has a type the declared one admits (a pure body is never lifted into
@@ -625,7 +620,7 @@ commons checkout {
 }
 ```
 
-**The `Effect[Result[T, E]]` kernel** (v0.152, ADR 0176 — design doc §2.8.3).
+**The `Effect[Result[T, E]]` kernel**.
 `Effect[Result[T, E]]` is the universal shape of cross-context calls, and the
 volume of that composition earns four compiler-synthesised combinators directly
 on the receiver — so success/error reshaping and effectful recovery need no
@@ -660,7 +655,7 @@ produce an `Effect` rather than run one, so a pure helper may use them. A `map` 
 that returns an `Effect`, or an `andThen` function that does not, is
 `bynk.types.combinator_return_mismatch`.
 
-**Declared error embeddings and `?` conversion** (v0.154, ADR 0178). A sum type
+**Declared error embeddings and `?` conversion**. A sum type
 MAY declare error embeddings — `type OrderError = … embeds PaymentError as
 Payment, ScheduleError as Fulfilment` — where each `embeds E as V` names a
 variant `V` of the same sum that MUST have **exactly one payload field, of type
@@ -669,29 +664,29 @@ variant `V` of the same sum that MUST have **exactly one payload field, of type
 type MAY be embedded by at most one variant, so the conversion is unambiguous
 (`bynk.types.embeds_ambiguous`). The `?` operator then uses the embedding: in a
 function returning `Result[_, F]` (or `Effect[Result[_, F]]`), applying `?` to a
-`Result[T, E]` propagates as before when `E` matches `F`, and otherwise — when
+`Result[T, E]` propagates unchanged when `E` matches `F`, and otherwise — when
 `F` declares `embeds E as V` — **auto-wraps** the `Err(e)` into `Err(F.V(e))`
 instead of requiring a manual `.mapErr`. The conversion is **one level**: `E`
 must match a declared embedding of `F` directly. When neither the types match
 nor an embedding applies, it is `bynk.types.question_error_mismatch`.
 
-**`?` on an `Option`** (#3966). `?` on an `Option[T]` has type `T` and returns early on `None`
+**`?` on an `Option`**. `?` on an `Option[T]` has type `T` and returns early on `None`
 where the enclosing body returns an `Option[_]` or an `Effect[Option[_]]`: the `None` is the
 result, so `Option` never converts to `Result` or the reverse. Where the body returns an
-`HttpResult[_]` (or an `Effect` of one) the `None` answers `NotFound` instead (v0.153, ADR 0177).
+`HttpResult[_]` (or an `Effect` of one) the `None` answers `NotFound` instead.
 Anywhere else, a `Result`-returning body included, it is
 `bynk.types.question_option_outside_http`, with a quick fix that applies `.okOr(todo("…"))`, to be completed with the error. A lambda is
 its own return scope, as for `Result`, and `bynk.par.question_in_join` applies to an `Option`
 as to a `Result`.
 
-**`Json.encodePlain`** (ADR for #2991). `Json.encodePlain(v) -> String` has `Json.encode`'s
+**`Json.encodePlain`**. `Json.encodePlain(v) -> String` has `Json.encode`'s
 rules and the same domain, and writes an `Option[U]` as `u` / `null` (the form of a plain
 route, [§5.7.5](/reference/spec/static-semantics/#response-json)). It is refused when the type
 of `v` contains an `Option` whose payload can encode as `null`
 (`bynk.json.nested_option_plain`, the injectivity rule of §5.7.5), or mentions a type
 parameter (`bynk.json.encode_plain_generic`).
 
-**The typed JSON codec** (v0.22b, ADR 0045). `Json.encode(v) -> String` and
+**The typed JSON codec**. `Json.encode(v) -> String` and
 `Json.decode[T](s) -> Result[T, DecodeError]` are compiler-backed statics on
 the built-in `Json` module: `encode` dispatches to the generated
 `__serialise_<T>` for the value's checked type; `decode` to `JSON.parse` +
@@ -714,7 +709,7 @@ explicitly (`Json.decode[Order](s)`, any boundary-legal type-ref including
 (the program itself created that state). A user-declared type named `Json`
 shadows the built-in module.
 
-**`Yaml.decode`** (#3214). `Yaml.decode[T](s) -> Result[T, DecodeError]` is a
+**`Yaml.decode`**. `Yaml.decode[T](s) -> Result[T, DecodeError]` is a
 compiler-backed static on the built-in `Yaml` module, typed exactly as
 `Json.decode[T]` is: the same domain of `T` (`bynk.types.json_uncodable` otherwise,
 worded "decoded from YAML"), the same explicit or inferred type argument
@@ -727,15 +722,14 @@ JSON-shaped value is decoded by the same `__deserialise_<T>` as `Json.decode`, s
 field defaults, `Option`, refinements, the nesting bound and the `$.path` of an
 error are `Json.decode`'s.
 
-**`DecodeError`** (v0.22b, ADR 0047). The decode error is a compiler-known
+**`DecodeError`**. The decode error is a compiler-known
 record — `kind`, `path`, `message`, all `String` — putting a boundary
 failure in the program's hands for the first time (the `ValidationError`
 precedent). `kind` is `"Malformed"` for unparseable input, else the
 boundary kind (`"StructuralMismatch"`, `"RefinementViolation"`), or, for
 `Yaml.decode`, one of the refusal kinds of [§7.3.9a](/reference/spec/emission/#739a-the-yaml-decoder); `path` is
 the tracked field path (`$.items[2].qty`); decode failures are runtime
-values, never compile diagnostics. The type was named `JsonError` until it
-became the error of every decoder (ADR 0047 is amended); `JsonError` remains a
+values, never compile diagnostics. `JsonError` is a
 reserved, deprecated spelling of the same type, and a use of it is the warning
 `bynk.types.deprecated_json_error` with a machine-applicable fix.
 
@@ -764,7 +758,7 @@ commons store {
 }
 ```
 
-**Generic instantiation** (v0.20a). A generic function's type arguments are
+**Generic instantiation**. A generic function's type arguments are
 inferred from its arguments by argument-directed unification: non-lambda
 arguments first, left to right; lambda arguments after, against the
 substituted expectations — a lambda whose expected *parameter* types remain
@@ -782,9 +776,9 @@ body its type parameters are rigid: equal only to themselves. The checker
 maintains the invariant that a type-variable-bearing expected type imposes
 no constraint on expression checking.
 
-**Bounds** (constrained generics, slice 0). A type parameter MAY carry bounds,
+**Bounds**. A type parameter MAY carry bounds,
 `T: Eq` or `T: C1 + C2`, on a `fn`, a `type` declaration or — as a `where`
-clause — a method (§4.3.1b). The constraints are `Eq` and, from slice 1, `Ord`;
+clause — a method (§4.3.1b). The constraints are `Eq` and `Ord`;
 any other name is `bynk.generics.unknown_constraint`. **`Ord` implies `Eq`**: a
 `T: Ord` parameter may be compared with `==`, and `T: Eq + Ord` is the warning
 `bynk.generics.redundant_eq_bound`, whose fix removes `Eq`.
@@ -818,7 +812,7 @@ function (the receiver type's parameters first, then the method's own, in
 declaration order), which the caller builds from the concrete type; it is
 internal and not part of the published ABI.
 
-**Typed capability reads** (#3458, lifting ADR 0696 decision 5). A capability
+**Typed capability reads**. A capability
 operation's `Effect[P]` payload `P` MAY mention one of the operation's `Codable`
 type parameters, but only in a **first-party** capability (a unit under the reserved
 `bynk` root); in a user-declared one it is `bynk.generics.codable_op_return_not_first_party`.
@@ -839,7 +833,7 @@ from the return shape.
 
 {{#grammar-semantics if_expr}}
 
-### §5.2a Numeric literals — digit separators (v0.142) {#numeric-literals}
+### §5.2a Numeric literals — digit separators {#numeric-literals}
 
 > [!NOTE]
 > This is a *lexical* rule (governed normatively by §3), surfaced here because it
@@ -857,7 +851,7 @@ keeps the author's grouping verbatim.
 ### §5.2c Record field annotations {#field-annotations}
 
 A record field MAY be annotated. `@name("…")` gives the field its name on the wire, at every
-boundary the record is encoded at (#3975): it takes one string literal, or a `String` constant bound
+boundary the record is encoded at: it takes one string literal, or a `String` constant bound
 to one (`bynk.types.field_name_bad_arg`), may not be empty (`bynk.types.field_name_invalid`), and
 two fields may not share a wire name (`bynk.types.field_name_duplicate`). A sum variant and a variant's
 payload field take `@name` the same way, and `@discriminator("…")` before a sum's `type` replaces
@@ -867,7 +861,7 @@ other annotation on a type or a variant is `bynk.types.annotation_unknown`. The 
 change: only the codecs, the OpenAPI document, the typed drivers and a decode error's path use the wire
 name. A request record adds the rules of its surface (§5.2 and the request surfaces). `@index`, which takes no argument, marks the field as the sampling
 key of an Analytics Engine data point; it is accepted on a field of any record and has meaning only
-where the record is written with `writeValue` (#4105), which requires at most one `@index` field, a
+where the record is written with `writeValue`, which requires at most one `@index` field, a
 `String` (or a refined or opaque `String`), and refuses a second or a non-`String` one
 (`bynk.types.analytics_point_shape`). `@index` does not change the type's values, equality or codecs.
 Any other field annotation is `bynk.types.field_annotation_unknown`.
@@ -884,7 +878,7 @@ every payload field given.
 `Some`/`None`/`Ok`/`Err`, a record literal, a list literal, `Map.empty()` or
 `Set.empty()`, or `T.unsafe(lit)` for an opaque `T` whose literal satisfies its
 refinement. It is evaluated in an empty scope, so it MUST NOT name `self`, a
-parameter, a binding, a capability or a function (ADR 0004's static set). A field
+parameter, a binding, a capability or a function. A field
 whose type has no wire form (a function, a held resource) has no default.
 
 **Generic records.** A default MUST hold for every instantiation of the record. A
@@ -928,8 +922,7 @@ predicates together MUST admit at least one value (`bynk.types.empty_refinement`
 — on `Float`, `Positive` excludes the lower endpoint `0.0`, so
 `InRange(-1.0, 0.0) && Positive` is empty).
 
-**A `Matches` pattern MUST be unambiguous enough to backtrack in linear time**
-(#1651). The emitted boundary check runs the pattern under a backtracking
+**A `Matches` pattern MUST be unambiguous enough to backtrack in linear time**. The emitted boundary check runs the pattern under a backtracking
 `RegExp` on untrusted input, so a pattern that can match the same text along many
 paths is a denial-of-service risk. The compiler decides this on the pattern's
 automaton:
@@ -964,8 +957,7 @@ lookarounds as matching anything (analysing each lookaround body as a pattern of
 its own), and a backreference as an optional copy of its group. So it can reject
 a pattern that is in fact safe, never accept one that is not.
 
-`InRange`, `AtLeast` and `AtMost` bounds MUST match the numeric base (v0.21,
-#3948): integer bounds on `Int`, float bounds on `Float`, decimal bounds on
+`InRange`, `AtLeast` and `AtMost` bounds MUST match the numeric base: integer bounds on `Int`, float bounds on `Float`, decimal bounds on
 `Decimal`, `Duration` literals on `Duration`. A bound of the other type, or a
 mixed pair, is `bynk.types.no_numeric_coercion`. `NonNegative`, `Positive`,
 `InRange`, `AtLeast` and `AtMost` all apply to a `Duration`, compared in
@@ -1021,21 +1013,21 @@ A `:=` store write MUST target a `store Cell` field (`bynk.cell.invalid_target`)
 and its right-hand side MUST NOT read the cell being written
 (`bynk.cell.self_reference`) — a read-modify-write reads the old value into a
 `let` first. A handler's writes are staged and committed atomically when it
-returns (ADR 0109). Constructing or calling an agent MUST use the right key arity
+returns. Constructing or calling an agent MUST use the right key arity
 and type and a declared handler (`bynk.agent.construction_arity`,
 `bynk.agent.key_mismatch`, `bynk.agent.handler_arity`, `bynk.agent.handler_not_found`).
 
 An agent MAY carry `@busyAfter(d)` and `@jurisdiction("eu" | "fedramp" | "us")` immediately before `agent`,
 each at most once, each with one positional literal (`bynk.agent.bad_annotation`,
 `bynk.agent.busy_after_out_of_range`). `@jurisdiction` pins every instance's Durable Object ids to that
-jurisdiction (#3819), the values being those of an `R2` bucket's `@jurisdiction`. The id of a pinned
+jurisdiction, the values being those of an `R2` bucket's `@jurisdiction`. The id of a pinned
 agent differs from the unrestricted one for the same key, so a change after deploy orphans its
 instances and `bynk deploy` requires it to be confirmed by name.
 
-### §5.4.1 Invariants (v0.80)
+### §5.4.1 Invariants {#541-invariants-v080}
 
 An **invariant** is a universally-quantified property that MUST hold of every
-committed agent state (`design/bynk-design-notes.md` §14; ADR 0107). Its predicate
+committed agent state. Its predicate
 references the agent's `store` fields by bare name and is a *pure, agent-local
 `Bool` expression*:
 
@@ -1057,14 +1049,14 @@ expression). Invariants are **runtime-checked at the commit boundary**: each is
 evaluated against the state staged by the handler's `store` writes, before it is
 persisted. A violation is a **fault** (`InvariantViolation`), not an outcome — see
 §7 and the emission model. "Revert" is the **non-persistence of the staged
-state**, not whole-handler rollback (ADR 0107 D6): effects already performed by
+state**, not whole-handler rollback: effects already performed by
 the handler stand.
 
-#### §5.4.1-i Step invariants — transitions (v0.116) {#step-invariants}
+#### §5.4.1-i Step invariants — transitions {#step-invariants}
 
 A **transition** is the invariant predicate widened to a *step*: a claim about the
 move from the last committed state (`old`) to the state a commit would persist
-(`new`) — ADR 0151. It sits in the same phase as invariants and reads state fields
+(`new`). It sits in the same phase as invariants and reads state fields
 through two contextual bindings, `old` and `new`, each the agent's synthetic state
 record (so `old.status` / `new.balance` are ordinary record accesses); `old`/`new`
 are ordinary identifiers outside a `transition`. The predicate is a *pure,
@@ -1090,12 +1082,12 @@ second commit onward**: the genesis commit (an agent's first) has no `old` and i
 skipped (its state is still constrained by the snapshot invariants). A violation is
 the same **fault** (`InvariantViolation`), with the same non-persistence semantics.
 A transition is **not** attacked by the generative runner — a valid agent state is
-not necessarily reachable (ADR 0149), so behavioural generation over steps is a
-handler-sequence concern (a later increment), not state fabrication.
+not necessarily reachable, so behavioural generation over steps is a
+handler-sequence concern, not state fabrication.
 
-### §5.4.1a Function contracts (v0.115)
+### §5.4.1a Function contracts {#541a-function-contracts-v0115}
 
-A **contract** is the invariant predicate attached to a pure function (ADR 0150).
+A **contract** is the invariant predicate attached to a pure function.
 A `fn` carries any number of named `requires` (preconditions) and `ensures`
 (postconditions) between its return type and body; each predicate is a pure `Bool`
 expression in the same predicate language as an invariant (`implies`, `is`,
@@ -1123,14 +1115,14 @@ runtime library and emission model describe the guard and the runner attack). A
 clause over the same bound arguments is flagged `bynk.contract.restated_by_test`
 (conservative — under-flagging is acceptable, over-flagging is not).
 
-### §5.4.2 Held-resource linearity (v0.102)
+### §5.4.2 Held-resource linearity {#542-held-resource-linearity-v0102}
 
 A **held resource** is a value of the closed `Held` kind — currently the single
 type `Connection[F]` (§6.2). A held value is **runtime-produced** (no surface
 constructor) and governed by an **ownership discipline** (linearity): at every
 point a held binding is in one of three states — **owned**, **borrowed**, or
 **consumed** — and a static *linearity pass* tracks each binding through them and
-enforces (ADR 0130):
+enforces:
 
 - **Disposal before scope exit.** An owned held binding MUST be **disposed** —
   stored, closed, or transferred to a handler that takes ownership — before its
@@ -1159,13 +1151,13 @@ put ([§7.3.10](/reference/spec/emission/#7310-streams-and-websockets-v0100-v010
 it (`bynk.held.unsupported_storage`); a held `Map` rejects the transforming
 `update`/`upsert` ops (`bynk.held.unsupported_map_op`). On an abnormal exit a
 connection owned within a handler is implicitly closed by the runtime, and a stored
-one rolls back with agent state (ADR 0130 Q5). Held resources are produced by the
+one rolls back with agent state. Held resources are produced by the
 `from websocket` protocol ([§5.7](/reference/spec/static-semantics/#57-handlers)).
 
-### §5.4.3 Rehydration validation (v0.97)
+### §5.4.3 Rehydration validation {#543-rehydration-validation-v097}
 
 An agent's persisted state is **stored in the wire shape and decoded when it is
-loaded** (ADR 0124, #1649). A commit writes each value position — a `Cell`'s `T`, a
+loaded**. A commit writes each value position — a `Cell`'s `T`, a
 `Map`/`Cache`'s `V`, a `Log`'s `T` — through the **same boundary serialiser** the
 HTTP/queue seams use, so stored state has the documented wire form of §7.2. A load
 runs each stored value position, and textual `Set` elements / `Map` keys, through
@@ -1201,7 +1193,7 @@ is left as it was until `bynk lock accept-order` rewrites it. Dropping
 had; one with entries is at version 3, which an older toolchain refuses rather
 than drops.
 
-**Recorded Analytics mappings (#4105).** A build also reconciles the column mapping of each
+**Recorded Analytics mappings.** A build also reconciles the column mapping of each
 `Analytics` instance written with `writeValue` against the lock's `[analytics]` section, keyed
 `<unit>.<Instance>`: the record written (informational), the `@index` field, and the blob and double
 fields in column order, each as `name:kind` (`text`, `enum`, `bool`, `number`, `decimal`). It is read
@@ -1283,16 +1275,16 @@ and `__layout`, and each entry of a `Map`, `Set`, `Cache` and `Log`, and each `@
 posting, is stored under a key of its own. An entry of a `Map` or `Set` carries its
 insertion sequence, so a `Map` is read back in insertion order: an overwrite keeps its
 place, and a key removed and inserted again goes to the end. A record with no `__layout`
-is the earlier layout, with every collection inline in `"state"`; its next commit splits
+is in the inline layout, with every collection inline in `"state"`; its next commit splits
 it, in one transaction, and a record is never left half upgraded. A handler commits only
 the entries it changed. A load checks `__layout` on the raw stored record first, whether
 or not the project has the lock, and a marker this build does not know faults,
 `RehydrationViolation` with detail `NewerLayout` (a later build wrote the record). The
 faulting record is never decoded, merged or written back. A held `Map[K, Connection]`
-stays in the `"state"` record, as the object it has always been (key to connection id), with
+stays in the `"state"` record, as an object (key to connection id), with
 its insertion order beside it, in a `<field>:order` array of keys (a key no field name can be) (an object cannot carry the
-order of its integer-like keys). A record with no order beside it, as an earlier build wrote
-it, is read in the order an object enumerates, and a build that predates the order reads the
+order of its integer-like keys). A record with no order beside it
+is read in the order an object enumerates, and a reader that does not know the order reads the
 object and ignores the array.
 
 **Migration steps.** An agent may declare `migrate from N (old: T) { … }` steps
@@ -1389,7 +1381,7 @@ field `Old` was renamed to `New`.
   (`bynk.field.replaces_needed`). When none does, a build warns that it can be deleted
   (`bynk.field.replaces_settled`).
 
-**Renaming a record field inside a `store` value (#4483).** `Old` renamed to `New` in a
+**Renaming a record field inside a `store` value.** `Old` renamed to `New` in a
 record type with `New: T replaces Old` is read by the lock the same way, wherever a `store`
 field holds the record, in a `Cell` or in the value of a `Map`, `Cache` or `Log`.
 - **What the lock does.** The reconcile reads the recorded position `Old` (and everything
@@ -1408,7 +1400,7 @@ field holds the record, in a `Cell` or in the value of a `Map`, `Cache` or `Log`
   element, a `Map`'s or `Cache`'s key, an `@indexed(by:)` composite) is refused, as an added
   field there is: the key's encoding names the field.
 
-### §5.4.4 Erasing an instance (#3931) {#erase}
+### §5.4.4 Erasing an instance {#erase}
 
 `self.erase()` is legal in an agent `on call` handler (not in `migrate`, an invariant, a `transition` or
 a function). It has type `Effect[()]` and is valid only in an effectful body. A handler that calls it,
@@ -1428,7 +1420,7 @@ effectful position and MUST be applied to an `Effect`
 capability call or a cross-context call MUST NOT occur in a pure context
 (`bynk.effect.capability_in_pure_context`, `bynk.effect.cross_context_in_pure_context`).
 
-**An effect cannot wrap another effect** (#4324). An `Effect` is a promise at runtime, and a
+**An effect cannot wrap another effect**. An `Effect` is a promise at runtime, and a
 promise that returns a promise is merged into one, so `Effect[Effect[T]]` has no runtime
 form: the value after `<-` would be a `T` while the type said `Effect[T]`. The shape is
 refused with `bynk.types.nested_effect` in two places. A written `Effect[Effect[_]]` is
@@ -1440,14 +1432,14 @@ the call is refused at the argument whose parameter mentions that type variable;
 a kernel method that builds one (`q.fold(e0, f)` with `e0: Effect[Int]`), at the call. A generic signature such as
 `fn mapE[T, U](e: Effect[T], f: T -> U) -> Effect[U]` stays legal; only an instantiation that
 nests is refused. A generic type that holds its parameter directly under an `Effect`, such as
-`type Wrap[T] = { v: Effect[T] }`, refuses an `Effect` for that parameter in the same way (#4364):
+`type Wrap[T] = { v: Effect[T] }`, refuses an `Effect` for that parameter in the same way:
 `Wrap[Effect[Int]]` has the field `Effect[Effect[Int]]`, whether it is written or a generic call
 returns it, and a type that applies such a type to its own parameter (`type Outer[U] = { w: Wrap[U] }`)
 refuses it too. A parameter held directly (`type Box[T] = { v: T }`) takes an effect, like a
 `List[Effect[T]]` or an `Option[Effect[T]]`, which are not nested effects. To sequence effects, use
 `andThen` or `<-`.
 
-A **detached effect** (`e.detach()`, #3437) stops waiting for an effect that is already
+A **detached effect** (`e.detach()`) stops waiting for an effect that is already
 running. `detach` is a kernel method on every `Effect[T]` that returns `Effect[()]`, so it is an
 ordinary effect: `do e.detach()` and `let _ <- e.detach()` are statements, and it may be the body
 of a lambda or the last expression of a function. It MUST occur in an effectful position
@@ -1458,14 +1450,13 @@ context's `waitUntil` and completes at once. "No value" and "no need to wait" ar
 to await and discard a **valued** reply, write `do e` (a `Result` reply is refused, so write
 `let _ <- e`); to stop waiting, write `do e.detach()`.
 
-**Delivery guarantee.** A detach is **immediate and best-effort**
-([ADR 0106](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0106-async-message-send.md)).
+**Delivery guarantee.** A detach is **immediate and best-effort**.
 The effect starts when its expression is evaluated, not at the handler's commit. It is **not
 retried**, it MAY be cut short by the platform once the response has been sent, and its outcome is
 **never returned to the sender**: the handler's result does not depend on it, and a fault in it
 cannot fail or alter the handler. A program MUST NOT rely on a detached effect having completed.
 Unlike the producers that promise **at-least-once** delivery, a queue
-message ([ADR 0122](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0122-queue-is-a-delivery-concern.md))
+message
 and an `Events` emission ([§5.7b](#events)), which are redelivered until handled and whose
 consumers are therefore written to be idempotent. A detach carries no such promise. To
 await the effect, or to have its fault reach the handler, use `<-` or `do`.
@@ -1487,9 +1478,8 @@ it, so its effects are awaited (`let _ <- e`, `do e`). A `detach` of the agent's
 write is staged and committed atomically at the handler boundary, so there is
 nothing to detach without waiting for — write it as `do field.op(…)`.
 
-**The asynchronous send `~>` (removed, #3443).** `~> e` was the older spelling of
-`do e.detach()`. It is removed: the parser refuses it with `bynk.parse.removed_send_arrow`
-(§4.8.5), which names the replacement. The position rules above are those of `detach`.
+**The asynchronous send `~>`.** `~> e` is not Bynk syntax: the parser refuses it with
+`bynk.parse.removed_send_arrow` (§4.8.5), which names the replacement, `do e.detach()`. The position rules above are those of `detach`.
 
 A **`do` statement** (`do e`, §4.8.6) performs an effect without a binder: it
 MUST occur in an effectful position (`bynk.effect.do_in_pure_context`) and MUST
@@ -1503,7 +1493,7 @@ callee) the statement is refused (`bynk.effect.do_discards_result`): an
 accepted, since the checker cannot know that a caller will instantiate it with a
 `Result`. `HttpResult[T]` and `Option[T]` are not excluded.
 
-A **`par` block** (`par { … }`, §4.8.7b; #2640) joins independent effects: it
+A **`par` block** (`par { … }`, §4.8.7b) joins independent effects: it
 issues every effect it holds, in source order, before awaiting any of them, and
 completes when all have settled. It MUST occur in an effectful position
 (`bynk.effect.bind_in_pure_context`) and holds only `let x <- e` (optionally typed)
@@ -1522,13 +1512,13 @@ a name another binding of the block binds, and no two bind one name**
 before the block, so a stale value is never picked up silently. A binding's own name
 is not a sibling: `let n <- F(n + 1)` reads the earlier `n`. The bound names are in
 scope after the closing brace, and re-binding an earlier name follows §5.1. A block
-with one binding is `bynk.par.single_binding`, a non-failing warning (ADR 0117). The
+with one binding is `bynk.par.single_binding`, a non-failing warning. The
 block has no value; it is a statement.
 
-The `…With` forms (`parForEachWith`, `parTraverseWith`, `parTraverseAllWith`, `parTraverseTryWith`; #3968) take `(f, options: ParOptions)` where `ParOptions = { limit: Int }` is exported by the `bynk` adapter (`consumes bynk { ParOptions }`); the argument must be that record, not one of the same name declared elsewhere. A statically known `limit` outside 1 to 1000 is the error `bynk.list.par_limit_range`; a `limit` of 1 is the warning `bynk.list.par_limit_one`. The closure `f` is checked as for the plain form, and the rule below applies to it.
+The `…With` forms (`parForEachWith`, `parTraverseWith`, `parTraverseAllWith`, `parTraverseTryWith`) take `(f, options: ParOptions)` where `ParOptions = { limit: Int }` is exported by the `bynk` adapter (`consumes bynk { ParOptions }`); the argument must be that record, not one of the same name declared elsewhere. A statically known `limit` outside 1 to 1000 is the error `bynk.list.par_limit_range`; a `limit` of 1 is the warning `bynk.list.par_limit_one`. The closure `f` is checked as for the plain form, and the rule below applies to it.
 
 The same rule covers the closure passed to `parTraverse`, `parTraverseAll` or
-`parTraverseTry` (on a `List` or a `Query`; #3298): the closure runs once per element,
+`parTraverseTry` (on a `List` or a `Query`): the closure runs once per element,
 concurrently, so it MUST NOT write a `store` field (`bynk.par.store_write_in_closure`).
 A write is a mutating `store` operation (`put`, `remove`, `update`, `upsert`, `add`,
 `append`) or a `:=`, found anywhere in the written lambda, a lambda nested in it
@@ -1542,14 +1532,14 @@ in time; later faults are attached to it for the log and cannot be caught
 separately. Nothing the block started is still running when it completes or
 raises, so no work outlives the handler, and the fault a program sees does not
 depend on timing. Effects that completed before the fault keep their effects
-(ADR 0109 D4: a cross-agent `<-` call commits as it returns; `store` writes are
+(a cross-agent `<-` call commits as it returns; `store` writes are
 staged and discarded; a detached effect stands). A `par` block is legal in an agent handler:
 an input gate that is open while a handler awaits a subrequest is open for a join
 too, so a join adds no interleaving a sequence of `<-`s does not already allow —
 the one thing it removes is the synchronous gap between two adjacent lines, which
 nothing inside the block can rely on, because no binding can read another's result.
 
-A **call outcome** (`<context>.<service>.outcome(args)`; #3894) is a cross-context
+A **call outcome** (`<context>.<service>.outcome(args)`) is a cross-context
 service call whose failure is a value. It is a member of the service reference, not a
 method of `Effect`: the receiver MUST be a consumed context's service (by alias or qualified
 name), the arguments are checked as for `<context>.<service>(args)`, and the call has type
@@ -1566,14 +1556,14 @@ refusals (`TooLarge`, `NotAuthenticated`, `UnsupportedWire`, `NoSuchService`, `N
 constructed in a context (`bynk.call.outcome_construction`); matching one is unaffected.
 
 The same form calls an agent operation (`Agent(key).op.outcome(args)`, or `b.op.outcome(args)` for
-a `b` bound to an instance; #3933): the arguments are checked as for `Agent(key).op(args)`, the call has
+a `b` bound to an instance): the arguments are checked as for `Agent(key).op(args)`, the call has
 type `Effect[CallOutcome[R]]` for the handler's `R`, and it is legal wherever the plain call is. A
 call to the handler's own instance (`self`) stays a plain call. At run time `AgentBusy` is
 `Unreachable(None)`, a fault in the handler (an invariant or rehydration violation included) is
 `Faulted`, and `Rejected` never occurs; `ReentrantAgentCall` and a failure to encode the call or decode its answer
 remain faults.
 
-A **timeout** (`e.within(d)`; #2683) bounds how long an effect may take. It is a
+A **timeout** (`e.within(d)`) bounds how long an effect may take. It is a
 method of every `Effect[T]`: `d` MUST be a `Duration`, and the call has type
 `Effect[Result[T, TimedOut]]`, where `TimedOut { after: Duration }` is `bynk`'s (a
 unit that calls `within` MUST have `TimedOut` in scope, as `consumes bynk { TimedOut }` or an
@@ -1590,7 +1580,7 @@ over zero and at most 2,147,483,647 ms (about 24 days, the longest a platform ti
 takes); anything else faults the call, with the effect handed on as above. The type
 is the same whatever `T` is: `Effect[Result[T, E]]` becomes
 `Effect[Result[Result[T, E], TimedOut]]`, and the author unwraps both layers (there
-is no flattening form in this increment). `FetchOptions.timeout` remains the tool
+is no flattening form). `FetchOptions.timeout` remains the tool
 when the work must actually stop.
 
 Because the abandoned effect needs an execution context to be handed to, `within`
@@ -1598,16 +1588,15 @@ is legal only where a service handler's `deps` carry one: in a **service handler
 body**, a lambda written there included (`xs.parTraverse((x) => S.op(x).within(d))`
 closes over the handler's `deps`). It MUST NOT occur in an **agent handler**, a
 lambda within one included (`bynk.within.in_agent_handler`), for the reason a `detach`
-MUST NOT (an agent handler has no execution context; the Durable Object's own
-`waitUntil` is a recorded follow-up). It MUST occur in an effectful position
+MUST NOT (an agent handler has no execution context). It MUST occur in an effectful position
 (`bynk.within.in_pure_context`), and it MUST NOT occur in a provider operation or a
 WebSocket handler (`bynk.within.outside_handler`): a WebSocket handler runs in the
 connection's Durable Object, which has no execution context. It MAY occur in an
-effectful `fn` or method (#2719): see *The execution context in functions* below. A
+effectful `fn` or method: see *The execution context in functions* below. A
 `within` in a `par` binding bounds its own effect
 alone, as the binding would be checked written outside the block.
 
-A **race** (`a.race(b)`; #2711) takes the first of two effects to succeed. It is a
+A **race** (`a.race(b)`) takes the first of two effects to succeed. It is a
 method of every `Effect[T]`: `b` MUST have type `Effect[T]` (a mismatch is an ordinary
 type error), and the call has type `Effect[T]`. It chains, and `a.race(b).race(c)` is
 the first of three. Both effects are already running when `race` is called, because an
@@ -1617,8 +1606,7 @@ the first fault in source order (not in time) is raised, with the others attache
 `suppressed`, as a `par` block raises. A `Result` is a value, so an `Err` returned by an
 `Effect[Result[T, E]]` is a success and may win; there is no flattening form. A tie,
 where two sides settle at the same instant, goes to the earlier in source order (the
-receiver before the argument). **The losers are not cancelled** (concurrent-effects Q7,
-option (b), as amended by #2711): each is handed to the execution context's `waitUntil`,
+receiver before the argument). **The losers are not cancelled**: each is handed to the execution context's `waitUntil`,
 so it runs to completion and its side effects still happen; a fault in one after the
 race is decided is the platform's to log. `race` is for idempotent work.
 
@@ -1632,7 +1620,7 @@ method, as `within` may. Its argument is consumed
 by the call, so the unawaited-effect check (`bynk.effect.unbound_effect`) does not flag
 it. The `race` of a `race`, or of a `within`, composes: `a.race(b).within(d)`.
 
-**The execution context in functions (#2719).** `detach`, `within and `race` MAY occur in
+**The execution context in functions.** `detach`, `within and `race` MAY occur in
 an effectful `fn` or method. A function takes the execution context from its caller, so
 the compiler works out which functions need it: the **needs-context set** holds every
 effectful function whose body (a lambda in it included) uses a `detach`, `within` or
@@ -1659,8 +1647,8 @@ mismatch, reported where any wrong-typed tail would be.
 to `()`. It is legal only when the then-branch is unit (`()` or `Effect[()]`);
 otherwise the missing value has no default and it is rejected
 (`bynk.types.if_without_else_requires_unit`). A value-producing `if` still
-requires an explicit `else`, and the "both branches agree" rule (§5) is
-unchanged — the synthesised `()` branch simply matches the unit then-branch.
+requires an explicit `else`, and the "both branches agree" rule (§5) still
+applies — the synthesised `()` branch simply matches the unit then-branch.
 
 A capability MUST be declared inside a context or an adapter
 (`bynk.capability.outside_context`); a bodied provider MUST implement exactly its
@@ -1672,7 +1660,7 @@ declare every capability it uses with `given`, and `given` MUST name a real
 capability; a call to an undeclared capability is rejected and an unused one
 warned (`bynk.given.unknown_capability`, `bynk.given.undeclared_capability`,
 `bynk.given.unused_capability`). A **free function in a
-context** MAY declare `given` (#2868), and then uses those capabilities as a handler
+context** MAY declare `given`, and then uses those capabilities as a handler
 does; a `given` on a method, on a function that does not return `Effect[T]`, or
 naming `Events` is rejected (`bynk.given.fn_unsupported`), as is any `given` on a
 function in an adapter. A free function in a commons MAY declare `given` (#3959,
@@ -1737,20 +1725,20 @@ suite of the commons, and its name MUST be declared once across them
 target is not a commons MUST NOT declare one
 (`bynk.capability.derived_outside_context`).
 
-**Derived capabilities** (standard-library S4a, #1966). `capability X = K`
+**Derived capabilities**. `capability X = K`
 declares a capability `X` whose operations are those of `K`, as a **distinct
 instance** of `K`, not an alias: two derivations of `Kv` are two namespaces,
 just as `type Id = Int` is a distinct type over `Int` (§6.1.2). No `provides`
 is written. `X` is provided by `K`'s platform provider, bound to `X`'s own
 resource. Otherwise `X` is an ordinary capability: `given X`, `X.op(…)`, `stub`
-and `expect` apply to it unchanged. The rules:
+and `expect` apply to it as to any capability. The rules:
 - `K` MUST be a capability the unit selects with `consumes U { K }`
   (`bynk.capability.unknown_base`).
 - `K` MUST be a platform resource kind with instances. `bynk.cloudflare`'s
   `Kv`, `Service`, `R2`, `RateLimit`, `Queue`, `Analytics`, `EdgeCache`,
   `StoredSecret`, `Email` and `Postgres` have them
   (`bynk.capability.base_not_instantiable`). `Version` is bound once per Worker
-  and has none: it is used bare (#3300).
+  and has none: it is used bare.
 - Each `@annotation` MUST be one of `K`'s instance options
   (`bynk.capability.unknown_option`), given at most once, with one positional
   literal of the option's kind (`bynk.capability.invalid_option`): a string for
@@ -1758,31 +1746,26 @@ and `expect` apply to it unchanged. The rules:
   `Duration` for `@period`. Every option `K` requires MUST be present
   (`bynk.capability.missing_option`). `Kv` takes none. `R2` and `D1` take an optional
   `@jurisdiction("eu" | "fedramp" | "us")`. `RateLimit` requires `@limit(n)` and
-  `@period(d)`, where `d` is exactly 10 or 60 seconds (standard-library P3).
+  `@period(d)`, where `d` is exactly 10 or 60 seconds.
   `Service` requires `@worker("name")`, where `name` is 1 to 63 lowercase
   letters, digits, `-` or `_`, not starting or ending with `-`, and not the
   Worker of a context in the project (`bynk.capability.invalid_option`): the
-  Worker outside the project the instance reaches (interop I5, #1972).
+  Worker outside the project the instance reaches.
   `Queue` requires `@name("queue")`, where `queue` is 1 to 63 lowercase letters,
   digits or `-`, starting and ending with a letter or digit
-  (`bynk.capability.invalid_option`): the queue the instance sends to
-  (standard-library P2, #2578). `Analytics` takes none (standard-library P3b,
-  #2582). `StoredSecret` requires `@store("name")` and `@secret("name")`, each
+  (`bynk.capability.invalid_option`): the queue the instance sends to. `Analytics` takes none. `StoredSecret` requires `@store("name")` and `@secret("name")`, each
   1 to 255 letters, digits, `-` or `_` (`bynk.capability.invalid_option`): the
-  Secrets Store and the secret in it. A `StoredSecret` is a *linked* resource
-  (#3301): it belongs to the account, so a deploy resolves and checks it and
+  Secrets Store and the secret in it. A `StoredSecret` is a *linked* resource: it belongs to the account, so a deploy resolves and checks it and
   never creates it. `Email` takes `@to("addr")`, `@allowedRecipients([…])` and
   `@allowedSenders([…])`, each optional, a string literal or a non-empty list of
   string literals, every address being `local@domain` with no whitespace,
   control, angle-bracket, quote or comma character
-  (`bynk.capability.invalid_option`) (#3302). A deploy checks each allowed
-  sender's domain and never configures it. `Postgres` takes none (Hyperdrive
-  H1, #3318): it binds as `HYPERDRIVE_<NAME>`, a `[[hyperdrive]]` entry whose
+  (`bynk.capability.invalid_option`). A deploy checks each allowed
+  sender's domain and never configures it. `Postgres` takes none: it binds as `HYPERDRIVE_<NAME>`, a `[[hyperdrive]]` entry whose
   `id` is a placeholder until the Hyperdrive configuration exists. The SQL
   argument of each of its operations MUST be a string literal, or a `String`
   constant bound to one (`bynk.types.sql_not_literal`), with `$1`, `$2`, … as its
-  placeholders. So MUST the `sql` of each `PgStatement` of a `transaction`
-  (Hyperdrive H3, #3320). A `PgStatement` MUST NOT appear in a storable or
+  placeholders. So MUST the `sql` of each `PgStatement` of a `transaction`. A `PgStatement` MUST NOT appear in a storable or
   boundary position or as a `Json` codec target
   (`bynk.types.sql_statement_at_boundary`), as a `SqlStatement` MUST NOT. Its
   `transaction(statements)` runs the statements in order, all or none. Like
@@ -1796,7 +1779,7 @@ and `expect` apply to it unchanged. The rules:
   `Postgres` and `MySql` (`bynk.types.sql_row_shape`), and the call has type
   `Effect[Result[List[T], PgReadError]]` (`firstAs`: `Option[T]`). The compiler
   writes the column list from `T`'s field names as Postgres quoted identifiers.
-  A derived `MySql` instance (Hyperdrive H5, #3322) is the same with `?`
+  A derived `MySql` instance is the same with `?`
   placeholders, `MySqlValue`, `MySqlStatement` and `MySqlReadError`, MySQL's
   backtick-quoted identifiers, and an `Instant` row field read from a `DATETIME` or
   `TIMESTAMP`'s text as UTC. Its optional `@tls` MUST be `"required"`,
@@ -1819,7 +1802,7 @@ and `expect` apply to it unchanged. The rules:
   through its provider (`bynk.cloudflare.edge_cache_exported`). In such a
   context, a `@cache(scope: public)` route's `by` MUST name only open actors
   (`bynk.cloudflare.edge_cache_public_authenticated`). A purge reaches the
-  cache only from the Worker's `fetch` (L7, #2414).
+  cache only from the Worker's `fetch`.
 - `X` MUST be declared in a context (`bynk.capability.derived_outside_context`).
   An instance belongs to the context that owns its data.
 - `X` MUST NOT be exported (`bynk.exports.derived_capability`). Another context
@@ -1831,7 +1814,7 @@ and `expect` apply to it unchanged. The rules:
   (`bynk.context.duplicate_binding`).
 
 A write to an instance commits as it returns and is not rolled back on a fault,
-like any platform-resource write (ADR 0109 D4).
+like any platform-resource write.
 
 Calling an **effectful function value** — one whose type's return is
 `Effect[_]` — is an effect operation: it MUST occur in an effectful context
@@ -1840,7 +1823,7 @@ Calling an **effectful function value** — one whose type's return is
 door (the eager-`Promise` translation makes an un-bound effectful call
 observable, so the confinement is load-bearing).
 
-**An `Effect` value in an effectful body MUST be awaited in order** (#1658).
+**An `Effect` value in an effectful body MUST be awaited in order**.
 The eager-`Promise` translation starts an effectful call as soon as it is
 built, so a call that is built and not bound runs unawaited, racing everything
 after it. An `Effect[T]` value MUST therefore be:
@@ -1869,12 +1852,12 @@ the same dependency-cycle check.
 
 {{#grammar-semantics given_clause}}
 
-**A capability operation's own type parameter (v0.235, ADR 0281).** A
+**A capability operation's own type parameter.** A
 `capability_op`'s optional `[T, …]` is resolved from an explicit type
 argument at the call site (`Cap.op[SomeType](…)`), or inferred from the arguments
-when they determine every parameter (#4113); it is never inferred from the
+when they determine every parameter; it is never inferred from the
 expected type. Written type arguments bind the operation's **leading** type
-parameters and the arguments determine the rest (#4116): `Cap.op[A](…)` on
+parameters and the arguments determine the rest: `Cap.op[A](…)` on
 `op[A, B]` fixes `A` and infers `B` from the argument whose parameter is exactly `B`.
 A parameter that neither a written argument nor the arguments determine is rejected
 (`bynk.generics.uninferable_type_arg`); more type arguments than parameters is
@@ -1903,7 +1886,7 @@ variant (`bynk.types.duplicate_variant_arm`), and MUST NOT be unreachable
 unguarded arm matches. A guarded arm or a refined pattern (`n where P`) never
 covers a later arm, since its guard or predicate may fail.
 
-**Coverage is usefulness** (patterns track, slice 3, #2665). Both rules are one
+**Coverage is usefulness**. Both rules are one
 question about a matrix whose rows are the earlier unguarded arms' patterns. A
 pattern is *useful* after those rows when it matches some value none of them
 does; a `match` is exhaustive exactly when `_` is not useful after all of its
@@ -1920,7 +1903,7 @@ after the unguarded arms before it. The values a type has are its constructors:
 - `String` has a literal for every value, so no finite set of literals is
   complete and only an irrefutable pattern covers it;
 - `Int` has the safe integers `-(2^53 − 1)` to `2^53 − 1`, whose constructors are
-  intervals, set out below (#2699). A literal is the interval of one value;
+  intervals, set out below. A literal is the interval of one value;
 - a refined type has its base's constructors, and an opaque type has no patterns.
 
 An or-pattern, at any depth, stands for each of its alternatives. A guarded arm
@@ -1940,7 +1923,7 @@ checker MAY bound the work it does: when a `match` is too complex to decide, it
 MUST report `bynk.types.non_exhaustive_match` (asking for a wildcard arm) rather
 than accept it, and MUST NOT report an arm unreachable.
 
-**Extensible enums** (standard-library S3, #1963). A standard-library enum
+**Extensible enums**. A standard-library enum
 marked extensible in the first-party registry (`FetchError`, `Method`), and
 the built-in `HttpResult` (#4536, marked beside its variant registry), may gain
 variants in a minor release, so its coverage counts one more shape than its
@@ -1954,7 +1937,7 @@ enum of the same name is unaffected. Suite bodies are not checked under this
 rule: a test is not under the compatibility promise, and its views lack the
 unit's provenance.
 
-**Record patterns** (patterns track, slice 1, #2641, [§4.7.11](/reference/spec/syntactic-grammar/#4711-record_pattern)).
+**Record patterns** ([§4.7.11](/reference/spec/syntactic-grammar/#4711-record_pattern)).
 In `T { f, g: p, .. }`:
 
 - `T` MUST be a record type — not a sum, enum, refined or opaque type, or a
@@ -1975,7 +1958,7 @@ In `T { f, g: p, .. }`:
 - After `is`, the names bound by a record pattern in scope are its flat fields:
   bare `f` and `f: name`, like a variant's flat payload bindings.
 
-**List patterns** (patterns track, slice 4, #2680, [§4.7.12](/reference/spec/syntactic-grammar/#4712-list_pattern)).
+**List patterns** ([§4.7.12](/reference/spec/syntactic-grammar/#4712-list_pattern)).
 In `[p₁, …, pₙ]` and `[p₁, …, pₙ, ..]` / `[p₁, …, pₙ, ..rest]`:
 
 - The matched value MUST be a `List[T]`. A record, a sum, a base type, a `Set`
@@ -2014,7 +1997,7 @@ In `[p₁, …, pₙ]` and `[p₁, …, pₙ, ..]` / `[p₁, …, pₙ, ..rest]`
   literal). A `Float` is not otherwise a `match` scrutinee.
 - A refined pattern (`_ where …`) is not offered for a `Decimal`.
 
-**Range patterns** (patterns track, slice 5, #2699, [§4.7.13](/reference/spec/syntactic-grammar/#4713-int_range)).
+**Range patterns** ([§4.7.13](/reference/spec/syntactic-grammar/#4713-int_range)).
 In `lo..hi`, `lo..` and `..hi`:
 
 - The matched value MUST be an `Int`, or a refinement of one
@@ -2061,7 +2044,7 @@ In `p as name`:
   name. What a nested pattern binds deeper is match-only, as everywhere after
   `is`.
 
-**Each name once** (#4550). A pattern MUST NOT bind one name twice, at any
+**Each name once**. A pattern MUST NOT bind one name twice, at any
 depth: a bare name, a record field's shorthand or sub-pattern, a list element or
 `..rest`, and an `as` name all count, and a second binding of a name is
 `bynk.types.duplicate_pattern_binding` at the second. Each alternative of an
@@ -2126,7 +2109,7 @@ for `let P <- e else E`, where `v` is a name the program cannot write; for
 - If `P` matches every value of `e`'s type, the `else` can never run, which is
   `bynk.types.unreachable_arm`. Bind the value with a plain `let` instead; for a
   record pattern, drop the `else` (the diagnostic offers that fix).
-- A list pattern opens a `let … else` (`let [head, ..] = jobs else { 0 }`, #2680).
+- A list pattern opens a `let … else` (`let [head, ..] = jobs else { 0 }`).
   Every list pattern but `[..]` and `[..rest]` can fail, so it needs the `else`.
   `[..]` and `[..rest]` match every list, which makes their `else` unreachable
   (`bynk.types.unreachable_arm`); the `else`-less form stays record-only
@@ -2139,7 +2122,7 @@ for `let P <- e else E`, where `v` is a name the program cannot write; for
   coverage rule above. It adds no type rule: the pattern's type checks,
   visibility (`bynk.context.opaque_inspection`) and binding scopes are those of
   the `match` arm.
-- A lambda parameter that is a record pattern (#2712) is this `else`-less `let`
+- A lambda parameter that is a record pattern is this `else`-less `let`
   on a hidden parameter: `(P) => body` means `(v) => { let P = v; body }`. It
   adds no rule of its own beyond §5.2's lambda typing.
 - `<-` follows the `effect_let_stmt` rules (§5.5): the body MUST be effectful,
@@ -2178,19 +2161,19 @@ MUST NOT carry `@cache`, and its service MUST NOT declare `cors { }`
 `InboundRequest` or `Forwarded`, or a type holding one, MUST NOT be stored, sent or
 returned across a boundary (`bynk.types.inbound_request_at_boundary`);
 and each `:name` segment MUST bind to a parameter of a type a typed `query` field takes, less
-`Option` and `List` (#3910): a `String`, `Int`, `Bool` or `Decimal`, an enum, or a refined or
+`Option` and `List`: a `String`, `Int`, `Bool` or `Decimal`, an enum, or a refined or
 opaque type over one of those
 (`bynk.http.unbound_path_param`, `bynk.http.path_param_not_stringy`,
 `bynk.http.extra_param`); `GET` and `DELETE` MUST NOT take a `body`
 (`bynk.http.body_on_get_or_delete`). A parameter named `query` that no `:query`
-segment binds (#2854) MUST be `RequestQuery` or a record type, at most one per
+segment binds MUST be `RequestQuery` or a record type, at most one per
 handler, whose fields are each a `String`, `Int`, `Bool` or `Decimal`, a refined or
 opaque type over one, or an enum, or an `Option` or `List` of one
 (`bynk.http.query_wrong_type`, `bynk.http.query_field_not_stringy`); the router
 MUST decode a record `query` from the request's query string and validate it, with
 a `400` on a violation, before the handler runs, ignoring keys the record does not
 declare and refusing a repeated key on a field that is not a `List`. A parameter
-named `headers` that no `:headers` segment binds (#3911) MUST be `RequestHeaders` or
+named `headers` that no `:headers` segment binds MUST be `RequestHeaders` or
 a record type, whose fields are each one of the same leaves, or an `Option` or `List`
 of one (`bynk.http.headers_wrong_type`, `bynk.http.headers_field_not_stringy`); the
 router MUST decode a record `headers` from the request's headers, comparing names
@@ -2198,13 +2181,13 @@ without case and reading a field's `@name` as its header name, and validate it, 
 `400` naming `headers.<field>` on a violation, before the handler runs: a `List` field
 MUST split the combined value at commas outside quoted strings, and any other field
 reads the combined value, trimmed. A `RequestQuery` MUST NOT appear outside an HTTP handler's `query` parameter
-(`bynk.http.query_not_http`, `bynk.types.request_query_at_boundary`). Constructing a `Raw` variant (v0.111) MUST
+(`bynk.http.query_not_http`, `bynk.types.request_query_at_boundary`). Constructing a `Raw` variant MUST
 supply exactly two arguments — a `Bytes` body then a `String` content-type
 (`bynk.types.variant_arity`, `bynk.types.argument_mismatch`) — and yields
 `HttpResult[()]`, the JSON body parameter `T` being unused, as for `Streaming`
-and the redirect variants. Constructing `RawCreated` (the `201` variant, #2403)
+and the redirect variants. Constructing `RawCreated` (the `201` variant)
 MUST supply the same two arguments, with the same codes and result. Constructing
-`RawStreamed` (#2623) MUST supply exactly two — a `Stream[Bytes]` body then a
+`RawStreamed` MUST supply exactly two — a `Stream[Bytes]` body then a
 `String` content-type — with the same codes and result. Constructing
 `RawTagged` MUST supply exactly three — a
 `Bytes` body, a `String` content-type, then a `String` entity tag — with the same
@@ -2216,24 +2199,24 @@ schedule is (`bynk.cron.invalid_schedule` otherwise), and duplicate detection an
 trigger table read it. A cron handler MUST take at most two parameters, at most one `Instant` (the
 scheduled time) and at most one `CronSchedule` (the schedule that fired the run), in either order, a valid schedule (`Cron`: Cloudflare's five-field syntax, single-spaced), and return `Effect[Result[(), E]]`
 (the `bynk.cron.*` codes); an `on message` handler MUST take exactly one `message`
-parameter (plus, #3880, at most one `QueueDelivery` of `bynk.cloudflare`, in either order, which receives
+parameter (plus, at most one `QueueDelivery` of `bynk.cloudflare`, in either order, which receives
 the platform's attempt count and send time), a Cloudflare-valid queue name, and the same return shape (the `bynk.queue.*`
-codes). An `on batch` handler (#3882) MUST take exactly one parameter of type `List[Queued[T]]` of `bynk.cloudflare`, `T` being
+codes). An `on batch` handler MUST take exactly one parameter of type `List[Queued[T]]` of `bynk.cloudflare`, `T` being
 decodable as an `on message` message is, and return `Effect[BatchResult]`; it is valid only on a `from queue` service
 (`bynk.queue.batch_not_queue`; on a `from Events` subscriber `bynk.queue.batch_on_event_subscriber`), may not share a queue
 with an `on message` (`bynk.queue.duplicate_consumer`), and takes no `by` sum (`bynk.queue.batch_by_sum`). A `Handle` is not a
-wire value (`bynk.queue.handle_escapes`). A `from queue` service MAY carry one `delivery { }` section (#3877), whose keys are the
+wire value (`bynk.queue.handle_escapes`). A `from queue` service MAY carry one `delivery { }` section, whose keys are the
 closed set `retries` (0 to 100), `retryDelay` (a `Duration` of whole seconds, at most 24 hours),
 `deadLetter` (a queue name, or `None`), `batchSize` (1 to 100), `batchWait` (a `Duration` of whole
 seconds, 0 to 60) and `concurrency` (1 to 250), each written once, with a literal or a constant
-of its type (`bynk.queue.delivery_bad_option`); a `from Events` service (#3898) MAY carry the section with
+of its type (`bynk.queue.delivery_bad_option`); a `from Events` service MAY carry the section with
 the same keys except `deadLetter`, which is `bynk.event.delivery_dead_letter` (its event queue has a
 dead-letter queue of its own); on any other service it is `bynk.queue.delivery_not_queue`. A consumer with no `deadLetter` key warns
 (`bynk.queue.no_dead_letter`; `deadLetter: None` silences it). The dead-letter queue MUST NOT be
 the consumer's own, and a Bynk consumer of it MUST accept the message type of the consumer it
 receives from (`bynk.queue.dead_letter_type_mismatch`), by the comparison of the next paragraph.
 
-A `from email` service MAY carry one `fallback { forward: "<address>" }` section (#3885): a message
+A `from email` service MAY carry one `fallback { forward: "<address>" }` section: a message
 its handler faulted on (or returned a non-verdict for), or that could not be parsed or exceeded a
 parser limit, is forwarded to that address with an `X-Bynk-Fallback` header (`handler-fault` or
 `unreadable`) instead of being rejected with a permanent SMTP error. `forward` MUST be a string
@@ -2247,12 +2230,12 @@ fallback, as is a message whose fallback forward is itself refused.
 A `sendValue`, `sendValueWith` or `sendValueBatch` call on a `Queue` instance whose queue some
 context of the project consumes (`from queue("q")`) MUST send a type, or for a batch an element
 type, that the consumer's `on message` parameter admits under the cross-context boundary
-comparison (ADR 0714), a stronger refinement being admitted where a weaker one is expected;
+comparison, a stronger refinement being admitted where a weaker one is expected;
 otherwise it is `bynk.queue.message_type_mismatch`. The check is skipped where the type is still
 an abstract type parameter. A `send`, `sendWith` or `sendBatch` to such a queue warns
 (`bynk.queue.untyped_send`). A queue no context of the project consumes is not checked.
 
-`RetryAfter(reason, delay)` (#3881) is a `QueueResult` variant taking a `String` reason and a
+`RetryAfter(reason, delay)` is a `QueueResult` variant taking a `String` reason and a
 `Duration` delay. A `delay` written as a `Duration` literal MUST be from 1 second to 24 hours
 (`bynk.queue.retry_delay_out_of_range`); a computed delay is rounded up to whole seconds and
 clamped to that range when the verdict is settled. A `match` over a `QueueResult` names
@@ -2277,11 +2260,11 @@ which decodes the platform's trace items into `TraceEvent` and runs the handler 
 `bynk.tail.cycle`, and, for a group holding two `from tail` services,
 `bynk.tail.duplicate_service`. A `foreign("…")` consumer is not checked.
 
-A **`from email("address")`** service (#3328) claims one recipient address, written
+A **`from email("address")`** service claims one recipient address, written
 `local@domain` or, for a domain's catch-all, `*@domain`; any other form is
 `bynk.email.invalid_address`. Two services of a context MUST NOT claim the same
 address, compared without regard to case (`bynk.email.duplicate_address`); the
-address, written as the name of a constant (#3889), MUST name a constant declared
+address, written as the name of a constant, MUST name a constant declared
 exactly `String` and bound, through any chain of such constants, to a string literal,
 the literal being the address, checked as a literal address is
 (`bynk.email.invalid_address` otherwise), and duplicate detection, the route table and
@@ -2305,7 +2288,7 @@ topmost `Authentication-Results` header when its authserv-id is `mx.cloudflare.n
 the handler, and applies its verdict; a fault, a parse failure and a refused
 reply each reject the message with a fixed reason and log nothing of it.
 
-### §5.7.1 CORS policy (v0.131) {#cors}
+### §5.7.1 CORS policy {#cors}
 
 A `from http` service MAY declare a single **`cors { }`** policy in header position
 (before the handlers). It is legal only on a `from http` service
@@ -2340,7 +2323,7 @@ for the synthesised preflight, the method-contract fall-through, and header
 stamping, whose ordering (the preflight and the `405`/`OPTIONS` answers precede the
 handler authentication seam) is normative.
 
-### §5.7.2 Handler caching annotation (v0.140) {#cache}
+### §5.7.2 Handler caching annotation {#cache}
 
 A `GET` handler MAY carry a single **`@cache`** annotation in handler position
 (immediately before `on`). It is the first handler-position annotation; the grammar
@@ -2373,7 +2356,7 @@ any HTTP route — on any other method, protocol, or an agent handler it is
 A route guarded by an actor with a `Bearer`, `Oidc`, `SignedCookie` or `Signature` scheme,
 or an actor sum with such a member, sends `Cache-Control: private` on every response that
 carries no `Cache-Control` of its own; `@cache(scope: public)` on such a route is
-`bynk.http.cache_public_authenticated`. A route guarded only by open actors is unchanged.
+`bynk.http.cache_public_authenticated`. A route guarded only by open actors is unaffected.
 
 Any other argument is `bynk.http.cache_unknown_arg`. The annotation governs only
 the opt-in **freshness** half; the conditional **`ETag`/`304`** half is automatic
@@ -2386,7 +2369,7 @@ those responses. `@cache`'s `Cache-Control` applies to an `Ok`, `Raw` or
 no-op for the stream (a static diagnostic for that case is a named follow-on). See [§7.4.3](/reference/spec/runtime-library/#743-httpresult)
 for the runtime lowering and the normative composition order.
 
-### §5.7.3 Security-headers policy (v0.141) {#security}
+### §5.7.3 Security-headers policy {#security}
 
 A `from http` service MAY declare a single **`security { }`** policy in header
 position (beside `cors { }`). It is legal only on a `from http` service
@@ -2451,7 +2434,7 @@ more than 8 192 bytes is `bynk.http.csp_too_large`. On a pass-through route, `Re
 is the service's own page and is sent the computed policy, and a forwarded page with no
 `Content-Security-Policy` of its own is sent `frame-ancestors S` alone.
 
-### §5.7.4 Request body-size limits (v0.142) {#body-limits}
+### §5.7.4 Request body-size limits {#body-limits}
 
 A `from http` service MAY declare a single **`limits { }`** section in header
 position (beside `cors { }` and `security { }`), and a body-taking handler MAY
@@ -2468,7 +2451,7 @@ checker enforces the closed field set:
   `bynk.http.limits_unknown_field`.
 
 The **`@limit`** annotation is a handler-position annotation (the `@cache`
-position, ADR 0111). It is legal **only on an `on http POST`/`PUT`/`PATCH`
+position). It is legal **only on an `on http POST`/`PUT`/`PATCH`
 handler** — a body-taking method — and on a `GET`/`DELETE` (or any bodyless
 method) it is `bynk.http.limit_on_bodyless`; at most once per handler
 (`bynk.http.limit_duplicate`). Its arguments:
@@ -2489,7 +2472,7 @@ the effective cap with a synthesised **`413 PayloadTooLarge`** (`{ kind:
 "PayloadTooLarge", details: … }`), produced **before the body is read** and
 **before the `by`/Bearer auth seam** — the boundary posture of the method-semantics
 `405` ([§5.7](#57-handlers)). It reuses the existing `413` status; the closed
-`HttpResult` registry is **unchanged**. The `413` is stamped with the CORS and
+`HttpResult` registry gains no member. The `413` is stamped with the CORS and
 security headers so a cross-origin caller can read it. Because it keys on
 `Content-Length` — which may be absent (chunked) or spoofed — this is a fast-reject,
 not a hard guarantee on its own. A capped body is therefore also read through a
@@ -2618,7 +2601,7 @@ over those octets. A `Bytes` body without `@raw` keeps its base64-in-JSON form. 
 [§7.4.3](/reference/spec/runtime-library/#743-httpresult) for the runtime lowering and
 its position in the dispatch order.
 
-### §5.7.5 Response JSON encoding (#2858) {#response-json}
+### §5.7.5 Response JSON encoding {#response-json}
 
 A `from http` service MAY declare a single **`json { }`** section in header
 position after `limits { }`, and an `on http` handler MAY carry a single
@@ -2640,16 +2623,16 @@ else `tagged`. In `tagged` mode an `Option[U]` is written `{"kind": "Some",
 and `None` as `null`, the key always present, at any depth. The mode applies to
 the `Ok`, `Created` and `Accepted` bodies only; request decoding, cross-context
 calls, queues, agent state, `Json.encode`, SSE events and contract hashes keep the
-tagged form and are unchanged.
+tagged form.
 
 **Injectivity.** Plain mode would write `Some(u)` and `None` of an
 `Option[U]` identically when `U` can itself encode as `null` (`Option[T]` or `()`), so such an `Option` reachable from the
 response type of a `plain` route (through record and sum fields, `List`, `Set`,
 `Map`, `Result`, and generic arguments after substitution) is
-`bynk.json.nested_option_plain`. A service or route with neither declaration is
-unchanged.
+`bynk.json.nested_option_plain`. A service or route with neither declaration keeps
+the tagged form.
 
-### §5.7.6 Error body shape (#3916) {#error-format}
+### §5.7.6 Error body shape {#error-format}
 
 A `from http` service MAY declare a single **`errors { }`** section in header
 position, after `json { }`, and a handler MAY carry one **`@errors`** annotation that
@@ -2666,16 +2649,16 @@ requires it (`bynk.http.errors_invalid_field`).
 
 The **effective format** of a route is its `@errors`, else its service's `errors { }`,
 else `bynk`. In `bynk` format an error variant with a message answers
-`{ "error": message }` and a router rejection answers `{ "kind": …, "details": … }`,
-exactly as before. In `problem` format each of them answers an RFC 9457
+`{ "error": message }` and a router rejection answers `{ "kind": …, "details": … }`.
+In `problem` format each of them answers an RFC 9457
 `application/problem+json` body with `type`, `title`, `status` and, where there is one,
 `detail`. A variant's `type` is `about:blank`; a router rejection's `type` is
 `https://bynk-lang.org/problems/<kind>` (the kind in kebab case), and the rejection's own members
 (`kind`, `path`, `expected`, `actual`, a refinement's `violation`) ride as extension members. A `RawError` body, an `on rejected` handler's body and a status that has
-no body (`401`, `403`, `404`, `405`) are unchanged, as are success bodies and the `500`
+no body (`401`, `403`, `404`, `405`) are the same in both formats, as are success bodies and the `500`
 a fault answers.
 
-A **`from websocket(in: I, out: O)`** service (v0.103) binds the inbound frame
+A **`from websocket(in: I, out: O)`** service binds the inbound frame
 type `I` and the server-sent frame type `O` on its header, and declares the
 connection-lifecycle handlers:
 
@@ -2695,13 +2678,13 @@ connection-lifecycle handlers:
   a parameter of `on open`, a constant of the context or a string, integer or
   boolean literal, since the upgrade is routed before the body runs
   (`bynk.ws.open_transfer_key`).
-- **`on message`** (v0.106) — an inbound frame arrived; its parameters are the
+- **`on message`** — an inbound frame arrived; its parameters are the
   route params plus the decoded frame of type `I`.
   A service may declare **`limits { maxFrame: <bytes> }`**, a positive `Int` literal of at most `33_554_432`
   (default `1_048_576`), the largest frame it reads or sends; any other field, or a value outside the range,
   is `bynk.http.limits_unknown_field` or `bynk.http.limits_invalid_field`. `Bytes` is admitted as `I` and as `O`:
   binary frames exchanged as they are.
-- **`on close`** (v0.106) — **required**, exactly one: the connection ended, and the
+- **`on close`** — **required**, exactly one: the connection ended, and the
   stored connection is disposed (typically via the owning agent). `on open` always transfers its
   connection into an agent's state and the runtime cannot tell which store entry holds it, so
   a service without `on close` is `bynk.ws.missing_close`. Its leading parameters are a
@@ -2718,11 +2701,11 @@ service holds **exactly one** `on open` and broadcasts by iterating a held
 
 {{#grammar-semantics http_handler}}
 
-## §5.7a Actors & the `by` clause (v0.45)
+## §5.7a Actors & the `by` clause {#57a-actors--the-by-clause-v045}
 
 An `actor` MUST be declared inside a context (`bynk.actor.outside_context`). Its
 `auth` scheme MUST be compiler-known (`bynk.actor.unknown_scheme`) — `None`,
-`Internal`, `Bearer` (v0.47), and `Signature` (v0.51) are supported. A `Bearer`
+`Internal`, `Bearer`, and `Signature` are supported. A `Bearer`
 actor MUST name its signing secret (`auth = Bearer(secret = "<ENV>")`,
 `bynk.actor.bearer_missing_secret`), MAY declare `issuer`, `audience` (non-empty strings) and `trustFrom`
 (`bynk.actor.bearer_bad_arg`), takes no other config key (`bynk.actor.bearer_unknown_key`), and MUST NOT share its
@@ -2737,17 +2720,17 @@ MUST name its secret (`bynk.actor.signature_missing_secret`) and its signature
 `timestamp` header (`bynk.actor.signature_tolerance_without_timestamp`); a
 `Signature` actor takes **no** `identity` — the signature attests authenticity,
 not a principal (`bynk.actor.signature_identity_unsupported`) — and is admissible
-only on `from http` handlers. An **`Oidc`** actor (v0.151) verifies an
+only on `from http` handlers. An **`Oidc`** actor verifies an
 asymmetrically-signed (RS256/ES256) JWT against a provider's published JWKS. It
 MUST name its `issuer` (`bynk.actor.oidc_missing_issuer`), its `audience`
 (`bynk.actor.oidc_missing_audience`), and its `jwks` endpoint URL
 (`bynk.actor.oidc_missing_jwks`) — public trust parameters, **no secret** — and
 MUST declare a string-constructible `identity`, minted from the verified `sub`
 claim (`bynk.actor.oidc_identity_not_string_constructible`); `Oidc` is admissible
-only on `from http` handlers and may be a sum member (#3936), but is not a refinement base. A declared
+only on `from http` handlers and may be a sum member, but is not a refinement base. A declared
 `identity = T` MUST be a context-ownable
 value type, so the verified identity is sealed — minted only inside the owning
-context (`bynk.actor.identity_not_sealed`). A **`Foreign`** actor (#1971) is a
+context (`bynk.actor.identity_not_sealed`). A **`Foreign`** actor is a
 caller that is not Bynk, declared by the context it calls. It MUST name the
 secret its calls are signed with (`auth = Foreign(secret = "<ENV>")`,
 `bynk.actor.foreign_missing_secret`) as a string
@@ -2758,7 +2741,7 @@ it MAY name the foreign Worker (`worker = "<name>"`). Its name MUST NOT be one a
 context could have (`bynk.actor.foreign_name_is_context_name`): it is what the
 caller sends as `X-Bynk-Caller`, so it must never select a context's edge key.
 It takes **no** `identity` (`bynk.actor.foreign_identity_unsupported`), and is
-admissible only on `on call` handlers. A **`SignedCookie`** actor (#3386) is a
+admissible only on `on call` handlers. A **`SignedCookie`** actor is a
 session cookie Bynk issues and verifies. It MUST name its signing `secret`
 (`bynk.actor.signed_cookie_missing_secret`) and a `ttl`
 (`bynk.actor.signed_cookie_missing_ttl`), the latter a positive whole number of
@@ -2771,7 +2754,7 @@ secret (`bynk.actor.signed_cookie_secret_shared`); and its `identity` MUST be
 string-constructible (`bynk.actor.signed_cookie_identity_not_string_constructible`).
 A `ttl` over 30 days (`bynk.actor.signed_cookie_ttl_long`) and a `cookie` without the
 `__Host-` prefix (`bynk.actor.signed_cookie_unprefixed`) are warnings. It is `http`
-only, MAY be a sum member (#3936) but MUST NOT be a refinement
+only, MAY be a sum member but MUST NOT be a refinement
 base, and MUST NOT guard a `@cache(scope: public)` route
 (`bynk.actor.signed_cookie_public_cache`). Inside the declaring context, `Actor.issue(identity)`
 (an `Effect[Cookie]`; `identity` is the actor's identity type) and `Actor.expire()` (a `Cookie`) are the
@@ -2790,7 +2773,7 @@ faults the request, and the credential is hidden from the handler's `cookies` vi
 > The `where`-clause authorisation invariants below narrow *who* (a claim the
 > party carries), never *whose*.
 
-The **refinement form** `actor Admin = User where <predicate>` (v0.53) declares
+The **refinement form** `actor Admin = User where <predicate>` declares
 an **authorisation invariant**: an `Admin` is a `User` who additionally satisfies
 the predicate. Its base MUST be a declared `Bearer` (or `Oidc`) actor — only these carry
 claims to authorise against (`bynk.actor.refinement_base_unsupported`) — and its
@@ -2803,8 +2786,9 @@ order is verify (401), project the identity (401), evaluate the predicate (403),
 and the identity is projected only when the handler has a binder or the predicate
 reads `identity`; a token that fails both the predicate and the identity's own
 refinement is therefore 401.
-The closed claim catalogue is **retired** (`bynk.actor.claim_predicate_retired`, an error): a call to
-`hasClaim` or `claimEquals`, in any form and anywhere in the predicate, is refused, and nothing is built.
+There is no closed claim catalogue: a call to
+`hasClaim` or `claimEquals`, in any form and anywhere in the predicate, is refused
+(`bynk.actor.claim_predicate_retired`, an error), and nothing is built.
 The compiler offers a machine-applicable fix only for a predicate made entirely of well-formed
 `claimEquals`, `&&`, `||` and `!`, rewriting each `claimEquals("n", "v")` to the exact
 `claims.get("n") == Some("v")`; a predicate containing any `hasClaim` is never fixed automatically,
@@ -2847,12 +2831,11 @@ omits `by` inherits its service header's default, else its protocol's default
 actor (cron `Scheduler`, email `Sender`); an **HTTP handler has
 no safe default and MUST declare `by`** (`bynk.actor.missing_by_on_http`), as MUST
 a WebSocket `on open`, a service's **`on call`** handler
-(`bynk.actor.missing_by_on_call`, which supersedes the earlier silent `Caller`
+(`bynk.actor.missing_by_on_call`: there is no silent `Caller`
 default) and a queue consumer's **`on message`** handler
-(`bynk.actor.missing_by_on_queue`, likewise superseding a silent `Producer` default). An agent's `on call` operations are unaffected.
+(`bynk.actor.missing_by_on_queue`, likewise with no silent `Producer` default). An agent's `on call` operations are unaffected.
 
-The `Caller` prelude actor (the explicit "any consuming context" for `on call`) yields a **live `CallerId`**
-(v0.54): a cross-context `on call … by c: Caller (…)` handler binds `c.identity`
+The `Caller` prelude actor (the explicit "any consuming context" for `on call`) yields a **live `CallerId`**: a cross-context `on call … by c: Caller (…)` handler binds `c.identity`
 to the **calling context's qualified name**, established at the boundary over the
 internal Service Binding before the body runs. The name is proved by the call's
 per-edge signature (emission §7.3.4d); a call whose caller holds no key at the
@@ -2860,7 +2843,7 @@ callee is refused (`401`) before any handler. `Caller` admits Bynk contexts
 only: a call from a foreign caller reaches a handler only if its `by` clause
 names that `Foreign` actor, and is otherwise refused (`403`). A binder-less
 `on call` captures nothing and is unaffected.
-The **binder is optional** (v0.50): with `by <binder>: <Actor>` the verified
+The **binder is optional**: with `by <binder>: <Actor>` the verified
 identity binds to `<binder>` and is read as `<binder>.identity` — a sealed value,
 minted at the boundary before the body runs and never re-checked downstream; with
 the binder-less `by <Actor>` the contract is still declared and verified
@@ -2869,7 +2852,7 @@ MUST NOT be used as the binder (omit it instead). A named binder MUST NOT collid
 with a handler parameter (`bynk.actor.binder_shadows_param`).
 
 The binder of an `http` handler whose `by` clause names one `Oidc` or `Bearer` actor, or a
-refinement of a `Bearer` one (#2380, #3937), also exposes the verified token's claims as
+refinement of a `Bearer` one, also exposes the verified token's claims as
 `<binder>.claims`, of type `TokenClaims` (`get(name)`, `has(name)`). The seam reads them from the
 token it already verified, so a refinement's binder reads its base's. The binder of any other scheme,
 a binder-less `by`, and a sum's binder (which is the resolved arm) have no `.claims`
@@ -2879,7 +2862,7 @@ agent (`bynk.types.claims_at_boundary`). A test supplies them as the principal's
 `by User("ada", TokenClaims.of([…]))`, for an `Oidc` or `Bearer` actor and no other
 (`bynk.test.principal_claims_not_oidc`).
 
-### §5.7a.1 Multi-actor sum dispatch (v0.52)
+### §5.7a.1 Multi-actor sum dispatch {#57a1-multi-actor-sum-dispatch-v052}
 
 A `by` clause MAY name an **ordered sum of peer actors**
 (`by who: A | B | …`): distinct parties distinguished by **scheme**, resolved
@@ -2904,14 +2887,14 @@ A sum is well-formed when:
 - the body `match` is **exhaustive** over the members (the ordinary
   sum-exhaustiveness rule, `bynk.types.non_exhaustive_match`).
 
-An `Oidc` or a `SignedCookie` actor MAY be a member (#3936). Each member runs its own scheme's check,
+An `Oidc` or a `SignedCookie` actor MAY be a member. Each member runs its own scheme's check,
 in declared order, the first verifying member winning. A `SignedCookie` member reads the session cookie
 first: with none (or a repeated one) it does not resolve and refuses nothing. With one, on a
 state-changing method it applies its cross-site check (`Sec-Fetch-Site: same-origin`, or an `Origin` among
 the service's credentialed `cors` origins) before verifying the cookie; a request it refuses that no
 other member resolves is `403`, not `401`. A request carrying a token and a cookie is the first
 listed member's. A sum arm binds its identity, `User(u)`. A `Bearer` or `Oidc` arm of an `http` handler's sum MAY also bind
-its verified token's claims, as a `TokenClaims`, with a second pattern binder, `User(u, c)` (#4344); the
+its verified token's claims, as a `TokenClaims`, with a second pattern binder, `User(u, c)`; the
 claims are the verified token's and an arm of any other scheme, or of a non-`http` sum, has none, so a
 second binder there, or a third on a `Bearer` or `Oidc` arm, is `bynk.types.pattern_arity`.
 
@@ -2922,7 +2905,7 @@ only 403 is a `SignedCookie` member's cross-site refusal above. Verification is 
 short-circuits, so the set and order of verifications attempted is observable, and
 audit/logging belongs *after* resolution.
 
-## §5.7b Events (v0.238–v0.244) {#events}
+## §5.7b Events {#events}
 
 An **event** is a typed fact one context emits and any number of contexts
 receive. On Workers each event is sent as a signed message to the event queue of
@@ -2958,9 +2941,9 @@ emission, on every target: `Events.emit` checks each such field before it buffer
 payload, and before a target encodes it for delivery. An emission outside a bound
 faults the emitting handler with a `RefinementViolation` (the decode's own kind,
 naming the field, the rule and the value), so it emits nothing. A field of a named refined type is valid by construction and is
-not re-checked, and a bound on a collection field is not enforced here (#3806).
+not re-checked, and a bound on a collection field is not enforced here.
 
-A record's own inline field refinements hold wherever it is built (#4921). A literal written
+A record's own inline field refinements hold wherever it is built. A literal written
 into such a field MUST satisfy the refinement (`bynk.refine.literal_violates`); a value that
 is not a literal is checked as the record is built, and a violation faults the handler with a
 `RefinementViolation` whose path is the decode's (`.field`, relative to the record). A record
@@ -2984,8 +2967,7 @@ type (`bynk.event.pattern_type_mismatch`); a variant value MUST exist on the
 field's sum type (`bynk.event.pattern_unknown_variant`) and carry no payload
 (`bynk.event.pattern_variant_payload`). Listed fields combine with AND. A
 `via schema(...)` clause MUST give a positive `Int` literal `N`, a range of
-positive `Int` literals (`N..M`, `N..`, `..M`) or `_` (events slice 4b, #990;
-`bynk.event.bad_schema_dispatch` for a non-positive bound). A literal matches an
+positive `Int` literals (`N..M`, `N..`, `..M`) or `_` (`bynk.event.bad_schema_dispatch` for a non-positive bound). A literal matches an
 emission whose envelope `schemaVersion` equals `N`; a range matches one within it,
 both bounds inclusive; `_` matches every version, as no clause does. `N..M` MUST
 have `N <= M` (`bynk.types.empty_range_pattern`). The range is the production of a
@@ -2993,7 +2975,7 @@ have `N <= M` (`bynk.types.empty_range_pattern`). The range is the production of
 on entry, running its body only on a
 match. On the Workers target the publisher also evaluates each subscriber's filters
 before it sends, from the routing table compiled into the publisher, so an excluded
-subscriber's queue receives no message (#3898); the subscriber's own guard remains,
+subscriber's queue receives no message; the subscriber's own guard remains,
 and a message that reaches it despite its filters runs no handler body and is acknowledged. A filter does not narrow the handler parameter's type, and two
 subscribers whose filters overlap are not diagnosed.
 
@@ -3017,9 +2999,8 @@ field's wire name: a nested field removed or retyped, added without a default, o
 lost a default, is a non-additive change, a nested field added with a default or a new
 variant is additive, and a nested wire key (`@name`) or field that changed is accepted
 only when the field says `replaces <the old key>`. A record type's own name is no part (renaming it, fields unchanged, leaves the schema number as it was)
-of the shape, since the wire carries its fields and not its name. A lock written before
-this records no positions for such a field: an unchanged build keeps its version and
-fills them in, and a field whose type changed is a retype as before. A field declared `replaces old` is the
+of the shape, since the wire carries its fields and not its name. A lock that records no positions
+for such a field is filled in by an unchanged build, which keeps its version; a field whose type changed is a retype. A field declared `replaces old` is the
 recorded field `old` renamed: the reconcile renames the recorded field first, so a
 rename on its own is additive (it increments the version and records `renamed_from`
 on the field), and one beside another change is judged by that change. `old` MUST be
@@ -3036,7 +3017,7 @@ adapter with two operations, `dedup[T](key: String) -> Effect[Option[T]]` and
 call's key is scoped to the calling handler's qualified name, so two handlers
 never share a key by accident. A subscriber that must not apply one emission
 twice deduplicates on `env.eventId` with this pair: the idiom is a documented
-convention, not syntax ([ADR 0294](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0294-events-idempotency-idiom-is-documented-convention.md)).
+convention, not syntax.
 
 **Reserved queue names.** Event delivery is moving onto queues the compiler owns
 ([#3898](https://github.com/bynk-lang/bynk/issues/3898)): each subscribing service
@@ -3155,7 +3136,7 @@ ambient `bynk` surface and the `bynk.<platform>` platform adapters
 ([§7.3.6](/reference/spec/emission/#736-adapters)) — live inside that reserved prefix and are
 injected when a unit consumes them.
 
-**The platform lock** (v0.19). A capability of a **platform adapter**
+**The platform lock**. A capability of a **platform adapter**
 (`bynk.cloudflare`) is *platform-native*: its binding runs only on that
 platform. A **deployment unit** — each context under `--target workers`; the
 whole program under `bundle`, where co-location shares the lock — is locked to
@@ -3166,8 +3147,8 @@ A service `consumes` edge between contexts is RPC under `workers` and does
 platform (`bynk.target.vendor_required`), and one deployment unit MUST NOT span
 two mutually-exclusive native platforms (`bynk.target.vendor_conflict`). The
 `bynk` surface and library adapters impose no lock. New operations on an
-already-native capability (v0.23: `Kv.putTtl`, `Kv.list`) inherit the lock
-unchanged — no per-operation rules exist.
+already-native capability (`Kv.putTtl`, `Kv.list`) inherit the lock
+— no per-operation rules exist.
 
 A `system`-tier test ([§5.9c](#59c-tiers-v0118)) derives its wired participant set from
 the unit under test's transitive `consumes` closure; the inferred set MUST span at
@@ -3186,9 +3167,9 @@ wired by construction.
 
 An `expect` MUST occur only in a `case` body and MUST be given a `Bool` predicate
 (`bynk.expect.outside_case`, `bynk.expect.not_bool`) — the same invariant
-predicate surface as `invariant`/`ensures` (one predicate surface, ADR 0144). The
+predicate surface as `invariant`/`ensures` (one predicate surface). The
 predicate MUST be pure: no sub-expression of it may have type `Effect[_]`
-(`bynk.expect.impure_predicate`, #3774), so a capability, service or agent call
+(`bynk.expect.impure_predicate`), so a capability, service or agent call
 held inside it (in a list, or returned by a lambda) is refused rather than run.
 `expect`'s own constructs are not sub-expressions in this sense: a fault claim's
 subject (§5.9e), which the claim awaits; an observation's `Cap.op`
@@ -3196,7 +3177,7 @@ subject, which is named, not called; and `trace(Cap.op)`. A
 `suite` MUST target an existing unit and MUST NOT duplicate a case description
 (`bynk.suite.unknown_target`, `bynk.suite.duplicate_case_name`).
 
-A suite MAY declare `fixture name = "path"` declarations (#2841). The path MUST be
+A suite MAY declare `fixture name = "path"` declarations. The path MUST be
 relative to the project root and inside its `fixtures/` folder, name a regular
 UTF-8 text file with no NUL byte of at most 4 MiB, and not be absolute or contain
 `..` (`bynk.fixture.unsafe_path`, `bynk.fixture.outside_fixtures_dir`,
@@ -3208,9 +3189,9 @@ name already in scope there (`bynk.fixture.duplicate`, `bynk.resolve.name_confli
 The text follows an `embed`'s (§5.12a): a leading byte-order mark dropped, line
 endings normalised to `\n`. A fixture is emitted into test output only.
 
-A commons declared `commons x.y for tests` (#3984) is a test-only commons: only a suite or another test-only commons MAY `uses` it (`bynk.uses.test_only_commons`), and a deployable build omits it.
+A commons declared `commons x.y for tests` is a test-only commons: only a suite or another test-only commons MAY `uses` it (`bynk.uses.test_only_commons`), and a deployable build omits it.
 
-A suite MAY declare helper `fn`s (#2834). A helper MUST be a free function
+A suite MAY declare helper `fn`s. A helper MUST be a free function
 (`bynk.suite.fn_method`) that either does not return an `Effect` or declares `given`,
 naming capabilities of the suite's target (`bynk.suite.fn_effectful`; a `given` helper
 in a `system` suite is `bynk.test.helper_given_at_system`, and a `stub` value MUST NOT
@@ -3221,7 +3202,7 @@ the `case`s, `property` bodies and other helpers of the suite that declares it,
 and to no other suite. A helper body is checked in its suite's view and MAY use
 test-only values such as `Val[T]`. It is emitted into test output only.
 
-A suite MAY declare `type` and `const` items (#3066). A suite type MUST be
+A suite MAY declare `type` and `const` items. A suite type MUST be
 non-generic (`bynk.suite.type_generic`); a suite constant follows the rules of §5.1
 for a constant (`bynk.resolve.const_name_case`, `bynk.resolve.bad_const_initialiser`,
 `bynk.resolve.const_cycle`). Neither MUST repeat the name of another `type` or
@@ -3241,14 +3222,13 @@ would be in any other unit.
 A `system` suite may instead name every type a participant context declares,
 its private types included (§5.1c).
 
-`Val[T]` (v0.114, retiring `Mock[T]`) MUST occur only in a test body
+`Val[T]` (retiring `Mock[T]`) MUST occur only in a test body
 (`bynk.val.outside_test`), name a resolvable type (`bynk.val.unknown_type`), and
 receive pins that are compile-time literals of the right arity satisfying the
 type (`bynk.val.pin_not_literal`, `bynk.val.arity`, `bynk.val.literal_violates`);
 a type that cannot be fabricated MUST be pinned (`bynk.val.needs_pin`,
 `bynk.val.pin_unsupported`, `bynk.val.unsupported_kind`), unless every
-refinement that would need a pin (`Matches`, `IsoDate`) carries an `@example`
-(#2686).
+refinement that would need a pin (`Matches`, `IsoDate`) carries an `@example`.
 
 A type declaration's or record field's refinement MAY be followed by one
 `@example(<literal>)` annotation. Its argument MUST be a single literal of the
@@ -3330,8 +3310,8 @@ required when the handler declares it, as at the other tiers.
 An http address in a `system`-tier `case` presents the acting actor's
 credential: a signed token for a Bearer actor (#3937: carrying the principal's literal
 `TokenClaims.of(…)` lines when the handler's binder reads them, beside a refinement's witness claims), a signature for a `Signature`
-actor (#2135), and on an actor sum the credential of the member the principal
-names (#2155). For an `Oidc` actor (#3052) the driver is the issuer: it signs the
+actor, and on an actor sum the credential of the member the principal
+names. For an `Oidc` actor the driver is the issuer: it signs the
 token with a key pair generated for the test process, serves the matching JWKS in
 answer to the Worker's fetch of the actor's `jwks` URL (replaced by the
 `trustFrom` variable's roots when the case's `env` sets it), and takes the claims
@@ -3374,7 +3354,7 @@ occur in a `system`-tier case (`bynk.test.credential_needs_system`,
 
 A service address in a `case` (`svc.call(…)`, `svc.<VERB>("/path", …)`,
 `svc.schedule("…")`, `svc.message(m)`, `svc.event(e)`) has the addressed handler's declared
-return type, an `Effect[T]` (#1934). An http address that carries a `Wire(...)`
+return type, an `Effect[T]`. An http address that carries a `Wire(...)`
 argument, is driven `by Nobody`, or names a method the path declares no handler
 for has type `Effect[HttpOutcome[T]]` instead, where the handler returns
 `Effect[HttpResult[T]]` (`T` is `()` for a method with no handler).
@@ -3388,7 +3368,7 @@ RateLimited(detail: String)`. Neither
 type can be named in source. An asset fetch (`svc.GET(asset)`) has type
 `Effect[HttpResult[()]]`.
 
-An event address `svc.event(e)` or `svc.event(e, env)` (#2052) MUST name a
+An event address `svc.event(e)` or `svc.event(e, env)` MUST name a
 `from Events(E)` service (`bynk.test.service_bad_address`) and pass one or two
 arguments (`bynk.test.service_call_arity`). `e` MUST have type `E`: another
 event the target declares or consumes is `bynk.test.event_not_subscribed`, any
@@ -3396,7 +3376,7 @@ other type `bynk.types.argument_mismatch`. `env` MUST have type `EventEnvelope`
 (`bynk.types.argument_mismatch`). Delivery evaluates the service's
 pattern filter and `via schema(N)` guard as a queue delivery does. In a
 `system`-tier `case` the event is delivered as a signed message to the
-subscriber's event queue, through its Worker's `queue` entry (#3898); a run
+subscriber's event queue, through its Worker's `queue` entry; a run
 `--against` a deployment refuses it (`bynk.test.remote_unsupported_queue`). An omitted
 `env` is a fresh envelope: a new `eventId` per call, `E`'s publisher as
 `publisherId`, `Instant.fromEpochMillis(0)` as `emittedAt`, and `E`'s current
@@ -3404,7 +3384,7 @@ schema version. The publisher is the target if it declares `E`, else the one
 context it consumes that declares `E`. With no such unique context, `env` MUST
 be given (`bynk.test.event_publisher_ambiguous`).
 
-A WebSocket address (#3051) `svc.open(tc, r…)`, `svc.message(tc, f)` or
+A WebSocket address `svc.open(tc, r…)`, `svc.message(tc, f)` or
 `svc.close(tc)` MUST name a `from websocket` service that declares the matching
 handler (`bynk.test.service_unknown_route`). `tc` MUST have type
 `TestConnection[O]` for the service's `out` type `O`. `open` takes the handler's
@@ -3421,9 +3401,9 @@ a value of a type that can be named only in a test body; `tc.sent()` has type
 `Connection[O]`, available once per `tc`. A `message` or `close` on a `tc` that
 was not opened is a failure of the case at run time.
 
-### §5.9c Tiers (v0.118)
+### §5.9c Tiers {#59c-tiers-v0118}
 
-*(ADR 0153)* A `case` runs at one of three **tiers** — `unit` | `integration` |
+** A `case` runs at one of three **tiers** — `unit` | `integration` |
 `system` — declared by an optional `as <tier>` clause on the `case` header. `unit`
 is the default and is elided. `as` also sits on the `suite` header as an inherited
 default; a case's effective tier is `case.tier ?? suite.tier ?? unit`, so a case
@@ -3431,11 +3411,11 @@ overrides the suite default. A tier is metadata on the header, **not** an
 executable statement: promotion changes substitution, not assertion, and between
 `unit` and `integration` the case body is identical.
 
-- **`system` is a suite of its own (#1738).** A `system` case runs against the
+- **`system` is a suite of its own.** A `system` case runs against the
   contexts stood up as Workers and addresses a service by its context path, so a
   suite whose effective tiers include `system` MUST contain only `system` cases
   (`bynk.tier.mixed_system_suite`).
-- **Crossing a context requires `system` (#1737).** Below `system` a case runs
+- **Crossing a context requires `system`.** Below `system` a case runs
   in-process: no consumed context is stood up, and `stub` substitutes capability
   seams only. A `unit` or `integration` case, or a `property` (which has no tier
   and always runs in-process), that reaches a consumed context's service,
@@ -3459,8 +3439,7 @@ executable statement: promotion changes substitution, not assertion, and between
   boundary change with the tier. Snapshot and step invariants are checked at the
   commit boundary and therefore fire at every tier.
 - **At `unit`, an un-overridden seam keeps its real provider (DECISION D8).** Full
-  auto-stubbing (a synthesised return per collaborator) is a named follow-on, not
-  part of this increment; `unit` and `integration` differ in the default provision
+  auto-stubbing (a synthesised return per collaborator) is not provided; `unit` and `integration` differ in the default provision
   discipline the author follows, and `system` is the tier that differs
   mechanically (it wires participants across the real boundary).
 
@@ -3468,9 +3447,9 @@ The tier names `unit` / `integration` / `system` are **contextual** — parsed o
 in the `as`-clause position after a case/suite header; elsewhere they remain
 ordinary identifiers.
 
-### §5.9d Test-double provision — `stub` (v0.118)
+### §5.9d Test-double provision — `stub` {#59d-test-double-provision--stub-v0118}
 
-*(ADR 0154; keyword `stub` since #548, formerly a pun on `provides`)* A
+A
 `stub Cap.method(<args>) returns <value> [after <d>] | fails | never` clause
 overrides one capability seam's provision under test. `as <tier>` sets the
 *default* provision of every seam; a `stub` clause overrides one. It names a
@@ -3484,7 +3463,7 @@ consumed seam of the unit under test (`consumes` declares, `given` requires,
 - **Scope and precedence.** A `stub` MAY appear at suite scope (applies to every
   case) and at case scope (overrides for one case); precedence is case `stub` >
   suite `stub` > the tier default.
-- **Tier (#2026).** A `stub` MUST NOT appear in a `system`-tier case, nor at the
+- **Tier.** A `stub` MUST NOT appear in a `system`-tier case, nor at the
   scope of a suite that runs `system` cases (`suite … as system`, or one with a
   `case … as system`) (`bynk.stub.at_system`): each participant runs as
   the Worker it deploys as, whose composition builds its own capability providers,
@@ -3497,7 +3476,7 @@ consumed seam of the unit under test (`consumes` declares, `given` requires,
 - **RHS typing (DECISION D2).** The right-hand side is a *value* or the fault atom
   `fails`, never a computed body. A `returns <value>` whose type disagrees with the
   operation's declared return type is `bynk.stub.rhs_type`.
-- **Latency and virtual time (#2683).** A stub can take time. `returns <value>
+- **Latency and virtual time.** A stub can take time. `returns <value>
   after <d>` completes only when the case's harness clock has reached `d` from the
   call, and `never` does not complete at all; both are for testing a `within`. `d`
   MUST be a `Duration` (`bynk.stub.after_type`); `after` is allowed on `returns`
@@ -3525,15 +3504,14 @@ consumed seam of the unit under test (`consumes` declares, `given` requires,
   **exhaustion the last outcome repeats** (steady state). A malformed sequence
   (e.g. empty) is `bynk.stub.bad_sequence`.
 
-A call that `within` abandoned is recorded when it is **issued**, like any call
-(#2683): `expect A.op before B.op` keeps comparing issue order, and a case sees the
+A call that `within` abandoned is recorded when it is **issued**, like any call: `expect A.op before B.op` keeps comparing issue order, and a case sees the
 abandoned call once its effects have been settled at the end of the addressed call.
 
 Bare observation ([§5.9b](#59b-observation)) needs no `stub` — calls are
 recorded at the seam regardless; a `stub` is written only when a case depends on
 a collaborator's *return*.
 
-#### Suite configuration — `env` (#2134) {#suite-env}
+#### Suite configuration — `env` {#suite-env}
 
 An `env { NAME = "value" … }` clause gives the variables and secrets a suite's
 participants see. It sets the environment and overrides no seam, so it is legal
@@ -3561,7 +3539,7 @@ at every tier, `system` included.
 
 ### §5.9a Generative properties
 
-*(v0.114)* A `property` is a generative test: its body is a single `for all`
+** A `property` is a generative test: its body is a single `for all`
 binder over inhabitants the runner produces. Each binding `x: T` binds `x` to a
 generated inhabitant of `T`; an optional `where <pred>` filters generated tuples
 before the body runs; the body is one or more `expect`s (the one predicate
@@ -3575,7 +3553,7 @@ refinement-generable: a `String where Matches(re)` has no refinement-driven
 generator and MUST be pinned instead (`bynk.val.needs_pin`); an **agent** MUST
 NOT be generated (`bynk.val.agent_not_generable`) — a fabricated agent state need
 not be reachable, so behavioural agent generation is handler-*sequence*
-generation, deferred to the history rung.
+generation, which is not provided.
 
 **Restating a refinement is redundant.** A property whose predicate merely
 re-checks a refinement the bound variable's type already guarantees is flagged
@@ -3591,8 +3569,8 @@ variable, or the `&&` of such ends: the `Int` bounds `Positive`, `NonNegative`,
 
 ### §5.9b Observation
 
-*(v0.117)* An **observation** asserts over a unit's *interaction* with a
-capability, inside a `case` — ADR 0152. Its subject is a `Cap.op` reference (a
+** An **observation** asserts over a unit's *interaction* with a
+capability, inside a `case`. Its subject is a `Cap.op` reference (a
 capability and one of its operations, named not called). Well-formedness:
 
 - the observation MUST occur inside a `case` body — it is an `expect`, so outside a
@@ -3604,7 +3582,7 @@ capability and one of its operations, named not called). Well-formedness:
   parameters in scope by their declared names; it MUST type to `Bool`
   (`bynk.observe.with_not_bool`) and MUST be pure (`bynk.observe.impure_with`):
   it MUST NOT use an effectful or test-only construct, and no sub-expression of it
-  may have type `Effect[_]` (#3774), since it is evaluated once per recorded call;
+  may have type `Effect[_]`, since it is evaluated once per recorded call;
 - a call count is `once` or a non-negative integer literal followed by `times`
   (the grammar admits nothing else) — `called once` desugars to a count of one.
 
@@ -3628,7 +3606,7 @@ test-build-only* — no source declares it, and the deploy build carries none of
 
 ### §5.9e Fault claim
 
-A **fault claim**, `expect <call> [by <Actor>(<identity>)] faults` (#1706, #1812), asserts that awaiting an
+A **fault claim**, `expect <call> [by <Actor>(<identity>)] faults`, asserts that awaiting an
 effectful call throws rather than returns. A fault is untyped and no caller can
 handle it ([§7.4.12](/reference/spec/runtime-library/#7412-the-stub-clause-v0118)), so
 the claim is how a `case` observes one, not a way to catch it. Well-formedness:
@@ -3646,7 +3624,7 @@ the claim is how a `case` observes one, not a way to catch it. Well-formedness:
   identity MUST type as the handler's;
 - the case MUST NOT be `system`-tier (`bynk.test.faults_needs_in_process`): at
   `system` a handler's fault crosses the deployed Worker's boundary as an error
-  response, never a throw. The restriction is deliberate (#1811): a fault is an
+  response, never a throw. The restriction is deliberate: a fault is an
   in-process concept, and at `system` the observable is the response. A `system`
   case asserts `r is ServerError(_)`, which does not distinguish a fault from a
   handler's deliberate `ServerError`;
@@ -3662,7 +3640,7 @@ for it.
 
 ### §5.9f Snapshot claim
 
-A **snapshot claim**, `expect <value> matches snapshot "<name>"` (#2842), asserts
+A **snapshot claim**, `expect <value> matches snapshot "<name>"`, asserts
 that a value's canonical JSON equals the snapshot stored for its case and name
 ([§7.4.12b](/reference/spec/runtime-library/#7412b-the-snapshot-claim)). Unlike every
 other `expect`, its subject is not a `Bool`. Well-formedness:
@@ -3685,9 +3663,9 @@ The claim has no value of its own and is a statement of the case body.
 
 ## §5.10 Collections
 
-*(v0.20b)* `List[T]` and `Map[K, V]` are built-in generic types
+** `List[T]` and `Map[K, V]` are built-in generic types
 ([§6.2](/reference/spec/type-system/#62-built-in-generic-types)); this section is their
-static semantics. `Set[T]` (standard-library K6a, #2596) joins them, and like
+static semantics. `Set[T]` joins them, and like
 them `Set` is a reserved built-in type name (`bynk.resolve.reserved_builtin_type`
 for a `type Set`). Its
 element type MUST be `Key` ([§6.2.1](/reference/spec/type-system/#621-the-key-constraint),
@@ -3713,10 +3691,10 @@ so `let m: Map[String, Int] = Map.empty().insert("a", 1)` infers, and so does
 receiver's `List[T]`, so `xs.concat([])` needs no annotation.
 The seed of a `fold` is an expected-type position too: an empty `[]` (or `List.empty()`,
 `Set.empty()`, `Map.empty()`) that is the seed of `xs.fold([], f)` takes the type the
-fold is declared to produce, since a fold's result is its accumulator (#4193, #4991); with
+fold is declared to produce, since a fold's result is its accumulator; with
 no declared type it is still `bynk.types.uninferable_element_type`.
 
-`List.range(start, end)` (#5158) is the other `List` static: both operands are `Int`
+`List.range(start, end)` is the other `List` static: both operands are `Int`
 (`bynk.types.type_mismatch`), exactly two are given (`bynk.types.method_arity`), and the
 result is a `List[Int]` of the integers from `start` up to but not including `end`, ascending,
 empty when `start >= end`. A range of more than 1,000,000 elements, or whose size is not a
@@ -3725,7 +3703,7 @@ safe integer, is a runtime fault. The call is pure.
 **The kernel.** The built-in operations are compiler-known special forms,
 dispatched on the receiver's checked type before declared-method lookup;
 they may be generic in their accumulator without declared generic methods
-existing (ADR 0037). The whole kernel:
+existing. The whole kernel:
 
 | Receiver | Operation | Type |
 |---|---|---|
@@ -3777,11 +3755,9 @@ operations**: each runs its
 effectful function value, so calling one in a pure context is
 `bynk.effect.fn_value_in_pure_context`, exactly the function-value confinement of
 [§5.5](#55-effects-capabilities--providers). `forEach(f: T -> Effect[()])`
-(v0.146, [ADR 0170](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0170-do-statement-implicit-unit-and-list-foreach.md))
 is the `Query.forEach` terminal over an eager list — the effect-per-element loop,
 **sequential** (each element awaited in order). `parForEach(f: T -> Effect[()])`
-(v0.147, named `parTraverse` until #3967; [ADR 0171](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0171-list-partraverse.md))
-is its **concurrent** sibling — the `Query.parForEach` fan-out (named `parTraverse` on a query until #4177) over an eager
+is its **concurrent** sibling — the `Query.parForEach` fan-out over an eager
 list, issuing every element's effect at once and awaiting them together, so a
 slow element does not head-of-line-block the rest; the order in which side
 effects interleave is unspecified. Unlike the sequential `forEach` (which
@@ -3799,8 +3775,7 @@ elements before and after it are still issued and awaited. The same holds for
 ([#2662](https://github.com/bynk-lang/bynk/issues/2662)). The closure of all of them
 MUST NOT write a `store` (see the `par` block above).
 
-The **collect-all** pair `traverseAll` / `parTraverseAll` (v0.148,
-[ADR 0172](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0172-list-collect-all-iterators.md))
+The **collect-all** pair `traverseAll` / `parTraverseAll`
 take a **`Result`-returning** function `f: T -> Effect[Result[U, E]]` and return
 `Effect[List[Result[U, E]]]` — every element's outcome, `Ok` or `Err`, gathered
 into the result list in input order. Because a `Result` `Err` is a **value**, not
@@ -3810,15 +3785,13 @@ order, like `parTraverse`, unspecified). The function *must* return
 `Effect[Result[U, E]]`; a non-`Result` effect is `bynk.types.combinator_return_mismatch`.
 They are the fault-gathering counterpart to `traverse` (the short-circuiting
 sequential collect); the collecting **short-circuit** `parTraverse` overload and
-`traverse`'s `Result` overload remain a later slice. Like `forEach`/`parTraverse`,
-both also apply over a lazy `Query[T]` and a lifted `store Map[K, V]` (v0.149,
-[ADR 0173](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0173-map-values-and-broadcast-collect-all.md)),
+`traverse`'s `Result` overload are not yet available. Like `forEach`/`parTraverse`,
+both also apply over a lazy `Query[T]` and a lifted `store Map[K, V]`,
 so the fan-out reaches a held `Map[K, Connection]` — each connection is
 **borrowed** into the closure (`send` allowed, `close`/transfer rejected as
 `bynk.held.consume_on_borrow`) and the map keeps ownership.
 
-The **short-circuit** pair `traverseTry` / `parTraverseTry` (v0.150,
-[ADR 0174](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0174-short-circuit-collect-iterators.md))
+The **short-circuit** pair `traverseTry` / `parTraverseTry`
 take the same `f: T -> Effect[Result[U, E]]` but **stop at the first `Err`**,
 returning `Effect[Result[List[U], E]]` — `Ok` of the collected values, or the
 first `Err` encountered. `traverseTry` awaits each element in order and bails on
@@ -3837,9 +3810,8 @@ value, or `Err` of **every** error in input order (`Result[List[T], List[E]]`);
 elements are not `Result`s is `bynk.types.sequence_needs_result`. They are defined on
 a `List` receiver only; a `Query` is `collect`ed first.
 
-*(v0.88, [ADR 0116](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0116-query-vocabulary-and-ordering.md))*
 The builder/terminal rows above are the **eager in-memory half** of the query
-algebra ([design notes §11](https://github.com/bynk-lang/bynk/blob/main/design/bynk-design-notes.md)) —
+algebra —
 the same combinator names a lazy storage `Query[T]` will carry. **Ordering keys**
 (`sortBy`/`sortByDescending`/`min`/`max`), on a `List` and on a storage `Query`, are any `Ord` type
 (§5.2) — else `bynk.types.key_not_orderable`. **`sortByDescending`** orders the largest key first;
@@ -3857,7 +3829,6 @@ empty); `sum` returns the zero, `count` returns `0`. The aggregate terminals tak
 a **projection** `T -> K`, uniform with the storage half where a record field is
 the common key.
 
-*(v0.94, [ADR 0120](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0120-join-group-combiner-form.md))*
 **Joins & grouping take a combiner** — bynk has no pair type, so the join row
 exists only inside `into`, which names the result. `joinOn`/`leftJoin` are
 equi-joins hashing on a **`Key`** key; the left and
@@ -3868,12 +3839,11 @@ each `(K, List[T])` group through `into`. The `other` side is a `List`/`Query` o
 the **matching shape** (a `List` joins a `List`, a `Query` joins a `Query` — a bare
 `store Map` used as a value lifts to a `Query` over its values). The same names
 carry to a storage `Query` (the builders return `Query[V]`, still lazy). Arguments
-are **positional** in v1 (labelled call arguments are a named deferral). The
-cross-shape `Map × Log` join lands with the storage `Log` slice.
+are **positional** in v1 (labelled call arguments are not supported). The
+cross-shape `Map × Log` join is not yet available.
 
-*(v0.92, [ADR 0115](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0115-query-model-lazy-eager-dispatch.md)/[0119](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0119-durable-object-query-lowering.md))*
 The same combinator names form a **lazy** query over a `store` `Map[K, V]` field —
-dispatched by **receiver provenance** (ADR 0110, generalised from op-set to
+dispatched by **receiver provenance** (generalised from op-set to
 evaluation strategy). A chain rooted in a store map is lazy: a builder lifts the
 map's **values** into a `Query[V]` (`reservations.filter(r => …)`) and chains
 build further `Query`s; a **terminal** executes it and is **`Effect`-typed**
@@ -3883,31 +3853,30 @@ first-class, by-reference, non-storable and non-boundary type** (like
 `Effect`/`Fn`): nameable in a pure helper's return, passable as an argument, but
 rejected in any storable or boundary position (`bynk.types.query_at_boundary`).
 `flatMap`'s function returns a `Query` over storage (`T -> Query[U]`). Joins and
-`groupBy` arrive with a later slice. A query is **agent-local** (it reaches only
+`groupBy` are not yet available. A query is **agent-local** (it reaches only
 the owning agent's storage) and reads **staged** state (read-your-writes); it
 lowers to a scan over the in-memory `Record` of the wholesale-persisted map, or
 to an **index lookup** when an `@indexed` field routes it (below).
 
-*(v0.93, [ADR 0118](https://github.com/bynk-lang/bynk/blob/main/design/decisions/0118-indexed-indexing-model.md))*
 A `store Map[K, V]` field may carry `@indexed(by: f, …)` to maintain a **secondary
 index** on one or more of its value type's fields. Each `by:` target MUST name a
 **`Key` field** of `V` (the `Map`-key rule, [§6.2.1](/reference/spec/type-system/#621-the-key-constraint));
 a non-`by:` argument is `bynk.index.bad_argument`, a
 field the value type lacks is `bynk.index.unknown_key`, and a non-keyable field
 is `bynk.index.unkeyable_key`. The runtime maintains a sibling posting-list
-`Record` per indexed field **inside the same atomic commit** (ADR 0109) as the
+`Record` per indexed field **inside the same atomic commit** as the
 map it indexes — re-indexed on every `put`/`update`/`upsert`/`remove`
 (last-write-wins). An **equality `filter` directly on the map**
 (`reservations.filter(r => r.f == v)`, with `v` not mentioning the row) **routes**
 to a posting-list lookup instead of a scan; any other predicate (a comparison, a
 compound condition, a filter deeper in a chain) still scans. **Index hygiene is
-build-time *warnings*** (non-failing, ADR 0117): an equality filter on a
+build-time *warnings*** (non-failing): an equality filter on a
 non-indexed keyable field is `bynk.index.missing` (add the index), and a declared
 index no equality filter routes through is `bynk.index.unused` (it costs
 maintenance on every write). Under the wholesale-`Record` representation the index
 is a **CPU** optimisation (the map loads whole regardless); the I/O scaling awaits
 per-entry storage keys. The most-selective tie-break, and a note when two indexes
-could serve one filter, arrive with compound-predicate routing (a later slice).
+could serve one filter, are not yet provided.
 
 **Keys.** A `Map` key type MUST be `Key`
 ([§6.2.1](/reference/spec/type-system/#621-the-key-constraint)): a base type other than
@@ -3934,12 +3903,11 @@ state, and capability signatures. The function-type confinement of
 
 **The combinator vocabulary.** The collection combinators are methods on `List`, `Map` and
 `Set` ([§5.10](/reference/spec/static-semantics/#510-collections)): `map`, `filter`, `find`,
-`any`, `all`, `reverse`, `traverse`, `sort`, `min` and `max` on `List`, and, since #3961, the
+`any`, `all`, `reverse`, `traverse`, `sort`, `min` and `max` on `List`, and the
 `Map` methods `remove`, `contains`, `getOrElse`, `isEmpty`, `entries`, `filter`, `mapValues`,
 `fold` and the static `Map.of(entries)`, and the `Set` methods `union`, `intersect`,
 `difference`, `isSubsetOf`, `isEmpty`, `filter`, `map` and `fold`. They replace the first-party
-`bynk.list`, `bynk.map` and `bynk.set` commons, which were deprecated (v0.91 for `bynk.list`,
-ADR 0116 D6) and are **removed**: `uses bynk.list` is now `bynk.uses.unknown_commons`. There
+`bynk.list`, `bynk.map` and `bynk.set` commons, which are **removed**: `uses bynk.list` is `bynk.uses.unknown_commons`. There
 is no literal for a `MapEntry`, so `Map.of` takes the entries of another map.
 
 ```bynk
@@ -3963,7 +3931,7 @@ service stamps {
 }
 ```
 
-## §5.11 Message bundles (v0.228–v0.234) {#messages}
+## §5.11 Message bundles {#messages}
 
 A **message bundle** maps message codes to templates, one `messages` block
 ([§4.1.13](/reference/spec/syntactic-grammar/#4113-messages_decl)) per locale. A
@@ -4008,7 +3976,7 @@ renders the code and its parameters; a placeholder with no matching parameter is
 left as its literal text. Nothing checks that a `Message` built at a call site
 supplies the parameters its code's templates name.
 
-**The `Locale` capability** (v0.221). `Locale` is a first-party capability of the
+**The `Locale` capability**. `Locale` is a first-party capability of the
 `bynk` adapter, `current() -> Effect[LocaleTag]`. On Cloudflare, in a context
 whose direct `uses` reach exactly one message-bundle commons, it negotiates the
 request's `Accept-Language` against that bundle's locales and falls back to its
@@ -4068,7 +4036,7 @@ clients that fetch a file by name without reading a page:
 - The platform answers a fixed path before the Worker runs, for every method.
   So a context's HTTP route equal to a fixed path its Worker serves is
   unreachable (`bynk.asset.shadows_route`), and a parameterised route that
-  matches one (`/:page`) no longer sees that path (the warning
+  matches one (`/:page`) does not see that path (the warning
   `bynk.asset.may_shadow_route`).
 - HTTP routes MUST NOT use the `/_assets/` prefix, where content-hashed assets
   are served (`bynk.http.reserved_prefix`).
@@ -4363,7 +4331,7 @@ type `T`. In an expression, `Name` has type `T` and its value is `e`'s.
   the same name are `bynk.uses.name_conflict`. A `let` binding or parameter
   shadows a constant of the same name.
 
-The initialiser `e` MUST be a **static expression** (ADR 0004) or a reference
+The initialiser `e` MUST be a **static expression** or a reference
 to another constant (`bynk.resolve.bad_const_initialiser`). The closed set is:
 
 - an `Int`, `Float`, `Bool` or unit literal, a negative numeric literal, or a
@@ -4396,8 +4364,7 @@ a refinement bound (`InRange(1, MaxQty)`).
 
 A bare reference to a constant MAY stand in an **annotation argument** that
 takes a literal, and counts as the literal it is bound to, following
-constant-to-constant references (ADR 0678 C, as amended; the rule ADR 0762
-applies to SQL text). The constant's declared type MUST be exactly the
+constant-to-constant references (the same rule applies to SQL text). The constant's declared type MUST be exactly the
 argument's base type (a refined or opaque constant is not accepted) and each
 constant on the chain MUST be declared so; a `private` constant does not leave
 its unit. The reference is resolved once, before any annotation argument is
@@ -4410,7 +4377,7 @@ diagnostic. The annotations that take such a constant are `@name`
 `@schema` (`Int`), `@raw(contentType:)` (`String`) and `@example` (the base of
 its refinement). A keyword argument (`@cache(scope: public)`,
 `@json(options: plain)`), `@indexed(by:)` and the value-less markers are not
-values and are unchanged.
+values and are left as they are.
 
 A constant is emitted as an exported, hoisted function of the declaring module
 that returns its cached value
