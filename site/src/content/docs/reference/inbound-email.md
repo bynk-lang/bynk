@@ -397,6 +397,3 @@ Inbound email is Cloudflare's. A `from email` service in a `--platform node` or
 | Parsing the raw message into `InboundEmail` | ✓ |
 | The Worker's `email()` entry and dispatch by recipient | ✓ |
 | Reply MIME and `addresses` routing | ✓ |
-
-`bynk.email.workers_unsupported` (historical) was retired once the Worker
-mapping landed.

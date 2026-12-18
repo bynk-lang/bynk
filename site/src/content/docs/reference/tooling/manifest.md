@@ -315,10 +315,10 @@ exactly one source:
 | Key | Type | Notes |
 |---|---|---|
 | `package` | string | Required. The package, as `organisation/package`. It must be the `[package] name` the source holds. |
-| `path` | string | A directory holding the package's `bynk.toml`, relative to this project. **Resolved now.** |
-| `git` | string | A git repository URL (`https://`, `ssh://` or `user@host:path`; `file://` in your own manifests). Needs `rev`. **Resolved now**, through [`bynk.lock`](#bynklock). |
+| `path` | string | A directory holding the package's `bynk.toml`, relative to this project. **Resolved.** |
+| `git` | string | A git repository URL (`https://`, `ssh://` or `user@host:path`; `file://` in your own manifests). Needs `rev`. **Resolved**, through [`bynk.lock`](#bynklock). |
 | `rev` | string | The tag, branch or commit of `git` to use. Only with `git`. A branch is locked to the commit it named when first fetched, until [`bynk update`](/reference/tooling/bynk-cli/#bynk-update). |
-| `version` | string | A registry version range, Cargo-style: `^1.4`, `~1.4.2`, `=1.4.2`, `>=1.2, <2`; a bare `1.4` means `^1.4`. It must be pinned: `*`, `latest` and an empty range are refused. **Resolved now**, from the registry the package's organisation routes to ([`[registries]`](#registries)). |
+| `version` | string | A registry version range, Cargo-style: `^1.4`, `~1.4.2`, `=1.4.2`, `>=1.2, <2`; a bare `1.4` means `^1.4`. It must be pinned: `*`, `latest` and an empty range are refused. **Resolved**, from the registry the package's organisation routes to ([`[registries]`](#registries)). |
 
 An alias matches `[a-z][a-z0-9_]*`, isn't a Bynk keyword, and isn't `bynk`,
 which the standard library keeps. It can't also be the first segment of one of

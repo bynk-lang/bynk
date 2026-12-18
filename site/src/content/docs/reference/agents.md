@@ -162,8 +162,7 @@ appends with no `advance` between them carry the same stamp.
 A `Map`'s or `Cache`'s key and a `Set`'s element may be any [`Key`](/reference/types/#keys)
 type, as for a value `Map` or `Set`: a record, a sum, an `Option`, a `Decimal`, `Bytes`.
 Two keys are the same entry exactly when they are `==`. A `String` or `Int` key (or a refined
-or opaque type over one) is stored under its own text, as it always has been, so existing
-state reads unchanged. Any other key is stored under its canonical encoding, which counts
+or opaque type over one) is stored under its own text. Any other key is stored under its canonical encoding, which counts
 towards the platform's 2 KiB limit on one storage key: an operation whose key encodes over it,
 a read (`get`, `contains`) as much as a write, faults with a message naming the field, never the
 key's value, as does an index posting whose indexed value and entry key together are over it. A type that is not a `Key`
@@ -484,7 +483,7 @@ changed, followed by what happened there:
 |---|---|
 | `one (one.dark added without a default)` | A record field was added with no default, so a record stored before it cannot decode. |
 | `prefs.theme removed` | A recorded record field, variant or element position no longer exists. |
-| `prefs.size retyped` | The position is still there but now holds a different type. |
+| `prefs.size retyped` | The position is still there but holds a different type. |
 | `prefs.size lost its default` | A record field that had a default no longer has one, so a record stored without it would not decode. |
 | `last?\|Paused removed` | A sum type lost a variant (a rename is a removal plus an addition), so a value stored with it would not decode. |
 

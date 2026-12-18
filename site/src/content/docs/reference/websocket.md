@@ -76,10 +76,10 @@ upgrade, and only on success forwards it.
 An actor sum (`by who: User | Visitor`) takes `None` and `Bearer` members. A `SignedCookie` or `Oidc` actor
 is a single actor on `on open`, not a sum member (`bynk.actor.scheme_not_admissible`).
 
-A request that offers no token, or a bad one, is `401`. The old form, `new WebSocket(url,
-[token])`, offering the token alone, is refused with `400` and a fixed message naming the pair
+A request that offers no token, or a bad one, is `401`. Offering the token alone, `new WebSocket(url,
+[token])`, is refused with `400` and a fixed message naming the pair
 (`["bynk.bearer", <token>]`, or `["bynk.oidc", <token>]` for an `Oidc` actor):
-it only worked for clients that do not enforce the standard, and a `401` would hide the cause.
+that form only works for clients that do not enforce the standard, and a `401` would hide the cause.
 
 ### Authenticate with a session cookie
 
@@ -146,8 +146,7 @@ releases the connection.
 - The runtime closes the connection; the handler does not decide. Running `on message` for a frame
   sent after the credential expired would act on an identity that is no longer verified.
 - A `None` connection, and one resolved to a `None` member of an actor sum, has no expiry and is
-  unaffected. A connection accepted before this check was added has no `exp` in its attachment and
-  never expires, until it reconnects.
+  unaffected. A connection whose attachment has no `exp` never expires, until it reconnects.
 - Use short-lived tokens for WebSocket connections, minutes to hours: a client reconnects with a
   fresh one when it is closed with `1008`.
 
@@ -339,7 +338,6 @@ does not run it again.
 | `bynk.ws.cookie_needs_origins` | a `SignedCookie` `on open` with no `cors` list of exact origins to check the upgrade's `Origin` against |
 | `bynk.ws.open_transfer_shape` | the `on open` does not transfer the connection to exactly one routable agent |
 | `bynk.ws.open_transfer_key` | on Workers, the transfer's key is not an `on open` parameter, a context `const` or a literal |
-| `bynk.target.websocket_workers_unsupported` | (historical) retired once the Workers wire path landed |
 
 ## Related
 

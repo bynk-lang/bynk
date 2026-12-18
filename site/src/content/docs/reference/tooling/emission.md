@@ -347,9 +347,7 @@ next 00:00 UTC, and `EventDelivery deferred: D1 daily limit` is logged once per
 isolate. It is never handled without a claim.
 
 Publishers send to the event queues, and only to the queues of subscribers whose
-pattern and `via schema` guard admit the event. The `/_bynk/event/` route is gone:
-a publisher built before durable event delivery must be deployed again before it
-can deliver to a current subscriber.
+pattern and `via schema` guard admit the event. Delivery is only through the queues: there is no `/_bynk/event/` route.
 
 ## The cross-Worker boundary
 
