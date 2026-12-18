@@ -2701,7 +2701,9 @@ service holds **exactly one** `on open` and broadcasts by iterating a held
 
 {{#grammar-semantics http_handler}}
 
-## §5.7a Actors & the `by` clause {#57a-actors--the-by-clause-v045}
+<a id="57a-actors--the-by-clause-v045"></a>
+
+## §5.7a Actors & the `by` clause
 
 An `actor` MUST be declared inside a context (`bynk.actor.outside_context`). Its
 `auth` scheme MUST be compiler-known (`bynk.actor.unknown_scheme`) — `None`,
@@ -3447,7 +3449,9 @@ The tier names `unit` / `integration` / `system` are **contextual** — parsed o
 in the `as`-clause position after a case/suite header; elsewhere they remain
 ordinary identifiers.
 
-### §5.9d Test-double provision — `stub` {#59d-test-double-provision--stub-v0118}
+<a id="59d-test-double-provision--stub-v0118"></a>
+
+### §5.9d Test-double provision — `stub`
 
 A
 `stub Cap.method(<args>) returns <value> [after <d>] | fails | never` clause
@@ -3784,8 +3788,7 @@ a fault, neither short-circuits: `traverseAll` awaits each element in turn,
 order, like `parTraverse`, unspecified). The function *must* return
 `Effect[Result[U, E]]`; a non-`Result` effect is `bynk.types.combinator_return_mismatch`.
 They are the fault-gathering counterpart to `traverse` (the short-circuiting
-sequential collect); the collecting **short-circuit** `parTraverse` overload and
-`traverse`'s `Result` overload are not yet available. Like `forEach`/`parTraverse`,
+sequential collect). Like `forEach`/`parTraverse`,
 both also apply over a lazy `Query[T]` and a lifted `store Map[K, V]`,
 so the fan-out reaches a held `Map[K, Connection]` — each connection is
 **borrowed** into the closure (`send` allowed, `close`/transfer rejected as
@@ -3839,8 +3842,7 @@ each `(K, List[T])` group through `into`. The `other` side is a `List`/`Query` o
 the **matching shape** (a `List` joins a `List`, a `Query` joins a `Query` — a bare
 `store Map` used as a value lifts to a `Query` over its values). The same names
 carry to a storage `Query` (the builders return `Query[V]`, still lazy). Arguments
-are **positional** in v1 (labelled call arguments are not supported). The
-cross-shape `Map × Log` join is not yet available.
+are **positional**.
 
 The same combinator names form a **lazy** query over a `store` `Map[K, V]` field —
 dispatched by **receiver provenance** (generalised from op-set to
@@ -3852,8 +3854,7 @@ capability the `store` fields carry — no new `given`. **`Query[T]` is a
 first-class, by-reference, non-storable and non-boundary type** (like
 `Effect`/`Fn`): nameable in a pure helper's return, passable as an argument, but
 rejected in any storable or boundary position (`bynk.types.query_at_boundary`).
-`flatMap`'s function returns a `Query` over storage (`T -> Query[U]`). Joins and
-`groupBy` are not yet available. A query is **agent-local** (it reaches only
+`flatMap`'s function returns a `Query` over storage (`T -> Query[U]`). A query is **agent-local** (it reaches only
 the owning agent's storage) and reads **staged** state (read-your-writes); it
 lowers to a scan over the in-memory `Record` of the wholesale-persisted map, or
 to an **index lookup** when an `@indexed` field routes it (below).
@@ -3876,7 +3877,7 @@ index no equality filter routes through is `bynk.index.unused` (it costs
 maintenance on every write). Under the wholesale-`Record` representation the index
 is a **CPU** optimisation (the map loads whole regardless); the I/O scaling awaits
 per-entry storage keys. The most-selective tie-break, and a note when two indexes
-could serve one filter, are not yet provided.
+could serve one filter, are not provided.
 
 **Keys.** A `Map` key type MUST be `Key`
 ([§6.2.1](/reference/spec/type-system/#621-the-key-constraint)): a base type other than
