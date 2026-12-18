@@ -826,6 +826,8 @@ any actor is known) and no `given` (`bynk.http.rejected_signature`). The `401`s 
 actor's Bearer or OIDC seam returns, and the body refusals of a route whose `by`
 is a sum of actors, are not rendered through it yet.
 
+<a id="lifting-an-option-with--v0153"></a>
+
 ## Lifting an `Option` with `?`
 
 Inside a handler returning `HttpResult[T]` (or `Effect[HttpResult[T]]`), the `?`
