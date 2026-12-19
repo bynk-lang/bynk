@@ -1,0 +1,125 @@
+==========================
+an sql statement, with a hole and an escaped quote (#5500, slice 5)
+==========================
+
+commons app.db
+
+fn find(id: String) -> Sql {
+  sql"select * from users where id = \(id) and name = \"x\""
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (identifier)
+      (block
+        (sql_string
+          (sql_text)
+          (string_interpolation
+            (identifier))
+          (sql_text)
+          (escape_sequence)
+          (sql_text)
+          (escape_sequence))))))
+
+==========================
+a multi-line sql statement
+==========================
+
+commons app.db
+
+fn find(id: String) -> Sql {
+  sql"""
+  select * from users
+  where id = \(id)
+  """
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (identifier)
+      (block
+        (sql_string
+          (string_body
+            (string_interpolation
+              (identifier))))))))
+
+==========================
+sql is an identifier unless directly against its quote
+==========================
+
+commons app.db
+
+fn f(sql: String) -> String {
+  sql
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (base_type)
+      (block
+        (identifier)))))
+
+==========================
+a statement with no hole, and the sql language tag on a plain string
+==========================
+
+commons app.db
+
+fn f() -> Sql { sql"select 1" }
+
+fn g() -> String {
+  """sql
+  select 1
+  """
+}
+
+--------------------------
+
+(source_file
+  (commons_decl
+    (qualified_name
+      (identifier)
+      (identifier))
+    (fn_decl
+      (identifier)
+      (identifier)
+      (block
+        (sql_string
+          (sql_text))))
+    (fn_decl
+      (identifier)
+      (base_type)
+      (block
+        (string_literal
+          (string_tag)
+          (string_body))))))
