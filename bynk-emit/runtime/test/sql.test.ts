@@ -59,7 +59,7 @@ test("an explicit SqlValue passes through, and inside an Option too", () => {
       { kind: "explicit", value: { tag: "None" }, opt: true },
     ],
   );
-  const params = __bynkSqlLower(q, "d1").params;
+  const params = __bynkSqlLower(q, "d1").params as unknown as { tag: string }[];
   assert.equal(params[0].tag, "Blob");
   assert.deepEqual(params[1], { tag: "Null" });
 });

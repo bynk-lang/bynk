@@ -2,14 +2,14 @@
 //!
 //! A `sql"…"` literal is an opaque `Sql` (declared by the platform standard library): constant text, with each
 //! `\(hole)` a value bound to a parameter and never spliced into the text. A hole's *type* picks the
-//! value it binds (the table in [`classify`]), one table for every backend; the backend picks the
+//! value it binds (the table in `classify`), one table for every backend; the backend picks the
 //! family (`Text`, `PgText`, `MySqlText`) where a statement is consumed. A `Sql` has no constructor
 //! and no conversion from a `String`, so every `Sql`, wherever it came from, has constant text and
 //! bound holes.
 //!
 //! Where a `Sql` is consumed by a derived `D1` (`all`, `first`, `run`, `batch`) the call is lowered
 //! to the two-argument operation, and its statement is recorded as a [`D1SqlSite`] so the migrations
-//! check it as they check a literal `String`. [`site_text`] and [`follow`] say which statement a
+//! check it as they check a literal `String`. `site_text` and `follow` say which statement a
 //! `Sql` operand is: a literal written in the argument, a hole-free constant, or a call of a function
 //! whose body is a single `sql` literal.
 
