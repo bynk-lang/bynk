@@ -44,11 +44,11 @@ gives a literal no meaning in a `let`, a `const` or a function result.
 
 **Consequences.** Any `Sql` value has constant text and bound holes, wherever
 it came from, so a function returning `Sql` is safe, which a `String` is not.
-The cost is that a `Sql` that was not written at its call site, or reached by
-name through a `const`, is not prepared against the migrations: the
-`D1SqlSite` needs the text at the call. The track records this as accepted for
-the first release (Q-C), and slice 0's probe of the corpus shows how often it
-bites (§11 of the track).
+The `D1SqlSite` needs the text at the call, so the compiler follows a hole-free
+`Sql` `const` by name, and a function whose body is a single `sql` literal (the
+maintainer's 19 December ruling after slice 0's probe, §11.5 of the track), and
+prepares that literal against the migrations as an inline one is. A `Sql` built
+any other way is not checked (Q-C).
 
 ## ADR: sql-hole-parameter-mapping
 title: A `sql` hole's static type picks its parameter value from one closed table
@@ -140,3 +140,33 @@ lexical addition of the same kind.
 the 1.0 lexical grammar. The hint on `"""sql` arrives once the prefix leaves
 experimental, so that it never points at an experimental form. Nothing about
 the prefix blocks 1.0.
+
+## ADR: sql-test-tier-view
+title: A test reads a `Sql` through `asD1()`, `asPostgres()` and `asMySql()`
+summary: A one-way, test-tier view that gives the existing statement record, from the lowering the stubs already see
+
+**Context.** `Sql` is opaque (ADR `sql-literal-opaque-sql-type`): a literal is
+the only way to build one, and nothing converts one back to a `String`. The
+function form of a query, `fn xSql(…) -> Sql { sql"""…""" }`, is preferred
+because it is testable, but a test has to assert on the `Sql` a function
+returns. Today a statement is observed only through a stub after the call has
+run (`expect D1.all called with sql == …`).
+
+**Decision.** In test code (the unit and integration tiers), a `Sql` has three
+read-only methods: `asD1()` gives a `SqlStatement`, `asPostgres()` a
+`PgStatement` and `asMySql()` a `MySqlStatement`, each holding the text lowered
+for that backend (`?1…`, `$1…`, `?`) and the backend's bound values. Anywhere
+else the call is refused (`bynk.sql.view_outside_test`). The view and the
+consuming call use one lowering, so what `s.asD1()` gives is exactly what a
+`called with sql == …` stub observes of the same statement.
+
+Reading does not weaken the invariant that only a literal builds a `Sql`. The
+view is one-way, and produces a record that already exists, whose `sql` is an
+ordinary in-process `String`; a `String` still cannot become SQL text
+(`bynk.types.sql_not_literal`), so nothing run-time can be fed back. The
+statement records stay non-boundary. The view is test-tier because that is where
+the need is; allowing it elsewhere later is additive.
+
+**Consequences.** A test states a query's binding order and text directly, and
+may snapshot the text. The lowering has a single implementation, used by the
+consuming call, the stubs and the view, so the three cannot drift.
