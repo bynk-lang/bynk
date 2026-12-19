@@ -615,6 +615,8 @@ mod system {
     mod pass_through_check_behaviour;
     #[path = "pass_through_workerd.rs"]
     mod pass_through_workerd;
+    #[path = "prefix_form_tag_hint.rs"]
+    mod prefix_form_tag_hint;
     #[path = "production_literal_lets_behaviour.rs"]
     mod production_literal_lets_behaviour;
     #[path = "property_behaviour.rs"]
