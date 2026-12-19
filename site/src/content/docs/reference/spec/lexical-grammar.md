@@ -242,6 +242,16 @@ rather than `String`. `html "x"` is an identifier and a string, `"""html` remain
 tag on a plain string (§3.2.2e), and a longer name ending in `html` is an identifier. Static
 semantics: §5.12a (Html fragments).
 
+### §3.2.2c″ sql_string
+
+{{#grammar sql_string}}
+
+An `sql"…"` or `sql"""…"""` statement. `sql` immediately before a `"` or `"""` (no space)
+is a prefix of the literal, as `html` is: the body is an ordinary or multi-line string's, with the
+same escapes, indentation rule and `\(expr)` holes. `sql "x"` is an identifier and a string,
+`"""sql` remains a language tag on a plain string (§3.2.2e), and a longer name ending in `sql`
+is an identifier. The compiler does not accept it yet.
+
 ### §3.2.2d multiline_opener_rest
 
 {{#grammar _multiline_opener_rest}}

@@ -188,6 +188,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -436,6 +440,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -680,6 +688,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -835,6 +847,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -1179,6 +1195,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -1416,6 +1436,10 @@
           "named": true
         },
         {
+          "type": "sql_string",
+          "named": true
+        },
+        {
           "type": "string_literal",
           "named": true
         },
@@ -1626,6 +1650,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -1847,6 +1875,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -2160,6 +2192,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -2299,6 +2335,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -2654,6 +2694,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -3013,6 +3057,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -3348,6 +3396,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -3619,6 +3671,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -3779,6 +3835,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -3992,6 +4052,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -4137,6 +4201,10 @@
         },
         {
           "type": "some_expr",
+          "named": true
+        },
+        {
+          "type": "sql_string",
           "named": true
         },
         {
@@ -4330,6 +4398,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -4532,6 +4604,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -4677,6 +4753,10 @@
         },
         {
           "type": "some_expr",
+          "named": true
+        },
+        {
+          "type": "sql_string",
           "named": true
         },
         {
@@ -4834,6 +4914,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -5218,6 +5302,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -5410,6 +5498,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -5573,6 +5665,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -5728,6 +5824,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -5892,6 +5992,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -6200,6 +6304,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -6781,6 +6889,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -6997,6 +7109,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -7179,6 +7295,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -7334,6 +7454,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -7551,6 +7675,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -7875,6 +8003,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -8075,6 +8207,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -8230,6 +8366,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -8393,6 +8533,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -8642,6 +8786,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -8781,6 +8929,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -8975,6 +9127,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -9208,6 +9364,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -9337,6 +9497,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -9759,6 +9923,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -9942,6 +10110,10 @@
         },
         {
           "type": "some_expr",
+          "named": true
+        },
+        {
+          "type": "sql_string",
           "named": true
         },
         {
@@ -10269,6 +10441,10 @@
         },
         {
           "type": "some_expr",
+          "named": true
+        },
+        {
+          "type": "sql_string",
           "named": true
         },
         {
@@ -10715,6 +10891,10 @@
           "named": true
         },
         {
+          "type": "sql_string",
+          "named": true
+        },
+        {
           "type": "string_literal",
           "named": true
         },
@@ -11009,6 +11189,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -11313,6 +11497,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -11730,6 +11918,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -11987,6 +12179,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -12142,6 +12338,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -12308,6 +12508,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -12447,6 +12651,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -12938,6 +13146,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -13086,6 +13298,10 @@
           "named": true
         },
         {
+          "type": "sql_string",
+          "named": true
+        },
+        {
           "type": "string_literal",
           "named": true
         },
@@ -13231,6 +13447,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -13400,6 +13620,44 @@
     }
   },
   {
+    "type": "sql_string",
+    "named": true,
+    "fields": {
+      "tag": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "string_tag",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "escape_sequence",
+          "named": true
+        },
+        {
+          "type": "sql_text",
+          "named": true
+        },
+        {
+          "type": "string_body",
+          "named": true
+        },
+        {
+          "type": "string_interpolation",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "store_annotation",
     "named": true,
     "fields": {
@@ -13553,6 +13811,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -13807,6 +14069,10 @@
           "named": true
         },
         {
+          "type": "sql_string",
+          "named": true
+        },
+        {
           "type": "string_literal",
           "named": true
         },
@@ -13992,6 +14258,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -14131,6 +14401,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -14301,6 +14575,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -14501,6 +14779,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -15040,6 +15322,10 @@
             "named": true
           },
           {
+            "type": "sql_string",
+            "named": true
+          },
+          {
             "type": "string_literal",
             "named": true
           },
@@ -15300,6 +15586,10 @@
           "named": true
         },
         {
+          "type": "sql_string",
+          "named": true
+        },
+        {
           "type": "string_literal",
           "named": true
         },
@@ -15490,6 +15780,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -15899,6 +16193,10 @@
           },
           {
             "type": "some_expr",
+            "named": true
+          },
+          {
+            "type": "sql_string",
             "named": true
           },
           {
@@ -16835,6 +17133,18 @@
   {
     "type": "snapshot",
     "named": false
+  },
+  {
+    "type": "sql\"",
+    "named": false
+  },
+  {
+    "type": "sql\"\"\"",
+    "named": false
+  },
+  {
+    "type": "sql_text",
+    "named": true
   },
   {
     "type": "store",
