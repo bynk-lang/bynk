@@ -1,0 +1,10 @@
+{
+  "blurb": "A `sql\"…\"` literal is an experimental form that the compiler parses and gates but does not yet give a meaning. Using one is an error, even with its opt-in allowed under `[unstable]`. Write the statement as an ordinary string literal and pass its values in `params`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.sql.literal_unavailable",
+  "constructs": [],
+  "example": "commons demo\n\nfn find() -> Int {\n  let q = sql\"SELECT id FROM users\"   // ✗ no meaning yet\n  1\n}\n\nfn find2() -> Int {\n  let q = \"SELECT id FROM users\"       // ✓ a string literal\n  1\n}",
+  "severity": "error",
+  "summary": "A `sql\"…\"` literal was written, and the compiler does not yet give it a meaning."
+}

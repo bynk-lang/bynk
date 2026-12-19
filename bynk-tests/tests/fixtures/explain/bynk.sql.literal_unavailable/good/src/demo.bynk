@@ -1,0 +1,6 @@
+commons demo
+
+fn find2() -> Int {
+  let q = "SELECT id FROM users"
+  1
+}

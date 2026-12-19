@@ -76,6 +76,7 @@ mod expressions;
 mod fragments;
 mod html_rewriter_calls;
 mod rewriter;
+mod sql_literal;
 pub use fragments::{fragment_analysis, fragment_inline_code};
 mod kernel_hint;
 mod kernels;
@@ -6383,6 +6384,8 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         ExprKind::InterpStr(parts) => check_interp_str(parts, ctx),
         // Typed HTML (#3927, slice 3): each hole is judged by the context the markup puts it in.
         ExprKind::HtmlLit(parts) => fragments::check_html_literal(expr, parts, ctx),
+        // The sql-prefix track, slice 1: parsed, gated and refused; it has no meaning yet.
+        ExprKind::SqlLit(parts) => sql_literal::check_sql_literal(expr, parts, ctx),
         ExprKind::BoolLit(_) => Some(tys.intern(Ty::Base(BaseType::Bool))),
         // v0.20b: a list literal. Elements check against the expected
         // element type when one is supplied (so refined literals admit,

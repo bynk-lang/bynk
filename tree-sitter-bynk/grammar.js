@@ -2365,6 +2365,7 @@ module.exports = grammar({
         $.decimal_literal,
         $.string_literal,
         $.html_string,
+        $.sql_string,
         $.boolean_literal,
         $.unit_literal,
         $.self_expr,
@@ -2663,6 +2664,26 @@ module.exports = grammar({
           '"',
         ),
         seq(token('html"""'), $._multiline_opener_rest, optional($.string_body), '"""'),
+      ),
+    // #5500 (the `sql` string prefix, slice 5): an `sql"…"` or `sql"""…"""` statement, shaped as
+    // `html_string` is. The prefix is part of the opening token, so `sql "x"` (an identifier and a
+    // string) is unchanged, and `"""sql` stays a language tag. The body is a string's: escapes
+    // and `\(expr)` holes.
+    sql_string: ($) =>
+      choice(
+        seq(
+          token('sql"'),
+          repeat(
+            choice(
+              // Named, so that an editor can inject SQL into the text between the holes.
+              alias(token.immediate(prec(1, /[^"\\\n]+/)), $.sql_text),
+              $.escape_sequence,
+              $.string_interpolation,
+            ),
+          ),
+          '"',
+        ),
+        seq(token('sql"""'), $._multiline_opener_rest, optional($.string_body), '"""'),
       ),
     // #2958: the rest of a multi-line string's opening line: a newline, or a
     // language tag, optional spaces or tabs, and a newline. No space may come

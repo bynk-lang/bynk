@@ -1711,6 +1711,8 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.html.typed",
     "bynk.http.ANY",
     "bynk.http.rest",
+    // The sql-prefix track (#5492): the `sql"…"` literal, one experimental feature.
+    "bynk.sql.typed",
     // #3517 (Tail Workers): the `from tail` service and the trace event types are one feature.
     "bynk.tail",
 ];
@@ -1737,6 +1739,7 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.html.typed.literal", "bynk.html.typed"),
     ("bynk.html.typed.page", "bynk.html.typed"),
     ("bynk.html.typed.template", "bynk.html.typed"),
+    ("bynk.sql.typed.literal", "bynk.sql.typed"),
     // #3517: `from tail` and the types its handler takes are one feature behind `bynk.tail`,
     // promoted as a unit. The service header is checked under the synthetic path `bynk.tail.service`.
     ("bynk.tail.service", "bynk.tail"),
@@ -2519,6 +2522,8 @@ mod tests {
                 "bynk.http.ANY",
                 // #3752 (D2): the rest segment, a route form.
                 "bynk.http.rest",
+                // The sql-prefix track (#5492): the `sql"…"` literal.
+                "bynk.sql.typed",
                 // #3517: `from tail` and its trace event types.
                 "bynk.tail"
             ]

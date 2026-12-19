@@ -1037,6 +1037,7 @@ fn param_independent(e: &Expr, pname: &str) -> bool {
         ExprKind::DecimalLit { .. }
         | ExprKind::InterpStr(..)
         | ExprKind::HtmlLit(..)
+        | ExprKind::SqlLit(..)
         | ExprKind::Call { .. }
         | ExprKind::Lambda(..)
         | ExprKind::BinOp(..)

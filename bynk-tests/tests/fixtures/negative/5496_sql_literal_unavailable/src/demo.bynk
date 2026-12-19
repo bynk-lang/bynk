@@ -1,0 +1,7 @@
+// #5496 (the sql prefix, slice 1): with the gate open, the literal still has no meaning.
+commons demo
+
+fn find(id: Int) -> Int {
+	let q = sql"SELECT name FROM users WHERE id = \(id)"
+	id
+}

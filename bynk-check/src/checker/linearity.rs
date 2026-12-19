@@ -295,6 +295,7 @@ impl Lin<'_> {
             | ExprKind::StrLit(_)
             | ExprKind::InterpStr(_)
             | ExprKind::HtmlLit(_)
+            | ExprKind::SqlLit(_)
             | ExprKind::BoolLit(_)
             | ExprKind::RecordConstruction { .. }
             | ExprKind::Is { .. }

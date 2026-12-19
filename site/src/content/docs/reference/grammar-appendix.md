@@ -188,7 +188,7 @@ named_binding ::= identifier ":" pattern
 is_expr ::= expression "is" is_pattern
 binary_expr ::= expression "implies" expression | expression "||" expression | expression "&&" expression | expression ("==" | "!=") expression | expression ("<" | "<=" | ">" | ">=") expression | expression ("+" | "-") expression | expression ("*" | "/") expression
 unary_expr ::= ("!" | "-") expression
-primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | anon_record | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | html_string | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
+primary ::= lambda_expr | paren_expr | method_call | field_access | call | record_construction | anon_record | record_spread | question_expr | ok_expr | err_expr | some_expr | none_expr | effect_pure_expr | val_expr | wire_expr | trace_expr | list_literal | block | number_literal | float_literal | decimal_literal | string_literal | html_string | sql_string | boolean_literal | unit_literal | self_expr | identifier | contextual_identifier
 contextual_identifier ::= "trace" | "advance" | "seed" | "raw" | "par" | "by"
 lambda_expr ::= "(" (lambda_param ("," lambda_param)*)? ")" "=>" (expression | block)
 lambda_param ::= (identifier | contextual_identifier | "_") (":" type_ref)? | lambda_record_pattern | lambda_as_pattern
@@ -223,6 +223,7 @@ float_literal ::= /[0-9]+(_[0-9]+)*\.[0-9]+(_[0-9]+)*([eE][+-]?[0-9]+(_[0-9]+)*)
 decimal_literal ::= /[0-9]+(_[0-9]+)*(\.[0-9]+(_[0-9]+)*)?d/
 string_literal ::= """ (/[^"\\\n]+/ | escape_sequence | string_interpolation)* """ | """"" multiline_opener_rest string_body? """"" | raw_string
 html_string ::= "html"" (/[^"\\\n]+/ | escape_sequence | string_interpolation)* """ | "html"""" multiline_opener_rest string_body? """""
+sql_string ::= "sql"" (/[^"\\\n]+/ | escape_sequence | string_interpolation)* """ | "sql"""" multiline_opener_rest string_body? """""
 multiline_opener_rest ::= /\r?\n/ | string_tag /[ \t]*\r?\n/
 string_tag ::= /[a-z][a-z0-9_-]*/
 string_body ::= (/[^"\\]+/ | /"{1,2}[^"\\]/ | escape_sequence | string_interpolation)+

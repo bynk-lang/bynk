@@ -220,6 +220,7 @@ fn atomic(e: &Expr) -> bool {
             | ExprKind::StrLit(_)
             | ExprKind::InterpStr(_)
             | ExprKind::HtmlLit(_)
+            | ExprKind::SqlLit(_)
             | ExprKind::BoolLit(_)
             | ExprKind::Ident(_)
             | ExprKind::Call { .. }
