@@ -2116,3 +2116,7 @@ claude-l46-5445-doctor-prerelease e5223ca98a2c5c8a 1.0.0-rc.8
 claude-l46-5446-let-else-ok-fix 0fe2c9250bd43ee2 1.0.0-rc.9
 claude-l50-5424-slice2-cross-function-summaries 43efb98cbbe4e02c 1.0.0-rc.10 adr:1259
 claude-l53-5492-html-tag-hint 62699f72a1b938a8 1.0.0-rc.11
+claude-d7-5495-sql-s0 c30518f28685417b 1.0.0-rc.12 adr:1260,1261,1262,1263,1264
+claude-l54-5500-sql-grammar a7ca481364cedc43 1.0.0-rc.13
+claude-d7-5496-sql-s1 2c64a3a92e6794eb 1.0.0-rc.14
+claude-l54-5500-site-grammar d2f0ee7d4bd908f9 1.0.0-rc.15
