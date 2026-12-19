@@ -54,7 +54,7 @@ annotation printers to render types and signatures for hover.
 
 ```toml
 [dependencies]
-bynk-fmt = "1.0.0-rc.10"
+bynk-fmt = "1.0.0-rc.11"
 ```
 
 ```rust
