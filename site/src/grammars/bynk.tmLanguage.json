@@ -487,6 +487,39 @@
           ]
         },
         {
+          "comment": "bynk#5500 (the `sql` string prefix): `sql\"\"\"…\"\"\"` and `sql\"…\"` are Bynk strings whose body is SQL with `\\(…)` holes, shaped as the `html` rules above. The prefix is part of the opening, so `sql` followed by a space is an identifier and `\"\"\"sql` stays a language tag. The scopes are the ones a `\"\"\"sql` body has, plus `meta.embedded.sql-string.bynk` so a theme can tell a prefixed statement from a tagged one. The one-line form ends at the first unescaped quote, so a SQL identifier in double quotes is written `\\\"`.",
+          "begin": "\\b(sql\"\"\")[ \\t]*$",
+          "beginCaptures": { "1": { "name": "string.quoted.triple.sql-string.bynk" } },
+          "end": "^[ \\t]*(\"\"\")",
+          "endCaptures": { "1": { "name": "string.quoted.triple.sql-string.bynk" } },
+          "patterns": [
+            {
+              "begin": "^(?![ \\t]*\"\"\"(?![A-Za-z0-9_\"]))",
+              "while": "^(?![ \\t]*\"\"\"(?![A-Za-z0-9_\"]))",
+              "contentName": "meta.embedded.block.sql meta.embedded.sql-string.bynk meta.interpolated.bynk",
+              "patterns": [
+                { "include": "#string-escape" },
+                { "include": "#interpolation" },
+                { "include": "#sql-strings" },
+                { "include": "source.sql" }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "\\b(sql\")",
+          "beginCaptures": { "1": { "name": "string.quoted.double.sql-string.bynk" } },
+          "end": "\"",
+          "endCaptures": { "0": { "name": "string.quoted.double.sql-string.bynk" } },
+          "contentName": "meta.embedded.block.sql meta.embedded.sql-string.bynk meta.interpolated.bynk",
+          "patterns": [
+            { "include": "#string-escape" },
+            { "include": "#interpolation" },
+            { "include": "#sql-strings" },
+            { "include": "source.sql" }
+          ]
+        },
+        {
           "begin": "\\br(\"\"\")(sql)[ \\t]*$",
           "beginCaptures": { "0": { "name": "string.quoted.triple.raw.bynk" }, "2": { "name": "entity.other.attribute-name.language-tag.bynk" } },
           "end": "^[ \\t]*(\"\"\")",
