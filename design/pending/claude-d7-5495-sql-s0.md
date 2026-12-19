@@ -141,32 +141,40 @@ the 1.0 lexical grammar. The hint on `"""sql` arrives once the prefix leaves
 experimental, so that it never points at an experimental form. Nothing about
 the prefix blocks 1.0.
 
-## ADR: sql-test-tier-view
-title: A test reads a `Sql` through `asD1()`, `asPostgres()` and `asMySql()`
-summary: A one-way, test-tier view that gives the existing statement record, from the lowering the stubs already see
+## ADR: sql-read-out
+title: A `Sql` is read out with `text` and `params`, for a named backend, wherever it is
+summary: One-way read-out methods on the model of `Html`'s `toString()`; reading cannot launder SQL
 
 **Context.** `Sql` is opaque (ADR `sql-literal-opaque-sql-type`): a literal is
-the only way to build one, and nothing converts one back to a `String`. The
-function form of a query, `fn xSql(…) -> Sql { sql"""…""" }`, is preferred
-because it is testable, but a test has to assert on the `Sql` a function
-returns. Today a statement is observed only through a stub after the call has
-run (`expect D1.all called with sql == …`).
+the only way to build one. The function form of a query,
+`fn xSql(…) -> Sql { sql"""…""" }`, is preferred because it is testable, but a
+test has to assert on the `Sql` a function returns, and today a statement is
+observed only through a stub after the call has run. `Html` is the precedent:
+it is opaque, nothing builds one from a `String` except the audited
+`Html.unsafe`, and `h.toString()` reads it out everywhere (a test snapshots
+`page.toString()`, since `Html` is not `Codable`).
 
-**Decision.** In test code (the unit and integration tiers), a `Sql` has three
-read-only methods: `asD1()` gives a `SqlStatement`, `asPostgres()` a
-`PgStatement` and `asMySql()` a `MySqlStatement`, each holding the text lowered
-for that backend (`?1…`, `$1…`, `?`) and the backend's bound values. Anywhere
-else the call is refused (`bynk.sql.view_outside_test`). The view and the
-consuming call use one lowering, so what `s.asD1()` gives is exactly what a
-`called with sql == …` stub observes of the same statement.
+**Decision.** A `Sql` has two read-out methods, available wherever one is.
+`q.text(B)` gives the text lowered for backend `B` as a `String` (`?1…` for
+`D1`, `$1…` for `Postgres`, `?` for `MySql`), and `q.params(B)` gives the values
+the holes bind, in order, as `List[SqlValue]`, `List[PgValue]` or
+`List[MySqlValue]` by `B`. `B` is the bare capability name, resolved by where
+`bynk.cloudflare` declares it, so reading is no use of a capability and needs no
+`given`; any other argument is `bynk.sql.read_backend`. If a bare name cannot
+resolve as a method argument outside test code, `B` is an enum argument with the
+same result types. Both methods use the lowering of the consuming call, so a
+`called with sql == …` stub sees exactly the text and parameters they give.
 
-Reading does not weaken the invariant that only a literal builds a `Sql`. The
-view is one-way, and produces a record that already exists, whose `sql` is an
-ordinary in-process `String`; a `String` still cannot become SQL text
-(`bynk.types.sql_not_literal`), so nothing run-time can be fed back. The
-statement records stay non-boundary. The view is test-tier because that is where
-the need is; allowing it elsewhere later is additive.
+*Why reading cannot launder SQL.* The text is an ordinary `String`, and a
+`String` reaches a SQL call only as a literal or as a constant bound to one
+(`bynk.types.sql_not_literal`). `q.text(B)` is a call, so it is neither, and
+cannot be fed back as the text of a statement. The values are data and bind only
+as parameters. Nothing here builds a `Sql`. `Sql` is not `Codable`, like `Html`:
+snapshotting it is `bynk.test.snapshot_not_codable`, and a test snapshots
+`q.text(B)`.
 
-**Consequences.** A test states a query's binding order and text directly, and
-may snapshot the text. The lowering has a single implementation, used by the
-consuming call, the stubs and the view, so the three cannot drift.
+**Consequences.** A test states a query's text and binding order directly. The
+lowering has one implementation, used by the consuming call, the stubs and the
+read-out, so the three cannot drift. An application may log the text of a
+statement, which is constant by construction, and its parameters, which exclude
+any `Secret` (a `Secret` hole is refused).
