@@ -39,10 +39,10 @@ Track slice T0.0 (#999); `ts_writes`/`ts_any` added by P7.0 (#1296); `verbatim_o
 | `wrangler_resource_ops` | yes | 0 (none); kept on wrangler: D1MigrationsApply, D1MigrationsApplyLocal, DeploymentsStatus, NamedSecret, Push, Rollback, SecretList, SecretPut, SecretsStoreListLocal, TriggersDeploy, VersionsDeploy, VersionsUpload, Whoami, WorkerDeployments |
 | `incremental_query_types` | yes | unit_signature present; shared_cache migrated; stability_test present; definition/project levels absent (deleted by #1537) |
 | `unconsumed_ir_items` | yes | 0 |
-| `diagnostic_coverage` | yes | unasserted=54 (asserted 1175/1229) |
+| `diagnostic_coverage` | yes | unasserted=54 (asserted 1176/1230) |
 | `model_readers_beyond_emit` | yes | 7 (bynk-model::EntryHandler, bynk-model::EntryParam, bynk-model::EntryShape, bynk-model::IrHandlerKind, bynk-model::IrHttpMethod, bynk-model::entry_handlers, bynk-model::lower_handler_kind_ir) |
 | `unused_deps` | yes | 0 |
-| `explained_codes` | yes | explained=1108 (of 1229) |
+| `explained_codes` | yes | explained=1109 (of 1230) |
 
 ## Trend probes (not gated)
 
