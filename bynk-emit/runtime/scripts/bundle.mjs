@@ -44,6 +44,7 @@ const MODULES = [
   "compare",
   "text",
   "html",
+  "sql",
   "int",
   "errors",
   "storage",

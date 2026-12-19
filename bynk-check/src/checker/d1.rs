@@ -29,12 +29,34 @@ pub(crate) const MYSQL_STATEMENT: &str = "MySqlStatement";
 /// `SqlStatement` or `PgStatement`, found by its declaration's file as the
 /// crypto key types are.
 pub(crate) fn is_sql_statement_type(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
-    (name == SQL_STATEMENT || name == PG_STATEMENT || name == MYSQL_STATEMENT)
+    (name == SQL_STATEMENT
+        || name == PG_STATEMENT
+        || name == MYSQL_STATEMENT
+        || name == super::sql_literal::SQL_TYPE)
         && types.get(name).is_some_and(|decl| {
             crate::firstparty::unit(crate::firstparty::CLOUDFLARE_UNIT).is_some_and(|unit| {
                 decl.span.file == crate::project_model::firstparty_file_id(unit)
             })
         })
+}
+
+/// Whether the type named `name` in `types` is the platform library's own, found by its
+/// declaration's file as [`is_sql_statement_type`] finds the statement records.
+pub(crate) fn is_cloudflare_type(name: &str, types: &HashMap<String, Arc<TypeDecl>>) -> bool {
+    types.get(name).is_some_and(|decl| {
+        crate::firstparty::unit(crate::firstparty::CLOUDFLARE_UNIT)
+            .is_some_and(|unit| decl.span.file == crate::project_model::firstparty_file_id(unit))
+    })
+}
+
+/// Whether a capability derived from `(unit, base)` is an instance of the platform's `D1`.
+pub(crate) fn is_d1_instance((unit, base): &(String, String)) -> bool {
+    unit == crate::firstparty::CLOUDFLARE_UNIT && base == "D1"
+}
+
+/// The note that tells a unit how to bring the platform type `name` into scope.
+pub(crate) fn consume_note(name: &str) -> String {
+    format!("add `consumes bynk.cloudflare {{ {name} }}`")
 }
 
 /// #3070: one literal SQL statement of a derived `D1` instance, as the project
@@ -446,7 +468,8 @@ pub(crate) fn check_analytics_sql_query(op: &str, args: &[Expr], ctx: &mut Ctx) 
                         first_party: None,
                         event: None,
                         type_args: Vec::new(),
-                    },
+                        sql_sites: Vec::new(),
+},
                 );
             }
             // An `Analytics` instance the handler does not list: the only case "add it to `given`"

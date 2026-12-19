@@ -1,0 +1,6 @@
+suite shop.ledger as system {
+  case "a hole binds its value in order, a None as NULL and a Bool as 1 or 0" {
+    let r <- api.GET("/run") by Visitor
+    expect r is Ok("[{\"id\":\"a\",\"qty\":3,\"live\":1,\"note\":\"first\"}]")
+  }
+}

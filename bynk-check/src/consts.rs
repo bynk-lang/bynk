@@ -202,7 +202,8 @@ pub fn static_error(
             "a constant's initialiser is a literal (a string without interpolation, or a negative \
              number), a `Duration` literal, a record, list or sum-variant construction over static \
              values, `Some`/`None`/`Ok`/`Err`, `T.unsafe(lit)` for an opaque type, \
-             `List.empty()`/`Map.empty()`/`Set.empty()`, or another constant",
+             `List.empty()`/`Map.empty()`/`Set.empty()`, a `sql` literal without holes, or another \
+             constant",
         ),
     )
 }
@@ -328,6 +329,14 @@ fn first_non_static(
         ExprKind::Ident(_) => Some((e.span, "a reference to something other than a constant")),
         ExprKind::Call { .. } => Some((e.span, "a function call")),
         ExprKind::InterpStr(_) => Some((e.span, "an interpolated string")),
+        // The sql-prefix track (#5492): a `sql` literal without holes is a fixed statement.
+        ExprKind::SqlLit(parts) => parts
+            .iter()
+            .any(|p| matches!(p, bynk_syntax::ast::InterpPart::Hole(_)))
+            .then_some((
+                e.span,
+                "a `sql` literal with holes (its values are run-time expressions: write `fn byOwner(owner: String) -> Sql { sql\"…\" }`)",
+            )),
         ExprKind::BinOp(..) | ExprKind::UnaryOp(..) => Some((e.span, "an operator expression")),
         ExprKind::RecordSpread { .. } => Some((e.span, "a record spread")),
         ExprKind::FieldAccess { .. } => Some((e.span, "a field access")),

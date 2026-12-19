@@ -136,9 +136,9 @@ indentation rule are an ordinary string's; its value is `Html`, not `String` (§
 
 **Sql literal** (experimental) — `sql"…"` and `sql"""…"""`: a string with the prefix `sql`
 directly against its opening quote, lexed and parsed like the `html` form above, with the same
-escapes, interpolation and indentation rule. A `sql` literal needs the `bynk.sql.typed` opt-in
-under `[unstable]`, and the compiler refuses it with `bynk.sql.literal_unavailable` while it has no
-meaning (§3.2.2c″).
+escapes, interpolation and indentation rule. Its value is `Sql`, not `String`, and each hole is a
+bound parameter of the statement, not text spliced into it (§3.2.2c″). A `sql` literal needs the
+`bynk.sql.typed` opt-in under `[unstable]`.
 
 **Multi-line** — `"""…"""` and the raw form `r"""…"""`. The opening delimiter is
 followed by a newline, or by a **language tag** and a newline
@@ -256,9 +256,25 @@ An experimental `sql"…"` or `sql"""…"""` statement. `sql` immediately before
 is a prefix of the literal, as `html` is: the body is an ordinary or multi-line string's, with the
 same escapes, indentation rule and `\(expr)` holes. `sql "x"` is an identifier and a string,
 `"""sql` remains a language tag on a plain string (§3.2.2e), and a longer name ending in `sql`
-is an identifier. The compiler parses and formats the literal and types its holes, then refuses it
-behind the `bynk.sql.typed` opt-in with `bynk.sql.literal_unavailable`, until a later release gives
-it a type.
+is an identifier. The literal is experimental, behind the `bynk.sql.typed` opt-in, and a unit that
+writes one names `Sql` with `consumes bynk.cloudflare { Sql }`.
+
+*Static semantics.* The literal has the opaque type `Sql`, which only a literal builds. Each hole
+is its own bound parameter, numbered in the order the holes are written, so a value used twice is
+bound twice. The type of a hole's expression picks the value it binds: a `String` as `Text`, an
+`Int` as `Integer`, a `Float` as `Real`, a `Bool` as `Boolean`, a `Decimal` as `Numeric`, an
+`Instant` as `Timestamp`, `Bytes` as `Blob`, a `SqlValue` as itself, and an `Option` of one of
+those as `Null` when it is `None` and as its value otherwise. A refined or opaque type over one of
+these binds as its base. Any other type is `bynk.sql.hole_type`. A `?` written in the text is
+`bynk.sql.placeholder_in_literal`, since the literal numbers its own holes. A statement with more
+than 100 holes is `bynk.sql.too_many_parameters`, D1's limit.
+
+A `D1` operation (`all`, `first`, `run`) takes a `Sql` in place of the text and the parameters,
+and `batch` takes a list of them. The statement is checked against the migrations as a literal
+string is: a literal written in the call, a constant, and a call of a function whose body is a
+single `sql` literal are all checked. `q.asD1()` reads a `Sql` out as the `SqlStatement` D1 runs,
+its text numbered `?1…` and its parameters the holes' values. A `Sql` is not `Codable` and does
+not cross a boundary.
 
 ### §3.2.2d multiline_opener_rest
 

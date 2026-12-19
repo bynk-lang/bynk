@@ -1937,6 +1937,7 @@ pub(crate) fn check_static_call(
                 first_party: local_first_party(&type_name.name, ctx),
                 event: None,
                 type_args: Vec::new(),
+                sql_sites: Vec::new(),
             },
         );
         let mut err = CompileError::new(
@@ -2007,6 +2008,7 @@ pub(crate) fn check_static_call(
                 first_party: local_first_party(&type_name.name, ctx),
                 event: None,
                 type_args: Vec::new(),
+                sql_sites: Vec::new(),
             },
         );
         if !ctx.effectful {
@@ -2112,6 +2114,19 @@ pub(crate) fn check_static_call(
                 let _ = type_of(a, None, ctx);
             }
             return None;
+        }
+        // The sql-prefix track (#5492): a `Sql` where D1 takes a statement.
+        if let Some(done) = super::sql_literal::check_operand(
+            cap.derived_from.as_ref(),
+            &type_name.name,
+            &method.name,
+            op,
+            args,
+            span,
+            expr_id,
+            ctx,
+        ) {
+            return done;
         }
         // P4c (#2628): a `D1` statement's SQL is a literal.
         d1::check_sql_argument(
@@ -3784,6 +3799,10 @@ fn check_method_call_inner(
         super::enum_wire::check_universal_method(recv_ty, method, args, span, ctx)
     {
         return record_kernel(ctx, expr_id, recv_ty, Some(op), method, r);
+    }
+    // The sql-prefix track (#5492): `q.asD1()` reads a `Sql` out.
+    if let Some(r) = super::sql_literal::check_read_out(recv_ty, method, args, span, expr_id, ctx) {
+        return r;
     }
     // v0.20b: built-in kernel methods on the collection types. These are
     // compiler-known special forms typed directly here — generic in their
@@ -7998,6 +8017,7 @@ fn record_capability_wire(
             first_party: local_first_party(cap, ctx),
             event: None,
             type_args: resolved,
+            sql_sites: Vec::new(),
         },
     );
     true

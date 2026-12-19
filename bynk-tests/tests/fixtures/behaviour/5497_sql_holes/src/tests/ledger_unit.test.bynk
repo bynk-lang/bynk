@@ -1,0 +1,7 @@
+suite shop.ledger {
+  consumes bynk.cloudflare { SqlValue }
+
+  case "a hole is its own bound parameter, in order" {
+    expect statementFor(0, 86400000).params == [Integer(0), Integer(0), Integer(86400000), Integer(0)]
+  }
+}

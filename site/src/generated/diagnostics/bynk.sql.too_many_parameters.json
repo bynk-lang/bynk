@@ -1,0 +1,10 @@
+{
+  "blurb": "D1 binds at most 100 parameters to one statement, and every hole of a `sql\"…\"` literal is its own parameter: a value used twice is bound twice. A literal with more holes than that cannot run. Bind a list as one JSON text and expand it with `json_each`, or split the statement.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.sql.too_many_parameters",
+  "constructs": [],
+  "example": "fn many(a: Int) -> Sql {\n  sql\"SELECT \\(a) + \\(a) + …\"   // ✗ 101 holes\n}\n\nfn few(a: Int) -> Sql {\n  sql\"SELECT \\(a) + \\(a)\"   // ✓ two\n}",
+  "severity": "error",
+  "summary": "A `sql\"…\"` literal has more than 100 holes, the number of parameters D1 binds to one statement."
+}

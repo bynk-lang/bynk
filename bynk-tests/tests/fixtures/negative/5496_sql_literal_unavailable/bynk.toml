@@ -1,6 +1,0 @@
-[project]
-name = "5496-sql-literal-unavailable"
-version = "0.1.0"
-
-[unstable]
-allow = ["bynk.sql.typed"]

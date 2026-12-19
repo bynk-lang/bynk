@@ -1,0 +1,10 @@
+{
+  "blurb": "A hole of a `sql\"…\"` literal binds as one value, and the type of the expression picks which: a `String`, `Int`, `Float`, `Bool`, `Decimal`, `Instant` or `Bytes`, an `Option` of one of those (`None` binds as NULL), or a `SqlValue` that is already one. A refined or opaque type over one of those binds as its base. Any other type has no single value a column holds: a `Duration`, an enum, a record, a sum, a `List` and the secret and markup types are refused. Convert the value to one that does, such as `d.toMillis()`, or bind a list as JSON text and expand it with `json_each`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.sql.hole_type",
+  "constructs": [],
+  "example": "fn byAge(age: Duration) -> Sql {\n  sql\"SELECT id FROM users WHERE age = \\(age)\"   // ✗ a `Duration` is no column value\n}\n\nfn byAge(age: Int) -> Sql {\n  sql\"SELECT id FROM users WHERE age = \\(age)\"   // ✓ an `Int`\n}",
+  "severity": "error",
+  "summary": "A hole of a `sql\"…\"` literal has a type that is no single column value (a `Duration`, an enum, a record, a sum, a `List`)."
+}

@@ -280,6 +280,8 @@ fn self_call_args<'e>(
         | Callee::ApiKeyEqual
         | Callee::TemplateFill { .. }
         | Callee::HtmlLit(_)
+        | Callee::SqlLit(_)
+        | Callee::SqlAsD1
         | Callee::HtmlUnsafe(_)
         | Callee::CookieField { .. }
         | Callee::Intrinsic { .. }

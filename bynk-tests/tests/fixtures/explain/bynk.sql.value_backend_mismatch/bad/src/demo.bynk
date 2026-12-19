@@ -1,0 +1,7 @@
+commons demo
+
+consumes bynk.cloudflare { Sql, PgValue }
+
+fn byId(id: PgValue) -> Sql {
+  sql"SELECT name FROM users WHERE id = \(id)"
+}

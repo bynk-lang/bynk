@@ -5784,19 +5784,59 @@ bynk deploy   # ordinary deploy",
 npm install --save-dev wrangler@latest",
     },
     Explain {
-        code: "bynk.sql.literal_unavailable",
-        blurb: "A `sql\"…\"` literal is an experimental form that the compiler parses and gates but does not yet give a meaning. Using one is an error, even with its opt-in allowed under `[unstable]`. Write the statement as an ordinary string literal and pass its values in `params`.",
-        example: "commons demo\n\
-                \n\
-                fn find() -> Int {\n\
-                \x20 let q = sql\"SELECT id FROM users\"   // ✗ no meaning yet\n\
-                \x20 1\n\
-                }\n\
-                \n\
-                fn find2() -> Int {\n\
-                \x20 let q = \"SELECT id FROM users\"       // ✓ a string literal\n\
-                \x20 1\n\
-                }",
+        code: "bynk.sql.hole_type",
+        blurb: "A hole of a `sql\"…\"` literal binds as one value, and the type of the expression picks which: a `String`, `Int`, `Float`, `Bool`, `Decimal`, `Instant` or `Bytes`, an `Option` of one of those (`None` binds as NULL), or a `SqlValue` that is already one. A refined or opaque type over one of those binds as its base. Any other type has no single value a column holds: a `Duration`, an enum, a record, a sum, a `List` and the secret and markup types are refused. Convert the value to one that does, such as `d.toMillis()`, or bind a list as JSON text and expand it with `json_each`.",
+        example: "fn byAge(age: Duration) -> Sql {\n\
+\x20 sql\"SELECT id FROM users WHERE age = \\(age)\"   // ✗ a `Duration` is no column value\n\
+}\n\
+\n\
+fn byAge(age: Int) -> Sql {\n\
+\x20 sql\"SELECT id FROM users WHERE age = \\(age)\"   // ✓ an `Int`\n\
+}",
+    },
+    Explain {
+        code: "bynk.sql.placeholder_in_literal",
+        blurb: "A `sql\"…\"` literal numbers its own holes: the first hole is `?1`, the second `?2`, and so on. A `?` written in the text would share a number with a hole and bind the wrong value, so it is refused. Write each value as a hole, `\\(value)`, in its place.",
+        example: "fn byId(id: Int) -> Sql {\n\
+\x20 sql\"SELECT id FROM users WHERE id = ?1 AND \\(id) > 0\"   // ✗ a written `?1`\n\
+}\n\
+\n\
+fn byId(id: Int) -> Sql {\n\
+\x20 sql\"SELECT id FROM users WHERE id = \\(id)\"   // ✓ the value is a hole\n\
+}",
+    },
+    Explain {
+        code: "bynk.sql.too_many_parameters",
+        blurb: "D1 binds at most 100 parameters to one statement, and every hole of a `sql\"…\"` literal is its own parameter: a value used twice is bound twice. A literal with more holes than that cannot run. Bind a list as one JSON text and expand it with `json_each`, or split the statement.",
+        example: "fn many(a: Int) -> Sql {\n\
+\x20 sql\"SELECT \\(a) + \\(a) + …\"   // ✗ 101 holes\n\
+}\n\
+\n\
+fn few(a: Int) -> Sql {\n\
+\x20 sql\"SELECT \\(a) + \\(a)\"   // ✓ two\n\
+}",
+    },
+    Explain {
+        code: "bynk.sql.type_not_in_scope",
+        blurb: "A `sql\"…\"` literal is a `Sql`, and a unit that writes one names the type, as it would any other it uses, with `consumes bynk.cloudflare { Sql }`. Add the type to the unit's `consumes`.",
+        example: "// demo.bynk\n\
+fn byId(id: Int) -> Int {\n\
+\x20 let q = sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✗ `Sql` is not in scope\n\
+\x20 id\n\
+}\n\
+\n\
+consumes bynk.cloudflare { Sql }   // ✓",
+    },
+    Explain {
+        code: "bynk.sql.value_backend_mismatch",
+        blurb: "A hole of a `sql\"…\"` literal binds the value for the backend that runs the statement. A `PgValue` is a Postgres value and a `MySqlValue` a MySQL one, and a `D1` statement binds `SqlValue`s, so a value of another backend's type cannot be a hole of a statement that D1 runs. Bind the hole from a plain value (a `String`, an `Int`) and let the hole's type pick the value.",
+        example: "fn byId(id: PgValue) -> Sql {\n\
+\x20 sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✗ a `PgValue` in a D1 statement\n\
+}\n\
+\n\
+fn byId(id: Int) -> Sql {\n\
+\x20 sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✓ an `Int`\n\
+}",
     },
     Explain {
         code: "bynk.stability.experimental",
@@ -12683,8 +12723,24 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`bynk deploy --percentage` refused because wrangler is older than the version `bynk` needs for `versions upload` and `versions deploy`.",
     ),
     d(
-        "bynk.sql.literal_unavailable",
-        "A `sql\"…\"` literal was written, and the compiler does not yet give it a meaning.",
+        "bynk.sql.hole_type",
+        "A hole of a `sql\"…\"` literal has a type that is no single column value (a `Duration`, an enum, a record, a sum, a `List`).",
+    ),
+    d(
+        "bynk.sql.placeholder_in_literal",
+        "A `?` placeholder is written in the text of a `sql\"…\"` literal, which numbers its own holes.",
+    ),
+    d(
+        "bynk.sql.too_many_parameters",
+        "A `sql\"…\"` literal has more than 100 holes, the number of parameters D1 binds to one statement.",
+    ),
+    d(
+        "bynk.sql.type_not_in_scope",
+        "A `sql\"…\"` literal is written in a unit that does not name `Sql` in a `consumes bynk.cloudflare`.",
+    ),
+    d(
+        "bynk.sql.value_backend_mismatch",
+        "A hole of a `sql\"…\"` literal is a value of another backend (`PgValue`, `MySqlValue`) than the one that runs it.",
     ),
     d(
         "bynk.stability.experimental",

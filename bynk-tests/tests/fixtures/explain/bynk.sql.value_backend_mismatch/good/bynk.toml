@@ -1,0 +1,6 @@
+[project]
+name = "bynk-sql-value-backend-mismatch"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.sql.typed"]
