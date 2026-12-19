@@ -1,8 +1,9 @@
 # A `sql` string prefix, and the spelling of tagged strings
 
-- **Status:** Settling (draft). Written for the maintainer's rulings on the
-  two questions of step 2 of #5492; nothing here is decided until they are
-  given (§9). Spine issue: #5492.
+- **Status:** Settled (19 December 2026). The maintainer accepted every
+  recommendation as written: Q1, Q2 and Q-A to Q-I (§9; the ruling is
+  recorded in a comment on #5493). Spine issue: #5492. Slices S0 to S8 (§7)
+  become sub-issues of it; none is built until its proposal is `accepted`.
 - **Realises:** step 2 of #5492, *Prefix vs language tag on strings*. Step 1
   (a hint on a tag that names a prefix form, today `"""html`) is a separate,
   non-breaking increment and is not designed here.
@@ -54,10 +55,10 @@ values are bound through `?1`, `?2` and a parallel `params` list.
 
 ### 1.2 Recommendations in one place
 
-| | Recommendation | Must be ruled before 1.0? |
+| | Ruling (19 December 2026: as recommended) | Must be ruled before 1.0? |
 |---|---|---|
-| **Q1** | Add the prefix. Its value is a new opaque `Sql` that only a literal can build, so its text is always a compile-time constant and every hole is always bound. Backend mapping is done where the value is consumed. Refuse identifier holes. `Option[T]` holes bind `NULL`. List holes are refused at first. Keep `?N` and `"""sql` working. | **No.** It is additive and enters experimental. The slices can run either side of 1.0. |
-| **Q2** | **Do not adopt fences.** Keep `"""tag`. Once `sql"""` exists, retire the *need* for `"""sql` with a hint, not an error. Do not drop tags. | **Yes, but only as a "no".** Ruling *against* fences freezes the tag spelling in the 1.0 grammar. Adopting fences would have to land before 1.0 and breaks 24 first-party sites. |
+| **Q1** | **Ruled: add the prefix.** Its value is a new opaque `Sql` that only a literal can build, so its text is always a compile-time constant and every hole is always bound. Backend mapping is done where the value is consumed. Refuse identifier holes. `Option[T]` holes bind `NULL`. List holes are refused at first. Keep `?N` and `"""sql` working. | **No.** It is additive and enters experimental. The slices can run either side of 1.0. |
+| **Q2** | **Ruled: no fences.** Keep `"""tag`. Once `sql"""` exists, retire the *need* for `"""sql` with a hint, not an error. Do not drop tags. | **Done: ruled "no".** The ruling freezes the tag spelling in the 1.0 grammar. Adopting fences would have to land before 1.0 and breaks 24 first-party sites. |
 
 ## 2. What is true today
 
@@ -643,7 +644,7 @@ If the maintainer disagrees, the decision has to be taken **before 1.0**
 ## 7. Slices
 
 Each slice is an ordinary increment proposal; `accepted` on its sub-issue is
-the approval to build. None begins until the maintainer rules (§9).
+the approval to build. None begins until its proposal is accepted; S0 also reads the 21 `agilearn-ltd/app` sites, which Q-F's ruling is pending on.
 
 | # | Slice | Notes |
 |---|---|---|
@@ -675,36 +676,38 @@ S1 and S5 can start once S0 lands; S2 depends on S1; S3 and S4 on S2; S6 on S2.
   `sql"""` + holes. This is the intended price of an additive path and is why
   the hint, not an error, is recommended.
 
-## 9. Open questions for the maintainer
+## 9. Decisions: the questions and their rulings
 
-Each has a recommendation. **Q1 and Q2 are the two questions of #5492.**
+The maintainer ruled on 19 December 2026 and accepted every recommendation as
+written. **Q1 and Q2 are the two questions of #5492**; the rest are the doc's
+own. Each entry below keeps its recommendation, which is now the ruling.
 
 - **Q1.** Add the `sql` prefix with an opaque `Sql` type (§4.1, Option C)?
-  *Recommended: yes; additive and experimental; not a 1.0 blocker.*
-- **Q2.** Adopt Markdown-style fences for tagged strings? *Recommended: no;
+  *Settled, as recommended: yes; additive and experimental; not a 1.0 blocker.*
+- **Q2.** Adopt Markdown-style fences for tagged strings? *Settled, as recommended: no;
   keep `"""tag`, and rule this before 1.0 so the grammar freezes with it.*
 - **Q-A.** Is a *verbatim* backtick form wanted for another reason (replacing
-  `r"""`)? *Recommended: no; that is a separate breaking proposal with no link
+  `r"""`)? *Settled, as recommended: no; that is a separate breaking proposal with no link
   to colouring.*
 - **Q-B.** Should the hole table (§4.2) be a closed list as written?
-  *Recommended: yes; anything outside it is an explicit backend value.*
+  *Settled, as recommended: yes; anything outside it is an explicit backend value.*
 - **Q-C.** Accept that a `Sql` produced by a function is not checked against
-  the migrations (§4.1)? *Recommended: yes for the first release; consider a
+  the migrations (§4.1)? *Settled, as recommended: yes for the first release; consider a
   `bynk check` mode that follows a `fn` returning a single literal later.*
 - **Q-D.** Where is `Sql` declared, and what does a unit write to use it
   (`consumes bynk.cloudflare { Sql }`, or implicit with the prefix)?
-  *Recommended: `bynk.cloudflare`, consumed like `SqlValue`.*
-- **Q-E.** Map `Duration` and enums in the first slice? *Recommended: no, refuse
+  *Settled, as recommended: `bynk.cloudflare`, consumed like `SqlValue`.*
+- **Q-E.** Map `Duration` and enums in the first slice? *Settled, as recommended: no, refuse
   with a note; add later.*
-- **Q-F.** Identifier holes: refuse? *Recommended: refuse, pending S0's read of
+- **Q-F.** Identifier holes: refuse? *Settled, as recommended: refuse, pending S0's read of
   the 21 sites in `agilearn-ltd/app`; a real need there is answered by a typed
   name.*
-- **Q-G.** Deprecate the `?N` / two-argument form? *Recommended: not in this
+- **Q-G.** Deprecate the `?N` / two-argument form? *Settled, as recommended: not in this
   track; revisit one release after S2.*
 - **Q-H.** Write the lexer's prefix table before 1.0 even if S1 ships after?
-  *Recommended: yes if cheap, otherwise no harm in waiting.*
+  *Settled, as recommended: yes if cheap, otherwise no harm in waiting.*
 - **Q-I.** Should `"""sql` become a hint immediately in S6, or stay silent
-  until the prefix is stable? *Recommended: a hint once the prefix is promoted
+  until the prefix is stable? *Settled, as recommended: a hint once the prefix is promoted
   out of experimental, so that the hint never points at an experimental form.*
 
 ## 10. Docs delta
