@@ -1,0 +1,7 @@
+// #5496 (the sql prefix, slice 1): a `sql"…"` literal needs the `bynk.sql.typed` opt-in.
+commons demo
+
+fn find() -> Int {
+	let q = sql"SELECT 1"
+	1
+}

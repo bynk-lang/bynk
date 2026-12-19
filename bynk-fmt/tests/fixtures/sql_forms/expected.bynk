@@ -1,0 +1,11 @@
+commons app.q
+
+fn one(id: Int) -> Int {
+	let a = sql"SELECT name FROM users WHERE id = \(id)"
+	let b = sql"""
+	SELECT name
+	  FROM users
+	 WHERE id = \(id)
+	"""
+	id
+}

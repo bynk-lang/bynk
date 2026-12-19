@@ -5784,6 +5784,21 @@ bynk deploy   # ordinary deploy",
 npm install --save-dev wrangler@latest",
     },
     Explain {
+        code: "bynk.sql.literal_unavailable",
+        blurb: "A `sql\"…\"` literal is an experimental form that the compiler parses and gates but does not yet give a meaning. Using one is an error, even with its opt-in allowed under `[unstable]`. Write the statement as an ordinary string literal and pass its values in `params`.",
+        example: "commons demo\n\
+                \n\
+                fn find() -> Int {\n\
+                \x20 let q = sql\"SELECT id FROM users\"   // ✗ no meaning yet\n\
+                \x20 1\n\
+                }\n\
+                \n\
+                fn find2() -> Int {\n\
+                \x20 let q = \"SELECT id FROM users\"       // ✓ a string literal\n\
+                \x20 1\n\
+                }",
+    },
+    Explain {
         code: "bynk.stability.experimental",
         blurb: "Some standard-library items are experimental: they may change or disappear in any release, and the compatibility promise does not cover them. Using one is an error until the project opts in, so that relying on it is a choice someone made and can find. Add the item's path, as the error gives it, to `allow` under `[unstable]` in `bynk.toml`, or avoid the item. An entry that names no standard-library item is `bynk.project.unstable_unknown_item`.",
         example: "// demo.bynk\nconsumes bynk.cloudflare { Version }    // ✗ experimental\n\n// bynk.toml\n[unstable]\nallow = [\"bynk.cloudflare.Version\"]     // ✓",
@@ -12666,6 +12681,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.split.wrangler_old",
         "`bynk deploy --percentage` refused because wrangler is older than the version `bynk` needs for `versions upload` and `versions deploy`.",
+    ),
+    d(
+        "bynk.sql.literal_unavailable",
+        "A `sql\"…\"` literal was written, and the compiler does not yet give it a meaning.",
     ),
     d(
         "bynk.stability.experimental",

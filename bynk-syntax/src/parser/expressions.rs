@@ -958,7 +958,9 @@ impl<'a> Parser<'a> {
             // already delimited the token and balanced its holes; here we
             // split the chunks from the holes and parse each hole as a full
             // expression (against the original source, so spans stay absolute).
-            TokenKind::InterpStr | TokenKind::HtmlStr => self.parse_interp_literal(t),
+            TokenKind::InterpStr | TokenKind::HtmlStr | TokenKind::SqlStr => {
+                self.parse_interp_literal(t)
+            }
             TokenKind::True => {
                 self.bump();
                 Ok(Expr {
@@ -2565,10 +2567,10 @@ impl<'a> Parser<'a> {
             self.hint_prefix_form_tag(t);
         }
         let parts = self.parse_interp_parts(t.string_span())?;
-        let kind = if t.kind == TokenKind::HtmlStr {
-            ExprKind::HtmlLit(parts)
-        } else {
-            ExprKind::InterpStr(parts)
+        let kind = match t.kind {
+            TokenKind::HtmlStr => ExprKind::HtmlLit(parts),
+            TokenKind::SqlStr => ExprKind::SqlLit(parts),
+            _ => ExprKind::InterpStr(parts),
         };
         Ok(Expr {
             id: self.alloc_expr_id(),

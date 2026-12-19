@@ -422,6 +422,7 @@ fn open_key_literal(e: &bynk_syntax::ast::Expr) -> TsExpr {
         | ExprKind::DurationLit { .. }
         | ExprKind::InterpStr(_)
         | ExprKind::HtmlLit(_)
+        | ExprKind::SqlLit(_)
         | ExprKind::Ident(_)
         | ExprKind::Call { .. }
         | ExprKind::Lambda(_)

@@ -1352,6 +1352,7 @@ pub(crate) fn flatten_emit_ident_chain(e: &Expr) -> Option<String> {
         | ExprKind::StrLit(_)
         | ExprKind::InterpStr(_)
         | ExprKind::HtmlLit(_)
+        | ExprKind::SqlLit(_)
         | ExprKind::BoolLit(_)
         | ExprKind::Call { .. }
         | ExprKind::Lambda(_)

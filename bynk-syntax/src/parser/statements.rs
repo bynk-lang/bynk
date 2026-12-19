@@ -1594,6 +1594,7 @@ fn starts_statement_or_expression(kind: TokenKind) -> bool {
             | TokenKind::StrLit
             | TokenKind::InterpStr
             | TokenKind::HtmlStr
+            | TokenKind::SqlStr
             | TokenKind::True
             | TokenKind::False
             | TokenKind::LParen

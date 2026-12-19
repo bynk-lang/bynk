@@ -41,20 +41,20 @@ fn written_string_form(e: &Expr, value: Option<&str>) -> Option<String> {
     written_literal(e.span, value)
 }
 
-/// The source text of the `html"…"` literal `e`, with a multi-line one dedented as
+/// The source text of the prefixed literal `e` (`html"…"` or `sql"…"`), with a multi-line one dedented as
 /// [`written_literal`] dedents any other. The markup is verbatim, but each hole's expression is
 /// written as the formatter writes any expression (`\(  x  )` becomes `\(x)`), so a fragment is
 /// formatted as a string is: only the holes. `None` when the source is not at hand.
-fn written_html_form(e: &Expr, parts: &[InterpPart]) -> Option<String> {
+fn written_prefixed_form(e: &Expr, parts: &[InterpPart], prefix: &str) -> Option<String> {
     WRITTEN_SOURCE.with(|cell| {
         let source = cell.borrow();
         let source = source.as_deref()?;
         let text = source.get(e.span.range())?;
-        text.strip_prefix("html")?;
+        text.strip_prefix(prefix)?;
         let text = with_formatted_holes(source, e.span.start, text, parts);
-        let body = text.strip_prefix("html")?;
+        let body = text.strip_prefix(prefix)?;
         Some(if body.starts_with("\"\"\"") {
-            format!("html{}", dedent_multiline(body))
+            format!("{prefix}{}", dedent_multiline(body))
         } else {
             text.clone()
         })
@@ -359,19 +359,19 @@ pub fn binop_prec(op: BinOp) -> u8 {
     }
 }
 
-/// An interpolated string, or with `html` (#3927, typed HTML) an `html"…"` fragment, as written: a
-/// fragment's markup is never reflowed, so the literal is as the author wrote it (a multi-line one
-/// dedented, as any other), and only a synthetic expression is rebuilt from its parts.
-fn interp_to_string(e: &Expr, parts: &[InterpPart], html: bool) -> String {
-    let written = if html {
-        written_html_form(e, parts)
-    } else {
-        written_string_form(e, None)
+/// An interpolated string, or with a `prefix` (`html`, #3927 typed HTML; `sql`, the sql-prefix
+/// track) a prefixed literal, as written: a prefixed literal's text is never reflowed, so the literal
+/// is as the author wrote it (a multi-line one dedented, as any other), and only a synthetic
+/// expression is rebuilt from its parts.
+fn interp_to_string(e: &Expr, parts: &[InterpPart], prefix: Option<&str>) -> String {
+    let written = match prefix {
+        Some(prefix) => written_prefixed_form(e, parts, prefix),
+        None => written_string_form(e, None),
     };
     if let Some(written) = written {
         return written;
     }
-    let mut out = String::from(if html { "html\"" } else { "\"" });
+    let mut out = format!("{}\"", prefix.unwrap_or(""));
     for part in parts {
         match part {
             InterpPart::Chunk(text) => out.push_str(&escape_string(text)),
@@ -398,9 +398,10 @@ pub fn expr_with_prec(e: &Expr, parent_prec: u8) -> String {
         // v0.43: re-emit the interpolated string — chunks re-escaped, each
         // hole as `\(expr)`. Re-escaping a chunk's literal `\` to `\\` keeps a
         // source `\\(` (an escaped `\(`) round-tripping as text, not a hole.
-        ExprKind::InterpStr(parts) => interp_to_string(e, parts, false),
-        // #3927: an `html"…"` fragment's markup is never reflowed.
-        ExprKind::HtmlLit(parts) => interp_to_string(e, parts, true),
+        ExprKind::InterpStr(parts) => interp_to_string(e, parts, None),
+        // #3927: an `html"…"` fragment's markup is never reflowed, nor is a `sql"…"` literal's text.
+        ExprKind::HtmlLit(parts) => interp_to_string(e, parts, Some("html")),
+        ExprKind::SqlLit(parts) => interp_to_string(e, parts, Some("sql")),
         ExprKind::BoolLit(b) => b.to_string(),
         ExprKind::UnitLit => "()".to_string(),
         ExprKind::Ident(id) => id.name.clone(),

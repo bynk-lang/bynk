@@ -5229,6 +5229,7 @@ impl ExprKind {
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
             | ExprKind::HtmlLit(..)
+            | ExprKind::SqlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Call { .. }
             | ExprKind::Lambda(..)
@@ -5280,6 +5281,7 @@ impl ExprKind {
             }
             ExprKind::InterpStr(..)
             | ExprKind::HtmlLit(..)
+            | ExprKind::SqlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -5329,6 +5331,7 @@ impl ExprKind {
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
             | ExprKind::HtmlLit(..)
+            | ExprKind::SqlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -5384,6 +5387,7 @@ impl ExprKind {
             | ExprKind::StrLit(..)
             | ExprKind::InterpStr(..)
             | ExprKind::HtmlLit(..)
+            | ExprKind::SqlLit(..)
             | ExprKind::BoolLit(..)
             | ExprKind::Ident(..)
             | ExprKind::Call { .. }
@@ -5515,6 +5519,10 @@ pub enum ExprKind {
     /// Its chunks are the markup, escapes resolved, and each hole is an expression the checker
     /// types by the context the tokeniser finds it in. Its value is `Html`.
     HtmlLit(Vec<InterpPart>),
+    /// A `sql"…"` or `sql"""…"""` literal (sql-prefix track, spine #5492, slice 1). Its chunks are
+    /// the SQL text, escapes resolved, and each hole is an expression. Its value is a `Sql`.
+    /// The parser builds it and the checker refuses it for now: it has no meaning yet.
+    SqlLit(Vec<InterpPart>),
     BoolLit(bool),
     Ident(Ident),
     Call {
@@ -5712,7 +5720,7 @@ pub fn expr_children(e: &Expr) -> Vec<&Expr> {
         | ExprKind::None
         | ExprKind::UnitLit
         | ExprKind::Trace { .. } => {}
-        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) | ExprKind::SqlLit(parts) => {
             for p in parts {
                 if let InterpPart::Hole(h) = p {
                     out.push(h.as_ref());
@@ -6657,7 +6665,7 @@ fn f(x: Int) -> Int {
             | ExprKind::None
             | ExprKind::UnitLit
             | ExprKind::Trace { cap: _, op: _ } => {}
-            ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
+            ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) | ExprKind::SqlLit(parts) => {
                 for p in parts {
                     match p {
                         InterpPart::Chunk(_) => {}

@@ -905,6 +905,7 @@
 /book/reference/diagnostics/bynk.service.websocket_multiple/
 /book/reference/diagnostics/bynk.service.websocket_open_arity/
 /book/reference/diagnostics/bynk.service.websocket_param_not_stringy/
+/book/reference/diagnostics/bynk.sql.literal_unavailable/
 /book/reference/diagnostics/bynk.stability.experimental/
 /book/reference/diagnostics/bynk.store.annotation_kind_mismatch/
 /book/reference/diagnostics/bynk.store.annotation_unsupported/
@@ -2299,6 +2300,7 @@
 /reference/diagnostics/bynk.split.unrecorded/
 /reference/diagnostics/bynk.split.unsupported_surface/
 /reference/diagnostics/bynk.split.wrangler_old/
+/reference/diagnostics/bynk.sql.literal_unavailable/
 /reference/diagnostics/bynk.stability.experimental/
 /reference/diagnostics/bynk.store.annotation_kind_mismatch/
 /reference/diagnostics/bynk.store.annotation_unsupported/

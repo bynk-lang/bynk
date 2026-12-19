@@ -341,6 +341,10 @@ pub(crate) fn lower_expr(e: &Expr, cx: &mut LowerCtx) -> Lowered {
         ExprKind::InterpStr(parts) => pre.finish_with(lower_interp_str(parts, cx)),
         // #3927: a typed-HTML fragment, each hole written through its context's escape.
         ExprKind::HtmlLit(parts) => pre.finish_with(html_literal::lower_html_lit(e, parts, cx)),
+        // The sql-prefix track, slice 1: the checker refuses a `sql"…"` literal, so none reaches here.
+        ExprKind::SqlLit(_) => {
+            pre.finish(cx.missing_fact(e.span, "a `sql\"…\"` literal reached emission"))
+        }
         // v0.20b: a list literal lowers to a TS array literal; `readonly` is
         // a type-level property and the checker owns the element typing.
         ExprKind::ListLit(elems, ..) => {
