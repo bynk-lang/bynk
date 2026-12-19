@@ -650,7 +650,7 @@ the approval to build. None begins until its proposal is accepted; S0 also reads
 |---|---|---|
 | **S0** | ADRs and probes | Land the ADRs for §4.1 (type), §4.2 (mapping), §4.4 (no identifier holes), §4.8 (gate). Probes: (a) can a capability operation take an alternative `Sql` signature, and how do `stub … called with sql == …` and `params` work against it; (b) how a `Sql` hole is represented at run time; (c) D1's bound-parameter limit; (d) the 21 sites in `agilearn-ltd/app`, read for identifier, list and `Option` needs. |
 | **S1** | Lexer, parser, formatter | `SqlStr` token and `ExprKind::SqlLit`, via `html_open`'s generalisation. No checker meaning: the literal is refused as unsupported behind the gate, so nothing ships half-working. Fixtures for the lexer's boundary cases (spaced, longer name, raw). |
-| **S2** | `Sql` and D1 | The type; `check_sql_literal` (cf. `check_html_literal`); the §4.2 mapping; `Callee::SqlLit`; D1 lowering; `all`, `first`, `run`, `batch`; constants (§4.3); `Option` holes; `Callee::D1Sql` site for literals consumed inline, so `sql_invalid`, `sql_param_count` and `select_field_missing` keep working; `bynk.types.sql_statement_at_boundary` extended; test-tier stubs; following a function whose body is a single `sql` literal (§11.5); the read-out methods `text` and `params` of a `Sql` (§11.6). |
+| **S2** | `Sql` and D1 | The type; `check_sql_literal` (cf. `check_html_literal`); the §4.2 mapping; `Callee::SqlLit`; D1 lowering; `all`, `first`, `run`, `batch`; constants (§4.3); `Option` holes; `Callee::D1Sql` site for literals consumed inline, so `sql_invalid`, `sql_param_count` and `select_field_missing` keep working; `bynk.types.sql_statement_at_boundary` extended; test-tier stubs; following a function whose body is a single `sql` literal (§11.5); the read-out methods `asD1()`, `asPostgres()` and `asMySql()` of a `Sql` (§11.6). |
 | **S3** | Postgres and MySQL | `$n` and `?` lowering, `PgStatement` and `MySqlStatement` forms, H4/H5 checks against the lowered text, `transaction`. |
 | **S4** | Typed reads and `AnalyticsSql` | `select[T]` and `firstAs[T]` over a `Sql` tail (the tail rule `bynk.types.select_tail_has_select` still holds); `AnalyticsSql.query` with `{dataset}` still a literal brace. |
 | **S5** | Editors | tree-sitter-bynk (`sql_string`, injection); vscode-bynk and the site's TextMate grammar; the book's Shiki. Can run alongside S1. |
@@ -950,8 +950,8 @@ statements that have the most SQL. The maintainer ruled on 19 December 2026:
    (§4.7). A shared or computed parameter list, such as `metrics.bynk`'s `day`,
    is suggestion-only.
 3. **New for slice 2: how a test observes a `Sql`** (§11.6): ordinary read-out
-   methods, `q.text(D1)` and `q.params(D1)`, available everywhere, on the
-   precedent of `Html`'s `toString()`.
+   methods, `q.asD1()`, `q.asPostgres()` and `q.asMySql()`, available
+   everywhere (not test-tier-only), on the precedent of `Html`'s `toString()`.
 
 **The hole count of a converted statement.** `?1` reuse is in 15 of 29 sites,
 so converting binds each reused value several times. This is harmless at 12
@@ -965,7 +965,7 @@ special case; and a `sql` literal's lowering must keep `?` that the author
 wrote inside a SQL string or comment (the report statements carry `--`
 comments) out of the placeholder count.
 
-### 11.6 Reading a `Sql` out: `text` and `params`
+### 11.6 Reading a `Sql` out: `asD1()`, `asPostgres()` and `asMySql()`
 
 **The need.** `Sql` is opaque: nothing builds one from a `String`. A function
 that returns `Sql` is the style §11.5 prefers because it is testable, but a
@@ -973,57 +973,74 @@ test has to assert on what the function returns, and today a statement is seen
 only through a stub after the call has run (`expect D1.all called with
 sql == …`).
 
-**The precedent.** `Html` is opaque in the same way, and it is read out with
-`h.toString()` *everywhere*, not in tests alone: the reference says it gives
-"the markup, for a test or another kind of body", and the testing reference has a
-test snapshot `page.toString()`, because `Html` is not `Codable`. Opacity is
-one-way. Nothing builds an `Html` from a `String` except the audited
-`Html.unsafe`; reading out is always allowed. `Sql` follows that.
+**The precedent, and the ruling.** `Html` is opaque in the same way, and it is
+read out with `h.toString()` *everywhere*, not in tests alone: the reference
+says it gives "the markup, for a test or another kind of body", and the testing
+reference has a test snapshot `page.toString()`, because `Html` is not
+`Codable`. Opacity is one-way: nothing builds an `Html` from a `String` except
+the audited `Html.unsafe`, and reading out is always allowed. The maintainer
+ruled on 19 December 2026 that `Sql` follows that: **the read-out is not
+test-tier-only.**
 
-**The methods.** Two ordinary read-out methods, available wherever a `Sql` is,
-each taking the backend as a bare capability name:
+**The methods.** Three ordinary methods, available wherever a `Sql` is, each
+giving the *existing* statement record for that backend:
 
-| Call | Gives |
-|---|---|
-| `q.text(D1)` · `q.text(Postgres)` · `q.text(MySql)` | a `String`: the text lowered for that backend (`?1…`, `$1…`, `?`) |
-| `q.params(D1)` | `List[SqlValue]`: the values the holes bind, in order |
-| `q.params(Postgres)` | `List[PgValue]` |
-| `q.params(MySql)` | `List[MySqlValue]` |
+| Method | Gives | Text and values |
+|---|---|---|
+| `q.asD1()` | `SqlStatement` | the lowered text with `?1…`, and the `SqlValue`s the holes bind |
+| `q.asPostgres()` | `PgStatement` | the text with `$1…`, and the `PgValue`s |
+| `q.asMySql()` | `MySqlStatement` | the text with `?`, and the `MySqlValue`s |
 
-The argument is the base capability name, resolved by where `bynk.cloudflare`
-declares it (as `D1.seed` and `D1.peek` resolve their receiver), not an
-instance, so reading needs no `given` and is no use of a capability. The result
-type follows the argument, so `q.params(D1) == [Integer(0), Text("a")]` is
-checked against `SqlValue`. Anything else as the argument is
-`bynk.sql.read_backend`. Whether a bare capability name resolves as a method
-argument outside test code is the one thing slice 2 must confirm in the checker
-(the `AnalyticsSql.query` instance argument is checked outside the generic
-argument typing, `check_analytics_sql_query`, and the same route is open here);
-if it does not, an enum argument (`SqlBackend.D1`) is the fallback, with the
-same result types.
+A test asserts with the language it already has:
+`expect activatedSql(0, 86400000).asD1().params == [Integer(0), Integer(0),
+Integer(86400000), Integer(0)]`, or on `.sql`. The method names carry the
+backend, so no backend argument is needed and reading is no use of a capability
+(no `given`). The records are the ones `batch` and `transaction` already take, so
+a statement read out can be passed on.
 
-**One lowering.** `text` and `params` call the lowering the consuming call uses
-(§11.2, `__bynkSqlLower` at run time and the checker's lowering at compile
-time). A statement observed through `called with sql == …` has exactly the text
-and parameters `q.text(D1)` and `q.params(D1)` give, so a test cannot see one in
-a stub and another here.
+**One lowering.** The methods call the lowering the consuming call uses (§11.2,
+`__bynkSqlLower` at run time and the checker's lowering at compile time). A
+statement observed through `called with sql == …` has exactly the text and
+parameters `q.asD1()` gives, so a test cannot see one in a stub and another
+here.
 
-**Why reading out cannot launder SQL.** The text is an ordinary `String`, and a
-`String` can reach a SQL call in exactly two ways: as a string literal, or as a
-`String` constant bound to one (`sql_literal_text`, `bynk.types.sql_not_literal`).
-`q.text(D1)` is a call, not a literal or a constant (a constant's initialiser is
-a closed static set, `consts::static_error`), so it is refused as the text of a
-statement and cannot be fed back. The values are `SqlValue`s, which are data and
-bind only as parameters. Nothing is added that builds a `Sql`, so its text stays
-a compile-time constant and every hole a bound value. A hole that is a `Secret`
-is refused (§4.2), so a secret cannot appear in `params`.
+**Why reading out cannot launder SQL.** The result is a `SqlStatement`,
+`PgStatement` or `MySqlStatement` whose text came from a literal, and a record
+built this way carries no text a literal did not write. How a statement record is
+treated today shows that it passes the same rule as one built by hand:
+
+- The literal-only rule is checked at *construction*, in
+  `check_statement_fields` (`bynk-check/src/checker/d1.rs`): in
+  `SqlStatement { sql: …, params: … }` the `sql` field must satisfy
+  `sql_literal_text`. A shorthand `sql` field, which reads a binding, is
+  refused, and the function's own comment says "a spread that keeps `sql`
+  copies a statement that was itself built from a literal".
+- A statement that is *returned* or *passed* is trusted, not re-checked:
+  `rollupStatements` in `agilearn-ltd/app`'s `metrics.bynk` returns
+  `List[SqlStatement]` built from `const`s, and a handler passes the list to
+  `batch`. An `asD1()` result is such a statement, whose text came from a
+  literal, so it passes the same rule and no new rule is needed.
+- The records stay non-storable and non-boundary
+  (`bynk.types.sql_statement_at_boundary`), so a statement read out cannot be
+  received from, or sent to, the outside.
+- Reading `.sql` out of the record gives a plain `String`. A `String` reaches a
+  SQL call only as a literal or a constant (`bynk.types.sql_not_literal`), and
+  `q.asD1().sql` is neither, so it cannot be written into a new
+  `SqlStatement { sql: … }` or passed as the text of `all`, `first` or `run`.
+  `SqlStatement { ..q.asD1(), params: […] }` copies the literal's text and
+  replaces only the *values*, which bind as parameters.
+
+Nothing here builds a `Sql`, so its text stays a compile-time constant and every
+hole a bound value. A hole that is a `Secret` is refused (§4.2), so a secret
+cannot appear in the read-out's `params`.
 
 **Snapshots.** `Sql` is not `Codable`, as `Html` is not: it is non-boundary and
-non-storable (`bynk.types.sql_statement_at_boundary`, extended), so snapshotting
-the value itself is `bynk.test.snapshot_not_codable`, whose note should say what
-to write. A test snapshots `q.text(D1)`, a `String`:
-`expect activatedSql(0, 86400000).text(D1) matches snapshot "activated"`, and
-asserts the binding order with `==` on `q.params(D1)`.
+non-storable (`bynk.types.sql_statement_at_boundary`, extended), and a statement
+record has no `Json` codec target, so snapshotting either is
+`bynk.test.snapshot_not_codable`, whose note should say what to write. A test
+snapshots the text, a `String`: `expect activatedSql(0, 86400000).asD1().sql
+matches snapshot "activated"`, or compares the record or its `params` with
+`==`.
 
 **ADR.** This needs its own record, the fifth ADR in the slice 0 pending file
 (`sql-read-out`). It is slice 2's scope.
@@ -1083,9 +1100,9 @@ What each part of this track does for it:
 - **The call site.** `rollupStatements` returns `List[Sql]` and lists
   `activatedSql(start, end)` among the others; `D1.batch` takes the list
   (§11.1, 4). The shared `day` list is no longer needed for this statement.
-- **A test.** `expect activatedSql(0, 86400000).params(D1) == [Integer(0),
+- **A test.** `expect activatedSql(0, 86400000).asD1().params == [Integer(0),
   Integer(0), Integer(86400000), Integer(0)]` states the binding order, and
-  `activatedSql(0, 86400000).text(D1)` can be snapshotted (§11.6).
+  `activatedSql(0, 86400000).asD1().sql` can be snapshotted (§11.6).
 - **The hint and the fix.** The `"""sql` `const` draws the slice 6 hint
   suggesting `fn activatedSql(…) -> Sql`. `--fix` does not rewrite it: its
   parameters are a shared list built elsewhere (`day`), so the change is
