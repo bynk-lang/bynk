@@ -1182,7 +1182,7 @@ pub(crate) fn html_open(bytes: &[u8], start: usize) -> Option<usize> {
 pub(crate) const PREFIX_FORM_TAGS: &[&str] = &["html"];
 
 /// The span of the language tag of the multi-line literal `tok` when the tag
-/// names a prefix string form ([`PREFIX_FORM_TAGS`]); `None` for any other
+/// names a prefix string form (`PREFIX_FORM_TAGS`); `None` for any other
 /// literal. The tag never changes the literal's value.
 pub fn prefix_form_tag(source: &str, tok: Token) -> Option<Span> {
     if !matches!(tok.kind, TokenKind::StrLit | TokenKind::InterpStr) {
