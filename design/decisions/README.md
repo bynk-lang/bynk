@@ -17,6 +17,11 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1264](1264-sql-read-out.md) | **A `Sql` is read out as a statement record with `asD1()`, `asPostgres()` and `asMySql()`, wherever it is** (v1.0.0-rc.12) — A one-way read-out on the model of `Html`'s `toString()`, giving the existing statement records; reading cannot launder SQL | Accepted (v1.0.0-rc.12) |
+| [1263](1263-sql-prefix-gate-and-lexer-table.md) | **The `sql` prefix is experimental, and the lexer keeps a table of string prefixes** (v1.0.0-rc.12) — One gate, `bynk.sql.typed`, and `html_open` generalises to a table of `html` and `sql` | Accepted (v1.0.0-rc.12) |
+| [1262](1262-sql-no-identifier-holes.md) | **A `sql` hole is always a value, never a name** (v1.0.0-rc.12) — `\(table)` and `\(column)` are refused, because an open set of names cannot be made safe and defeats the schema check | Accepted (v1.0.0-rc.12) |
+| [1261](1261-sql-hole-parameter-mapping.md) | **A `sql` hole's static type picks its parameter value from one closed table** (v1.0.0-rc.12) — Scalars and refined or opaque scalars map; Option binds NULL; a backend value passes through; everything else is refused | Accepted (v1.0.0-rc.12) |
+| [1260](1260-sql-literal-opaque-sql-type.md) | **A `sql"…"` literal has the opaque type `Sql`, declared in `bynk.cloudflare`** (v1.0.0-rc.12) — Option C of the sql-prefix track: one backend-neutral value, lowered where it is consumed | Accepted (v1.0.0-rc.12) |
 | [1259](1259-scoped-resource-cross-function-summaries.md) | **A callee summary follows a parameter passed on to another function in the same file** (v1.0.0-rc.10) — The per-parameter "may outlive" summary becomes a graph over functions, solved as a greatest fixpoint | Accepted (v1.0.0-rc.10) |
 | [1258](1258-tcp-scripted-connection-double.md) | **A scripted connection runs the withConnection closure under test** (v1.0.0-rc.6) — A stub right-hand side that scripts the peer, so the closure's protocol logic runs against the real runtime | Accepted (v1.0.0-rc.6) |
 | [1257](1257-scoped-resource-callee-summaries.md) | **A callee summary relaxes the scoped-resource refusal for a helper that only applies its argument** (v1.0.0-rc.3) — Per-parameter "may outlive" summaries, computed from the callee's own body | Accepted (v1.0.0-rc.3) |
