@@ -25,3 +25,17 @@
    (string_body) @injection.content)
  (#set! injection.language "html")
  (#set! injection.combined))
+
+; #5500 (the `sql` string prefix, slice 5): the text of an `sql"…"` or `sql"""…"""` statement is
+; SQL, injected as the `html` rule above does: holes and escapes are children of the statement, so
+; they are left out, and `injection.combined` joins the runs of SQL between them into one
+; document, so a statement split by a hole reads as one.
+((sql_string
+   (sql_text) @injection.content)
+ (#set! injection.language "sql")
+ (#set! injection.combined))
+
+((sql_string
+   (string_body) @injection.content)
+ (#set! injection.language "sql")
+ (#set! injection.combined))

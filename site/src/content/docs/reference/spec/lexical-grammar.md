@@ -250,12 +250,15 @@ semantics: §5.12a (Html fragments).
 
 ### §3.2.2c″ sql_string
 
-An experimental sql literal. `sql` immediately before a `"` or `"""` (no space) is a prefix of
-the literal, in the same table as `html`: the body is an ordinary or multi-line string's. `sql "x"`
-is an identifier and a string, `"""sql` remains a language tag on a plain string (§3.2.2e), and a
-longer name ending in `sql` is an identifier. The compiler gates the literal behind
-`bynk.sql.typed` and refuses it with `bynk.sql.literal_unavailable`; it parses, formats and
-resolves its holes, and no more.
+{{#grammar sql_string}}
+
+An experimental `sql"…"` or `sql"""…"""` statement. `sql` immediately before a `"` or `"""` (no space)
+is a prefix of the literal, as `html` is: the body is an ordinary or multi-line string's, with the
+same escapes, indentation rule and `\(expr)` holes. `sql "x"` is an identifier and a string,
+`"""sql` remains a language tag on a plain string (§3.2.2e), and a longer name ending in `sql`
+is an identifier. The compiler parses and formats the literal and types its holes, then refuses it
+behind the `bynk.sql.typed` opt-in with `bynk.sql.literal_unavailable`, until a later release gives
+it a type.
 
 ### §3.2.2d multiline_opener_rest
 
