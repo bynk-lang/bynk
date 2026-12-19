@@ -63,6 +63,8 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     // #3927 and #3519: typed HTML's and the rewriter's `[unstable] allow` entries, built-in experimental items.
     "bynk.html.rewriter",
     "bynk.html.typed",
+    // The sql-prefix track (#5492): the `sql"…"` literal's `[unstable] allow` entry, built-in experimental.
+    "bynk.sql.typed",
     // #3518: `bynk.cloudflare.d1` is the `[unstable]`/capability item path of `D1`, which the
     // scan reads now that a code may end in digits (`bynk.tcp.port_25`).
     "bynk.cloudflare.d1",

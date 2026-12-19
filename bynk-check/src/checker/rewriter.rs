@@ -316,6 +316,7 @@ fn is_constant_arg(e: &Expr, ctx: &Ctx) -> bool {
         ExprKind::StrLit(_) => true,
         ExprKind::Paren(inner) => is_constant_arg(inner, ctx),
         ExprKind::HtmlLit(parts) => parts.iter().all(|p| matches!(p, InterpPart::Chunk(_))),
+        ExprKind::SqlLit(_) => false,
         ExprKind::Ident(id) => {
             ctx.lookup(&id.name).is_none()
                 && (ctx.input.consts.contains_key(&id.name)

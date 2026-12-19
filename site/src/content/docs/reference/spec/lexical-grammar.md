@@ -134,6 +134,12 @@ on one line; use the raw multi-line form for several.
 directly against its opening quote. Its escapes, interpolation and (for the multi-line form) its
 indentation rule are an ordinary string's; its value is `Html`, not `String` (§3.2.2c′).
 
+**Sql literal** (experimental) — `sql"…"` and `sql"""…"""`: a string with the prefix `sql`
+directly against its opening quote, lexed and parsed like the `html` form above, with the same
+escapes, interpolation and indentation rule. A `sql` literal needs the `bynk.sql.typed` opt-in
+under `[unstable]`, and the compiler refuses it with `bynk.sql.literal_unavailable` while it has no
+meaning (§3.2.2c″).
+
 **Multi-line** — `"""…"""` and the raw form `r"""…"""`. The opening delimiter is
 followed by a newline, or by a **language tag** and a newline
 (`bynk.lex.multiline_open` otherwise), and the closing
@@ -246,11 +252,13 @@ semantics: §5.12a (Html fragments).
 
 {{#grammar sql_string}}
 
-An `sql"…"` or `sql"""…"""` statement. `sql` immediately before a `"` or `"""` (no space)
+An experimental `sql"…"` or `sql"""…"""` statement. `sql` immediately before a `"` or `"""` (no space)
 is a prefix of the literal, as `html` is: the body is an ordinary or multi-line string's, with the
 same escapes, indentation rule and `\(expr)` holes. `sql "x"` is an identifier and a string,
 `"""sql` remains a language tag on a plain string (§3.2.2e), and a longer name ending in `sql`
-is an identifier. The compiler does not accept it yet.
+is an identifier. The compiler parses and formats the literal and types its holes, then refuses it
+behind the `bynk.sql.typed` opt-in with `bynk.sql.literal_unavailable`, until a later release gives
+it a type.
 
 ### §3.2.2d multiline_opener_rest
 

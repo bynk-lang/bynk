@@ -465,6 +465,7 @@ mod tests {
                 "bynk.html.typed",
                 "bynk.http.ANY",
                 "bynk.http.rest",
+                "bynk.sql.typed",
                 "bynk.tail"
             ]
         );

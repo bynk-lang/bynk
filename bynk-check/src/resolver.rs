@@ -4819,7 +4819,7 @@ pub(crate) fn builtin_static_methods(name: &str) -> Option<&'static [&'static st
 fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
     match &expr.kind {
         // v0.43: resolve names referenced inside each interpolation hole.
-        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) => {
+        ExprKind::InterpStr(parts) | ExprKind::HtmlLit(parts) | ExprKind::SqlLit(parts) => {
             for part in parts {
                 if let InterpPart::Hole(hole) = part {
                     check_expr_references(hole, cx);

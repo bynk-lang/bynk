@@ -150,6 +150,7 @@ pub(crate) fn holds_callee_typed(e: &Expr, cx: &LowerCtx) -> bool {
         | ExprKind::StrLit(..)
         | ExprKind::InterpStr(..)
         | ExprKind::HtmlLit(..)
+        | ExprKind::SqlLit(..)
         | ExprKind::BoolLit(..)
         | ExprKind::Ident(..)
         | ExprKind::Call { .. }

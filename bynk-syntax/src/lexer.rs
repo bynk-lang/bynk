@@ -351,6 +351,11 @@ pub enum TokenKind {
     // the whole literal, and every such literal is one token whether or not it holds a hole,
     // because its value is `Html`, not a `String`.
     HtmlStr,
+    // A `sql"…"` / `sql"""…"""` literal (sql-prefix track, slice 1). Lexed exactly as
+    // [`TokenKind::HtmlStr`] is, through the table of string prefixes ([`STRING_PREFIXES`]): the
+    // span covers the `sql` prefix and the whole literal, and every such literal is one token
+    // whether or not it holds a hole, because its value is a `Sql`, not a `String`.
+    SqlStr,
 
     // Multi-char operators
     #[token("->")]
@@ -520,6 +525,7 @@ impl TokenKind {
             StrLit => "string literal",
             InterpStr => "interpolated string",
             HtmlStr => "html fragment",
+            SqlStr => "sql literal",
             Arrow => "`->`",
             EqEq => "`==`",
             BangEq => "`!=`",
@@ -562,13 +568,12 @@ pub struct Token {
 }
 
 impl Token {
-    /// The span of the string literal itself: the token's span, less the `html` prefix of a
-    /// typed-HTML fragment, so `split_interp` and the string scanners see the opening quote.
+    /// The span of the string literal itself: the token's span, less the prefix (`html` or `sql`)
+    /// of a prefixed literal, so `split_interp` and the string scanners see the opening quote.
     pub fn string_span(&self) -> Span {
-        if self.kind == TokenKind::HtmlStr {
-            Span::new_in(self.span.file, self.span.start + HTML_PREFIX, self.span.end)
-        } else {
-            self.span
+        match prefix_len(self.kind) {
+            Some(len) => Span::new_in(self.span.file, self.span.start + len, self.span.end),
+            None => self.span,
         }
     }
 }
@@ -849,10 +854,10 @@ fn tokenize_mode_recovering(
             pos += 1;
             continue;
         }
-        // A typed-HTML fragment: the prefix `html` immediately followed by a `"` (a spaced
-        // `html "x"` is an identifier and a string, as before). Identifiers lex whole, so the
-        // prefix is never the tail of a longer name.
-        if let Some(open) = html_open(bytes, pos) {
+        // A prefixed string (`html"…"`, `sql"…"`): a prefix of the table [`STRING_PREFIXES`]
+        // immediately followed by a `"` (a spaced `html "x"` is an identifier and a string, as
+        // before). Identifiers lex whole, so the prefix is never the tail of a longer name.
+        if let Some((kind, open)) = prefix_open(bytes, pos) {
             let (end, _) = match lex_string(source, open, 0, file) {
                 Ok(lexed) => lexed,
                 Err(e) => {
@@ -862,7 +867,7 @@ fn tokenize_mode_recovering(
                 }
             };
             tokens.push(Token {
-                kind: TokenKind::HtmlStr,
+                kind,
                 span: Span::new_in(file, pos, end),
             });
             pos = end;
@@ -1093,7 +1098,7 @@ pub fn tokenize_expanding_holes_in(source: &str, file: FileId) -> Result<Vec<Tok
 /// Push `tok` onto `out`, expanding it into its holes' tokens if it is an
 /// `InterpStr` (see [`tokenize_expanding_holes`]); otherwise push it as-is.
 fn expand_hole_token(source: &str, file: FileId, tok: Token, out: &mut Vec<Token>) {
-    if !matches!(tok.kind, TokenKind::InterpStr | TokenKind::HtmlStr) {
+    if !(tok.kind == TokenKind::InterpStr || prefix_len(tok.kind).is_some()) {
         out.push(tok);
         return;
     }
@@ -1160,25 +1165,41 @@ fn string_open(bytes: &[u8], start: usize) -> Option<StringOpen> {
     })
 }
 
-/// The length of the `html` prefix of a typed-HTML fragment.
-pub(crate) const HTML_PREFIX: usize = 4;
+/// The string prefixes: a word written directly against the opening quote of a plain or
+/// multi-line string, which gives the literal its own token and its own value type. `html"…"` is a
+/// typed-HTML fragment (`Html`), `sql"…"` a SQL literal (`Sql`). A further prefix is one entry here
+/// and a token kind. No prefix applies to a raw string.
+pub(crate) const STRING_PREFIXES: &[(&str, TokenKind)] =
+    &[("html", TokenKind::HtmlStr), ("sql", TokenKind::SqlStr)];
 
-/// The offset of the opening quote of an `html"…"` fragment starting at `start`, when one does:
-/// `html` immediately followed by a plain `"` or `"""` (never a raw string).
-pub(crate) fn html_open(bytes: &[u8], start: usize) -> Option<usize> {
-    if !bytes[start..].starts_with(b"html\"") {
-        return None;
-    }
+/// The length of the prefix of a prefixed-string token of `kind`; `None` for any other kind.
+pub(crate) fn prefix_len(kind: TokenKind) -> Option<usize> {
+    STRING_PREFIXES
+        .iter()
+        .find(|(_, k)| *k == kind)
+        .map(|(word, _)| word.len())
+}
+
+/// The token kind and the offset of the opening quote of a prefixed string starting at `start`,
+/// when one does: a prefix of [`STRING_PREFIXES`] immediately followed by a plain `"` or `"""`
+/// (never a raw string), and not the tail of a longer name.
+pub(crate) fn prefix_open(bytes: &[u8], start: usize) -> Option<(TokenKind, usize)> {
     if start > 0 && is_ident_byte(bytes[start - 1]) {
         return None;
     }
-    Some(start + HTML_PREFIX)
+    STRING_PREFIXES.iter().find_map(|(word, kind)| {
+        let rest = &bytes[start..];
+        (rest.starts_with(word.as_bytes()) && rest.get(word.len()) == Some(&b'"'))
+            .then_some((*kind, start + word.len()))
+    })
 }
 
 /// The language tags that also name a prefix string form (`html"…"`). A
 /// multi-line string tagged with one of them (`"""html`) is a plain `String`
 /// that is only highlighted, which the prefix form is not, so the parser hints
 /// at it ([`prefix_form_tag`]). A further prefix form joins with one entry here.
+// `sql` joins this list when the `sql` prefix is promoted out of experimental (ruling Q-I of the
+// sql-prefix track): the hint never points at an experimental form.
 pub(crate) const PREFIX_FORM_TAGS: &[&str] = &["html"];
 
 /// The span of the language tag of the multi-line literal `tok` when the tag
@@ -1760,7 +1781,7 @@ pub fn string_parts(source: &str) -> Vec<(Span, StringPart)> {
 fn string_parts_of(source: &str, tok: Token, out: &mut Vec<(Span, StringPart)>) {
     if !matches!(
         tok.kind,
-        TokenKind::StrLit | TokenKind::InterpStr | TokenKind::HtmlStr
+        TokenKind::StrLit | TokenKind::InterpStr | TokenKind::HtmlStr | TokenKind::SqlStr
     ) {
         return;
     }
@@ -3214,6 +3235,47 @@ mod tests {
         // A raw fragment is not a thing: `html` then a raw string is an identifier and a string.
         assert!(!kinds(r##"html r"x""##).contains(&HtmlStr));
         assert_eq!(kinds(r#"html"x""#), vec![HtmlStr]);
+    }
+
+    /// The sql prefix (#5496) lexes like `html`: one token with the prefix in its span.
+    #[test]
+    fn sql_literals_lex_as_one_token() {
+        use TokenKind::SqlStr;
+        assert_eq!(kinds(r#"sql"SELECT 1""#), vec![SqlStr]);
+        assert_eq!(kinds(r#"sql"SELECT \(id)""#), vec![SqlStr]);
+        assert_eq!(kinds("sql\"\"\"\n  SELECT \\(x)\n  \"\"\""), vec![SqlStr]);
+        let src = r#"let q = sql"a \"b\"""#;
+        let toks = tokenize(src).unwrap();
+        let q = toks.last().unwrap();
+        assert_eq!(q.kind, SqlStr);
+        assert_eq!(&src[q.span.range()], r#"sql"a \"b\"""#);
+        assert_eq!(&src[q.string_span().range()], r#""a \"b\"""#);
+    }
+
+    /// Only `sql` directly before a quote is the prefix: a space, a longer name, a raw string
+    /// and the `"""sql` language tag all lex as they did before.
+    #[test]
+    fn only_sql_directly_before_a_quote_is_the_prefix() {
+        use TokenKind::{Ident, SqlStr, StrLit};
+        assert_eq!(kinds(r#"sql "x""#), vec![Ident, StrLit]);
+        assert_eq!(kinds(r#"sqlx"x""#), vec![Ident, StrLit]);
+        assert_eq!(kinds(r#"xsql"x""#), vec![Ident, StrLit]);
+        assert_eq!(kinds("\"\"\"sql\nSELECT 1\n\"\"\""), vec![StrLit]);
+        assert!(!kinds(r##"sql r"x""##).contains(&SqlStr));
+        assert_eq!(kinds(r#"sql"x""#), vec![SqlStr]);
+    }
+
+    /// A literal's holes are expanded for the editor's token-based resolution, like `html`'s.
+    #[test]
+    fn sql_literal_holes_expand_for_the_editor() {
+        let src = r#"sql"WHERE id = \(userId)""#;
+        let toks = tokenize_expanding_holes(src).unwrap();
+        let idents: Vec<&str> = toks
+            .iter()
+            .filter(|t| t.kind == TokenKind::Ident)
+            .map(|t| &src[t.span.range()])
+            .collect();
+        assert_eq!(idents, vec!["userId"]);
     }
 
     /// A fragment's holes are expanded for the editor's token-based resolution, like a string's.
