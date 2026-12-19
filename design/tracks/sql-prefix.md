@@ -1,0 +1,721 @@
+# A `sql` string prefix, and the spelling of tagged strings
+
+- **Status:** Settling (draft). Written for the maintainer's rulings on the
+  two questions of step 2 of #5492; nothing here is decided until they are
+  given (§9). Spine issue: #5492.
+- **Realises:** step 2 of #5492, *Prefix vs language tag on strings*. Step 1
+  (a hint on a tag that names a prefix form, today `"""html`) is a separate,
+  non-breaking increment and is not designed here.
+- **Posture:** Feature track per
+  [ADR 0076](../decisions/0076-feature-track-posture.md), run per
+  [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It spans
+  several increments, its surface is not settled, and it is a safety boundary
+  (SQL injection), so it qualifies on all three axes.
+- **Governing records:**
+  [ADR 0694](../decisions/0694-string-literal-forms.md) (string literal
+  forms), [ADR 0739](../decisions/0739-multiline-string-language-tags.md)
+  (value-neutral language tags; it already rejected backtick fences once),
+  [ADR 0666](../decisions/0666-d1-sql-bools-literal-sql.md) (literal-only SQL),
+  [ADR 0762](../decisions/0762-const-string-as-sql.md) (a `String` constant as
+  SQL), [ADR 0728](../decisions/0728-d1-typed-select.md) (typed `select`),
+  [ADR 0813](../decisions/0813-hyperdrive-h3-typed-reads-and-transaction.md)
+  (Postgres typed reads and `transaction`),
+  [ADR 1031](../decisions/1031-analytics-sql-literal-dataset.md) (the
+  `{dataset}` placeholder).
+- **Prior art in this repository:** [`typed-html.md`](typed-html.md) (#3927).
+  `html"…"` is the model for the prefix, and §14 of that doc is the model for
+  the 1.0 position.
+- **Code on `main`:** cited by symbol, never by line, as of `03c56128`. The
+  book's reference pages are cited from `site/src/content/docs/reference/`.
+  First-party counts for `bynk-lang/shop` and the editor grammars were read
+  from fresh clones; the `agilearn-ltd/app` count (21) is taken from #5492 and
+  was not read for this doc.
+
+## 1. The theme
+
+### 1.1 The two questions
+
+A string's leading word does two different jobs today, and nothing in the
+syntax says which:
+
+- `html"…"` and `html"""…"""` are **prefixes**. The value is `Html`, the markup
+  is checked, and each `\(hole)` is escaped for the place it sits.
+- `"""sql`, `"""html` and `r"""regex` carry a **language tag**. The tag is for
+  editors; the value is an ordinary `String`.
+
+SQL sits in the second group, and is made safe by a different route: the
+statement must be a literal or a constant (`bynk.types.sql_not_literal`), and
+values are bound through `?1`, `?2` and a parallel `params` list.
+
+1. **Question 1: a `sql"…"` / `sql"""…"""` prefix**, built as `html` is, whose
+   holes become bound parameters (§4).
+2. **Question 2: a Markdown-style fence** (three backticks, then `sql`) in
+   place of `"""sql` for coloured multi-line strings (§5).
+
+### 1.2 Recommendations in one place
+
+| | Recommendation | Must be ruled before 1.0? |
+|---|---|---|
+| **Q1** | Add the prefix. Its value is a new opaque `Sql` that only a literal can build, so its text is always a compile-time constant and every hole is always bound. Backend mapping is done where the value is consumed. Refuse identifier holes. `Option[T]` holes bind `NULL`. List holes are refused at first. Keep `?N` and `"""sql` working. | **No.** It is additive and enters experimental. The slices can run either side of 1.0. |
+| **Q2** | **Do not adopt fences.** Keep `"""tag`. Once `sql"""` exists, retire the *need* for `"""sql` with a hint, not an error. Do not drop tags. | **Yes, but only as a "no".** Ruling *against* fences freezes the tag spelling in the 1.0 grammar. Adopting fences would have to land before 1.0 and breaks 24 first-party sites. |
+
+## 2. What is true today
+
+### 2.1 The lexer
+
+- **`html` is a prefix, hand-scanned.** `html_open` in `bynk-syntax/src/lexer.rs`
+  accepts `html` immediately followed by `"` or `"""`, and not preceded by an
+  identifier byte, and never by a raw string. The token is `TokenKind::HtmlStr`;
+  its span covers the prefix and `Token::string_span` is the literal itself.
+  The parser (`parse_interp_literal`) reuses the interpolated-string path and
+  produces `ExprKind::HtmlLit(parts)` rather than `ExprKind::InterpStr(parts)`.
+  A spaced `html "x"` is an identifier and a string, `xhtml"x"` is an identifier,
+  and `"""html` stays a tag (the lexer tests pin all three).
+- **A tag is value-neutral.** `multiline_opener` accepts `[a-z][a-z0-9_-]*`
+  against the opening `"""` or `r"""`, then optional spaces or tabs, then the
+  newline. Anything else is `bynk.lex.multiline_open`. The token, value and
+  type are those of the untagged literal (ADR 0739).
+- **The backtick is unused.** No `#[token]` or `#[regex]` of `TokenKind` mentions
+  it, and the recovering lexer reports a stray one as
+  `bynk.lex.unexpected_character`. Doc comments (`---`) are comments, so a
+  backtick in them is not lexed. So a backtick form would be additive at the
+  lexer, whatever else it costs.
+- **A `"""sql` string with a hole is already an interpolated `String`.** The
+  spec says so ("takes no interpolation holes here (a hole makes it an
+  interpolated string)"), and the checker refuses it as SQL text. The TextMate
+  grammar already highlights `\(…)` inside a `"""sql` body as a hole
+  (`meta.interpolated.bynk`, comment #90). So the spelling an author reaches
+  for first, `"""sql … \(id) …"""`, is exactly the one that is refused today.
+
+### 2.2 The typed-HTML literal, as a model
+
+- **Checking.** `check_html_literal` in `bynk-check/src/checker/fragments.rs`
+  types every hole, classifies it (`hole_kind`: scalar, `Html`, `Href`, asset,
+  secret, data or other), tokenises the chunks as a browser would, and judges
+  each hole by its context (`templates::treatment`). The result is recorded as
+  `Callee::HtmlLit(treatments)` for the emitter.
+- **Gating.** It starts with `refuse_experimental(LITERAL_ITEM, …)`
+  (`bynk.html.typed.literal`) and needs `uses bynk.html` for the type
+  (`templates::NEEDS_BYNK_HTML`).
+- **The type is opaque and in-process.** `Html` is found by where it is
+  declared (`templates::is_html_decl`) and refused at boundaries
+  (`bynk.html.at_boundary`).
+- **A hint with a fix.** `bynk.html.unsafe_literal` points a literal passed to
+  `Html.unsafe` at `html"…"`, machine-applicable when the literal is a valid
+  fragment, applied by `bynk check --fix`.
+- **Hole *expressions* are pure.** A hole is an expression, not a statement, so
+  it cannot contain `<-`. This matters for §4.7: repeating a hole expression
+  changes how often it is evaluated, never what effects happen.
+
+### 2.3 SQL
+
+- **Literal-only text.** `bynk-check/src/checker/d1.rs` holds the rule. For a
+  `D1`, `Postgres` or `MySql` instance, the first argument of `all`, `first`
+  and `run`, the `sql` field of every `SqlStatement`, `PgStatement` and
+  `MySqlStatement`, the tail of `select[T]` and `firstAs[T]`, and the SQL of
+  `AnalyticsSql.query` must satisfy `sql_literal_text`: a string literal, or a
+  bare name of a `String` constant that follows constants to a plain literal
+  (`consts::chain_literal`). Anything else is `bynk.types.sql_not_literal`,
+  whose note names the dialect's placeholders (`?1`, `$1`, `?`).
+- **A constant is a closed static set.** `consts::static_error` /
+  `first_non_static` refuse `ExprKind::InterpStr` ("an interpolated string") in
+  a `const` (`bynk.resolve.bad_const_initialiser`).
+- **Three statement records, one rule.** `SqlStatement`, `PgStatement` and
+  `MySqlStatement` are first-party records `{ sql, params }`.
+  `is_sql_statement_type` finds them by where `bynk.cloudflare` declares them,
+  and all three are non-storable and non-boundary
+  (`bynk.types.sql_statement_at_boundary`), because a decoded one would carry
+  SQL that was never a literal. `batch` (D1) and `transaction` (Postgres,
+  MySQL) take a list of them; `record_batch_sites` checks the ones written
+  inline in the list.
+- **Parameters are variants of three value types** (reference
+  `bynk-capabilities.md`):
+
+  | D1 `SqlValue` | Postgres `PgValue` | MySQL `MySqlValue` |
+  |---|---|---|
+  | `Null` | `PgNull` | `MySqlNull` |
+  | `Integer(Int)` | `PgInteger(Int)` | `MySqlInteger(Int)` |
+  | `Real(Float)` | `PgReal(Float)` | `MySqlReal(Float)` |
+  | `Text(String)` | `PgText(String)` | `MySqlText(String)` |
+  | `Blob(Bytes)` | `PgBytea(Bytes)` | `MySqlBytes(Bytes)` |
+  | `Boolean(Bool)` (binds `1`/`0`) | `PgBoolean(Bool)` | `MySqlBoolean(Bool)` (`1`/`0`) |
+  | `Numeric(Decimal)` (canonical text) | `PgNumeric(Decimal)` | `MySqlDecimal(Decimal)` |
+  | `Timestamp(Instant)` (integer ms) | `PgTimestamp(Instant)` | `MySqlTimestamp(Instant)` (UTC text) |
+  | | `PgJson(String)` | `MySqlJson(String)` |
+  | | | `MySqlUnsigned(String)`, `MySqlDateTime(String)` |
+
+  `AnalyticsSql.query` takes `SqlValue`s too. A `Duration` binds as
+  `Integer(d.toMillis())` and an enum as `Text` of its variant's name, today
+  only by hand.
+- **Placeholders differ per dialect.** D1 is `?1, ?2` (SQLite's own count, so
+  `?1` may repeat; `bynk.d1.sql_param_count`). Postgres is `$1, $2`. MySQL is a
+  bare `?`, substituted by mysql2's `query` rather than a prepared statement
+  (so a `?` in a `"…"` string or after `#` still counts, and `??` is not
+  supported).
+- **The text is checked at the literal.** For D1 the project phase prepares
+  each `D1SqlSite` against the migrations' SQLite
+  (`bynk.d1.sql_invalid`, `sql_param_count`, `select_field_missing`);
+  Postgres and MySQL check syntax and parameter counts with their parsers
+  (`check_pg_text`, `check_mysql_text`) when a `schema.sql` exists. All of
+  that needs the *text* at compile time, and the passed-parameter count
+  (`literal_list_len`) only when the list is a literal.
+- **Typed reads** compose `SELECT <columns> <tail>` at compile time from the
+  record `T` (`select[T]`, `firstAs[T]`); the tail may not begin with `SELECT`
+  (`bynk.types.select_tail_has_select`). MySQL quotes the columns with
+  backticks.
+- **`AnalyticsSql.query`** already has a *non-parameter* hole: `{dataset}`,
+  filled from an `Analytics` instance named in the first argument and
+  `given`. It is the one place a name reaches SQL text, and it does so from a
+  capability, never from a value.
+- **`in` lists and nullable values have no support.** Nothing in
+  `d1.rs` or the reference expands a list into placeholders, and an `Option`
+  is matched by hand to `Null` or a variant.
+
+### 2.4 First-party use
+
+- `"""sql`: 3 times in `bynk-lang/shop` (all in `src/shop/ledger.bynk`: two
+  `INSERT … ON CONFLICT` through `Sales.run`, one `firstAs[SkuSales]` tail),
+  and 21 times in `agilearn-ltd/app` (#5492; not read for this doc).
+  `"""html` is not used.
+- In this repository, outside the compiler's own fixtures, the tag appears
+  in 7 ` ```bynk ` blocks of the Book and reference (`query-rows-into-a-record`
+  once; `apply-webhook-events-out-of-order` three times; `bynk-capabilities`,
+  `grammar` and `lexical-grammar` once each). Across all file types there are 13
+  `"""sql`, 4 `"""regex`, 2 `"""html` and one each of two fixture tags.
+- shop's `ledger.bynk` repeats `?1` in one statement (`SELECT ?1 AS sku … WHERE
+  sku = ?1`). That matters for §4.7.
+
+## 3. Goals and non-goals
+
+**Goals**
+
+1. A hole in a SQL literal can only ever be a bound parameter. The text of
+   every `Sql` value is a compile-time constant, and a value reaches a
+   statement only as a bound parameter.
+2. The statement and its values sit together, so the `?N` ↔ `params`
+   correspondence stops being the author's job and a count mismatch cannot be
+   written.
+3. Everything the checker does today to a literal statement still happens:
+   migrations-checked SQL, parameter counts, `select_field_missing`, the
+   `Callee::D1Sql` site, test stubs.
+4. Nothing that compiles today changes meaning.
+
+**Non-goals**
+
+- Query composition (`Sql.join`, fragments, a builder).
+- Checking the SQL of Postgres or MySQL beyond what H4 and H5 do already.
+- Dropping the two-argument `(text, params)` form.
+- Changing what a row decodes to.
+
+## 4. Question 1: a `sql` prefix
+
+### 4.1 What the literal's type is
+
+The three statement records carry **a backend's value type** (`SqlValue`,
+`PgValue`, `MySqlValue`), so a literal's holes cannot be mapped until the
+backend is known, and the backend is known only where the statement is used
+(`D1.all` versus `Postgres.all`). Three ways to settle that:
+
+**Option A: three prefixes** (`sql"…"`, `pgsql"…"`, `mysql"…"`). Each literal
+is a `SqlStatement`, `PgStatement` or `MySqlStatement` directly. No new type,
+and the mapping is known at the literal. It triples the lexer surface, puts the
+backend in every query (so moving a table between D1 and Postgres touches every
+literal), and a `SqlStatement` is a record `{ sql, params }` that `all(sql, params)`
+cannot consume directly, so each operation would need a statement-taking form
+anyway.
+
+**Option B: contextual typing.** `sql"…"` is checked against an *expected type*
+(`type_of` takes one) and becomes the statement type the position wants. It
+adds no type, but a literal bound with `let`, returned from a `fn` or held in a
+`const` has no expected type and no meaning. That removes exactly what a
+reusable query needs.
+
+**Option C: one neutral value, `Sql`.** The literal's type is a new opaque
+first-party type. It holds the literal's text, with a marker where each hole
+was, and the hole values, each as a *neutral tagged value* (text, integer, …).
+Where it is consumed, the compiler knows the backend (the instance's
+`derived_from` base, as `check_sql_argument` already reads it) and lowers it
+to that backend's text and parameters: `?1…` for D1, `$1…` for Postgres, `?`
+for MySQL; `Text`, `PgText`, `MySqlText` for a string hole.
+
+**Recommendation: Option C.** It is the one that lets a query live in a
+`const`, a `fn` and a `let`, keeps the backend out of the query, and keeps the
+invariant: `Sql` can be built by a literal and nothing else (no constructor, no
+`String` conversion, as `Html` has none), so *any* `Sql` value, wherever it came
+from, has constant text and bound holes. That makes a `fn byRepo(r: String) ->
+Sql` safe, which `sql_not_literal` cannot allow for a `String` today.
+
+Costs of C, stated plainly:
+
+- **A runtime representation** is needed (chunks plus neutral values). It is
+  small, but it is new emitted code, where A and B are a front-end desugar.
+- **A `Sql` that was not written at its call site is not schema-checked.** The
+  `D1SqlSite` needs the text at the call. A literal written inline in the
+  argument, or a hole-free `const` followed by name as `sql_literal_text` does
+  today, is checked as it is now; a `Sql` returned from a function is not. This
+  is the same limit the reference already states for a helper `fn` ("a copy, a
+  helper `fn`, a field or a rebinding of the name is not followed"), and is an
+  open question (§9, Q-C) because it is the largest cost of C.
+- **The operations need a `Sql` form.** `all`, `first`, `run`, `select[T]`,
+  `firstAs[T]` and `AnalyticsSql.query` take `(String, List<V>)`; a `Sql` form
+  takes the single value. Whether the capability machinery supports an
+  alternative signature is a probe for slice 0 (§7); the checker special-cases
+  these by name already (`SQL_TEXT_OPS`).
+
+**Relationship to the statement types.** `batch` and `transaction` should take
+`List[Sql]` as well as `List[SqlStatement]` and so on. The records stay, because
+`SqlStatement { sql: "…", params: […] }` is the 1.0 form. `Sql` is non-storable
+and non-boundary under the same rule and diagnostic, for the same reason: a
+decoded one would carry text that was never a literal. It is the same
+`bynk.types.sql_statement_at_boundary`, extended.
+
+**Where it is declared.** `Html` lives in `bynk.html` and the literal needs
+`uses bynk.html`. `Sql` has to be found by where it is declared, as `Html` is,
+so it should live in `bynk.cloudflare` beside the types it lowers to, and a
+unit using `sql"…"` must be able to name it (§9, Q-D).
+
+### 4.2 Hole type → parameter value
+
+Each hole is typed first (as `check_html_literal` does) and classified by its
+type; the *same* classification serves all three backends. A hole whose type is
+already a backend's value type (`SqlValue`, `PgValue`, `MySqlValue`) is an
+**explicit value** and passes through unchanged; that is how the cases that need
+a choice are written.
+
+| Hole type | D1 | Postgres | MySQL |
+|---|---|---|---|
+| `String` | `Text` | `PgText` | `MySqlText` |
+| `Int` | `Integer` | `PgInteger` | `MySqlInteger` |
+| `Float` | `Real` | `PgReal` | `MySqlReal` |
+| `Bool` | `Boolean` | `PgBoolean` | `MySqlBoolean` |
+| `Decimal` | `Numeric` | `PgNumeric` | `MySqlDecimal` |
+| `Instant` | `Timestamp` | `PgTimestamp` | `MySqlTimestamp` |
+| `Bytes` | `Blob` | `PgBytea` | `MySqlBytes` |
+| refined or opaque type over one of the above | as its base | as its base | as its base |
+| `Option[T]` | `Null` or as `T` | `PgNull` or as `T` | `MySqlNull` or as `T` |
+| `SqlValue` / `PgValue` / `MySqlValue` | itself, **only for its own backend** | itself | itself |
+| `Duration`, an enum | **refused** with a note (first slice) | same | same |
+| `Secret`, `Html`, `Href`, a record, a sum, a `List` | **refused** | same | same |
+
+Points that need a ruling or a reason:
+
+- **The hole's type picks the variant; the backend picks the family.** There is
+  one table and no backend-specific hole rules, which is what lets one query
+  move between backends.
+- **Ambiguous targets stay explicit.** A `String` is `PgText`, never `PgJson`;
+  `MySqlUnsigned`, `MySqlDateTime` and `MySqlJson` are written by hand
+  (`\(MySqlJson(body))`). A refinement on a `String` does not change that. This
+  keeps the mapping a pure function of the hole's static type.
+- **`MySqlTimestamp` carries a caveat the mapping inherits.** It binds UTC text,
+  right for a `DATETIME` that holds UTC and for a `TIMESTAMP` only when the
+  session's zone is UTC. The prefix does not make that choice better; the
+  reference's note stays the answer.
+- **`Duration` and enums are refused at first, not mapped.** Today's rule is
+  "`Integer(d.toMillis())`" and "`Text` of the variant name, by a `match`".
+  Automating them is additive, so it can follow; refusing now costs one
+  explicit hole and avoids settling a storage convention inside a literal
+  (Q-E).
+- **A hole of the wrong backend's value type is an error**, not a coercion: a
+  `PgValue` in a `D1` statement is `bynk.sql.value_backend_mismatch` (a new code
+  to land with slice 2).
+- **The hover and diagnostic idiom carry over.** `record_hole_note` already
+  gives an `html` hole a hover ("what fills it here"). A `sql` hole should say
+  "bound as `$2`, `PgText`".
+- **Secrets are refused,** as `FieldKind::Secret` is refused in a template
+  (`bynk.template.secret_placeholder`): a `Secret` has no text to print, and a
+  SQL parameter is the wrong place for one.
+
+### 4.3 Constants
+
+`const CountSql = sql"""…"""` must work, since the reference already tells
+authors to declare a reused query once, and `String` constants bound to a
+`"""` block are the accepted form.
+
+- A **hole-free** `sql` literal is a static value, as a plain string is. Add it
+  to the closed static set in `consts::first_non_static`, with the same shape of
+  `bynk.resolve.bad_const_initialiser` otherwise.
+- A literal **with holes** is not static: its holes are run-time expressions,
+  as an interpolated string's are (`ExprKind::InterpStr` is refused there for
+  the same reason). The error's note should point at a function: `fn byRepo(r:
+  String) -> Sql { sql"…" }`.
+- `sql_literal_text` should follow a hole-free `Sql` constant by name, as it
+  follows a `String` one, so a `const` query is still checked against the
+  migrations at its call site.
+- **Cross-unit and imported constants** follow the existing rule for `String`
+  constants "imported from a commons".
+
+### 4.4 Identifier holes
+
+**Recommendation: refuse.** A hole is always a value, never a name: `\(table)`
+or `\(column)` is `bynk.sql.identifier_hole`, and the note names the
+alternatives below.
+
+Evidence from the code that there is no real need today:
+
+- Every dynamic name the compiler itself writes into SQL is written *from a
+  type or a capability*, never from a string: `select[T]`'s column list comes
+  from the record's fields as quoted identifiers, and `AnalyticsSql.query`'s
+  `{dataset}` comes from an `Analytics` instance (ADR 1031).
+- shop's three statements use no dynamic identifier.
+- The usual case for one, a sort column or direction, is expressed as a closed
+  choice: `match order { ByDate => sql"… ORDER BY created_at", ByTotal =>
+  sql"… ORDER BY total" }`. With Option C that is a `match` that returns `Sql`.
+
+An open set of names cannot be made safe by escaping (quoting rules differ by
+backend: SQLite and Postgres double quotes, MySQL backticks, and `select[T]`
+already emits both), and an open set of names also defeats the migrations
+check, which needs the text. If a real need shows up in `agilearn-ltd/app`'s 21
+sites, the answer is a *typed* name, a refined type over a closed set or a
+capability, not an identifier hole. I have not read that code (§9, Q-F).
+
+### 4.5 Nullable values
+
+An `Option[T]` hole binds `NULL` for `None` and the mapped value for `Some`,
+for every backend (the `Null` variants of §4.2). This is the one place a
+hole's *value*, not just its type, changes what binds; it does not change the
+text.
+
+The trap to document, not to hide: `WHERE col = \(x)` with `None` binds
+`col = NULL`, which is never true. The prefix cannot fix that, because choosing
+`IS` over `=` means changing the text from a run-time value, and the text is
+constant by §3.1. The honest answers are `IS NOT DISTINCT FROM` (Postgres,
+MySQL's `<=>`, SQLite's `IS`), which are *textual* and work with a bound
+`NULL`, or a `match` to pick between two literals. A hint when an `Option` hole
+follows a bare `=` is possible but depends on parsing the SQL around the hole;
+SQLite's parser is used already for D1, and Postgres and MySQL have scanners
+(`pg_sql`, `mysql_sql`). Treat it as an optional later slice (§7, S7).
+
+### 4.6 `IN (…)` lists
+
+A `List[T]` hole is **refused in slice 2** (`bynk.sql.list_hole`), because the
+number of placeholders would depend on the run-time length, which breaks what
+the checker relies on: the text of a statement is a constant (the `D1SqlSite`
+text, `bynk.d1.sql_param_count`, the Postgres and MySQL count checks, and test
+stubs matching `sql ==`). Options, in order of increasing cost:
+
+1. **Refuse, and document the SQLite and Postgres idioms.** SQLite:
+   `WHERE id IN (SELECT value FROM json_each(\(idsJson)))` with a `String` hole
+   holding a JSON array; Postgres: `WHERE id IN (SELECT jsonb_array_elements_text(\(PgJson(idsJson))::jsonb))`. This needs no language change, but
+   it is awkward, and it asks the author to encode the list.
+2. **A dedicated spelling, `\(...ids)`, that expands to a run-time number of
+   placeholders** of one fixed shape (`?,?,?`). It is injection-safe, since
+   only the *count* varies, but the text becomes data-dependent. That needs a
+   new rule: the checker validates the statement with one placeholder, the
+   param-count check treats the spread as "one or more", and a stub's `sql ==`
+   sees the expanded text. It also meets D1's bound-parameter limit per query
+   (Cloudflare's published figure is 100; this repository does not state it, so
+   verify it in slice 0).
+3. **Defer.** Ship the prefix without lists, learn what authors write.
+
+**Recommendation: option 1 now, option 3 for the spread**, and decide on the
+spread only after the corpus shows a need. Nothing in `d1.rs` or the reference
+supports lists today, so refusing is not a regression.
+
+### 4.7 `"""sql` and `?N`
+
+- **`"""sql` stays legal and value-neutral.** ADR 0739 gave tags to *all*
+  multi-line strings, and `json`, `css`, `js` and `regex` have no prefix. The
+  lexer keeps accepting them (this is Question 2's ruling too). A `"""sql`
+  string is still a `String`, and passes as SQL text under the old rule.
+- **A hint, not an error, where the prefix would do.** When a `"""sql` string
+  is the SQL text of a `D1`, `Postgres` or `MySql` call, or is bound to a
+  constant used as one, raise a hint: "this statement can be a `sql"""`
+  literal; its values would be bound by holes." It is non-breaking, as step 1 of
+  #5492 is for `html`. It should be silenced by a project setting if it is
+  noisy; that is slice 6's detail.
+- **The `?N` form stays.** The two-argument form is the 1.0 form for the
+  `SqlStatement` records and for any statement built by hand. Nothing is
+  deprecated by this track. Deprecation can be decided after one release in
+  which the prefix exists (§9, Q-G).
+- **`--fix`.** A machine-applicable rewrite is possible when the text is a
+  literal and `params` is a *list literal* of variant constructions. Replace
+  each placeholder with `\(payload)` where the payload's type is the variant's
+  default mapping (§4.2). A variant outside the table (`PgJson`,
+  `MySqlUnsigned`, …) keeps its constructor: `\(PgJson(s))`. A fix is
+  *suggestion-only* when:
+  - `params` is not a list literal;
+  - a placeholder is repeated (`?1` twice, as in shop's `firstAs`): the
+    rewrite must repeat the expression, which re-evaluates it. Since a hole
+    expression is pure (§2.2), this is behaviour-preserving, and a bare name or
+    a field access can be repeated; anything with a call is left as a
+    suggestion so the author can hoist it;
+  - the count of placeholders and parameters disagrees (the program is
+    already `bynk.d1.sql_param_count`);
+  - a `?` or `$` inside a SQL string or comment would be mistaken for one;
+    the dialect scanners already know the difference.
+- **D1's shared `?1` is a real semantic difference.** `?1` twice binds one
+  value; `\(x)` twice binds two. The results are equal; the parameter count
+  rises, which matters only against the bound-parameter limit.
+
+### 4.8 Gating, checking and the lexer's 1.0 position
+
+- **Gate it as experimental**, one feature (`bynk.sql.typed`, say) with the
+  synthetic path `bynk.sql.typed.literal`, mirroring `bynk.html.typed.literal`
+  and `refuse_experimental`. Postgres and MySQL are experimental already; D1
+  is not, so the D1 form is the one that is promoted last.
+- **The lexer change is additive.** `sql` immediately followed by `"` lexes
+  today as an identifier and a string, which is a parse error in every position
+  (Bynk has no juxtaposition; `typed-html.md` §14 makes the same argument for
+  `html`). `html_open` generalises to a small table of prefixes (`html`,
+  `sql`), still never preceded by an identifier byte and never followed by a
+  raw string. A spaced `sql "x"` is unchanged.
+- **A name `sql` stays a legal binding** (`let sql = …`) as `html` is, and
+  `SqlStatement`'s field `sql` is unaffected.
+- **`bynk-fmt`** keeps the prefix against the quote and keeps the multi-line
+  indentation rules, as it does for `html`.
+
+### 4.9 Editors
+
+- **tree-sitter-bynk** gets a `sql_string` node beside `html_string` and an
+  `injections.scm` rule injecting `sql` into its text chunks, with
+  `injection.combined` as the `html` rule uses so a statement split by a hole
+  reads as one document. Whether the prefix can reuse the ordinary multi-line
+  scanner or needs an external-scanner change (as the tag did, ADR 0739) is a
+  slice 5 finding.
+- **The TextMate grammar** (`bynk-lang/vscode-bynk`'s
+  `syntaxes/bynk.tmLanguage.json`, copied to
+  `site/src/grammars/bynk.tmLanguage.json`; the two files differ today, by
+  about 90 diff lines) gains `sql"""` and `sql"` rules shaped like its `html`
+  rules, embedding `source.sql`. The `"""sql` rules stay. Once the prefix exists
+  the *prefix* is a lexical marker an editor can match, which is what ADR 0739
+  needed the tag for.
+- **The site's Shiki grammar** is the same file, so it follows the same change.
+
+## 5. Question 2: a Markdown-style fence instead of `"""tag`
+
+### 5.1 What is being proposed
+
+Spell a coloured, multi-line string as a fenced block (three backticks then the
+tag, on a line of their own, and three backticks to close), so that "a backtick
+block is code, coloured" and "a quote string is a value". The question raised
+two sub-questions: whether the fence would be *verbatim* (and so replace
+`r"""`), and whether to drop tags and colour by context instead.
+
+### 5.2 Can the lexer take it?
+
+Yes. The backtick is unused (§2.1): there is no token for it, so a fence is
+additive in the lexer, and a single backtick inside the text is not a problem
+either, since only a *line* of three backticks (or more, as in Markdown) would
+close it. MySQL's backtick-quoted identifiers (`` `name` ``), which the MySQL
+checker scans for and `select[T]` emits, therefore stay safe inside a fence in
+the same way they are inside a `"""` block; a SQL line that began with three
+backticks is not a thing.
+
+So the lexer is not what decides this. The cost is elsewhere.
+
+### 5.3 The nesting cost
+
+Bynk examples are written inside ` ```bynk ` fences in the Book, on GitHub, in
+READMEs, in issues and PRs, and in model output. In CommonMark a bare closing
+line of three backticks closes the outer fence; an inner ` ```sql ` opening line
+is not a valid close (a closing fence has no info string), so it is just
+content, and the inner *closing* line is what ends the outer block early. The
+rest of the example then renders as prose, and the outer closing line opens a
+new fence that swallows what follows. The failure is silent and rendering-only.
+
+What it would cost in this repository today:
+
+- **7** ` ```bynk ` blocks in the Book and reference hold a tagged string
+  (§2.4), and each would need a longer outer fence (four backticks, or `~~~`).
+  More follow whenever an author writes SQL in a guide.
+- **Every other surface** an example is pasted into: an issue or PR body, a
+  README, a chat answer, a model's output. The model-output case matters most:
+  a model writes the outer fence by habit, and a fence inside it fails in a way
+  the author does not see until it renders.
+- **The editor's own Markdown support breaks the same way.** The Markdown
+  injection in `vscode-bynk` (`bynk.markdown-injection.tmLanguage.json`) ends a
+  ` ```bynk ` block at the first line of three or more backticks matching the
+  opener (`end`), and its `while` stops at any line of 3+ backticks or tildes.
+  Colouring would end at the inner fence.
+- **Doc blocks hold Markdown.** The content of a `---` doc block is Markdown, and
+  `bynk.parse.doc_block_contains_code` strips Markdown fences before testing
+  whether the content parses as declarations. A doc that showed a fenced Bynk
+  string would nest the same way as a Book example.
+
+This is the reason ADR 0739 gave when it rejected fences, and it has not
+changed.
+
+### 5.4 Would a fence be verbatim, and replace `r"""`?
+
+A fence reads as verbatim (nothing in a Markdown fence is an escape), so it is
+natural to say it replaces `r"""`. The two questions collide:
+
+- **If a fence is verbatim**, a `sql` fence has no holes, so it cannot carry
+  Question 1's parameters. SQL would then have *two* spellings with different
+  meanings: `sql"""…\(x)…"""` (checked, bound) and a ` ```sql ` fence (a
+  literal `String`, no holes). That is the same trap the issue sets out to
+  remove, `html"""` and `"""html` meaning different things, moved from the
+  quote to the backtick.
+- **If a fence takes escapes and holes**, it is a third multi-line string form
+  with `"""` and `r"""` unchanged beside it (ADR 0739: "a second multi-line
+  syntax"), and "backtick = verbatim" is lost.
+
+Replacing `r"""` is a breaking change on its own, for a form with nothing to do
+with colouring. It should not ride on this decision.
+
+### 5.5 What it would touch
+
+| Surface | Change for fences |
+|---|---|
+| Lexer and parser | a new token, its closing-line rule, indentation stripping, a recovering path |
+| `bynk-fmt` | a new literal form to preserve |
+| tree-sitter-bynk | external scanner (`scanner.c`) and `grammar.js` for a new opener and body; today's raw and ordinary multi-line forms already needed one |
+| TextMate (vscode-bynk) | the existing per-tag rules (ordinary and raw, for `sql`, `json`, `html`, `css`, `js` and so on) re-expressed for backticks, and the Markdown injection's closing logic |
+| Shiki (site) | the same copy of the TextMate file |
+| Book and reference | every example holding one gets a longer outer fence |
+| First-party code | 3 uses in shop, 21 in app, one migration each (`--fix`) |
+| Migration | a `--fix` from `"""tag`, `r"""tag` and `"""` |
+
+### 5.6 The breaking-change cost
+
+A fence replaces `"""tag`; to keep one spelling, the old one would have to go,
+and that is breaking. First-party: 24 sites (3 + 21), none in `"""html`. A
+`--fix` is mechanical for a tagged `"""`, but a body containing a line of three
+backticks cannot be moved verbatim, and a `r"""` body is verbatim while a
+fence's escape rules are open (§5.4), so its migration depends on that ruling.
+The cost is not the 24 sites; it is the three grammars, the doc surface, and
+the habit of every writer and model who ever produced a ` ```bynk ` example.
+
+### 5.7 The alternative: drop tags and colour by context
+
+ADR 0739 explains why this cannot be done in a TextMate grammar (guessing
+"first argument of `.run(`" is beyond a regex grammar, and semantic tokens
+cannot apply another language's grammar). tree-sitter *can* do it with an
+injection query keyed on the call, but only for the method names the query
+lists, so a user capability with an `all` operation would be mis-coloured and
+anything held in a `const` or `let` would not be coloured at all. It makes
+colour depend on a list the compiler does not own.
+
+But Question 1 changes the picture. **The `sql` prefix is itself a lexical
+marker.** Once it exists, an editor needs no tag to colour SQL; the tag's main
+reason (a statement had to be a plain string to be accepted) goes away. What
+remains for `"""tag` is languages with no prefix, `json`, `css`, `js`, `regex`,
+which `bynk-lang/shop` does not use (its only tag is `sql`); the app was not read.
+So the right shape is neither "fences" nor "no tags", it is:
+
+1. Keep `"""tag` for what has no prefix.
+2. Colour SQL by the prefix.
+3. Let `"""sql` become a hint.
+
+### 5.8 Comparison
+
+| | Keep `"""tag` (recommended) | Fences | Drop tags |
+|---|---|---|---|
+| Breaking | no | yes (24 first-party sites) | yes (anything that relies on a tag) |
+| Nesting in docs, GitHub, models | none | bites every example | none |
+| Editor work | prefix rules only | a new multi-line form in 3 grammars | removes rules, but loses colour for `json`, `css`, `js`, `regex` |
+| Clarity of "value vs hint" | the prefix makes the difference visible: `sql"""` is a value, `"""sql` a hint | backtick = hint, quote = value | no hints, nothing to confuse |
+| Fits Q1 | yes | no: forces verbatim or a third form (§5.4) | yes, but only for SQL |
+
+### 5.9 Recommendation for Question 2
+
+**Do not adopt fences, and do not drop tags.** Keep `"""tag` as the editor-hint
+spelling for languages with no prefix, give SQL its prefix (Question 1), and
+make `"""sql` a hint once the prefix ships. The clarity the fence promises is
+available more cheaply: the *prefix* shows that a string is a value, and the
+tag, unprefixed, shows that it is not.
+
+If the maintainer disagrees, the decision has to be taken **before 1.0**
+(§6), because the lexical grammar freezes then.
+
+## 6. The 1.0 position
+
+- **Question 1 is additive and need not land before 1.0.** The prefix is a parse
+  error today (§4.8), the type is new, the literal form is experimental, and
+  the old forms are untouched. It can ship either side of 1.0, as typed HTML
+  did (`typed-html.md` §14). Nothing about it can be made worse by waiting,
+  with one exception: the hint for `"""sql` (§4.7) is easier to introduce while
+  `"""sql` is still new.
+- **Question 2 must be ruled before 1.0, and the ruling is mostly "no".** A
+  ruling against fences freezes `"""tag` and `r"""tag` in the 1.0 lexical
+  grammar, which is the cheapest outcome. A ruling *for* fences is the only
+  breaking choice in this track, and the migration (24 first-party sites plus
+  the docs and three grammars) belongs before 1.0, not after.
+- **What can wait:** the `Option`-bound-`NULL` hint (S7), list holes (§4.6),
+  `Duration` and enum mapping (Q-E), deprecating the `?N` form (Q-G), retiring
+  tags altogether (a separate, post-1.0 breaking question that this doc does
+  not recommend).
+- **One cheap pre-1.0 reservation to consider (Q-H):** the lexer's prefix
+  mechanism is `<ident>"` with a table. Writing the table now, with `html`
+  and `sql`, costs nothing, and settles that further prefixes are lexical
+  additions of the same kind.
+
+## 7. Slices
+
+Each slice is an ordinary increment proposal; `accepted` on its sub-issue is
+the approval to build. None begins until the maintainer rules (§9).
+
+| # | Slice | Notes |
+|---|---|---|
+| **S0** | ADRs and probes | Land the ADRs for §4.1 (type), §4.2 (mapping), §4.4 (no identifier holes), §4.8 (gate). Probes: (a) can a capability operation take an alternative `Sql` signature, and how do `stub … called with sql == …` and `params` work against it; (b) how a `Sql` hole is represented at run time; (c) D1's bound-parameter limit; (d) the 21 sites in `agilearn-ltd/app`, read for identifier, list and `Option` needs. |
+| **S1** | Lexer, parser, formatter | `SqlStr` token and `ExprKind::SqlLit`, via `html_open`'s generalisation. No checker meaning: the literal is refused as unsupported behind the gate, so nothing ships half-working. Fixtures for the lexer's boundary cases (spaced, longer name, raw). |
+| **S2** | `Sql` and D1 | The type; `check_sql_literal` (cf. `check_html_literal`); the §4.2 mapping; `Callee::SqlLit`; D1 lowering; `all`, `first`, `run`, `batch`; constants (§4.3); `Option` holes; `Callee::D1Sql` site for literals consumed inline, so `sql_invalid`, `sql_param_count` and `select_field_missing` keep working; `bynk.types.sql_statement_at_boundary` extended; test-tier stubs. |
+| **S3** | Postgres and MySQL | `$n` and `?` lowering, `PgStatement` and `MySqlStatement` forms, H4/H5 checks against the lowered text, `transaction`. |
+| **S4** | Typed reads and `AnalyticsSql` | `select[T]` and `firstAs[T]` over a `Sql` tail (the tail rule `bynk.types.select_tail_has_select` still holds); `AnalyticsSql.query` with `{dataset}` still a literal brace. |
+| **S5** | Editors | tree-sitter-bynk (`sql_string`, injection); vscode-bynk and the site's TextMate grammar; the book's Shiki. Can run alongside S1. |
+| **S6** | The `"""sql` hint and `--fix` | §4.7. Non-breaking. |
+| **S7** | Optional | the `Option` after bare `=` hint (§4.5); the list spread (§4.6), if the corpus asks. |
+| **S8** | Docs | reference (`bynk-capabilities.md`, `lexical-grammar.md`, `static-semantics.md`), a Book guide, the migration note for the 7 Book blocks. |
+
+S1 and S5 can start once S0 lands; S2 depends on S1; S3 and S4 on S2; S6 on S2.
+
+## 8. Risks
+
+- **Option C's schema-check gap** (§4.1) is the main product risk: moving SQL
+  into helper `fn`s would silently reduce the compile-time SQL checking the
+  project is proud of. Mitigation: inline and constant forms are fully
+  checked, and the reference should say so.
+- **MySQL substitutes text client-side** (`query`, not a prepared statement),
+  so a `?` inside a `"…"` string or after `#` is counted. A `sql` literal's
+  lowering must not introduce one: a hole's own value is never scanned, and
+  the author's `?` in the text is passed through as the existing scanner sees
+  it. The lowering must be tested against that scanner.
+- **`D1`'s `?1` reuse** (§4.7) raises the parameter count.
+- **Two spellings for one thing** for a release or more: `"""sql` + `?N` and
+  `sql"""` + holes. This is the intended price of an additive path and is why
+  the hint, not an error, is recommended.
+
+## 9. Open questions for the maintainer
+
+Each has a recommendation. **Q1 and Q2 are the two questions of #5492.**
+
+- **Q1.** Add the `sql` prefix with an opaque `Sql` type (§4.1, Option C)?
+  *Recommended: yes; additive and experimental; not a 1.0 blocker.*
+- **Q2.** Adopt Markdown-style fences for tagged strings? *Recommended: no;
+  keep `"""tag`, and rule this before 1.0 so the grammar freezes with it.*
+- **Q-A.** Is a *verbatim* backtick form wanted for another reason (replacing
+  `r"""`)? *Recommended: no; that is a separate breaking proposal with no link
+  to colouring.*
+- **Q-B.** Should the hole table (§4.2) be a closed list as written?
+  *Recommended: yes; anything outside it is an explicit backend value.*
+- **Q-C.** Accept that a `Sql` produced by a function is not checked against
+  the migrations (§4.1)? *Recommended: yes for the first release; consider a
+  `bynk check` mode that follows a `fn` returning a single literal later.*
+- **Q-D.** Where is `Sql` declared, and what does a unit write to use it
+  (`consumes bynk.cloudflare { Sql }`, or implicit with the prefix)?
+  *Recommended: `bynk.cloudflare`, consumed like `SqlValue`.*
+- **Q-E.** Map `Duration` and enums in the first slice? *Recommended: no, refuse
+  with a note; add later.*
+- **Q-F.** Identifier holes: refuse? *Recommended: refuse, pending S0's read of
+  the 21 sites in `agilearn-ltd/app`; a real need there is answered by a typed
+  name.*
+- **Q-G.** Deprecate the `?N` / two-argument form? *Recommended: not in this
+  track; revisit one release after S2.*
+- **Q-H.** Write the lexer's prefix table before 1.0 even if S1 ships after?
+  *Recommended: yes if cheap, otherwise no harm in waiting.*
+- **Q-I.** Should `"""sql` become a hint immediately in S6, or stay silent
+  until the prefix is stable? *Recommended: a hint once the prefix is promoted
+  out of experimental, so that the hint never points at an experimental form.*
+
+## 10. Docs delta
+
+- `reference/spec/lexical-grammar.md`: the prefix table and a `sql_string`
+  rule beside `html_string`, and the ADR 0739 paragraph updated to say "tags
+  stay for languages with no prefix".
+- `reference/spec/static-semantics.md`: a *Sql literal* section beside *Html
+  fragments*.
+- `reference/bynk-capabilities.md`: the SQL parameter text, and a table for
+  §4.2.
+- The Book: a guide for `sql` literals; the 7 blocks that hold `"""sql` are
+  updated when the hint lands.
+- The decision log: the ADRs of S0.
