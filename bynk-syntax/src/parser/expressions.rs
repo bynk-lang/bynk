@@ -953,15 +953,7 @@ impl<'a> Parser<'a> {
                 )
                 .with_note(format!("write `0.{}`", &self.source[lit.span.range()])))
             }
-            TokenKind::StrLit => {
-                self.bump();
-                let s = parse_string_literal(self.slice(t.span), t.span)?;
-                Ok(Expr {
-                    id: self.alloc_expr_id(),
-                    kind: ExprKind::StrLit(s),
-                    span: t.span,
-                })
-            }
+            TokenKind::StrLit => self.parse_plain_str_literal(t),
             // An interpolated string `"… \(expr) …"` (v0.43). The lexer has
             // already delimited the token and balanced its holes; here we
             // split the chunks from the holes and parse each hole as a full
@@ -2534,8 +2526,44 @@ impl<'a> Parser<'a> {
     /// An interpolated string, or (#3927, typed HTML) an `html"…"` fragment, whose chunks and
     /// holes are a string's: an [`ExprKind::InterpStr`] of `String`, or an [`ExprKind::HtmlLit`]
     /// whose value is `Html`, checked by context. The token is at the cursor.
+    fn parse_plain_str_literal(&mut self, t: Token) -> Result<Expr, CompileError> {
+        self.bump();
+        self.hint_prefix_form_tag(t);
+        let s = parse_string_literal(self.slice(t.span), t.span)?;
+        Ok(Expr {
+            id: self.alloc_expr_id(),
+            kind: ExprKind::StrLit(s),
+            span: t.span,
+        })
+    }
+
+    /// A hint on a multi-line string whose language tag names a prefix string
+    /// form (`"""html`): the value is a plain `String`, so the hint points at
+    /// the checked form. The value is unchanged.
+    fn hint_prefix_form_tag(&mut self, t: Token) {
+        let Some(tag) = crate::lexer::prefix_form_tag(self.source, t) else {
+            return;
+        };
+        let name = self.slice(tag).to_string();
+        self.warnings.push(
+            CompileError::new(
+                "bynk.lex.prefix_form_tag",
+                tag,
+                format!(
+                    "`\"\"\"{name}` tags a plain `String`: it is highlighted as {name}, but not checked or escaped"
+                ),
+            )
+            .with_note(format!(
+                "write `{name}\"\"\"…\"\"\"` for checked markup, or drop the tag for a plain string"
+            )),
+        );
+    }
+
     fn parse_interp_literal(&mut self, t: Token) -> Result<Expr, CompileError> {
         self.bump();
+        if t.kind == TokenKind::InterpStr {
+            self.hint_prefix_form_tag(t);
+        }
         let parts = self.parse_interp_parts(t.string_span())?;
         let kind = if t.kind == TokenKind::HtmlStr {
             ExprKind::HtmlLit(parts)

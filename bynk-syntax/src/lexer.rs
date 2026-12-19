@@ -1175,6 +1175,30 @@ pub(crate) fn html_open(bytes: &[u8], start: usize) -> Option<usize> {
     Some(start + HTML_PREFIX)
 }
 
+/// The language tags that also name a prefix string form (`html"…"`). A
+/// multi-line string tagged with one of them (`"""html`) is a plain `String`
+/// that is only highlighted, which the prefix form is not, so the parser hints
+/// at it ([`prefix_form_tag`]). A further prefix form joins with one entry here.
+pub(crate) const PREFIX_FORM_TAGS: &[&str] = &["html"];
+
+/// The span of the language tag of the multi-line literal `tok` when the tag
+/// names a prefix string form (`PREFIX_FORM_TAGS`); `None` for any other
+/// literal. The tag never changes the literal's value.
+pub fn prefix_form_tag(source: &str, tok: Token) -> Option<Span> {
+    if !matches!(tok.kind, TokenKind::StrLit | TokenKind::InterpStr) {
+        return None;
+    }
+    let bytes = source.as_bytes();
+    let open = string_open(bytes, tok.span.start)?;
+    if !open.multi {
+        return None;
+    }
+    let (tag, _) = multiline_opener(bytes, open.body)?;
+    PREFIX_FORM_TAGS
+        .contains(&&source[tag.clone()])
+        .then(|| Span::new_in(tok.span.file, tag.start, tag.end))
+}
+
 fn unterminated_string(file: FileId, start: usize, end: usize, multi: bool) -> CompileError {
     let note = if multi {
         "a multi-line string closes with `\"\"\"` on a line of its own"

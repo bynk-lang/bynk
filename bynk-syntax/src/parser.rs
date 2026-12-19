@@ -1975,6 +1975,70 @@ mod tests {
         parse_unit_with_recovery(&toks, src)
     }
 
+    /// Parse a one-function commons whose body is `body`; the value of the
+    /// function's body expression and the parse hints.
+    fn parse_with_hints(body: &str) -> (Expr, Vec<CompileError>) {
+        let src = format!("commons x\n\nfn f() -> String {{\n{body}\n}}\n");
+        let toks = tokenize(&src).expect("lexes");
+        let (c, warnings) = parse_with_warnings(&toks, &src).expect("parses");
+        let CommonsItem::Fn(f) = &c.items[0] else {
+            panic!("expected a function");
+        };
+        ((*f.body.tail).clone(), warnings)
+    }
+
+    fn tag_hints(warnings: &[CompileError]) -> Vec<&CompileError> {
+        warnings
+            .iter()
+            .filter(|w| w.category == "bynk.lex.prefix_form_tag")
+            .collect()
+    }
+
+    /// A language tag naming a prefix string form is hinted, plain or raw; the
+    /// value is the same as the untagged literal's.
+    #[test]
+    fn prefix_form_tag_hint_fires_for_html_and_leaves_the_value() {
+        for open in ["\"\"\"html", "r\"\"\"html"] {
+            let src = format!("{open}\n  <p>x</p>\n  \"\"\"");
+            let (body, warnings) = parse_with_hints(&src);
+            let hints = tag_hints(&warnings);
+            assert_eq!(hints.len(), 1, "{open}: {warnings:?}");
+            assert!(hints[0].message.contains("plain `String`"));
+            assert!(hints[0].notes.iter().any(|n| n.contains("html\"\"\"")));
+            let untagged = src.replacen("html", "", 1);
+            let (plain, none) = parse_with_hints(&untagged);
+            assert!(tag_hints(&none).is_empty());
+            let (ExprKind::StrLit(a), ExprKind::StrLit(b)) = (&body.kind, &plain.kind) else {
+                panic!("expected string literals");
+            };
+            assert_eq!(a, b);
+        }
+    }
+
+    #[test]
+    fn prefix_form_tag_hint_fires_for_an_interpolated_html_tag() {
+        let (_, warnings) = parse_with_hints("\"\"\"html\n  <p>\\(\"a\")</p>\n  \"\"\"");
+        assert_eq!(tag_hints(&warnings).len(), 1, "{warnings:?}");
+    }
+
+    /// Other tags, no tag and the prefix form itself are not hinted.
+    #[test]
+    fn prefix_form_tag_hint_is_silent_otherwise() {
+        for lit in [
+            "\"\"\"sql\n  SELECT 1\n  \"\"\"",
+            "r\"\"\"regex\n  a+\n  \"\"\"",
+            "\"\"\"\n  html\n  \"\"\"",
+            "\"html\"",
+        ] {
+            let (_, warnings) = parse_with_hints(lit);
+            assert!(tag_hints(&warnings).is_empty(), "{lit}: {warnings:?}");
+        }
+        let src = "commons x\n\nfn f() -> Html {\nhtml\"\"\"\n  <p>x</p>\n  \"\"\"\n}\n";
+        let toks = tokenize(src).unwrap();
+        let (_, warnings) = parse_with_warnings(&toks, src).unwrap();
+        assert!(tag_hints(&warnings).is_empty(), "{warnings:?}");
+    }
+
     /// Queue-batch-handler track (#3882, slice 1): `on batch` parses to
     /// `HandlerKind::Batch` with its one parameter, return type, `by` and `given`,
     /// and `batch` stays an ordinary identifier everywhere else (a local, a field).

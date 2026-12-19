@@ -132,6 +132,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a hint, which the positive-fixture gate leaves out; `tests/system/let_else_staircase.rs` holds it, with its fix",
     ),
     (
+        "bynk.lex.prefix_form_tag",
+        "a hint, which the positive-fixture gate leaves out; `tests/system/prefix_form_tag_hint.rs` holds it",
+    ),
+    (
         "bynk.http.body_cap_defaulted",
         "a hint, which the positive-fixture gate leaves out; `tests/system/body_cap_hint.rs` holds it",
     ),

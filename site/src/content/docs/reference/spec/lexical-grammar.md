@@ -171,7 +171,11 @@ are an error too. The tag is **not part of the value**: the text still starts
 on the next line, and `"""sql` has the same value, token and type as `"""` with
 the same body. Any tag is accepted; which tags an editor highlights is the
 editor's choice, and an unknown tag is plain string text. The single-line forms
-take no tag.
+take no tag. A tag that names a language which also has a prefix string form
+(`html`, §3.2.2e) draws the hint `bynk.lex.prefix_form_tag`: `"""html` is a plain
+`String`, highlighted only and neither checked nor escaped, and `html"""…"""` is
+the checked form. The hint does not change the value, and dropping the tag
+removes it.
 
 ```bynk,fragment
 fn insert() -> String {

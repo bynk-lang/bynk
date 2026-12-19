@@ -3619,7 +3619,8 @@ is refused with the template's codes (`bynk.template.placeholder_in_script`,
 [the list](/reference/spec/static-semantics/#templates)), and so is a secret in any of them
 (`bynk.template.secret_placeholder`). `html"""…"""` is the multi-line form, with the indentation
 of its closing delimiter removed as for any multi-line string. It is a prefix, not a language
-tag: `"""html` is still a plain `String` that an editor highlights as HTML. The markup is the
+tag: `"""html` is still a plain `String` that an editor highlights as HTML, and it draws the hint
+`bynk.lex.prefix_form_tag`, which points to `html"""…"""`. The markup is the
 text of the literal after its escapes are read, so `\"` is a quote and `\\(` is a backslash and a
 parenthesis.
 

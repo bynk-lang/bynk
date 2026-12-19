@@ -1989,6 +1989,7 @@
 /reference/diagnostics/bynk.lex.multiline_in_hole/
 /reference/diagnostics/bynk.lex.multiline_indent/
 /reference/diagnostics/bynk.lex.multiline_open/
+/reference/diagnostics/bynk.lex.prefix_form_tag/
 /reference/diagnostics/bynk.lex.slash_doc/
 /reference/diagnostics/bynk.lex.unclosed_doc_block/
 /reference/diagnostics/bynk.lex.unexpected_character/
