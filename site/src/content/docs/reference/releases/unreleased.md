@@ -7,6 +7,7 @@ the next one. Each increment's row is added here when it merges.
 
 | Version | Highlights |
 |---|---|
+| **v1.0.0-rc.16** | The experimental `sql"…"` literal has the type `Sql` (behind `bynk.sql.typed`), each hole a bound parameter whose type picks the value, and a `D1` call takes it for its statement, read out with `asD1()` |
 | **v1.0.0-rc.15** | The docs site's TextMate grammar highlights `sql"…"` and `sql"""…"""` as a string whose body is SQL (#5500) |
 | **v1.0.0-rc.14** | The `sql"…"` and `sql"""…"""` string prefix lexes, parses and formats, and the compiler refuses it behind the experimental `bynk.sql.typed` opt-in with `bynk.sql.literal_unavailable` until it has a meaning |
 | **v1.0.0-rc.13** | The tree-sitter grammar parses `sql"…"` and `sql"""…"""` as an `sql_string` and injects SQL into its text (#5500) |
