@@ -147,7 +147,8 @@ and its body is `raw_string_body`, opaque text up to the closing `"""`.
 A typed-HTML fragment: `html"…"` on one line, or `html"""…"""` on several. The
 `html` is a prefix of the opening quote, like the `r` of a raw string, so the body is a
 string's, with its escapes and `\(expr)` holes. `html "x"` with a space is an identifier and a
-string, and `"""html` is still a plain string with a language tag. The value is `Html`,
+string, and `"""html` is still a plain string with a language tag (it draws the hint
+`bynk.lex.prefix_form_tag`). The value is `Html`,
 and each hole is escaped for the context the markup puts it in. Experimental, behind
 `bynk.html.typed`. See [Html fragments](/reference/bynk-capabilities/#html-fragments).
 

@@ -3527,6 +3527,11 @@ agent Cart {
         example: "\"\"\"SELECT 1   // ✗ text on the opening line\n  \"\"\"\n\n\"\"\"   // ✓\n  SELECT 1\n  \"\"\"",
     },
     Explain {
+        code: "bynk.lex.prefix_form_tag",
+        blurb: "A language tag after a multi-line string's opening quotes (`\"\"\"html`) only tells an editor how to highlight the text; the literal is a plain `String`, not checked and not escaped. `html` is also a prefix, and `html\"\"\"…\"\"\"` is checked markup of type `Html` whose `\\(hole)`s are escaped for the place they sit, so the two spellings look alike and mean different things. This hint marks a tag that names a prefix form. It is a hint, not an error, and the value is unchanged: write `html\"\"\"…\"\"\"` for checked markup, or drop the tag for a plain string. A tag that names no prefix form (`\"\"\"sql`, `r\"\"\"regex`) is not hinted.",
+        example: "const Page: String = \"\"\"html   // hint: a plain String, highlighted only\n  <p>Hello</p>\n  \"\"\"\n\nconst Page: Html = html\"\"\"   // ✓ checked markup\n  <p>Hello</p>\n  \"\"\"\n\nconst Page: String = \"\"\"\n  <p>Hello</p>\n  \"\"\"   // ✓ a plain string, no tag",
+    },
+    Explain {
         code: "bynk.lex.slash_doc",
         blurb: "A `///` is not a doc comment in Bynk. A doc is written with \
                 dashes: `--- text` for one line, or a block between two `---` \
@@ -11329,6 +11334,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "The opening `\"\"\"` of a multi-line string literal is not followed by a newline, or by a language tag (`\"\"\"sql`) and a newline.",
         &["string_literal"],
     ),
+    hint(d(
+        "bynk.lex.prefix_form_tag",
+        "A multi-line string's language tag names a prefix string form (`\"\"\"html`), so the literal is a plain `String` that is only highlighted (hint).",
+    )),
     d(
         "bynk.lex.slash_doc",
         "A `///` doc comment first on its line; a Bynk doc is `--- text` or a `---` block (auto-fixable).",
