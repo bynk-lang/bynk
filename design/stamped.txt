@@ -2120,3 +2120,4 @@ claude-d7-5495-sql-s0 c30518f28685417b 1.0.0-rc.12 adr:1260,1261,1262,1263,1264
 claude-l54-5500-sql-grammar a7ca481364cedc43 1.0.0-rc.13
 claude-d7-5496-sql-s1 2c64a3a92e6794eb 1.0.0-rc.14
 claude-l54-5500-site-grammar d2f0ee7d4bd908f9 1.0.0-rc.15
+claude-d7-5497-sql-s2 35d094e6be78d2a9 1.0.0-rc.16
