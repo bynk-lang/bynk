@@ -152,6 +152,15 @@ string, and `"""html` is still a plain string with a language tag (it draws the 
 and each hole is escaped for the context the markup puts it in. Experimental, behind
 `bynk.html.typed`. See [Html fragments](/reference/bynk-capabilities/#html-fragments).
 
+### sql_string {#rule-sql_string}
+
+{{#grammar sql_string}}
+
+An `sql"…"` statement on one line, or `sql"""…"""` on several (#5500). The `sql` is a prefix
+of the opening quote, as `html` is, so the body is a string's, with its escapes and `\(expr)`
+holes. `sql "x"` with a space is an identifier and a string, and `"""sql` is still a plain string
+with a language tag. This is the editor grammar's shape; editors colour the body as SQL.
+
 ### multiline_opener_rest {#rule-_multiline_opener_rest}
 
 {{#grammar _multiline_opener_rest}}
