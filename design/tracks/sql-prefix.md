@@ -650,11 +650,11 @@ the approval to build. None begins until its proposal is accepted; S0 also reads
 |---|---|---|
 | **S0** | ADRs and probes | Land the ADRs for §4.1 (type), §4.2 (mapping), §4.4 (no identifier holes), §4.8 (gate). Probes: (a) can a capability operation take an alternative `Sql` signature, and how do `stub … called with sql == …` and `params` work against it; (b) how a `Sql` hole is represented at run time; (c) D1's bound-parameter limit; (d) the 21 sites in `agilearn-ltd/app`, read for identifier, list and `Option` needs. |
 | **S1** | Lexer, parser, formatter | `SqlStr` token and `ExprKind::SqlLit`, via `html_open`'s generalisation. No checker meaning: the literal is refused as unsupported behind the gate, so nothing ships half-working. Fixtures for the lexer's boundary cases (spaced, longer name, raw). |
-| **S2** | `Sql` and D1 | The type; `check_sql_literal` (cf. `check_html_literal`); the §4.2 mapping; `Callee::SqlLit`; D1 lowering; `all`, `first`, `run`, `batch`; constants (§4.3); `Option` holes; `Callee::D1Sql` site for literals consumed inline, so `sql_invalid`, `sql_param_count` and `select_field_missing` keep working; `bynk.types.sql_statement_at_boundary` extended; test-tier stubs. |
+| **S2** | `Sql` and D1 | The type; `check_sql_literal` (cf. `check_html_literal`); the §4.2 mapping; `Callee::SqlLit`; D1 lowering; `all`, `first`, `run`, `batch`; constants (§4.3); `Option` holes; `Callee::D1Sql` site for literals consumed inline, so `sql_invalid`, `sql_param_count` and `select_field_missing` keep working; `bynk.types.sql_statement_at_boundary` extended; test-tier stubs; following a function whose body is a single `sql` literal (§11.5); the read-out methods `asD1()`, `asPostgres()` and `asMySql()` of a `Sql` (§11.6). |
 | **S3** | Postgres and MySQL | `$n` and `?` lowering, `PgStatement` and `MySqlStatement` forms, H4/H5 checks against the lowered text, `transaction`. |
 | **S4** | Typed reads and `AnalyticsSql` | `select[T]` and `firstAs[T]` over a `Sql` tail (the tail rule `bynk.types.select_tail_has_select` still holds); `AnalyticsSql.query` with `{dataset}` still a literal brace. |
 | **S5** | Editors | tree-sitter-bynk (`sql_string`, injection); vscode-bynk and the site's TextMate grammar; the book's Shiki. Can run alongside S1. |
-| **S6** | The `"""sql` hint and `--fix` | §4.7. Non-breaking. |
+| **S6** | The `"""sql` hint and `--fix` | §4.7. Non-breaking. Fires on a `"""sql` `const` too and suggests the function form; `--fix` only where safe (§11.5). |
 | **S7** | Optional | the `Option` after bare `=` hint (§4.5); the list spread (§4.6), if the corpus asks. |
 | **S8** | Docs | reference (`bynk-capabilities.md`, `lexical-grammar.md`, `static-semantics.md`), a Book guide, the migration note for the 7 Book blocks. |
 
@@ -692,8 +692,10 @@ own. Each entry below keeps its recommendation, which is now the ruling.
 - **Q-B.** Should the hole table (§4.2) be a closed list as written?
   *Settled, as recommended: yes; anything outside it is an explicit backend value.*
 - **Q-C.** Accept that a `Sql` produced by a function is not checked against
-  the migrations (§4.1)? *Settled, as recommended: yes for the first release; consider a
-  `bynk check` mode that follows a `fn` returning a single literal later.*
+  the migrations (§4.1)? *Settled, as recommended, then amended on
+  19 December 2026 after slice 0's probe (§11.5): no gap. The compiler follows a
+  function whose body is a single `sql` literal and checks that literal against
+  the migrations; the mitigation is in slice 2, not "later".*
 - **Q-D.** Where is `Sql` declared, and what does a unit write to use it
   (`consumes bynk.cloudflare { Sql }`, or implicit with the prefix)?
   *Settled, as recommended: `bynk.cloudflare`, consumed like `SqlValue`.*
@@ -708,7 +710,9 @@ own. Each entry below keeps its recommendation, which is now the ruling.
   *Settled, as recommended: yes if cheap, otherwise no harm in waiting.*
 - **Q-I.** Should `"""sql` become a hint immediately in S6, or stay silent
   until the prefix is stable? *Settled, as recommended: a hint once the prefix is promoted
-  out of experimental, so that the hint never points at an experimental form.*
+  out of experimental, so that the hint never points at an experimental form.
+  Amended on 19 December 2026 (§11.5): the hint is not narrowed. It fires on a
+  `"""sql` `const` too, and suggests the function form.*
 
 ## 10. Docs delta
 
@@ -722,3 +726,397 @@ own. Each entry below keeps its recommendation, which is now the ruling.
 - The Book: a guide for `sql` literals; the 7 blocks that hold `"""sql` are
   updated when the hint lands.
 - The decision log: the ADRs of S0.
+
+## 11. Slice 0 findings (the probes)
+
+Written for #5495. Code is cited by symbol as of `e926c42e`. Nothing here
+overturns a ruling of 19 December 2026. Two findings changed what a later slice
+does; the maintainer ruled on both on 19 December 2026 (§11.5), and a third
+ruling added read-out methods on `Sql` to slice 2 (§11.6).
+
+### 11.1 Probe (a): an alternative `Sql` form of an operation
+
+**Capability operations have one signature each, and no overloading.** The
+`D1` capability in `bynk-std/lib/cloudflare/bynk.cloudflare.bynk` declares one
+`fn` per name (`all`, `first`, `run`, `batch`). The checker finds the operation
+by name alone (`cap.ops.iter().find(|o| o.name == method.name)` in
+`bynk-check/src/checker/calls.rs`), and then refuses a different argument count
+(`bynk.capability.op_arity`, `op.params.len() != args.len()`). A second
+`all(stmt: Sql)` declaration would never be found, and a second name
+(`allSql`) would split the surface. `select[T]` and `firstAs[T]` are already
+outside the declared operations: they are *compiler-lowered typed reads*
+(`d1::is_typed_read`, `d1::check_typed_read`, `Callee::D1Select`,
+`lower_d1_select_call` in `bynk-emit/src/emitter/lower_call/platform.rs`), and
+`AnalyticsSql.query` skips the arity check by its own condition
+(`analytics_query`, `op.params.len() == args.len()`).
+
+**Recommendation: no overload; a front-end desugar at the call.** The `Sql`
+form is a *call form* the checker recognises and lowers to the existing
+two-argument operation, as it does for `select`:
+
+1. In `check_sql_argument` (`bynk-check/src/checker/d1.rs`, called from
+   `calls.rs` before the arity check), when the first argument has type `Sql`
+   and there is no second argument, take the lowering path: type the literal's
+   holes, map them for the instance's backend (`derived_from`), and record a new
+   `Callee` (say `Callee::SqlCall`) holding the lowered text and the parameter
+   list. The arity check is skipped for this form as it is for `analytics_query`.
+2. For a literal written inline, record the `Callee::D1Sql(D1SqlSite)` site as
+   today, with `text` as the lowered text (`?1…`) and `passed` the hole count, so
+   `bynk.d1.sql_invalid`, `sql_param_count` and `select_field_missing` apply
+   unchanged. `sql_literal_text` is the function to extend: it follows a
+   `String` constant to a literal; it should follow a hole-free `Sql` constant
+   likewise.
+3. The emitter lowers the call to the existing runtime operation with
+   `(text, params)`, so `WorkersD1`, `WorkersPostgres`, `WorkersMySql` and the
+   in-memory D1 double (the real `WorkersD1` over `node:sqlite`, in
+   `testgen/stubs.rs`) are untouched.
+4. `batch` and `transaction` take `List[Sql]`: the same recognition on the list's
+   elements, each lowered to the statement record, beside `record_batch_sites`.
+
+**Stubs and `expect … called with`.** The observation predicate is scoped over
+the operation's declared parameters by name (`op_info.param_names` in
+`checker/expressions.rs`: `sql` and `params`), and the generic call wrapper
+records what the runtime operation receives. Because the `Sql` form lowers to
+the two-argument call, `stub D1.all(_, _) returns …` and
+`expect D1.all called with sql == "SELECT … WHERE id = ?1"` work unchanged, and
+the text a test sees is the *lowered* text (`?1`, `$1`, `?`). The reference
+should say so. A statement's holes are visible to a test as `params`, in order.
+
+**Symbols to change:** `d1::check_sql_argument`, `d1::sql_literal_text`,
+`d1::SQL_TEXT_OPS`, `d1::is_sql_statement_type` (add `Sql` to the
+non-boundary rule), `d1::record_batch_sites`, the arity branch in
+`calls.rs`, `Callee` in `checker.rs` (one new variant), the new
+`check_sql_literal` beside `fragments::check_html_literal`, and in
+`bynk-emit` a `lower/sql_literal.rs` beside `lower/html_literal.rs` with the
+call lowering beside `lower_d1_select_call`. The `bynk.cloudflare` library
+gains the `Sql` type (and no operation changes).
+
+### 11.2 Probe (b): the run-time representation of a `Sql`
+
+Today `Html` is a branded `string` that costs nothing at run time
+(`emitter/lower/html_literal.rs`: a template literal whose holes are escaped
+by the context the checker recorded). A `Sql` cannot be a string, because its
+hole values must stay values until the backend is known.
+
+**Inline at the call (the common case): no object at all.** Where a literal is
+the argument of a consuming call, the checker knows the backend, so the emitter
+lowers directly to the two-argument form:
+
+```ts
+// D1.all(sql"SELECT id FROM orders WHERE owner = \(owner) AND total > \(min)")
+cap.all("SELECT id FROM orders WHERE owner = ?1 AND total > ?2",
+        [{ tag: "Text", value: owner }, { tag: "Integer", value: min }])
+```
+
+**When a `Sql` escapes (a `let`, a `const`, a function result):** chunks plus
+neutral tagged values.
+
+```ts
+type SqlHole =
+  | { readonly kind: "null" }
+  | { readonly kind: "text" | "int" | "real" | "bool" | "decimal" | "instant" | "bytes"; readonly value: unknown }
+  | { readonly kind: "explicit"; readonly value: { readonly tag: string; readonly value?: unknown } };
+type Sql = { readonly chunks: readonly string[]; readonly holes: readonly SqlHole[] };
+// chunks.length === holes.length + 1; a hole-free Sql is { chunks: [text], holes: [] }
+```
+
+A helper `__bynkSqlLower(sql, "d1" | "pg" | "mysql")` joins the chunks with
+`?n`, `$n` or `?` and maps each hole to its backend's variant (`{ tag: "Text", … }`,
+`{ tag: "PgText", … }`, `{ tag: "MySqlText", … }`; the variants are plain
+`{ tag, value }` objects, as `cloudflare.binding.ts` reads them). The backend
+tag is a constant the emitter writes at the consuming call. `Decimal` and
+`Instant` keep their run-time forms (`__bynkDecimalToString` and the binding's
+own handling in `WorkersD1.param`), since the lowering produces the variant and
+the binding converts as it does today. A `Sql` is a first-party opaque type, so
+it has no codec and no equality beyond reference; both follow from
+non-boundary and non-storable. The `Option` hole's run-time form is read in
+slice 2 against the emitted `Option` representation.
+
+### 11.3 Probe (c): D1's bound-parameter limit
+
+Cloudflare's documentation (read through its documentation search; no account
+or live call) says: *"D1 allows 100 bound parameters per query"*
+(`developers.cloudflare.com/d1/worker-api/prepared-statements/`, and
+`/d1/platform/limits/`), a maximum SQL statement length of 100 KB that applies
+to each statement inside a `batch`, and a maximum query duration of 30 seconds.
+The same page documents the list idiom this track recommends in §4.6: bind a
+JSON array as **one** string and expand it with `json_each` (`WHERE id IN
+(SELECT value FROM json_each(?1))`); *"the JSON string counts as one bound
+parameter"*. The repository itself states no limit.
+
+**Consequences.** The limit is per query, and `?1` reused binds *one* parameter,
+whereas `\(x)` twice binds two (§4.7), so converting a statement that reuses
+`?1` many times raises its count. The corpus in §11.4 peaks at 12 holes, far
+below 100, so the limit does not bite today. It does bound any list spread
+(§4.6): a spread of more than about 100 elements fails at the database, so the
+`json_each` form is the right one for a list of unbounded length. A diagnostic
+for a `sql` literal with more than 100 holes is cheap (a literal's hole count is
+known at compile time) and should land in slice 2.
+
+### 11.4 Probe (d): the `agilearn-ltd/app` sites
+
+Read read-only from `api/src/agilearn/api/{certificates,report,service,metrics}.bynk`
+(commit `396ffa96`). The issue says 21 sites; this checkout has **29**
+`"""sql` literals (certificates 2, report 2, service 13, metrics 12), and none
+in the test suites. The extra eight are probably later work than the count in
+#5492; every one is in the table.
+
+Reading the call site of each: *Style* is `inline` (the literal is the call's
+argument) or `const` (a module `const …: String = """sql` that the call names);
+*Reuse* is whether a `?N` occurs more than once; *Needs* is what the statement
+asks of a `sql` literal beyond plain scalar holes.
+
+| Site | Style | `?N` (distinct / occurrences) | Reuse | Needs |
+|---|---|---|---|---|
+| certificates:153 | inline | 1 / 1 | no | none |
+| certificates:175 | inline | 1 / 1 | no | none |
+| report:138 `ReportSpanSql` | const | 2 / 2 | no | none |
+| report:162 `ReportRowsSql` | const | 4 / 9 | yes | none |
+| service:2184 `CheckStatementSql` | const | 5 / 10 | yes | an `Option` default (`""`), by hand |
+| service:2218 `InsertStatementSql` | const | 12 / 12 | no | three `Option` holes to `NULL`; two values already `SqlValue` |
+| service:2430 `ActivitySql` | const | 5 / 5 | no | none |
+| service:2527 `UnfinishedSql` | const | 2 / 3 | yes | none |
+| service:2584 | inline | 1 / 2 | yes | none |
+| service:2698 | inline | 1 / 1 | no | none |
+| service:2726 | inline | 2 / 4 | yes | none |
+| service:2769 `OverdueSql` | const | 2 / 2 | no | `LIMIT ?1` (a bound limit) |
+| service:2943 | inline | 1 / 1 | no | none |
+| service:3312 | inline | 1 / 1 | no | none (one of two branches of a `match`) |
+| service:3321 | inline | 0 / 0 | no | none: no parameters, `[]` |
+| service:3373 | inline | 1 / 1 | no | none |
+| service:3399 | inline | 3 / 3 | no | none |
+| metrics:63 `RolledSql` | const | 1 / 1 | no | none |
+| metrics:74 `MarkRolledSql` | const | 2 / 2 | no | passes three, uses `?1` and `?3` (`?2` unused) |
+| metrics:81 `SignUpsSql` | const | 2 / 3 | yes | shared params |
+| metrics:91 `ActivatedSql` | const | 2 / 4 | yes | shared params |
+| metrics:106 `VisitedSql` | const | 2 / 3 | yes | shared params |
+| metrics:118 `EventsSql` | const | 2 / 3 | yes | shared params |
+| metrics:133 `AttemptsSql` | const | 2 / 3 | yes | shared params |
+| metrics:141 `FirstAttemptsSql` | const | 2 / 3 | yes | shared params |
+| metrics:171 `ActiveTimeSql` | const | 2 / 3 | yes | shared params |
+| metrics:179 `ActiveLearnersSql` | const | 2 / 3 | yes | shared params |
+| metrics:193 `FlashcardsSql` | const | 2 / 9 | yes | shared params |
+| metrics:226 `ReturnedSql` | const | 4 / 6 | yes | passes five, uses `?2` to `?5` (`?1` unused) |
+
+**Totals (29 sites):**
+
+- **Identifier holes: 0.** No statement needs a name from a value.
+- **List holes (`IN (…)`): 0.** Every `IN` is a fixed list of string constants
+  in the text (`verb IN ('visited', …)`).
+- **`Option` holes: 1 site, 3 holes** (`InsertStatementSql`, whose call writes
+  `match course { Some(c) => Text(c), None => Null }` three times). One more
+  `Option` is turned into `""` rather than `NULL` and stays an explicit
+  expression.
+- **Explicit `SqlValue` pass-through: 1 site** (`InsertStatementSql` takes two
+  values that are already `SqlValue`s).
+- **`?N` reuse: 15 of 29.** All are the same value used twice or more in one
+  statement; the highest is 9 occurrences of 4 values.
+- **Unused parameters: 2 sites** (`MarkRolledSql` passes `?2` it does not read;
+  `ReturnedSql` passes `?1` it does not read).
+- **Style: 19 of 29 are a module `const` that is reused with a shared or
+  computed parameter list; 10 are inline.** `rollupStatements` builds nine
+  `SqlStatement`s from one `day` list.
+- **Largest parameter count after conversion:** 12 holes, `InsertStatementSql`
+  (the limit in §11.3 is 100).
+
+### 11.5 Conclusions and the maintainer's rulings
+
+**Q-F (identifier holes): confirmed.** The corpus has no identifier hole, no
+list hole and no dynamic name. Nothing here asks the maintainer to re-rule
+Q-F, and the refusal stays.
+
+**The corpus is mostly `const` statements, and the accepted gap (Q-C) fell on
+it.** 19 of 29 sites keep their SQL in a module `const` and pass parameters
+separately, often a list shared across several statements. A `const` cannot
+hold a literal with holes (§4.3), so converting one means turning it into
+`fn xSql(a, b) -> Sql`. Those statements are prepared against the migrations
+now (a `const` is followed by `sql_literal_text`), so with the gap of Q-C as
+first ruled a conversion would drop the compile-time check on exactly the
+statements that have the most SQL. The maintainer ruled on 19 December 2026:
+
+1. **Agreed: the Q-C mitigation is in slice 2.** The compiler follows a
+   function whose body is a single `sql` literal, and checks that literal
+   against the migrations as it checks an inline one (the lowered text is the
+   `D1SqlSite` text; its hole count is `passed`). A function with any other
+   body is not followed, and its `Sql` is not checked, as §4.1 says. This closes
+   the gap for the style the corpus uses.
+2. **Amended: the slice 6 hint is not narrowed.** With (1), converting a
+   `const` to `fn xSql(…) -> Sql { sql"""…""" }` loses no check, so the hint
+   fires on a `"""sql` `const` as on an inline literal, and suggests the
+   function form. The maintainer prefers that style anyway, since a function is
+   testable and states what the statement needs, and will amend
+   `agilearn-ltd/app`'s queries to match. `--fix` stays machine-applicable only
+   where it is safe: a literal text and a list-literal `params` at the call
+   (§4.7). A shared or computed parameter list, such as `metrics.bynk`'s `day`,
+   is suggestion-only.
+3. **New for slice 2: how a test observes a `Sql`** (§11.6): ordinary read-out
+   methods, `q.asD1()`, `q.asPostgres()` and `q.asMySql()`, available
+   everywhere (not test-tier-only), on the precedent of `Html`'s `toString()`.
+
+**The hole count of a converted statement.** `?1` reuse is in 15 of 29 sites,
+so converting binds each reused value several times. This is harmless at 12
+holes or fewer (§11.3), and §4.7 already makes a reused `?N` whose expression
+is not a bare name a suggestion rather than a fix.
+
+**Smaller notes:** a statement can pass a parameter it never reads (two sites),
+and the `--fix` drops it; a hole in `LIMIT ?1`, `date(?1 / 1000, …)` and a
+`SELECT ?3 AS metric` is a bound value in an expression position and needs no
+special case; and a `sql` literal's lowering must keep `?` that the author
+wrote inside a SQL string or comment (the report statements carry `--`
+comments) out of the placeholder count.
+
+### 11.6 Reading a `Sql` out: `asD1()`, `asPostgres()` and `asMySql()`
+
+**The need.** `Sql` is opaque: nothing builds one from a `String`. A function
+that returns `Sql` is the style §11.5 prefers because it is testable, but a
+test has to assert on what the function returns, and today a statement is seen
+only through a stub after the call has run (`expect D1.all called with
+sql == …`).
+
+**The precedent, and the ruling.** `Html` is opaque in the same way, and it is
+read out with `h.toString()` *everywhere*, not in tests alone: the reference
+says it gives "the markup, for a test or another kind of body", and the testing
+reference has a test snapshot `page.toString()`, because `Html` is not
+`Codable`. Opacity is one-way: nothing builds an `Html` from a `String` except
+the audited `Html.unsafe`, and reading out is always allowed. The maintainer
+ruled on 19 December 2026 that `Sql` follows that: **the read-out is not
+test-tier-only.**
+
+**The methods.** Three ordinary methods, available wherever a `Sql` is, each
+giving the *existing* statement record for that backend:
+
+| Method | Gives | Text and values |
+|---|---|---|
+| `q.asD1()` | `SqlStatement` | the lowered text with `?1…`, and the `SqlValue`s the holes bind |
+| `q.asPostgres()` | `PgStatement` | the text with `$1…`, and the `PgValue`s |
+| `q.asMySql()` | `MySqlStatement` | the text with `?`, and the `MySqlValue`s |
+
+A test asserts with the language it already has:
+`expect activatedSql(0, 86400000).asD1().params == [Integer(0), Integer(0),
+Integer(86400000), Integer(0)]`, or on `.sql`. The method names carry the
+backend, so no backend argument is needed and reading is no use of a capability
+(no `given`). The records are the ones `batch` and `transaction` already take, so
+a statement read out can be passed on.
+
+**One lowering.** The methods call the lowering the consuming call uses (§11.2,
+`__bynkSqlLower` at run time and the checker's lowering at compile time). A
+statement observed through `called with sql == …` has exactly the text and
+parameters `q.asD1()` gives, so a test cannot see one in a stub and another
+here.
+
+**Why reading out cannot launder SQL.** The result is a `SqlStatement`,
+`PgStatement` or `MySqlStatement` whose text came from a literal, and a record
+built this way carries no text a literal did not write. How a statement record is
+treated today shows that it passes the same rule as one built by hand:
+
+- The literal-only rule is checked at *construction*, in
+  `check_statement_fields` (`bynk-check/src/checker/d1.rs`): in
+  `SqlStatement { sql: …, params: … }` the `sql` field must satisfy
+  `sql_literal_text`. A shorthand `sql` field, which reads a binding, is
+  refused, and the function's own comment says "a spread that keeps `sql`
+  copies a statement that was itself built from a literal".
+- A statement that is *returned* or *passed* is trusted, not re-checked:
+  `rollupStatements` in `agilearn-ltd/app`'s `metrics.bynk` returns
+  `List[SqlStatement]` built from `const`s, and a handler passes the list to
+  `batch`. An `asD1()` result is such a statement, whose text came from a
+  literal, so it passes the same rule and no new rule is needed.
+- The records stay non-storable and non-boundary
+  (`bynk.types.sql_statement_at_boundary`), so a statement read out cannot be
+  received from, or sent to, the outside.
+- Reading `.sql` out of the record gives a plain `String`. A `String` reaches a
+  SQL call only as a literal or a constant (`bynk.types.sql_not_literal`), and
+  `q.asD1().sql` is neither, so it cannot be written into a new
+  `SqlStatement { sql: … }` or passed as the text of `all`, `first` or `run`.
+  `SqlStatement { ..q.asD1(), params: […] }` copies the literal's text and
+  replaces only the *values*, which bind as parameters.
+
+Nothing here builds a `Sql`, so its text stays a compile-time constant and every
+hole a bound value. A hole that is a `Secret` is refused (§4.2), so a secret
+cannot appear in the read-out's `params`.
+
+**Snapshots.** `Sql` is not `Codable`, as `Html` is not: it is non-boundary and
+non-storable (`bynk.types.sql_statement_at_boundary`, extended), and a statement
+record has no `Json` codec target, so snapshotting either is
+`bynk.test.snapshot_not_codable`, whose note should say what to write. A test
+snapshots the text, a `String`: `expect activatedSql(0, 86400000).asD1().sql
+matches snapshot "activated"`, or compares the record or its `params` with
+`==`.
+
+**ADR.** This needs its own record, the fifth ADR in the slice 0 pending file
+(`sql-read-out`). It is slice 2's scope.
+
+### 11.7 A worked example: `ActivatedSql`
+
+`api/src/agilearn/api/metrics.bynk` today keeps the statement in a `const` and
+the parameters in a list shared by nine statements:
+
+```bynk,fragment
+const ActivatedSql: String = """sql
+	INSERT INTO daily_counts (day, metric, subject, value)
+	SELECT date(?1 / 1000, 'unixepoch'), 'activated', '', count(DISTINCT d.learner)
+	FROM statements d
+	WHERE d.verb = 'lesson-completed' AND d.stored_at >= ?1 AND d.stored_at < ?2
+	AND NOT EXISTS (
+		SELECT 1 FROM statements p
+		WHERE p.learner = d.learner AND p.verb = 'lesson-completed' AND p.stored_at < ?1
+	)
+	HAVING count(*) > 0
+	"""
+
+// … in rollupStatements:
+//   let day = [Integer(start), Integer(end)]
+//   SqlStatement { sql: ActivatedSql, params: day }
+```
+
+It becomes a function that states what it needs. `start` is bound three times
+and `end` once, as `?1` and `?2` were used, so the statement has four holes:
+
+```bynk,fragment
+fn activatedSql(start: Int, end: Int) -> Sql {
+	sql"""
+	INSERT INTO daily_counts (day, metric, subject, value)
+	SELECT date(\(start) / 1000, 'unixepoch'), 'activated', '', count(DISTINCT d.learner)
+	FROM statements d
+	WHERE d.verb = 'lesson-completed' AND d.stored_at >= \(start) AND d.stored_at < \(end)
+	AND NOT EXISTS (
+		SELECT 1 FROM statements p
+		WHERE p.learner = d.learner AND p.verb = 'lesson-completed' AND p.stored_at < \(start)
+	)
+	HAVING count(*) > 0
+	"""
+}
+```
+
+What each part of this track does for it:
+
+- **Checking.** The body is a single `sql` literal, so the compiler follows
+  the function (§11.5, 1) and prepares the lowered text against the migrations:
+  `sql_invalid`, `sql_param_count` (four holes against `?1…?4`) and the rest
+  apply as they did to the `const`. No check is lost.
+- **Lowering for D1.** The text is `… date(?1 / 1000, 'unixepoch') … >= ?2 …
+  < ?3 … < ?4 …` and the values `[Integer(start), Integer(start), Integer(end),
+  Integer(start)]`. The reuse of `?1` becomes three bound parameters, well under
+  the 100 of §11.3.
+- **The call site.** `rollupStatements` returns `List[Sql]` and lists
+  `activatedSql(start, end)` among the others; `D1.batch` takes the list
+  (§11.1, 4). The shared `day` list is no longer needed for this statement.
+- **A test.** `expect activatedSql(0, 86400000).asD1().params == [Integer(0),
+  Integer(0), Integer(86400000), Integer(0)]` states the binding order, and
+  `activatedSql(0, 86400000).asD1().sql` can be snapshotted (§11.6).
+- **The hint and the fix.** The `"""sql` `const` draws the slice 6 hint
+  suggesting `fn activatedSql(…) -> Sql`. `--fix` does not rewrite it: its
+  parameters are a shared list built elsewhere (`day`), so the change is
+  suggestion-only (§11.5, 2).
+
+### 11.8 What each slice takes from this
+
+- **Slice 1** (lexer, parser, formatter) is unchanged.
+- **Slice 2** gains the desugar of §11.1; the inline-no-object lowering of
+  §11.2; a diagnostic for more than 100 holes (§11.3); the Q-C mitigation, the
+  following of a function whose body is a single `sql` literal (§11.5, 1); and
+  the read-out methods of §11.6.
+- **Slice 6** is not narrowed: the hint fires on a `"""sql` `const` and
+  suggests the function form, and `--fix` is machine-applicable only for a
+  literal text with a list-literal `params` at the call (§11.5, 2).
+- **Slice 0's own ADRs** are in `design/pending/claude-d7-5495-sql-s0.md`: five,
+  with `sql-read-out` the fifth.
