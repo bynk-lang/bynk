@@ -1,0 +1,6 @@
+[project]
+name = "bynk-sql-type-not-in-scope"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.sql.typed"]

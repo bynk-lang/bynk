@@ -1,0 +1,39 @@
+context shop.ledger
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql, SqlStatement, SqlValue }
+
+capability Ledger = D1
+
+// One statement per value: each hole is its own bound parameter, in order.
+fn insert(id: String, qty: Int, live: Bool, note: Option[String]) -> Sql {
+  sql"INSERT INTO entries (id, qty, live, note) VALUES (\(id), \(qty), \(live), \(note))"
+}
+
+fn between(low: Int, high: Int) -> Sql {
+  sql"SELECT id, qty, live, note FROM entries WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
+
+// A hole used four times is four parameters, in order: `start`, `start`, `end`, `start`.
+fn activatedSql(start: Int, end: Int) -> Sql {
+  sql"""
+    SELECT id FROM entries
+    WHERE qty >= \(start) AND (live = 1 OR qty < \(start)) AND qty <= \(end) AND id != \(start)
+    """
+}
+
+fn statementFor(start: Int, end: Int) -> SqlStatement {
+  activatedSql(start, end).asD1()
+}
+
+service api from http {
+  on GET("/run") () -> Effect[HttpResult[String]] by Visitor given Ledger {
+    let a <- Ledger.run(insert("a", 3, true, Some("first")))
+    let b <- Ledger.run(insert("b", 7, false, None))
+    let rows <- Ledger.all(between(1, 5))
+    match rows {
+      Ok(text) => Ok(text)
+      Err(_) => Ok("query failed")
+    }
+  }
+}

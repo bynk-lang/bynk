@@ -905,7 +905,6 @@
 /book/reference/diagnostics/bynk.service.websocket_multiple/
 /book/reference/diagnostics/bynk.service.websocket_open_arity/
 /book/reference/diagnostics/bynk.service.websocket_param_not_stringy/
-/book/reference/diagnostics/bynk.sql.literal_unavailable/
 /book/reference/diagnostics/bynk.stability.experimental/
 /book/reference/diagnostics/bynk.store.annotation_kind_mismatch/
 /book/reference/diagnostics/bynk.store.annotation_unsupported/
@@ -2300,7 +2299,6 @@
 /reference/diagnostics/bynk.split.unrecorded/
 /reference/diagnostics/bynk.split.unsupported_surface/
 /reference/diagnostics/bynk.split.wrangler_old/
-/reference/diagnostics/bynk.sql.literal_unavailable/
 /reference/diagnostics/bynk.stability.experimental/
 /reference/diagnostics/bynk.store.annotation_kind_mismatch/
 /reference/diagnostics/bynk.store.annotation_unsupported/
@@ -2846,3 +2844,13 @@
 /reference/upgrading/
 /reference/websocket/
 /reference/wire-format/
+/book/reference/diagnostics/bynk.sql.hole_type/
+/reference/diagnostics/bynk.sql.hole_type/
+/book/reference/diagnostics/bynk.sql.placeholder_in_literal/
+/reference/diagnostics/bynk.sql.placeholder_in_literal/
+/book/reference/diagnostics/bynk.sql.too_many_parameters/
+/reference/diagnostics/bynk.sql.too_many_parameters/
+/book/reference/diagnostics/bynk.sql.type_not_in_scope/
+/reference/diagnostics/bynk.sql.type_not_in_scope/
+/book/reference/diagnostics/bynk.sql.value_backend_mismatch/
+/reference/diagnostics/bynk.sql.value_backend_mismatch/

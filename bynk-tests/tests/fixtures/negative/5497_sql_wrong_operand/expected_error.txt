@@ -1,0 +1,2 @@
+bynk.capability.op_arity
+expects 2 argument

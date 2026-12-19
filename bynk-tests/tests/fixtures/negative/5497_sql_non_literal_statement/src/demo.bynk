@@ -1,0 +1,17 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql }
+
+capability Db = D1
+
+fn pick(a: String) -> String {
+  a
+}
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Db {
+    let r <- Db.all(pick("SELECT 1"), [])
+    Ok("x")
+  }
+}

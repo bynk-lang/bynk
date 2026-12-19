@@ -1,0 +1,7 @@
+commons demo
+
+consumes bynk.cloudflare { Sql }
+
+fn q(a: List[Int]) -> Sql {
+  sql"SELECT id FROM t WHERE id IN \(a)"
+}

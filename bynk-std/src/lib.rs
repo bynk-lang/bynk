@@ -1740,6 +1740,7 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.html.typed.page", "bynk.html.typed"),
     ("bynk.html.typed.template", "bynk.html.typed"),
     ("bynk.sql.typed.literal", "bynk.sql.typed"),
+    ("bynk.cloudflare.Sql", "bynk.sql.typed"),
     // #3517: `from tail` and the types its handler takes are one feature behind `bynk.tail`,
     // promoted as a unit. The service header is checked under the synthetic path `bynk.tail.service`.
     ("bynk.tail.service", "bynk.tail"),

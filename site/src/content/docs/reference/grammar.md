@@ -159,7 +159,8 @@ and each hole is escaped for the context the markup puts it in. Experimental, be
 An `sql"…"` statement on one line, or `sql"""…"""` on several. The `sql` is a prefix
 of the opening quote, as `html` is, so the body is a string's, with its escapes and `\(expr)`
 holes. `sql "x"` with a space is an identifier and a string, and `"""sql` is still a plain string
-with a language tag. The compiler does not accept it yet. Editors colour the body as SQL.
+with a language tag. Its value is a `Sql`, and each hole is a bound parameter, not text spliced
+into the statement. Experimental, behind `bynk.sql.typed`. Editors colour the body as SQL.
 
 ### multiline_opener_rest {#rule-_multiline_opener_rest}
 

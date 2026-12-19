@@ -16,7 +16,7 @@ use super::super::ts_types::ts_type_ref_to_ts_type;
 use super::super::{Expr, ExprKind, Ident, TypeBody, TypeRef, test_scaffold_ns};
 use super::codec_statics::{DecodeSource, json_decoder_fn};
 use crate::ts_build::{
-    arrow_with, binary, block, block_arrow, call, const_typed, expr_stmt, ident, member,
+    arrow, arrow_with, binary, block, block_arrow, call, const_typed, expr_stmt, ident, member,
     method_call, num_lit, paren, ret, str_lit,
 };
 use bynk_ts::TsParam;
@@ -44,6 +44,48 @@ fn chain(root: TsExpr, path: &[&str]) -> TsExpr {
 /// Lower every argument, in order.
 fn lower_args(args: &[Expr], cx: &mut LowerCtx, pre: &mut Pre) -> Vec<bynk_ts::TsExpr> {
     args.iter().map(|a| pre.lower_node(a, cx)).collect()
+}
+
+/// The arguments of the call `e`: as [`lower_args`], except that a D1 call given a `Sql` (the
+/// sql-prefix track) is the existing `(text, params)` call, so the `Sql` becomes its text with
+/// `?1…` and the values its holes bind. `batch` takes the same shape per statement.
+fn lower_call_args(
+    e: &Expr,
+    method: &str,
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Vec<bynk_ts::TsExpr> {
+    let sql_call = matches!(
+        cx.commons().callee(e.id),
+        Some(Callee::Capability { sql_sites, .. }) if !sql_sites.is_empty()
+    );
+    let [arg] = args else {
+        return lower_args(args, cx, pre);
+    };
+    if !sql_call {
+        return lower_args(args, cx, pre);
+    }
+    let value = pre.lower_node(arg, cx);
+    if method == "batch" {
+        let item = "__q";
+        let lowered = call(ident("__bynkSqlLower"), vec![ident(item), str_lit("d1")]);
+        let map = method_call(
+            value,
+            "map",
+            vec![arrow(vec![TsParam::new(item.to_string(), None)], lowered)],
+        );
+        return vec![map];
+    }
+    let name = cx.fresh();
+    pre.push_node(crate::ts_build::const_(
+        name.clone(),
+        call(ident("__bynkSqlLower"), vec![value, str_lit("d1")]),
+    ));
+    vec![
+        member(ident(name.clone()), "sql"),
+        member(ident(name), "params"),
+    ]
 }
 
 /// `deps` in a test case or on a `D1.peek` handle, else the handler's own deps receiver, as a node
@@ -1064,7 +1106,7 @@ pub(in crate::emitter) fn lower_capability_call(
             Some(Callee::Capability { cap, .. }) if *cap == recv.name
         )
     {
-        let mut args_lowered = lower_args(args, cx, pre);
+        let mut args_lowered = lower_call_args(e, &method.name, args, cx, pre);
         name_analytics_dataset(&recv.name, &method.name, args, &mut args_lowered, cx);
         let wire = capability_wire(e, cx);
         let mut args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
@@ -1090,7 +1132,7 @@ pub(in crate::emitter) fn lower_capability_call(
         && bynk_check::checker::peek::is_handle_local(cap)
     {
         let cap = cap.clone();
-        let args_lowered = lower_args(args, cx, pre);
+        let args_lowered = lower_call_args(e, &method.name, args, cx, pre);
         let wire = capability_wire(e, cx);
         let args_lowered = encode_capability_args(wire.as_deref(), args_lowered, cx);
         let call = capability_op_call(ident("deps"), &cap, &method.name, Vec::new(), args_lowered);
@@ -1109,7 +1151,7 @@ pub(in crate::emitter) fn lower_capability_call(
     if let ExprKind::Ident(recv) = &receiver.kind
         && cx.has_capability(&recv.name)
     {
-        let mut args_lowered = lower_args(args, cx, pre);
+        let mut args_lowered = lower_call_args(e, &method.name, args, cx, pre);
         name_analytics_dataset(&recv.name, &method.name, args, &mut args_lowered, cx);
         // #934: a flattened `consumes bynk { Idempotency }` local name is first-party only if
         // it's actually `bynk`'s own capability. The checker resolved that for this call
@@ -1167,7 +1209,7 @@ pub(in crate::emitter) fn lower_cross_capability_call(
 ) -> Option<bynk_ts::TsExpr> {
     let chain = flatten_emit_ident_chain(receiver)?;
     let (_, cap) = cx.cross_context().resolve_cross_capability(&chain)?;
-    let mut args_lowered = lower_args(args, cx, pre);
+    let mut args_lowered = lower_call_args(e, &method.name, args, cx, pre);
     let first_party = matches!(
         cx.commons().callee(e.id),
         Some(Callee::CrossCap {

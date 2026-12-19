@@ -1,0 +1,7 @@
+commons demo
+
+consumes bynk.cloudflare { Sql }
+
+fn byAge(age: Int) -> Sql {
+  sql"SELECT id FROM users WHERE age = \(age)"
+}

@@ -302,13 +302,10 @@ mod native {
         ) -> Vec<CompileError> {
             let mut sites: BTreeMap<(usize, usize), &D1SqlSite> = BTreeMap::new();
             for callee in callees.values() {
-                let site: &D1SqlSite = match callee {
-                    Callee::D1Sql(site) => site,
-                    Callee::Const(_, Some(site)) => site,
-                    _ => continue,
-                };
-                if site.peek.is_some() {
-                    sites.insert((site.span.start, site.span.end), site);
+                for site in callee.d1_sites() {
+                    if site.peek.is_some() {
+                        sites.insert((site.span.start, site.span.end), site);
+                    }
                 }
             }
             let mut out = Vec::new();
@@ -371,18 +368,16 @@ mod native {
                     decodes.insert((d.span.start, d.span.end), d);
                     continue;
                 }
-                // A `const` SQL argument's entry is `Const`, which keeps the site.
-                let site: &D1SqlSite = match callee {
-                    Callee::D1Sql(site) => site,
-                    Callee::Const(_, Some(site)) => site,
-                    _ => continue,
-                };
-                // #3147: a `D1.peek` read belongs to its participant's database,
-                // checked by `check_peek_sites`.
-                if site.peek.is_some() {
-                    continue;
+                // A `const` SQL argument's entry is `Const`, which keeps the site; a `Sql`
+                // statement's sites ride on the `D1` call.
+                for site in callee.d1_sites() {
+                    // #3147: a `D1.peek` read belongs to its participant's database,
+                    // checked by `check_peek_sites`.
+                    if site.peek.is_some() {
+                        continue;
+                    }
+                    sites.insert((site.span.start, site.span.end), site);
                 }
-                sites.insert((site.span.start, site.span.end), site);
             }
             let worker = self.layout.dir(unit);
             let mut out = Vec::new();

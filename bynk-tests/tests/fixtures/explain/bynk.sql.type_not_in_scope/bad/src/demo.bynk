@@ -1,0 +1,6 @@
+commons demo
+
+fn byId(id: Int) -> Int {
+  let q = sql"SELECT name FROM users WHERE id = \(id)"
+  id
+}

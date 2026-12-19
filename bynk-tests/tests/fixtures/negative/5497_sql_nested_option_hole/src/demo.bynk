@@ -1,0 +1,7 @@
+commons demo
+
+consumes bynk.cloudflare { Sql }
+
+fn q(a: Option[Option[Int]]) -> Sql {
+  sql"SELECT \(a)"
+}

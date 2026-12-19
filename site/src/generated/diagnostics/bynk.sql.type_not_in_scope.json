@@ -1,0 +1,10 @@
+{
+  "blurb": "A `sql\"…\"` literal is a `Sql`, and a unit that writes one names the type, as it would any other it uses, with `consumes bynk.cloudflare { Sql }`. Add the type to the unit's `consumes`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.sql.type_not_in_scope",
+  "constructs": [],
+  "example": "// demo.bynk\nfn byId(id: Int) -> Int {\n  let q = sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✗ `Sql` is not in scope\n  id\n}\n\nconsumes bynk.cloudflare { Sql }   // ✓",
+  "severity": "error",
+  "summary": "A `sql\"…\"` literal is written in a unit that does not name `Sql` in a `consumes bynk.cloudflare`."
+}

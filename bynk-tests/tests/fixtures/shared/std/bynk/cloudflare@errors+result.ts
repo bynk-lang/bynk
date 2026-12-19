@@ -557,6 +557,38 @@ export const SqlValue = {
 };
 
 /**
+ * A SQL statement written as a `sql"…"` literal: its text is fixed at compile time, and each
+ * `\(hole)` is a value bound to a parameter, never spliced into the text. A `Sql` has no
+ * constructor and no conversion from a `String`, so every `Sql` has constant text and bound
+ * values, wherever it came from: a `fn byOwner(owner: String) -> Sql` is as safe as the literal
+ * it returns. Pass one to `D1.all`, `D1.first` or `D1.run`, or a `List[Sql]` to `D1.batch`, and
+ * the call binds `?1`, `?2`, … in the order the holes appear (a value used twice is bound
+ * twice). `q.asD1()` gives the statement as the `SqlStatement` it lowers to, for a test or to
+ * pass on: `expect q.asD1().params == [Integer(1)]`. A hole's type picks the value it binds:
+ * `String` as `Text`, `Int` as `Integer`, `Float` as `Real`, `Bool` as `Boolean`, `Decimal` as
+ * `Numeric`, `Instant` as `Timestamp`, `Bytes` as `Blob`, an `Option` as `Null` or as its
+ * value, and a `SqlValue` as itself; a refined or opaque type binds as its base. Any other type
+ * is refused, and so is a hole in the place of a name: a table or column is written in the
+ * text. A `Sql` is not data: it is not `Codable`, so it is never decoded, stored or taken as a
+ * request parameter (`bynk.types.sql_statement_at_boundary`). A statement has at most 100
+ * bound parameters (`bynk.sql.too_many_parameters`), D1's limit. Experimental, behind
+ * `bynk.sql.typed` in `[unstable] allow`.
+ */
+export type Sql = string & { readonly __brand: "Sql" };
+
+export const Sql = {
+  __bynkCheck(value: string): Result<Sql, ValidationError> {
+    return Ok(value as Sql);
+  },
+  of(value: string): Result<Sql, ValidationError> {
+    return Sql.__bynkCheck(value);
+  },
+  unsafe(value: string): Sql {
+    return value as Sql;
+  },
+};
+
+/**
  * One statement of a `D1.batch`: its SQL, a string literal, and its
  * positional parameters. It stays where it is built: it is never stored,
  * sent or decoded, since one from outside would carry SQL that was never a

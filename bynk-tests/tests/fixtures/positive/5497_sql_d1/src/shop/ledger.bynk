@@ -1,0 +1,52 @@
+context shop.ledger
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql, SqlStatement }
+
+capability Ledger = D1
+
+// A statement with no hole is a constant.
+const AllEntries: Sql = sql"SELECT id, qty FROM entries ORDER BY id"
+
+// Each hole is its own bound parameter, in order; an `Option` binds as NULL when it is `None`.
+fn addEntry(id: String, qty: Int, live: Bool, note: Option[String]) -> Sql {
+  sql"""
+    INSERT INTO entries (id, qty, live, note)
+    VALUES (\(id), \(qty), \(live), \(note))
+    """
+}
+
+fn byQty(low: Int, high: Int) -> Sql {
+  sql"SELECT id FROM entries WHERE qty >= \(low) AND qty <= \(high)"
+}
+
+fn readOut(low: Int, high: Int) -> SqlStatement {
+  byQty(low, high).asD1()
+}
+
+service api from http {
+  on GET("/all") () -> Effect[HttpResult[String]] by Visitor given Ledger {
+    let rows <- Ledger.all(AllEntries)
+    match rows {
+      Ok(text) => Ok(text)
+      Err(_) => Ok("query failed")
+    }
+  }
+
+  on GET("/one") () -> Effect[HttpResult[String]] by Visitor given Ledger {
+    let row <- Ledger.first(byQty(0, 9))
+    match row {
+      Ok(Some(text)) => Ok(text)
+      Ok(None) => Ok("none")
+      Err(_) => Ok("query failed")
+    }
+  }
+
+  on GET("/batch") () -> Effect[HttpResult[String]] by Visitor given Ledger {
+    let done <- Ledger.batch([addEntry("a", 1, true, None), addEntry("b", 2, false, Some("x"))])
+    match done {
+      Ok(_) => Ok("done")
+      Err(_) => Ok("failed")
+    }
+  }
+}

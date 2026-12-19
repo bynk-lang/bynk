@@ -1,0 +1,10 @@
+{
+  "blurb": "A hole of a `sql\"…\"` literal binds the value for the backend that runs the statement. A `PgValue` is a Postgres value and a `MySqlValue` a MySQL one, and a `D1` statement binds `SqlValue`s, so a value of another backend's type cannot be a hole of a statement that D1 runs. Bind the hole from a plain value (a `String`, an `Int`) and let the hole's type pick the value.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.sql.value_backend_mismatch",
+  "constructs": [],
+  "example": "fn byId(id: PgValue) -> Sql {\n  sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✗ a `PgValue` in a D1 statement\n}\n\nfn byId(id: Int) -> Sql {\n  sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✓ an `Int`\n}",
+  "severity": "error",
+  "summary": "A hole of a `sql\"…\"` literal is a value of another backend (`PgValue`, `MySqlValue`) than the one that runs it."
+}

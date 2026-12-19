@@ -76,7 +76,7 @@ mod expressions;
 mod fragments;
 mod html_rewriter_calls;
 mod rewriter;
-mod sql_literal;
+pub mod sql_literal;
 pub use fragments::{fragment_analysis, fragment_inline_code};
 mod kernel_hint;
 mod kernels;
@@ -921,6 +921,10 @@ pub enum Callee {
     TemplateFill { template: String },
     /// #3927: an `html"…"` fragment, with the treatment each hole gets, in order.
     HtmlLit(Vec<crate::templates::Treatment>),
+    /// The sql-prefix track (#5492): a `sql"…"` literal, with what each hole binds, in order.
+    SqlLit(Vec<sql_literal::SqlHole>),
+    /// `q.asD1()` on a `Sql`: the `SqlStatement` it lowers to for D1.
+    SqlAsD1,
     /// #3927: `Html.unsafe(markup, reason)`, the one raw door to `Html`, listed by
     /// `bynk check --unsafe-html`.
     HtmlUnsafe(crate::templates::UnsafeSite),
@@ -965,6 +969,10 @@ pub enum Callee {
         /// operation's declaration order (written, then inferred, #4116). Empty otherwise. A
         /// test build keys a `stub` and an observation on the leading ones.
         type_args: Vec<TyId>,
+        /// The sql-prefix track (#5492): for a derived `D1` call whose statement is a `Sql`, the
+        /// statements the project phase prepares against the migrations: one for `all`, `first`
+        /// and `run`, one per element of a `batch` list literal. Empty for any other call.
+        sql_sites: Vec<Box<d1::D1SqlSite>>,
     },
     /// #2865: `Cap.select[T](tail, params)` / `Cap.firstAs[T](tail, params)` on
     /// a derived `D1` instance. Not a declared operation: the compiler writes
@@ -1170,6 +1178,17 @@ pub enum Callee {
 }
 
 impl Callee {
+    /// The D1 statements this callee carries, which the project phase prepares against the
+    /// migrations: a literal's own site, a constant's, and the `Sql` statements of a `D1` call.
+    pub fn d1_sites(&self) -> Vec<&d1::D1SqlSite> {
+        match self {
+            Callee::D1Sql(site) => vec![site],
+            Callee::Const(_, Some(site)) => vec![&**site],
+            Callee::Capability { sql_sites, .. } => sql_sites.iter().map(|s| &**s).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// A static-intrinsic callee for the resolved operation `op`.
     pub fn intrinsic(op: crate::kernel_op::StaticOp) -> Callee {
         Callee::Intrinsic { ns: op.ns(), op }

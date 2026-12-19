@@ -1,2 +1,0 @@
-bynk.sql.literal_unavailable
-not available yet
