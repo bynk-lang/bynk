@@ -593,8 +593,14 @@ pub(in crate::emitter) fn lower_analytics_select_call(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
-    let Some(Callee::AnalyticsSelect { cap, row, sql, .. }) =
-        cx.commons().callees.get(&e.id).cloned()
+    let Some(Callee::AnalyticsSelect {
+        cap,
+        row,
+        sql,
+        sql_tail,
+        body_at,
+        ..
+    }) = cx.commons().callees.get(&e.id).cloned()
     else {
         return None;
     };
@@ -603,13 +609,27 @@ pub(in crate::emitter) fn lower_analytics_select_call(
     let Some(sql) = sql else {
         return Some(cx.missing_fact(e.span, "the SQL of a typed Analytics read"));
     };
-    let params = args.get(2)?;
+    // A `Sql` tail is lowered when the call runs: the compiler's head, then the tail's text with
+    // its holes as `$1…`, and the holes' values as the parameters.
+    let (query_text, params) = if sql_tail {
+        let value = pre.lower_node(args.get(1)?, cx);
+        let name = lower_sql_value(value, "analytics", cx, pre);
+        (
+            binary(
+                bynk_ts::TsBinaryOp::Add,
+                str_lit(&sql[..body_at]),
+                member(ident(name.clone()), "sql"),
+            ),
+            member(ident(name), "params"),
+        )
+    } else {
+        (str_lit(&sql), pre.lower_node(args.get(2)?, cx))
+    };
     let target = cx.ty_render().intern(Ty::List(row));
     // The reply's rows are JSON; the platform quotes a 64-bit integer (`count()`) as text, as
     // `int8` is quoted for Postgres, so an `Int` field reads either form (`DecodeSource::Pg`).
     let decoder = json_decoder_fn(target, DecodeSource::Pg, cx)
         .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `select` row type"));
-    let params = pre.lower_node(params, cx);
     let deps_node = deps_receiver(cx.in_test_case(), cx);
     let r = || ident("__r");
     let d = || ident("__d");
@@ -637,7 +657,7 @@ pub(in crate::emitter) fn lower_analytics_select_call(
             None,
             TsExpr::Await(Box::new(call(
                 chain(deps_node, &["AnalyticsSql", "query"]),
-                vec![table, str_lit(&sql), params],
+                vec![table, query_text, params],
             ))),
         ),
         TsStmt::if_stmt(

@@ -1,0 +1,45 @@
+context shop.cart
+
+// `AnalyticsSql.select[T]` takes one `Sql` as its tail: the compiler writes the `SELECT` list, the
+// tail's holes are the parameters, bound `$1`, `$2`, and `{dataset}` stays a literal brace.
+
+consumes bynk
+consumes bynk.cloudflare { Analytics, AnalyticsSql, Sql }
+
+type Signup = {
+	@index plan: String,
+	country: String,
+	seats: Int,
+}
+
+type Seats = { plan: String, seats: Int }
+type ByCountry = { country: String, n: Int }
+
+capability Signups = Analytics
+
+fn atLeast(plan: String, seats: Int) -> Sql {
+	sql"FROM {dataset} WHERE index1 = \(plan) AND double1 >= \(seats)"
+}
+
+service api from http {
+	on POST("/signup/:plan") (plan: String) -> Effect[HttpResult[String]] by Visitor given Signups {
+		let _ <- Signups.writeValue(Signup { plan: plan, country: "GB", seats: 3 })
+		Created("counted")
+	}
+
+	on GET("/seats/:plan") (plan: String) -> Effect[HttpResult[Int]] by Visitor given AnalyticsSql, Signups {
+		let res <- AnalyticsSql.select[Seats](Signups, atLeast(plan, 2))
+		match res {
+			Ok(rows) => Ok(rows.length()),
+			Err(_) => ServerError("the query failed"),
+		}
+	}
+
+	on GET("/countries") () -> Effect[HttpResult[Int]] by Visitor given AnalyticsSql, Signups {
+		let res <- AnalyticsSql.select[ByCountry](Signups, sql", count() AS n FROM {dataset} GROUP BY country")
+		match res {
+			Ok(rows) => Ok(rows.length()),
+			Err(_) => ServerError("the query failed"),
+		}
+	}
+}

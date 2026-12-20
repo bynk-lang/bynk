@@ -1021,6 +1021,11 @@ pub enum Callee {
         /// Names the tail defines with `AS`, which a read field may take instead of a column.
         aliases: Vec<String>,
         sql: Option<String>,
+        /// The tail is one `Sql` (its holes the parameters, `$1…`), so the statement ends at
+        /// `body_at` and the rest is the tail's own text, lowered when the call runs.
+        sql_tail: bool,
+        /// Where the compiler's `SELECT …` head ends in `sql`.
+        body_at: usize,
         span: Span,
     },
     /// #4099: `Ai.generateValue[T](model, request)`. The compiler writes `T`'s JSON Schema

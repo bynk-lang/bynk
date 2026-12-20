@@ -1443,6 +1443,11 @@ let by_country <- AnalyticsSql.select[ByCountry](Signups,
 
 - The tail is a literal, as for `query`, and starts at `FROM`, or at a comma that continues the
   select list with what the compiler cannot know, as `sum(_sample_interval) AS n`.
+- The tail may instead be one `Sql`, with no third argument: `AnalyticsSql.select[Seats](Signups,
+  sql"FROM {dataset} WHERE blob1 = \(plan)")`. Its holes are the parameters, `$1`, `$2`, … in order,
+  and `{dataset}` stays a literal brace. The checker has to read the `Sql`, so it is a literal in
+  place, a constant, or a call of a function whose body is one `sql` literal (otherwise
+  `bynk.types.sql_not_literal`).
 - Each field of `T` is a field of the record `Signups` is written with (`Signups.writeValue`
   anywhere in the context), read from its column, or an alias the tail defines with `AS`. An
   alias the tail defines takes the place of the written column of that name, so a field can total
