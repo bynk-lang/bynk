@@ -5057,8 +5057,6 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     .with_note(cx.cap_advice.replace("{cap}", &id.name)),
                 );
             } else if cx.actors.contains_key(&id.name) {
-                // A receiver `Actor.issue(…)` / `.expire()` / `.revokeAll(…)` names an actor of the
-                // context; the checker types the call.
                 cx.errors.refs.record(id.span, SymbolKind::Actor, &id.name);
             } else if !cx.defer_names {
                 cx.errors.push(

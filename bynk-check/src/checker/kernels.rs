@@ -2061,11 +2061,24 @@ fn signed_cookie_actor<'a>(name: &str, ctx: &Ctx<'a>) -> Option<&'a bynk_syntax:
 /// A principal bound by `by u: User` answers only `.identity`; `issue`, `expire` and `revokeAll` belong to
 /// the actor, written by its name. For `u.expire()` on such a binding, the message and note that
 /// name the fix, when the context declares a `SignedCookie` actor with the binding's identity.
-pub(crate) fn signed_cookie_binding_fix(
-    recv_ty: TyId,
-    method: &Ident,
-    ctx: &Ctx,
-) -> Option<(String, String)> {
+pub(crate) fn method_on_non_named_type(recv_ty: TyId, method: &Ident, ctx: &Ctx) -> CompileError {
+    match signed_cookie_binding_fix(recv_ty, method, ctx) {
+        Some((message, note)) => {
+            CompileError::new("bynk.types.method_on_non_named_type", method.span, message)
+                .with_note(note)
+        }
+        None => CompileError::new(
+            "bynk.types.method_on_non_named_type",
+            method.span,
+            format!(
+                "type `{}` has no methods — only user-declared types support method calls",
+                recv_ty.display(ctx.tys)
+            ),
+        ),
+    }
+}
+
+fn signed_cookie_binding_fix(recv_ty: TyId, method: &Ident, ctx: &Ctx) -> Option<(String, String)> {
     if !matches!(method.name.as_str(), "issue" | "expire" | "revokeAll") {
         return None;
     }
@@ -2211,7 +2224,13 @@ pub(crate) fn check_signed_cookie_call(
                 ),
             ));
         }
-        if !ctx.in_service_handler && !ctx.in_fn_body && !ctx.in_test_body {
+        if ctx.in_fn_body {
+            ctx.errors.push(super::session_calls::session_call_in_fn(
+                span,
+                &actor.name,
+                "expire",
+            ));
+        } else if !ctx.in_service_handler && !ctx.in_test_body {
             ctx.errors.push(CompileError::new(
                 "bynk.actor.signed_cookie_issue_outside_handler",
                 span,

@@ -776,7 +776,6 @@ pub fn check_file_core(
         ctx.uses_commons_type_names.clone(),
     )
     .with_local_fns(local_fns)
-    // The context's actors, whichever of its files declares them.
     .with_context_actors(local_table.map_or(&HashMap::new(), |t| &t.actors))
     // #3959: a commons' free functions may declare `given`.
     .with_is_commons(kind == UnitKind::Commons)

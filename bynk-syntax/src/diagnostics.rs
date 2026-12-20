@@ -417,6 +417,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "context shop\n\nactor Never = Sender where Dmarc(DmarcPass) && Dmarc(DmarcFail)   // ✗ no verdict is both\n\nactor Verified = Sender where Dmarc(DmarcPass)   // ✓ admits a pass",
     },
     Explain {
+        code: "bynk.actor.session_call_in_fn",
+        blurb: "A `SignedCookie` actor with `sessions = true` keeps each session in a generated agent. `User.revokeAll(identity)` and `User.expire()` reach that agent through the dependencies of a service handler, which a function does not carry, so they are refused in a function. Call them in the handler, and pass a function what it needs. `User.issue(identity)` and, on an actor without `sessions`, `User.expire()` work in a function, where `issue` also needs `given Clock`.",
+        example: "fn endAll(id: UserId) -> Effect[()] {\n    User.revokeAll(id)   // ✗ a function has no session store\n}\n\non POST(\"/signout-everywhere\") () -> Effect[HttpResult[()]] by u: User {\n    let _ <- User.revokeAll(u.identity)   // ✓ in the handler\n    NoContent\n}",
+    },
+    Explain {
         code: "bynk.actor.signature_identity_unsupported",
         blurb: "A signature shows that a request is authentic, not who sent it, so a `Signature` actor has no principal to give an identity. The event is the handler's `body`. Remove `identity`. For an actor that carries a principal, see `bynk.actor.bearer_identity_not_string_constructible`.",
         example: "actor Hook { auth = Signature(secret = \"WEBHOOK_KEY\", header = \"X-Sig\"), identity = String }   // ✗ no principal\n\nactor Hook { auth = Signature(secret = \"WEBHOOK_KEY\", header = \"X-Sig\") }                       // ✓",
@@ -9164,6 +9169,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.sender_admits_nothing",
         "A refinement of `Sender` admits no DMARC verdict, so it would refuse every message.",
+    ),
+    d(
+        "bynk.actor.session_call_in_fn",
+        "`Actor.revokeAll(identity)`, or `Actor.expire()` on a `sessions = true` actor, is called in a function, not a service handler.",
     ),
     d(
         "bynk.actor.signature_identity_unsupported",
