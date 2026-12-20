@@ -1241,6 +1241,7 @@ pub(crate) fn declarations_resolved(
         uses_commons_type_names.clone(),
     )
     .with_local_fns(&table.fns)
+    .with_context_actors(&table.actors)
     // #1883, slice 1a: a handler body sees the unit's assets too.
     .with_assets(typed.assets.clone())
     .with_embeds(typed.embeds.clone())
@@ -5344,6 +5345,7 @@ fn check_agent_decls(
             uses_commons_type_names.clone(),
         )
         .with_local_fns(&table.fns)
+        .with_context_actors(&table.actors)
         // #1883, slice 1a: a handler body sees the unit's assets too.
         .with_assets(typed.assets.clone())
         .with_embeds(typed.embeds.clone())
@@ -5455,6 +5457,7 @@ fn check_agent_decls(
             uses_commons_type_names.clone(),
         )
         .with_local_fns(&table.fns)
+        .with_context_actors(&table.actors)
         // #1883, slice 1a: a handler body sees the unit's assets too.
         .with_assets(typed.assets.clone())
         .with_embeds(typed.embeds.clone())

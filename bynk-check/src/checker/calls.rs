@@ -4036,14 +4036,8 @@ fn check_method_call_inner(
             return None;
         }
         _ => {
-            ctx.errors.push(CompileError::new(
-                "bynk.types.method_on_non_named_type",
-                method.span,
-                format!(
-                    "type `{}` has no methods — only user-declared types support method calls",
-                    recv_ty.display(tys)
-                ),
-            ));
+            let err = super::kernels::method_on_non_named_type(recv_ty, method, ctx);
+            ctx.errors.push(err);
             return None;
         }
     };

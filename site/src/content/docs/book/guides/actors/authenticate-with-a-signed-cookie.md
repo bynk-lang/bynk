@@ -44,7 +44,7 @@ so it is bound to your origin and unreachable from page scripts. You do not set 
 
 ## Sign in and sign out
 
-Inside the context that declares the actor, `User.issue(identity)` makes the cookie and `User.expire()`
+In any file of the context that declares the actor, `User.issue(identity)` makes the cookie and `User.expire()`
 deletes it. Issuing reads the clock, so the handler lists `Clock` in `given`:
 
 ```bynk,fragment

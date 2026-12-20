@@ -1,0 +1,11 @@
+context shop
+
+consumes bynk { Cookie, Clock }
+
+type UserId = String where NonEmpty
+
+actor User { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
+
+fn startSession(id: UserId) -> Effect[Cookie] {
+  User.issue(id)
+}

@@ -777,8 +777,9 @@ pub(in crate::emitter) fn lower_signed_cookie_call(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
-    if let Some(Callee::SessionRevokeAll { actor }) = cx.commons().callees.get(&e.id).cloned() {
-        return lower_session_revoke_all(&actor, args.first()?, cx, pre);
+    if let Some(Callee::SessionRevokeAll { actor, seam }) = cx.commons().callees.get(&e.id).cloned()
+    {
+        return lower_session_revoke_all(&actor, *seam, args.first()?, cx, pre);
     }
     if let Some(Callee::ApiKeyEqual) = cx.commons().callees.get(&e.id) {
         return super::api_key::lower_api_key_equal(args, cx, pre);
@@ -789,15 +790,13 @@ pub(in crate::emitter) fn lower_signed_cookie_call(
     if let Some(Callee::ApiKeyMember { actor, member }) = cx.commons().callees.get(&e.id).cloned() {
         return super::api_key::lower_api_key_member(e, (&actor, &member), args, cx, pre);
     }
-    let Some(Callee::SignedCookie { actor, issue }) = cx.commons().callees.get(&e.id).cloned()
+    let Some(Callee::SignedCookie {
+        actor, issue, seam, ..
+    }) = cx.commons().callees.get(&e.id).cloned()
     else {
         return None;
     };
-    let seam = cx.commons().commons.items.iter().find_map(|i| {
-        i.as_actor()
-            .filter(|a| a.name.name == actor)
-            .and_then(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
-    })?;
+    let seam = *seam;
     if !issue {
         let expire = call(
             ident("__expireSessionCookie"),
@@ -1394,15 +1393,11 @@ fn lower_session_expire(
 /// effect, like `issue`: an async arrow applied to the identity, whose agent call is awaited.
 fn lower_session_revoke_all(
     actor: &str,
+    seam: bynk_check::actors::SignedCookieSeam,
     identity: &Expr,
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
-    let seam = cx.commons().commons.items.iter().find_map(|i| {
-        i.as_actor()
-            .filter(|a| a.name.name == actor)
-            .and_then(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
-    })?;
     let key = pre.lower_node(identity, cx);
     let deps_node = deps_receiver(cx.in_test_case(), cx);
     let agent = bynk_check::actors::sessions_agent_name(actor);

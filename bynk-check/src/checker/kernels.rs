@@ -2035,21 +2035,96 @@ pub(crate) fn std_type_decls() -> &'static [std::sync::Arc<bynk_syntax::ast::Typ
     })
 }
 
-/// #3386: the `SignedCookie` actor `name` declared in this context, if it is one.
+/// #3386: the `SignedCookie` actor `name` declared in this context (in any of its files), if it is one.
 fn signed_cookie_actor<'a>(name: &str, ctx: &Ctx<'a>) -> Option<&'a bynk_syntax::ast::ActorDecl> {
     use bynk_syntax::ast::CommonsItem;
-    ctx.input.commons.items.iter().find_map(|i| match i {
-        CommonsItem::Actor(a)
-            if a.name.name == name
-                && a.auth
-                    .as_ref()
-                    .and_then(|x| crate::actors::Scheme::from_name(&x.name))
-                    == Some(crate::actors::Scheme::SignedCookie) =>
-        {
-            Some(a)
+    let signed_cookie = |a: &bynk_syntax::ast::ActorDecl| {
+        a.auth
+            .as_ref()
+            .and_then(|x| crate::actors::Scheme::from_name(&x.name))
+            == Some(crate::actors::Scheme::SignedCookie)
+    };
+    // The context's actor table first (an actor of any file of the context, as a handler's `by`
+    // resolves it), then this file's own items (a unit that has no table, such as a system suite).
+    ctx.input
+        .actors
+        .get(name)
+        .filter(|a| signed_cookie(a))
+        .or_else(|| {
+            ctx.input.commons.items.iter().find_map(|i| match i {
+                CommonsItem::Actor(a) if a.name.name == name && signed_cookie(a) => Some(a),
+                _ => None,
+            })
+        })
+}
+
+/// A principal bound by `by u: User` answers only `.identity`; `issue`, `expire` and `revokeAll` belong to
+/// the actor, written by its name. For `u.expire()` on such a binding, the message and note that
+/// name the fix, when the context declares a `SignedCookie` actor with the binding's identity.
+pub(crate) fn method_on_non_named_type(recv_ty: TyId, method: &Ident, ctx: &Ctx) -> CompileError {
+    match signed_cookie_binding_fix(recv_ty, method, ctx) {
+        Some((message, note)) => {
+            CompileError::new("bynk.types.method_on_non_named_type", method.span, message)
+                .with_note(note)
         }
-        _ => None,
-    })
+        None => CompileError::new(
+            "bynk.types.method_on_non_named_type",
+            method.span,
+            format!(
+                "type `{}` has no methods — only user-declared types support method calls",
+                recv_ty.display(ctx.tys)
+            ),
+        ),
+    }
+}
+
+fn signed_cookie_binding_fix(recv_ty: TyId, method: &Ident, ctx: &Ctx) -> Option<(String, String)> {
+    if !matches!(method.name.as_str(), "issue" | "expire" | "revokeAll") {
+        return None;
+    }
+    let tys = ctx.tys;
+    let Ty::Actor(identity) = &*tys.get(recv_ty) else {
+        return None;
+    };
+    let mut names: Vec<&str> = ctx
+        .input
+        .actors
+        .values()
+        .filter(|a| {
+            a.auth
+                .as_ref()
+                .and_then(|x| crate::actors::Scheme::from_name(&x.name))
+                == Some(crate::actors::Scheme::SignedCookie)
+        })
+        .filter(|a| {
+            matches!(&a.identity, Some(bynk_syntax::ast::TypeRef::Named(id))
+            if ctx.input.types.get(&id.name).is_some_and(|t| {
+                crate::checker::named_ty(t, tys) == *identity
+            }))
+        })
+        .map(|a| a.name.name.as_str())
+        .collect();
+    names.sort_unstable();
+    let call = match names.as_slice() {
+        [] => return None,
+        [one] => format!("{one}.{}(…)", method.name),
+        _ => format!("<Actor>.{}(…)", method.name),
+    };
+    let call = if method.name == "expire" {
+        call.replace("(…)", "()")
+    } else {
+        call
+    };
+    Some((
+        format!(
+            "`{}` is not a method of a `by` binding: the binding is the verified caller and has `.identity` only",
+            method.name
+        ),
+        format!(
+            "write `{call}`, naming the actor, instead of calling `{}` on the binding",
+            method.name
+        ),
+    ))
 }
 
 /// The `bynk` `Cookie` type: the caller's own, or, in a system suite that sees only the
@@ -2129,6 +2204,7 @@ pub(crate) fn check_signed_cookie_call(
         Callee::SignedCookie {
             actor: actor.name.clone(),
             issue,
+            seam: Box::new(crate::actors::signed_cookie_seam_of(decl, None)?),
         },
     );
     if !issue {
@@ -2148,7 +2224,13 @@ pub(crate) fn check_signed_cookie_call(
                 ),
             ));
         }
-        if !ctx.in_service_handler && !ctx.in_test_body {
+        if ctx.in_fn_body {
+            ctx.errors.push(super::session_calls::session_call_in_fn(
+                span,
+                &actor.name,
+                "expire",
+            ));
+        } else if !ctx.in_service_handler && !ctx.in_test_body {
             ctx.errors.push(CompileError::new(
                 "bynk.actor.signed_cookie_issue_outside_handler",
                 span,
@@ -2187,7 +2269,7 @@ pub(crate) fn check_signed_cookie_call(
     }
     // The signing keys travel in a handler's deps; a provider's or an agent's carry only its
     // `given` capabilities, so there the call would fault on every request.
-    if !ctx.in_service_handler && !ctx.in_test_body {
+    if !ctx.in_service_handler && !ctx.in_fn_body && !ctx.in_test_body {
         ctx.errors.push(
             CompileError::new(
                 "bynk.actor.signed_cookie_issue_outside_handler",
@@ -2206,10 +2288,14 @@ pub(crate) fn check_signed_cookie_call(
             CompileError::new(
                 "bynk.actor.signed_cookie_issue_needs_clock",
                 span,
-                format!("`{}.issue` reads the clock, but the handler does not list `Clock` in `given`", actor.name),
+                format!(
+                    "`{}.issue` reads the clock, but the {} does not list `Clock` in `given`",
+                    actor.name,
+                    if ctx.in_fn_body { "function" } else { "handler" },
+                ),
             )
             .with_note(
-                "add `consumes bynk { Clock }` to the context and `given Clock` to the handler, so the dependency is visible and a test can stub it",
+                "add `consumes bynk { Clock }` to the context and `given Clock` to the handler or function, so the dependency is visible and a test can stub it",
             ),
         );
     }

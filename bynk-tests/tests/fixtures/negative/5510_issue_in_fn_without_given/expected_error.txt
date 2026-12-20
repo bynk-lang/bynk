@@ -1,0 +1,2 @@
+bynk.actor.signed_cookie_issue_needs_clock `User.issue` reads the clock, but the function does not list `Clock` in `given`
+# exact

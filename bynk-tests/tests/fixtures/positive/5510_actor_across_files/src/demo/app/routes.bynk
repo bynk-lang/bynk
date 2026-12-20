@@ -1,0 +1,31 @@
+context demo.app
+
+consumes bynk { Clock }
+
+type Login = { user: String }
+
+service profile from http {
+	// `User` is declared in auth.bynk; its calls resolve here all the same.
+	on GET("/me") () -> Effect[HttpResult[String]] by u: User {
+		match u.identity {
+			"" => Unauthorized.withCookie(User.expire()),
+			_ => Ok("hi"),
+		}
+	}
+
+	on POST("/leave") () -> Effect[HttpResult[String]] by u: User {
+		NoContent.withCookie(User.expire())
+	}
+
+	on POST("/signout") () -> Effect[HttpResult[String]] by u: User {
+		NoContent.withCookie(clearSession())
+	}
+
+	on POST("/signin") (body: Login) -> Effect[HttpResult[String]] by v: Visitor given Clock {
+		let Ok(id) = UserId.of(body.user) else {
+			BadRequest("bad user")
+		}
+		let c <- startSession(id)
+		Created("welcome").withCookie(c)
+	}
+}

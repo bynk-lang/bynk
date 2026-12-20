@@ -1,0 +1,2 @@
+bynk.types.method_on_non_named_type `expire` is not a method of a `by` binding
+# exact

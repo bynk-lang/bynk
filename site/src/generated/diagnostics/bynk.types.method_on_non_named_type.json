@@ -1,5 +1,5 @@
 {
-  "blurb": "A method call needs a type that has methods. A user-declared type does, and so do the built-ins that document them, such as `String` and `List`, but a function value, a `Bool` or `()` has none, so `f.apply(n)` has nothing to look up. A function is called directly, as `f(n)`. For a type that does have methods, a name it lacks is `bynk.types.method_not_found`.",
+  "blurb": "A method call needs a type that has methods. A user-declared type does, and so do the built-ins that document them, such as `String` and `List`, but a function value, a `Bool` or `()` has none, so `f.apply(n)` has nothing to look up. A function is called directly, as `f(n)`. For a type that does have methods, a name it lacks is `bynk.types.method_not_found`. A `by u: User` binding is the verified caller and has only `.identity`: `issue`, `expire` and `revokeAll` belong to the actor, written by its name (`User.expire()`).",
   "category": "Type checking",
   "categoryAnchor": "type-checking",
   "code": "bynk.types.method_on_non_named_type",

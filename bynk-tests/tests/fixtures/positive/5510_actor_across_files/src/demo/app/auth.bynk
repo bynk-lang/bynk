@@ -1,0 +1,23 @@
+context demo.app
+
+consumes bynk { Cookie, Clock }
+
+type UserId = String where NonEmpty && MaxLength(64)
+
+actor User { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour), identity = UserId }
+
+// The cookie that ends a session: a function of the context, called from a handler of another file.
+fn clearSession() -> Cookie {
+	User.expire()
+}
+
+// The cookie that starts one: it reads the clock, so it lists `Clock` as a handler would.
+fn startSession(id: UserId) -> Effect[Cookie] given Clock {
+	User.issue(id)
+}
+
+service login from http {
+	on POST("/logout") () -> Effect[HttpResult[String]] by Visitor {
+		NoContent.withCookie(User.expire())
+	}
+}
