@@ -16,6 +16,10 @@ pieces carry over to any set of facts that deliveries add to and remove from.
 It is the shape the `github-hooks` service settled on; each rule below was a
 review finding there before it was a rule.
 
+The statements below are string literals with `?1`-style parameters. The same statements can be
+written as `sql` literals, with their values as holes: see
+[Writing SQL statements](/book/guides/effects-and-capabilities/write-sql-statements/).
+
 ## The tables
 
 ```sql

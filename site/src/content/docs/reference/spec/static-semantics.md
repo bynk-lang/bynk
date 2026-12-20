@@ -4305,6 +4305,82 @@ rewriter, answering `Effect[Result[Bytes, RewriteError]]` (`Unavailable`, `Refus
   signature, and so is confined, as a function value is, to locals, parameters and returns
   (`bynk.types.rewriter_at_boundary`).
 
+### Sql literals {#sql-literals}
+
+A **`sql` literal**, `sql"…"` or `sql"""…"""`, is an experimental form: it is checked under the
+synthetic item `bynk.sql.typed`, which is `bynk.stability.experimental` without the opt-in. It has
+type `Sql`, an opaque type declared by `bynk.cloudflare` that only a literal builds, and the unit
+MUST name it (`consumes bynk.cloudflare { Sql }`; `bynk.sql.type_not_in_scope`). Its text is the
+literal's chunks, with escapes resolved, and each `\(e)` hole is an expression. Each hole is a
+bound parameter, numbered from the first in the order the holes are written, and is never part of
+the statement's text, so a value used twice is bound twice.
+
+- **The hole's type picks the value; the backend picks its family.**
+
+  | Hole type | `D1` | `Postgres` | `MySql` |
+  |---|---|---|---|
+  | `String` | `Text` | `PgText` | `MySqlText` |
+  | `Int` | `Integer` | `PgInteger` | `MySqlInteger` |
+  | `Float` | `Real` | `PgReal` | `MySqlReal` |
+  | `Bool` | `Boolean` | `PgBoolean` | `MySqlBoolean` |
+  | `Decimal` | `Numeric` | `PgNumeric` | `MySqlDecimal` |
+  | `Instant` | `Timestamp` | `PgTimestamp` | `MySqlTimestamp` |
+  | `Bytes` | `Blob` | `PgBytea` | `MySqlBytes` |
+  | `Option[T]` | `Null` when `None`, else as `T` | `PgNull`, else as `T` | `MySqlNull`, else as `T` |
+  | `SqlValue`, `PgValue`, `MySqlValue` | itself | itself | itself |
+
+  A refined or opaque type over one of these binds as its base. Any other type is
+  `bynk.sql.hole_type`: a hole is a value, so there is no identifier hole, and a `List`, a
+  `Duration`, an `Option` of an `Option`, a record, a sum, an enum, a secret and a first-party opaque
+  type that is no value a column holds are refused, each with the way to bind what was meant.
+- **A text with a placeholder** is `bynk.sql.placeholder_in_literal`: a `?`, `?1` or `$1` outside a
+  string, a quoted name or a comment in a chunk MUST NOT appear, since the literal numbers its own
+  holes.
+- **A hole of a backend's own value type is in view of one backend.** A `Sql` carries no backend, so
+  a hole whose type is `SqlValue`, `PgValue` or `MySqlValue` is accepted only where the consuming call
+  fixes the backend: the literal is written directly as the argument of the consuming operation, or
+  as an element of the list literal `batch` or `transaction` takes, or is the receiver of `asD1()`,
+  `asPostgres()` or `asMySql()`. There the value's family MUST be the consuming backend's. A literal
+  that holds such a hole where no consuming call is in view (a `let`, a constant, a function body, a
+  list not written inline) is `bynk.sql.value_backend_mismatch`. A `Sql` with only plain holes has
+  no such restriction. The lowering holds no check a well-typed program can fail.
+- **Consumption.** On a derived `D1` instance, `all`, `first` and `run` take one `Sql` in place of
+  the text and the parameters, and `batch` takes a `List[Sql]`; on a `Postgres` or `MySql`
+  instance, `all`, `first` and `run` take one `Sql` and `transaction` takes a `List[Sql]`. The call
+  is the declared operation applied to the statement's text, written with the backend's
+  placeholders (`?1`, `?2`, … for `D1`; `$1`, `$2`, … for `Postgres`; a bare `?` for each hole of
+  `MySql`), and the values the holes bind, so a `stub` or an `expect … called with` sees the
+  lowered text. A `D1` statement of more than 100 holes is `bynk.sql.too_many_parameters`; it is a
+  D1 limit, and `Postgres` and `MySql` have none.
+- **Typed reads.** On a `D1`, `Postgres` or `MySql` instance, `select[T]` and `firstAs[T]` take
+  one `Sql` as the tail from `FROM` on. The compiler writes `SELECT` and the column list from `T`,
+  which binds nothing, so the tail's holes are numbered from the first. `AnalyticsSql.query` takes the
+  instance and a `Sql`, and `AnalyticsSql.select[T]` the tail, whose holes are `$1`, `$2`, ….
+  A tail MUST be one the checker reads, as the rule below defines, and is otherwise
+  `bynk.types.sql_not_literal`.
+- **What the checker reads.** A statement is read where it is a `sql` literal written in the
+  consuming call, a `const` of type `Sql` whose value is a literal with no hole, or a call of a
+  function whose body is a single `sql` literal (a block with no statement, ending in one), which is
+  the statement whatever the arguments are. Any other `Sql` (a parameter, a field, a function with a
+  longer body) is not read. A statement that is read is checked as a literal string is: a `D1` one
+  against the migrations, and a `Postgres` or `MySql` one against the project's `schema.sql`, with
+  the count of its holes as the count of its parameters. A statement that is not read is not checked
+  against a schema, and a typed read refuses it.
+- **Read-out.** `q.asD1()`, `q.asPostgres()` and `q.asMySql()` have the type `SqlStatement`,
+  `PgStatement` and `MySqlStatement`: the text numbered as the backend numbers it, and the holes'
+  values as `params`. They use no capability, and the statement they build is one the checkers
+  already trust, since its text came from a literal. Any other method of `Sql` is
+  `bynk.types.method_not_found`.
+- **A `Sql` stays in the code that built it.** It is not `Codable`: it MUST NOT appear in a service
+  or handler signature, a record or event field, an agent key or store field, or a `Json` target
+  (`bynk.types.sql_statement_at_boundary`), because a statement that came from outside would carry
+  SQL that was never a literal.
+
+A multi-line string tagged `sql` (`"""sql`) that is a `D1` statement's text draws the hint
+`bynk.sql.tagged_statement` in a project that allows `bynk.sql.typed`; see
+[Lexical grammar §3.2.2c″](/reference/spec/lexical-grammar/). The hint never changes the
+value or fails a build.
+
 ## §5.12b Named constants {#constants}
 
 A **constant** declaration, `const Name: T = e`
