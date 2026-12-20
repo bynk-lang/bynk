@@ -449,7 +449,7 @@ pub(crate) fn const_literal(e: &Expr) -> Option<ConstLit> {
         ExprKind::FloatLit { value, .. } => Some(ConstLit::Float(*value)),
         ExprKind::DecimalLit { coef, scale, .. } => Some(ConstLit::Decimal(coef.clone(), *scale)),
         ExprKind::DurationLit { millis, .. } => Some(ConstLit::Duration(*millis)),
-        ExprKind::StrLit(s) => Some(ConstLit::Str(s.clone())),
+        ExprKind::StrLit(s, ..) => Some(ConstLit::Str(s.clone())),
         ExprKind::BoolLit(b) => Some(ConstLit::Bool(*b)),
         ExprKind::UnitLit => Some(ConstLit::Unit),
         ExprKind::UnaryOp(UnaryOp::Neg, inner) => match &inner.kind {

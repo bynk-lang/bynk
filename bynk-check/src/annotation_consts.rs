@@ -427,7 +427,7 @@ fn rewrite_email_address(
     let name = ac.name.name.clone();
     match crate::consts::resolve_address_literal(|u| scope.lookup(u), scope.unit, &name) {
         Ok(found) => {
-            let ExprKind::StrLit(text) = &found.literal.kind else {
+            let ExprKind::StrLit(text, ..) = &found.literal.kind else {
                 return false;
             };
             let same_file = found.owner.is_none() && scope.file_consts.contains(&name);
@@ -474,7 +474,7 @@ fn rewrite_schedule(h: &mut Handler, scope: &Scope, refs: &mut RefSink) -> bool 
     let name = sc.name.name.clone();
     match crate::consts::resolve_schedule_literal(|u| scope.lookup(u), scope.unit, &name) {
         Ok(found) => {
-            let ExprKind::StrLit(text) = &found.literal.kind else {
+            let ExprKind::StrLit(text, ..) = &found.literal.kind else {
                 return false;
             };
             let same_file = found.owner.is_none() && scope.file_consts.contains(&name);

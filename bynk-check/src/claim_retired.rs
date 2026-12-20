@@ -49,7 +49,7 @@ pub fn mentions_retired_call(e: &Expr) -> bool {
 
 fn str_lit(e: &Expr) -> Option<&str> {
     match &e.kind {
-        ExprKind::StrLit(s) => Some(s.as_str()),
+        ExprKind::StrLit(s, ..) => Some(s.as_str()),
         _ => None,
     }
 }

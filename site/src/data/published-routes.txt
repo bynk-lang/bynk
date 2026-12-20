@@ -2849,6 +2849,8 @@
 /reference/diagnostics/bynk.sql.hole_type/
 /book/reference/diagnostics/bynk.sql.placeholder_in_literal/
 /reference/diagnostics/bynk.sql.placeholder_in_literal/
+/book/reference/diagnostics/bynk.sql.tagged_statement/
+/reference/diagnostics/bynk.sql.tagged_statement/
 /book/reference/diagnostics/bynk.sql.too_many_parameters/
 /reference/diagnostics/bynk.sql.too_many_parameters/
 /book/reference/diagnostics/bynk.sql.type_not_in_scope/

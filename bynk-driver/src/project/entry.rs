@@ -595,7 +595,7 @@ fn forwards_in(
             && is_forward(&e.id)
         {
             found.push(match args.first().map(|a| &a.kind) {
-                Some(ExprKind::StrLit(s)) => Some(s.clone()),
+                Some(ExprKind::StrLit(s, ..)) => Some(s.clone()),
                 _ => None,
             });
         }
@@ -611,7 +611,7 @@ fn forwards_in(
                 Some(ExprKind::ListLit(items, ..)) => {
                     for item in items {
                         found.push(match &item.kind {
-                            ExprKind::StrLit(s) => Some(s.clone()),
+                            ExprKind::StrLit(s, ..) => Some(s.clone()),
                             _ => None,
                         });
                     }

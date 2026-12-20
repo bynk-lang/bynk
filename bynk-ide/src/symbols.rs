@@ -406,7 +406,7 @@ pub fn describe_env_at(source: &str, offset: usize) -> Option<String> {
     };
     let render = |entry: &EnvEntry, scope: &str| {
         let value = match &entry.value.kind {
-            ExprKind::StrLit(v) => format!("{v:?}"),
+            ExprKind::StrLit(v, ..) => format!("{v:?}"),
             // #2956: a fixture of the suite, by name.
             ExprKind::Ident(id) => id.name.clone(),
             _ => "…".to_string(),
@@ -3946,7 +3946,7 @@ pub(crate) fn describe_derived_capability(
             .find(|a| a.name.name == "name")
             .and_then(|a| a.args.first())
             .and_then(|arg| match &arg.value.kind {
-                ExprKind::StrLit(s) => Some(s.clone()),
+                ExprKind::StrLit(s, ..) => Some(s.clone()),
                 _ => None,
             })
     {
@@ -4179,7 +4179,7 @@ fn service_protocol_suffix(p: &ServiceProtocol) -> String {
 fn origins_as_written(cors: &CorsPolicy) -> String {
     use bynk_syntax::ast::ExprKind;
     let item = |e: &bynk_syntax::ast::Expr| match &e.kind {
-        ExprKind::StrLit(s) => format!("{s:?}"),
+        ExprKind::StrLit(s, ..) => format!("{s:?}"),
         ExprKind::Ident(id) => id.name.clone(),
         _ => "…".to_string(),
     };

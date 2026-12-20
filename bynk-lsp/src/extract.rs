@@ -722,7 +722,7 @@ fn locate<'a>(
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::InterpStr(_)
         | ExprKind::HtmlLit(_)
         | ExprKind::SqlLit(_)
@@ -1041,7 +1041,7 @@ fn find_stmt_run_in_expr(e: &Expr, target: Span) -> Option<StmtRun<'_>> {
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::InterpStr(_)
         | ExprKind::HtmlLit(_)
         | ExprKind::SqlLit(_)
@@ -1233,7 +1233,7 @@ fn expr_matches(e: &Expr, pred: &impl Fn(&Statement) -> bool) -> bool {
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::InterpStr(_)
         | ExprKind::HtmlLit(_)
         | ExprKind::SqlLit(_)

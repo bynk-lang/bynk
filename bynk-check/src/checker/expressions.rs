@@ -2348,7 +2348,7 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::BoolLit(_)
         | ExprKind::None
         | ExprKind::UnitLit => false,
@@ -3750,7 +3750,7 @@ fn lint_input_question(inner: &Expr, span: Span, ctx: &mut Ctx) {
     if kind != InputQuestion::ResultOk
         && let Some((binder_span, name)) = ctx.question_let_binders.get(&span).cloned()
         && let [arg] = args.as_slice()
-        && let ExprKind::StrLit(input) = &arg.kind
+        && let ExprKind::StrLit(input, ..) = &arg.kind
         && !input.contains(['"', '\\'])
         && !input.chars().any(char::is_control)
     {
@@ -6952,7 +6952,7 @@ fn interpolation_part((e, ty): (&Expr, TyId), tys: &Types) -> Option<String> {
             _ => None,
         }
     }
-    if let ExprKind::StrLit(text) = &e.kind {
+    if let ExprKind::StrLit(text, ..) = &e.kind {
         return text
             .chars()
             .all(|c| c != '\\' && c != '"' && !c.is_control())

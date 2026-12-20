@@ -148,7 +148,7 @@ impl<'a> Walk<'a> {
 
     fn base(&mut self, expr: &Expr, base: BaseType, ctx: &mut Ctx) {
         let ok = match base {
-            BaseType::String => matches!(expr.kind, ExprKind::StrLit(_)),
+            BaseType::String => matches!(expr.kind, ExprKind::StrLit(..)),
             BaseType::Bool => matches!(expr.kind, ExprKind::BoolLit(_)),
             BaseType::Int => number(expr, false),
             BaseType::Float => number(expr, true),
@@ -347,7 +347,7 @@ fn collection_args<'e>(expr: &'e Expr, kind: &str) -> Option<Elements<'e>> {
 /// Whether the expression is one of the literal forms a seed value is written in, for this type.
 fn literal_form(expr: &Expr, ty: &StructTy) -> bool {
     match &expr.kind {
-        ExprKind::StrLit(_)
+        ExprKind::StrLit(..)
         | ExprKind::IntLit { .. }
         | ExprKind::FloatLit { .. }
         | ExprKind::BoolLit(_)
@@ -396,7 +396,7 @@ fn number(expr: &Expr, float: bool) -> bool {
 
 fn found(expr: &Expr) -> &'static str {
     match &expr.kind {
-        ExprKind::StrLit(_) => "a string",
+        ExprKind::StrLit(..) => "a string",
         ExprKind::IntLit { .. } | ExprKind::UnaryOp(..) => "an integer",
         ExprKind::FloatLit { .. } => "a float",
         ExprKind::BoolLit(_) => "a boolean",

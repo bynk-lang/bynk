@@ -1349,7 +1349,7 @@ pub(crate) fn flatten_emit_ident_chain(e: &Expr) -> Option<String> {
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::InterpStr(_)
         | ExprKind::HtmlLit(_)
         | ExprKind::SqlLit(_)

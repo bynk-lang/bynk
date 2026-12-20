@@ -1483,7 +1483,7 @@ fn check_close_arguments(args: &[Expr], span: Span, ctx: &mut Ctx) -> bool {
     if let Some(reason) = args.get(1) {
         let string = tys.intern(Ty::Base(BaseType::String));
         check_arg(reason, string, "the `Connection.close` reason", ctx);
-        if let ExprKind::StrLit(text) = &reason.kind
+        if let ExprKind::StrLit(text, ..) = &reason.kind
             && text.len() > 123
         {
             ctx.errors.push(
@@ -1930,7 +1930,7 @@ fn lint_cookie_literal(arg: &Expr, ctx: &mut Ctx) {
             );
             let bad_path = matches!(
                 field("path").map(|e| &e.kind),
-                Some(ExprKind::StrLit(p)) if p != "/"
+                Some(ExprKind::StrLit(p, ..)) if p != "/"
             );
             if insecure || has_domain || bad_path {
                 refuse(
@@ -3056,7 +3056,7 @@ pub(crate) fn check_string_kernel_method(
         && let Some(pattern) = args.first()
     {
         match &pattern.kind {
-            ExprKind::StrLit(literal) => {
+            ExprKind::StrLit(literal, ..) => {
                 if let Err(e) = super::refinements::check_regex_literal(literal, pattern.span) {
                     ctx.errors.push(e);
                 } else if matches!(op, Some(StringOp::FindRegexNamed)) {

@@ -232,7 +232,7 @@ pub(crate) fn check_response_header_method(
 fn lint_literals(op: HttpResultOp, args: &[Expr], ctx: &mut Ctx) {
     match op {
         HttpResultOp::WithHeader => {
-            if let Some(ExprKind::StrLit(name)) = args.first().map(|a| &a.kind) {
+            if let Some(ExprKind::StrLit(name, ..)) = args.first().map(|a| &a.kind) {
                 let span = args[0].span;
                 if !is_token(name) {
                     ctx.errors.push(invalid(
@@ -250,7 +250,7 @@ fn lint_literals(op: HttpResultOp, args: &[Expr], ctx: &mut Ctx) {
                     );
                 }
             }
-            if let Some(ExprKind::StrLit(value)) = args.get(1).map(|a| &a.kind)
+            if let Some(ExprKind::StrLit(value, ..)) = args.get(1).map(|a| &a.kind)
                 && (has_control(value) || !value.is_ascii())
             {
                 ctx.errors.push(invalid(
@@ -275,7 +275,7 @@ fn lint_literals(op: HttpResultOp, args: &[Expr], ctx: &mut Ctx) {
             }
         }
         HttpResultOp::At => {
-            if let Some(ExprKind::StrLit(url)) = args.first().map(|a| &a.kind)
+            if let Some(ExprKind::StrLit(url, ..)) = args.first().map(|a| &a.kind)
                 && (url.is_empty() || has_control(url))
             {
                 ctx.errors.push(invalid(
@@ -299,7 +299,7 @@ fn lint_literals(op: HttpResultOp, args: &[Expr], ctx: &mut Ctx) {
             }
         }
         HttpResultOp::Etag => {
-            if let Some(ExprKind::StrLit(tag)) = args.first().map(|a| &a.kind)
+            if let Some(ExprKind::StrLit(tag, ..)) = args.first().map(|a| &a.kind)
                 && !is_entity_tag(tag)
             {
                 ctx.errors.push(
@@ -312,7 +312,7 @@ fn lint_literals(op: HttpResultOp, args: &[Expr], ctx: &mut Ctx) {
             }
         }
         HttpResultOp::Download => {
-            if let Some(ExprKind::StrLit(name)) = args.first().map(|a| &a.kind)
+            if let Some(ExprKind::StrLit(name, ..)) = args.first().map(|a| &a.kind)
                 && name.is_empty()
             {
                 ctx.errors.push(invalid(

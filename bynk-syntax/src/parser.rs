@@ -2008,7 +2008,8 @@ mod tests {
             let untagged = src.replacen("html", "", 1);
             let (plain, none) = parse_with_hints(&untagged);
             assert!(tag_hints(&none).is_empty());
-            let (ExprKind::StrLit(a), ExprKind::StrLit(b)) = (&body.kind, &plain.kind) else {
+            let (ExprKind::StrLit(a, ..), ExprKind::StrLit(b, ..)) = (&body.kind, &plain.kind)
+            else {
                 panic!("expected string literals");
             };
             assert_eq!(a, b);

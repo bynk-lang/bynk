@@ -43,7 +43,7 @@ impl<'a> CookieShape<'a> {
                     .find(|f| f.name.name == "name")
                     .and_then(|f| f.value.as_ref())
                     .and_then(|e| match &e.kind {
-                        ExprKind::StrLit(s) => Some(s.clone()),
+                        ExprKind::StrLit(s, ..) => Some(s.clone()),
                         _ => None,
                     });
                 Some(CookieShape {
@@ -226,7 +226,7 @@ pub(super) fn check(shape: &CookieShape, arg: &Expr, ctx: &mut Ctx) {
         .find(|f| f.name.name == "value")
         .and_then(|f| f.value.as_ref());
     let literal = value.and_then(|v| match &v.kind {
-        ExprKind::StrLit(s) => Some((s.as_str(), v.span)),
+        ExprKind::StrLit(s, ..) => Some((s.as_str(), v.span)),
         _ => None,
     });
     // An empty value is how a cookie is deleted (`clearCookie`, or `maxAge: Some(0.seconds)`): there

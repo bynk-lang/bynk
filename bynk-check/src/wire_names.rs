@@ -45,7 +45,7 @@ pub(crate) fn string_arg<'a>(
         _ => None,
     };
     let literal = arg.and_then(|a| match &a.value.kind {
-        ExprKind::StrLit(s) => Some(s.clone()),
+        ExprKind::StrLit(s, ..) => Some(s.clone()),
         _ => None,
     });
     let Some(literal) = literal else {

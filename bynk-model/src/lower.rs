@@ -548,7 +548,7 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             | ExprKind::FloatLit { .. }
             | ExprKind::DecimalLit { .. }
             | ExprKind::DurationLit { .. }
-            | ExprKind::StrLit(_)
+            | ExprKind::StrLit(..)
             | ExprKind::InterpStr(_)
             | ExprKind::HtmlLit(_)
             | ExprKind::SqlLit(_)

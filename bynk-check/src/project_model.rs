@@ -1726,7 +1726,9 @@ fn instance_option_value(
     let value = match (kind, &arg.value.kind) {
         // Read above: a type option has its own shape.
         (firstparty::OptionKind::Type | firstparty::OptionKind::Word, _) => return None,
-        (firstparty::OptionKind::Str, ExprKind::StrLit(value)) => OptionValue::Str(value.clone()),
+        (firstparty::OptionKind::Str, ExprKind::StrLit(value, ..)) => {
+            OptionValue::Str(value.clone())
+        }
         (firstparty::OptionKind::Str, _) => {
             errors.push_for(
                 Some(path),
@@ -1737,7 +1739,7 @@ fn instance_option_value(
         (firstparty::OptionKind::StrList, ExprKind::ListLit(items, ..)) => {
             let mut out = Vec::new();
             for item in items {
-                let ExprKind::StrLit(text) = &item.kind else {
+                let ExprKind::StrLit(text, ..) = &item.kind else {
                     errors.push_for(
                         Some(path),
                         invalid(

@@ -279,7 +279,7 @@ fn literal_list_len(e: Option<&Expr>, ctx: &Ctx) -> Option<usize> {
 /// field, a call, or a constant not declared exactly `String`.
 pub(crate) fn sql_literal_text(e: &Expr, ctx: &Ctx) -> Option<String> {
     match &e.kind {
-        ExprKind::StrLit(s) => Some(s.clone()),
+        ExprKind::StrLit(s, ..) => Some(s.clone()),
         ExprKind::Ident(id) if ctx.lookup(id.name.as_str()).is_none() => {
             // A chain longer than the constants in scope is a cycle, already
             // `bynk.resolve.const_cycle`; the bound keeps this total.
@@ -291,7 +291,7 @@ pub(crate) fn sql_literal_text(e: &Expr, ctx: &Ctx) -> Option<String> {
                 |n| ctx.input.consts.get(n),
             )?;
             match &lit.kind {
-                ExprKind::StrLit(s) => Some(s.clone()),
+                ExprKind::StrLit(s, ..) => Some(s.clone()),
                 _ => None,
             }
         }
@@ -386,6 +386,7 @@ pub(crate) fn check_sql_argument(
     }
     if let Some(sql) = args.first() {
         if let Some(text) = sql_literal_text(sql, ctx) {
+            super::sql_tag_hint::text_argument(sql, args.get(1), ctx);
             ctx.callees.insert(
                 sql.id,
                 Callee::D1Sql(D1SqlSite {
@@ -745,6 +746,12 @@ pub(crate) fn check_statement_fields(ty: TyId, fields: &[FieldInit], ctx: &mut C
             .value
             .as_ref()
             .is_some_and(|v| sql_literal_text(v, ctx).is_some());
+        if literal
+            && statement == SQL_STATEMENT
+            && let Some(v) = f.value.as_ref()
+        {
+            super::sql_tag_hint::statement_field(v, ctx);
+        }
         if !literal {
             let span = f.value.as_ref().map_or(f.name.span, |v| v.span);
             let what = format!("a `{statement}`'s `sql`");
