@@ -2703,11 +2703,6 @@ fn why(e: PgError) -> String {
 	}
 }
 
-// A `sql` literal: each hole is a `$n` parameter, and its type picks the value bound.
-fn probeInsert(name: String, meta: String, at: Instant, raw: Bytes) -> Sql {
-	sql"insert into items (name, qty, meta, stamp, raw) values (\(name), \(7), \(PgJson(meta)), \(at), \(raw))"
-}
-
 service api from http {
 	on GET("/ready") () -> Effect[HttpResult[String]] by Visitor {
 		Ok("ready")
@@ -2716,7 +2711,9 @@ service api from http {
 	on GET("/sql/:name") (name: String) -> Effect[HttpResult[String]] by Visitor given Main {
 		let at = Instant.fromIso("2026-02-03T04:05:06Z").getOrElse(Instant.fromEpochMillis(0))
 		let raw = Bytes.fromHex("0102").getOrElse(Bytes.empty())
-		let ins <- Main.run(probeInsert(name, "{\"k\":[3]}", at, raw))
+		let meta = "{\"k\":[3]}"
+		// A `sql` literal: each hole is a `$n` parameter, and its type picks the value bound.
+		let ins <- Main.run(sql"insert into items (name, qty, meta, stamp, raw) values (\(name), \(7), \(PgJson(meta)), \(at), \(raw))")
 		let one <- Main.first(sql"select name, qty, meta, stamp, raw from items where name = \(name) and qty = \(7)")
 		let del <- Main.transaction([sql"delete from items where name = \(name)"])
 		match one {
@@ -3085,11 +3082,6 @@ fn why(e: MySqlError) -> String {
 
 type Item = { name: String, big: String, flag: Bool }
 
-// A `sql` literal: each hole is a `?` parameter, and its type picks the value bound.
-fn probeInsert(name: String, big: String, at: String, doc: String, raw: Bytes) -> Sql {
-	sql"insert into items (name, big, flag, at, doc, raw) values (\(name), \(MySqlUnsigned(big)), \(true), \(MySqlDateTime(at)), \(MySqlJson(doc)), \(raw))"
-}
-
 service api from http {
 	on GET("/ready") () -> Effect[HttpResult[String]] by Visitor {
 		Ok("ready")
@@ -3097,7 +3089,11 @@ service api from http {
 
 	on GET("/sql/:name") (name: String) -> Effect[HttpResult[String]] by Visitor given Main {
 		let raw = Bytes.fromHex("0102").getOrElse(Bytes.empty())
-		let ins <- Main.run(probeInsert(name, "5", "2026-02-03 04:05:06", "{\"k\":[3]}", raw))
+		let big = "5"
+		let at = "2026-02-03 04:05:06"
+		let doc = "{\"k\":[3]}"
+		// A `sql` literal: each hole is a `?` parameter, and its type picks the value bound.
+		let ins <- Main.run(sql"insert into items (name, big, flag, at, doc, raw) values (\(name), \(MySqlUnsigned(big)), \(true), \(MySqlDateTime(at)), \(MySqlJson(doc)), \(raw))")
 		let one <- Main.first(sql"select name, big, flag from items where name = \(name) and flag = \(true)")
 		let del <- Main.transaction([sql"delete from items where name = \(name)"])
 		match one {

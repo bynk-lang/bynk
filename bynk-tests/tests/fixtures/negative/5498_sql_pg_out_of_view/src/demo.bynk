@@ -1,0 +1,17 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { Postgres, PgError, Sql, PgValue }
+
+capability Main = Postgres
+
+// A `Sql` carries no backend, so a `PgValue` hole is allowed only in a literal written at the call.
+fn byId(id: Int) -> Sql {
+  sql"select name from users where id = \(PgInteger(id))"
+}
+
+service probe {
+  on call(id: Int) -> Effect[Result[String, PgError]] by Caller given Main {
+    Main.all(byId(id))
+  }
+}

@@ -17,10 +17,6 @@ fn addOrder(name: String, qty: Option[Int]) -> Sql {
     """
 }
 
-fn withJson(body: String) -> Sql {
-  sql"select \(MySqlJson(body)) as body, \(MySqlUnsigned("7")) as n"
-}
-
 fn statementFor(name: String) -> MySqlStatement {
   byName(name, 1).asMySql()
 }
@@ -30,7 +26,8 @@ service probe {
     let a <- Legacy.all(byName(name, 1))
     let b <- Legacy.first(byName(name, 2))
     let c <- Legacy.run(addOrder(name, Some(3)))
-    let d <- Legacy.all(withJson("{}"))
+    // A hand-written value binds as itself, in a statement of its own backend, where the call is in view.
+    let d <- Legacy.all(sql"select \(MySqlJson(name)) as body, \(MySqlUnsigned("7")) as n")
     Legacy.all(sql"select count(*) from orders where name = \(name)")
   }
 }

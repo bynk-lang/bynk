@@ -106,10 +106,10 @@ test("each kind binds as the Postgres and MySQL variant", () => {
   assert.deepEqual(tags("mysql"), ["MySqlReal", "MySqlDecimal", "MySqlTimestamp", "MySqlBytes"]);
 });
 
-test("a hand-written value binds only in its own backend", () => {
+test("an internal assertion holds a hand-written value to its own backend", () => {
   const pg = __bynkSql(["", ""], [{ kind: "explicit", value: { tag: "PgJson", value: "{}" } }]);
   assert.deepEqual(__bynkSqlLower(pg, "pg").params, [{ tag: "PgJson", value: "{}" }]);
-  assert.throws(() => __bynkSqlLower(pg, "d1"), /bynk\.sql\.value_backend_mismatch: hole 1 is a PgValue/);
+  assert.throws(() => __bynkSqlLower(pg, "d1"), /hole 1 is a PgValue/);
   assert.throws(() => __bynkSqlLower(pg, "mysql"), /MySqlValue/);
   const mysql = __bynkSql(["", ""], [{ kind: "explicit", value: { tag: "MySqlJson", value: "{}" } }]);
   assert.throws(() => __bynkSqlLower(mysql, "pg"), /PgValue/);

@@ -14,10 +14,6 @@ export function byName(name: string, min: number): Sql {
   return __bynkSql(["select id, name from orders where name = ", " and qty >= ", " and qty <= ", ""], [{ kind: "text", value: name }, { kind: "int", value: min }, { kind: "int", value: min + 100 }]) as unknown as Sql;
 }
 
-export function withMeta(meta: string): Sql {
-  return __bynkSql(["select ", "::jsonb as meta, ", " as one"], [{ kind: "explicit", value: PgValue.PgJson(meta) }, { kind: "explicit", value: PgValue.PgNumeric({ coefficient: 1n, scale: 0 }) }]) as unknown as Sql;
-}
-
 export function addOrder(name: string, qty: Option<number>): Sql {
   return __bynkSql(["insert into orders (name, qty)\nvalues (", ", coalesce(", ", 1))"], [{ kind: "text", value: name }, { kind: "int", value: qty, opt: true }]) as unknown as Sql;
 }
@@ -38,7 +34,7 @@ export const probe = {
     const b = await deps.Main.first(__r1.sql, __r1.params);
     const __r2 = __bynkSqlLower(addOrder(name, Some(3)), "pg");
     const c = await deps.Main.run(__r2.sql, __r2.params);
-    const __r3 = __bynkSqlLower(withMeta("{}"), "pg");
+    const __r3 = __bynkSqlLower(__bynkSql(["select ", "::jsonb as meta, ", " as one"], [{ kind: "explicit", value: PgValue.PgJson(name) }, { kind: "explicit", value: PgValue.PgNumeric({ coefficient: 1n, scale: 0 }) }]) as unknown as Sql, "pg");
     const d = await deps.Main.all(__r3.sql, __r3.params);
     const __r4 = __bynkSqlLower(__bynkSql(["select count(*) from orders where name = ", ""], [{ kind: "text", value: name }]) as unknown as Sql, "pg");
     return deps.Main.all(__r4.sql, __r4.params);

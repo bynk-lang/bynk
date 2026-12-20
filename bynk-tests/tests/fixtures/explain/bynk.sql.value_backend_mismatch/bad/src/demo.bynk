@@ -8,6 +8,7 @@ capability Db = D1
 service api from http {
   on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Db {
     let r <- Db.run(sql"SELECT name FROM users WHERE id = \(PgInteger(1))")
+    let q = sql"SELECT name FROM users WHERE id = \(PgInteger(1))"
     Ok("x")
   }
 }

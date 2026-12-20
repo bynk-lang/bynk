@@ -5825,8 +5825,9 @@ consumes bynk.cloudflare { Sql }   // ✓",
     },
     Explain {
         code: "bynk.sql.value_backend_mismatch",
-        blurb: "A hole of a `sql\"…\"` literal binds the value for the backend that runs the statement: `SqlValue`s for `D1`, `PgValue`s for `Postgres` and `MySqlValue`s for `MySql`. A hole written as another backend's value cannot be bound there. Bind the hole from a plain value (a `String`, an `Int`) and let the hole's type pick the value, which works in every backend, or write the value of the backend that consumes the statement.",
+        blurb: "A hole of a `sql\"…\"` literal binds the value for the backend that runs the statement: `SqlValue`s for `D1`, `PgValue`s for `Postgres` and `MySqlValue`s for `MySql`. A hole written as another backend's value cannot be bound there. A `Sql` carries no backend, so such a hole is allowed only where the consuming call is in view: the literal written directly in the call, or read out on the literal itself with `asD1()`, `asPostgres()` or `asMySql()`. A literal that holds one anywhere else (a `let`, a constant, a function body) is refused. Bind the hole from a plain value (a `String`, an `Int`) and let the hole's type pick the value, which works in every backend, or write the literal at the call.",
         example: "let r <- Db.run(sql\"SELECT name FROM users WHERE id = \\(PgInteger(1))\")   // ✗ a `PgValue` in a D1 statement\n\
+let q = sql\"SELECT name FROM users WHERE id = \\(PgInteger(1))\"   // ✗ no consuming call in view\n\
 \n\
 let r <- Db.run(sql\"SELECT name FROM users WHERE id = \\(1)\")   // ✓ an `Int`",
     },
@@ -12732,7 +12733,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.sql.value_backend_mismatch",
-        "A hole of a `sql\"…\"` literal is written as a value of another backend (`SqlValue`, `PgValue`, `MySqlValue`) than the one that consumes the statement.",
+        "A hole of a `sql\"…\"` literal is written as a backend-specific value (`SqlValue`, `PgValue`, `MySqlValue`) where the statement's backend is not in view, or is another than the one that consumes it.",
     ),
     d(
         "bynk.stability.experimental",

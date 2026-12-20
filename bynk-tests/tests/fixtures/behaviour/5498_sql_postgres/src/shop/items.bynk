@@ -6,19 +6,19 @@ consumes bynk.cloudflare { Postgres, PgError, PgRun, Sql, PgValue }
 capability Main = Postgres
 
 // Each hole is its own `$n`; an `Option` binds NULL when it is `None`, a `Bool` as a boolean, and a
-// hand-written `PgJson` as itself.
-fn addItem(name: String, qty: Int, live: Bool, note: Option[String], meta: String) -> Sql {
-	sql"insert into items (name, qty, live, note, meta) values (\(name), \(qty), \(live), \(note), \(PgJson(meta)))"
-}
-
+// hand-written `PgJson` as itself, which a literal written in the consuming call may hold.
 fn between(low: Int, high: Int) -> Sql {
 	sql"select name, qty, live, note, meta from items where qty >= \(low) and qty <= \(high) order by name"
 }
 
 service api from http {
 	on GET("/run") () -> Effect[HttpResult[String]] by Visitor given Main {
-		let a <- Main.run(addItem("a", 3, true, Some("first"), "{\"k\":1}"))
-		let b <- Main.transaction([addItem("b", 7, false, None, "[]"), addItem("c", 4, true, None, "null")])
+		let none: Option[String] = None
+		let m1 = "{\"k\":1}"
+		let m2 = "[]"
+		let m3 = "null"
+		let a <- Main.run(sql"insert into items (name, qty, live, note, meta) values (\("a"), \(3), \(true), \(Some("first")), \(PgJson(m1)))")
+		let b <- Main.transaction([sql"insert into items (name, qty, live, note, meta) values (\("b"), \(7), \(false), \(none), \(PgJson(m2)))", sql"insert into items (name, qty, live, note, meta) values (\("c"), \(4), \(true), \(none), \(PgJson(m3)))"])
 		let rows <- Main.all(between(1, 5))
 		match rows {
 			Ok(json) => Ok(json)

@@ -379,9 +379,58 @@ pub(super) fn check_sql_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ctx
         }
     }
     if ctx.errors.len() == before && kinds.len() == holes.len() {
-        ctx.callees.insert(expr.id, Callee::SqlLit(kinds));
+        ctx.callees.insert(expr.id, Callee::SqlLit(kinds.clone()));
+        // A hand-written value belongs to one backend, and a `Sql` carries none, so it is allowed
+        // only where the consuming call is in view: the call that takes the literal as written, or
+        // `asD1()`, `asPostgres()` or `asMySql()` on it. Those calls lift this refusal; any other
+        // place the literal is written (a `let`, a constant, a function body) leaves it.
+        if let Some((i, b)) = kinds
+            .iter()
+            .enumerate()
+            .find_map(|(i, k)| k.explicit().map(|b| (i, b)))
+        {
+            ctx.errors.push(
+                CompileError::new(
+                    VALUE_BACKEND_MISMATCH,
+                    expr.span,
+                    format!(
+                        "{BACKEND_NOT_IN_VIEW} (hole {} is a `{}`)",
+                        i + 1,
+                        b.value_type()
+                    ),
+                )
+                .with_note(
+                    "write the literal directly in the call that consumes it (`Db.run(sql\"…\")`) \
+                     or read it out on the literal itself (`sql\"…\".asPostgres()`); or bind the \
+                     hole from a `String`, an `Int`, an `Option[…]` or another plain value, which \
+                     binds in any backend",
+                ),
+            );
+        }
     }
     Some(sql)
+}
+
+/// What a backend-specific hole is refused with where no consuming call is in view.
+const BACKEND_NOT_IN_VIEW: &str =
+    "a hole of a backend-specific value type binds only where the statement's backend is in view";
+
+/// A `sql` literal written as `e` (looking through parentheses) is in view of the call that
+/// consumes it, so its backend-specific holes are judged against that backend there: lifts the
+/// refusal the literal itself raised.
+fn in_view(e: &Expr, ctx: &mut Ctx) {
+    let mut e = e;
+    while let ExprKind::Paren(inner) = &e.kind {
+        e = inner;
+    }
+    if matches!(e.kind, ExprKind::SqlLit(_)) {
+        let span = e.span;
+        ctx.errors.retain(|err| {
+            !(err.category == VALUE_BACKEND_MISMATCH
+                && err.span == span
+                && err.message.starts_with(BACKEND_NOT_IN_VIEW))
+        });
+    }
 }
 
 /// What a `Sql` operand of a consuming call is, known at compile time.
@@ -584,6 +633,7 @@ pub(super) fn check_read_out(
         );
         return Some(None);
     };
+    in_view(recv, ctx);
     if let Some(s) = site_text(recv, ctx) {
         consume_checks(backend, &s, span, ctx);
     }
@@ -632,6 +682,7 @@ pub(super) fn check_operand(
                 }
                 return Some(None);
             }
+            in_view(arg, ctx);
             match site_text(arg, ctx) {
                 Some(s) => {
                     consume_checks(backend, &s, arg.span, ctx);
@@ -767,6 +818,7 @@ fn batch_sites(
     let group = list.span.start;
     let mut sites = Vec::new();
     for (index, item) in items.iter().enumerate() {
+        in_view(item, ctx);
         let Some(s) = site_text(item, ctx) else {
             continue;
         };

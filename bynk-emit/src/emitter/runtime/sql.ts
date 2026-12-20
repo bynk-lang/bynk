@@ -94,11 +94,11 @@ function lowerHole(h: __BynkSqlHole, backend: __BynkSqlBackend, n: number): { re
   if (h.kind === "explicit") {
     const v = value as { readonly tag: string; readonly value?: unknown };
     const own = familyOf(v.tag);
-    // The checker refuses this where the statement's consumer is in view; a `Sql` that arrives
-    // through a variable or a call is held to the same rule here.
+    // The checker admits a hand-written value only in a literal whose consumer it sees, and
+    // refuses it there when the backends differ, so this cannot fire for a program that compiled.
     if (own !== backend) {
       throw new Error(
-        "bynk.sql.value_backend_mismatch: hole " + n + " is a " + VALUE_TYPE[own] + " (" + v.tag + "), which binds only in a statement of its own backend, and this statement is for " + VALUE_TYPE[backend],
+        "bynk internal error: a hand-written value reached a statement of another backend: hole " + n + " is a " + VALUE_TYPE[own] + " (" + v.tag + "), which binds only in a statement of its own backend, and this statement is for " + VALUE_TYPE[backend],
       );
     }
     return v;

@@ -277,12 +277,17 @@ the statement picks the family it belongs to:
 | `SqlValue`, `PgValue`, `MySqlValue` | itself, in a `D1` statement only | itself, in a `Postgres` statement only | itself, in a `MySql` statement only |
 
 A refined or opaque type over one of these binds as its base. Any other type is
-`bynk.sql.hole_type`. A value of another backend's family, written by hand, is
-`bynk.sql.value_backend_mismatch` where the statement is consumed: a `PgValue` is accepted when
-the statement goes to `Postgres`, and refused when it goes to `D1`. Where the statement reaches its
-consumer through a variable or a call that is not followed, the lowering refuses it when the
-statement runs. A `?`, `?1` or `$1` written in the text is `bynk.sql.placeholder_in_literal`, since
-the literal numbers its own holes.
+`bynk.sql.hole_type`. A `Sql` carries no backend, so a value written by hand for one backend is
+allowed only where the backend that consumes the statement is in view: the literal written directly
+in the consuming call (`Db.run(sql"…")`, or an element of the list `batch` or `transaction` takes),
+or read out on the literal itself (`sql"…".asPostgres()`). There a `PgValue` is accepted when the
+statement goes to `Postgres`, and refused when it goes to `D1`. A literal that holds one anywhere
+else (a `let`, a constant, a function body) is `bynk.sql.value_backend_mismatch`: bind the hole
+from a plain value (a `String`, an `Int`, an `Option[…]`), which binds in any backend, or write the
+literal at the call. A `?`, `?1` or `$1` written in the text is `bynk.sql.placeholder_in_literal`,
+since the literal numbers its own holes. A PostgreSQL operator spelt `?` (the `jsonb` existence
+test) cannot be written in a literal; use `jsonb_exists`, `jsonb_exists_any` or
+`jsonb_exists_all`, which are the same tests as functions.
 
 A `D1`, `Postgres` or `MySql` operation (`all`, `first`, `run`) takes a `Sql` in place of the text
 and the parameters, and `batch` (`D1`) or `transaction` (`Postgres`, `MySql`) takes a list of them.

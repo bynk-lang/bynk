@@ -18,10 +18,6 @@ export function addOrder(name: string, qty: Option<number>): Sql {
   return __bynkSql(["insert ignore into orders (name, qty)\nvalues (", ", ifnull(", ", 1))"], [{ kind: "text", value: name }, { kind: "int", value: qty, opt: true }]) as unknown as Sql;
 }
 
-export function withJson(body: string): Sql {
-  return __bynkSql(["select ", " as body, ", " as n"], [{ kind: "explicit", value: MySqlValue.MySqlJson(body) }, { kind: "explicit", value: MySqlValue.MySqlUnsigned("7") }]) as unknown as Sql;
-}
-
 export function statementFor(name: string): MySqlStatement {
   return __bynkSqlLower(byName(name, 1), "mysql");
 }
@@ -38,7 +34,7 @@ export const probe = {
     const b = await deps.Legacy.first(__r1.sql, __r1.params);
     const __r2 = __bynkSqlLower(addOrder(name, Some(3)), "mysql");
     const c = await deps.Legacy.run(__r2.sql, __r2.params);
-    const __r3 = __bynkSqlLower(withJson("{}"), "mysql");
+    const __r3 = __bynkSqlLower(__bynkSql(["select ", " as body, ", " as n"], [{ kind: "explicit", value: MySqlValue.MySqlJson(name) }, { kind: "explicit", value: MySqlValue.MySqlUnsigned("7") }]) as unknown as Sql, "mysql");
     const d = await deps.Legacy.all(__r3.sql, __r3.params);
     const __r4 = __bynkSqlLower(__bynkSql(["select count(*) from orders where name = ", ""], [{ kind: "text", value: name }]) as unknown as Sql, "mysql");
     return deps.Legacy.all(__r4.sql, __r4.params);

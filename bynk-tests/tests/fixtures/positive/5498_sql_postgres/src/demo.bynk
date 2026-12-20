@@ -10,11 +10,6 @@ fn byName(name: String, min: Int) -> Sql {
   sql"select id, name from orders where name = \(name) and qty >= \(min) and qty <= \(min + 100)"
 }
 
-// A hand-written value binds as itself, in a statement of its own backend.
-fn withMeta(meta: String) -> Sql {
-  sql"select \(PgJson(meta))::jsonb as meta, \(PgNumeric(1d)) as one"
-}
-
 fn addOrder(name: String, qty: Option[Int]) -> Sql {
   sql"""
     insert into orders (name, qty)
@@ -31,7 +26,8 @@ service probe {
     let a <- Main.all(byName(name, 1))
     let b <- Main.first(byName(name, 2))
     let c <- Main.run(addOrder(name, Some(3)))
-    let d <- Main.all(withMeta("{}"))
+    // A hand-written value binds as itself, in a statement of its own backend, where the call is in view.
+    let d <- Main.all(sql"select \(PgJson(name))::jsonb as meta, \(PgNumeric(1d)) as one")
     Main.all(sql"select count(*) from orders where name = \(name)")
   }
 }
