@@ -16,6 +16,11 @@ const MIGRATION: &str = "CREATE TABLE entries (id TEXT PRIMARY KEY, qty INTEGER 
 
 /// A project whose one context holds `body` after its header, with or without the opt-in.
 fn project(body: &str, allowed: bool) -> PathBuf {
+    project_on("D1", body, allowed)
+}
+
+/// [`project`] on the backend `base` (`D1`, `Postgres` or `MySql`).
+fn project_on(base: &str, body: &str, allowed: bool) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = std::env::temp_dir().join(format!(
@@ -25,9 +30,18 @@ fn project(body: &str, allowed: bool) -> PathBuf {
     std::fs::create_dir_all(dir.join("src/shop")).unwrap();
     std::fs::create_dir_all(dir.join("migrations/shop-ledger-ledger")).unwrap();
     let unstable = if allowed {
-        "\n[unstable]\nallow = [\"bynk.sql.typed\"]\n"
+        let extra = match base {
+            "D1" => String::new(),
+            other => format!(", \"bynk.cloudflare.{other}\""),
+        };
+        format!("\n[unstable]\nallow = [\"bynk.sql.typed\"{extra}]\n")
     } else {
-        ""
+        String::new()
+    };
+    let imports = match base {
+        "D1" => "D1, Sql, SqlStatement, SqlValue".to_string(),
+        "Postgres" => "Postgres, Sql, PgStatement, PgValue".to_string(),
+        _ => "MySql, Sql, MySqlStatement, MySqlValue".to_string(),
     };
     std::fs::write(
         dir.join("bynk.toml"),
@@ -44,8 +58,8 @@ fn project(body: &str, allowed: bool) -> PathBuf {
         format!(
             "context shop.ledger\n\n\
              consumes bynk\n\
-             consumes bynk.cloudflare {{ D1, Sql, SqlStatement, SqlValue }}\n\n\
-             capability Ledger = D1\n\n{body}"
+             consumes bynk.cloudflare {{ {imports} }}\n\n\
+             capability Ledger = {base}\n\n{body}"
         ),
     )
     .unwrap();
@@ -307,4 +321,121 @@ fn another_language_tag_is_not_hinted() {
     );
     let dir = project(&body, true);
     assert!(hints(&dir).is_empty());
+}
+
+/// The statement the fix turns the one at `Ledger.all` into, on a backend that is not D1.
+fn fixed_on(base: &str, statement: &str) -> (PathBuf, String) {
+    let dir = project_on(base, &handler(statement), true);
+    let text = fixed(&dir).expect("the statement is rewritten");
+    (dir, text)
+}
+
+#[test]
+fn a_postgres_statement_is_hinted_and_fixed() {
+    let (dir, text) = fixed_on(
+        "Postgres",
+        "    let low = 1\n    let js = \"{}\"\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > $1 AND qty < $1 + 10 AND note = $2 AND '$3' = '?'\n      \"\"\", [PgInteger(low), PgJson(js)])",
+    );
+    assert!(
+        text.contains(
+            "Ledger.all(sql\"\"\"\n      SELECT id FROM entries WHERE qty > \\(low) AND qty < \\(low) + 10 AND note = \\(PgJson(js)) AND '$3' = '?'\n      \"\"\")"
+        ),
+        "{text}"
+    );
+    std::fs::write(dir.join("src/shop/ledger.bynk"), &text).unwrap();
+    assert!(hints(&dir).is_empty(), "{:?}", hints(&dir));
+    assert_eq!(diagnostics(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn a_mysql_statement_reads_its_question_marks_in_order() {
+    let (dir, text) = fixed_on(
+        "MySql",
+        "    let a = 1\n    let b = \"x\"\n    let u = \"7\"\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ? AND note = ? -- ?\n        AND big = ?\n      \"\"\", [MySqlInteger(a), MySqlText(b), MySqlUnsigned(u)])",
+    );
+    assert!(
+        text.contains("qty > \\(a) AND note = \\(b) -- ?\n        AND big = \\(MySqlUnsigned(u))"),
+        "{text}"
+    );
+    std::fs::write(dir.join("src/shop/ledger.bynk"), &text).unwrap();
+    assert!(hints(&dir).is_empty(), "{:?}", hints(&dir));
+    assert_eq!(diagnostics(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn a_backend_statement_in_a_shape_the_fix_does_not_read_is_a_suggestion_only() {
+    let cases: &[(&str, &str, &str)] = &[
+        // A `?` is a Postgres operator, never a parameter.
+        (
+            "Postgres",
+            "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE note ? 'k' AND qty > $1\n      \"\"\", [PgInteger(1)])",
+            "a Postgres `?`",
+        ),
+        // A dollar-quoted string.
+        (
+            "Postgres",
+            "    let rows <- Ledger.all(\"\"\"sql\n      SELECT $q$a$q$ FROM entries WHERE qty > $1\n      \"\"\", [PgInteger(1)])",
+            "a dollar-quoted string",
+        ),
+        // A `?1` is not MySQL's form.
+        (
+            "MySql",
+            "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1\n      \"\"\", [MySqlInteger(1)])",
+            "a numbered MySQL placeholder",
+        ),
+        // A `#` comment, which the literal's own check does not read as one.
+        (
+            "MySql",
+            "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ? # why?\n      \"\"\", [MySqlInteger(1)])",
+            "a MySQL `#` comment",
+        ),
+        // Two `?` and one parameter.
+        (
+            "MySql",
+            "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ? AND qty < ?\n      \"\"\", [MySqlInteger(1)])",
+            "a count mismatch",
+        ),
+    ];
+    for (base, statement, why) in cases {
+        let dir = project_on(base, &handler(statement), true);
+        let before = ledger(&dir);
+        let found = hints(&dir);
+        assert_eq!(found.len(), 1, "{why}: {found:?} {:?}", diagnostics(&dir));
+        assert_eq!(machine(&found[0]), 0, "{why}: {found:?}");
+        assert_eq!(fixed(&dir), None, "{why}");
+        assert_eq!(ledger(&dir), before, "{why}");
+    }
+}
+
+#[test]
+fn a_transaction_statement_record_is_hinted_on_each_backend() {
+    for (base, record, variant, mark) in [
+        ("Postgres", "PgStatement", "PgInteger", "$1"),
+        ("MySql", "MySqlStatement", "MySqlInteger", "?"),
+    ] {
+        let body = handler(&format!(
+            "    let done <- Ledger.transaction([{record} {{ sql: \"\"\"sql\n      SELECT id FROM entries WHERE qty > {mark}\n      \"\"\", params: [{variant}(1)] }}])"
+        ));
+        let dir = project_on(base, &body, true);
+        let found = hints(&dir);
+        assert_eq!(found.len(), 1, "{base}: {found:?} {:?}", diagnostics(&dir));
+        assert_eq!(machine(&found[0]), 0);
+        assert!(
+            found[0]
+                .message
+                .contains(if base == "MySql" { "MySQL" } else { base })
+        );
+        assert_eq!(fixed(&dir), None);
+    }
+}
+
+#[test]
+fn a_backend_statement_without_the_opt_in_is_silent() {
+    for base in ["Postgres", "MySql"] {
+        let body = handler(
+            "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries\n      \"\"\", [])",
+        );
+        let dir = project_on(base, &body, false);
+        assert!(hints(&dir).is_empty(), "{base}");
+    }
 }

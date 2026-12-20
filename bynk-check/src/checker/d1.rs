@@ -9,6 +9,7 @@
 //! - **`Json.decodeSql[T]`'s row shape** (`bynk.types.sql_row_shape`): `T` is a
 //!   record of scalar columns, or a `List` of one.
 
+use super::sql_literal::Backend;
 use super::*;
 
 /// The first-party record a `D1.batch` statement is.
@@ -346,7 +347,10 @@ pub(crate) fn check_sql_argument(
                     "`$1`, `$2`",
                 )),
                 // Hyperdrive H4 (#3321): with a `schema.sql`, the text is checked.
-                Some(text) => check_pg_text(&text, sql.span, args.get(1), ctx),
+                Some(text) => {
+                    super::sql_tag_hint::text_argument(Backend::Postgres, sql, args.get(1), ctx);
+                    check_pg_text(&text, sql.span, args.get(1), ctx)
+                }
             }
         }
         return;
@@ -365,7 +369,10 @@ pub(crate) fn check_sql_argument(
                     &format!("the SQL of `{cap}.{method}`"),
                     "`?`",
                 )),
-                Some(text) => check_mysql_text(&text, sql.span, args.get(1), ctx),
+                Some(text) => {
+                    super::sql_tag_hint::text_argument(Backend::MySql, sql, args.get(1), ctx);
+                    check_mysql_text(&text, sql.span, args.get(1), ctx)
+                }
             }
         }
         return;
@@ -386,7 +393,7 @@ pub(crate) fn check_sql_argument(
     }
     if let Some(sql) = args.first() {
         if let Some(text) = sql_literal_text(sql, ctx) {
-            super::sql_tag_hint::text_argument(sql, args.get(1), ctx);
+            super::sql_tag_hint::text_argument(Backend::D1, sql, args.get(1), ctx);
             ctx.callees.insert(
                 sql.id,
                 Callee::D1Sql(D1SqlSite {
@@ -768,11 +775,15 @@ pub(crate) fn check_statement_fields(ty: TyId, fields: &[FieldInit], ctx: &mut C
             .value
             .as_ref()
             .is_some_and(|v| sql_literal_text(v, ctx).is_some());
-        if literal
-            && statement == SQL_STATEMENT
-            && let Some(v) = f.value.as_ref()
-        {
-            super::sql_tag_hint::statement_field(v, ctx);
+        if literal && let Some(v) = f.value.as_ref() {
+            let backend = if statement == PG_STATEMENT {
+                Backend::Postgres
+            } else if statement == MYSQL_STATEMENT {
+                Backend::MySql
+            } else {
+                Backend::D1
+            };
+            super::sql_tag_hint::statement_field(backend, v, ctx);
         }
         if !literal {
             let span = f.value.as_ref().map_or(f.name.span, |v| v.span);

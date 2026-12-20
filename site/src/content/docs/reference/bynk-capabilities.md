@@ -2783,7 +2783,7 @@ statement reads best as a multi-line string, `"""…"""`, which strips the
 closing delimiter's indentation and takes no interpolation holes here (a hole
 makes it an interpolated string). Tag it `"""sql` and editors highlight the
 statement as SQL; the tag is not part of the value. In a project that allows
-`bynk.sql.typed`, a `"""sql` statement that is a `D1` statement's text draws the hint
+`bynk.sql.typed`, a `"""sql` statement that is a `D1`, `Postgres` or `MySql` statement's text draws the hint
 `bynk.sql.tagged_statement`, which points to the `sql"""…"""` form with its values as holes;
 `bynk check --fix=bynk.sql.tagged_statement` rewrites one written inline with a list literal of
 `params`, and a statement in a `const` is hinted with the function form as its suggestion.
