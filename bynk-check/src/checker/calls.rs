@@ -2128,6 +2128,17 @@ pub(crate) fn check_static_call(
         ) {
             return done;
         }
+        // The same for `AnalyticsSql.query(Instance, q)`.
+        if let Some(done) = super::sql_literal::check_analytics_operand(
+            &type_name.name,
+            &method.name,
+            op,
+            args,
+            span,
+            ctx,
+        ) {
+            return done;
+        }
         // P4c (#2628): a `D1` statement's SQL is a literal.
         d1::check_sql_argument(
             cap.derived_from.as_ref(),

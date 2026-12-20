@@ -1,0 +1,13 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { Analytics, AnalyticsSql }
+
+capability Signups = Analytics
+
+service report from http {
+  on GET("/n") () -> Effect[HttpResult[Int]] by Visitor given AnalyticsSql, Signups {
+    let r <- AnalyticsSql.query(Signups, "SELECT count() FROM {dataset}")
+    Ok(1)
+  }
+}

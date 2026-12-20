@@ -3,7 +3,7 @@
 //! Drives the real CLI against `behaviour/5497_sql_holes`: a `system` case runs a holed `Ledger.run`
 //! and `Ledger.all` against a real D1 database and reads back what bound (an `Int`, a `Bool` as 1, a
 //! `None` as NULL), and a unit case reads the `(text, params)` an `activatedSql`-shaped function
-//! lowers to. Skips loudly without `tsc` and `node`.
+//! lowers to, and a `select[T]` and a `firstAs[T]` over a holed `Sql` tail. Skips loudly without `tsc` and `node`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -80,6 +80,6 @@ fn a_holed_statement_binds_its_values_in_order() {
         )
     });
     assert!(doc.get("error").is_none(), "{doc:#}");
-    assert_eq!(doc["passed"], 2, "{doc:#}");
+    assert_eq!(doc["passed"], 3, "{doc:#}");
     assert_eq!(doc["failed"], 0, "{doc:#}");
 }

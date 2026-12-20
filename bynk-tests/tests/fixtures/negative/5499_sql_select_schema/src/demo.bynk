@@ -1,0 +1,23 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql }
+
+capability Orders = D1
+
+type Order = { id: String, total: Int }
+type Wrong = { id: String, price: Int }
+
+// A `Sql` tail is prepared against the schema the migrations build, as a `String` tail is.
+fn forId(id: String) -> Sql {
+  sql"FROM orders WHERE id = \(id)"
+}
+
+service probe {
+  on call(id: String) -> Effect[Bool] by Caller given Orders {
+    let a <- Orders.select[Order](forId(id))
+    let b <- Orders.select[Wrong](sql"FROM orders WHERE id = \(id)")
+    let c <- Orders.firstAs[Order](sql"FROM missing WHERE id = \(id)")
+    a is Ok(_) && b is Ok(_) && c is Ok(_)
+  }
+}

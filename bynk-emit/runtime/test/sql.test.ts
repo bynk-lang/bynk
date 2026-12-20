@@ -63,3 +63,20 @@ test("an explicit SqlValue passes through, and inside an Option too", () => {
   assert.equal(params[0].tag, "Blob");
   assert.deepEqual(params[1], { tag: "Null" });
 });
+
+test("Analytics Engine's SQL numbers its holes $1.. and binds the same values", () => {
+  const q = __bynkSql(
+    ["SELECT count() FROM {dataset} WHERE blob1 = ", " AND double1 > ", ""],
+    [
+      { kind: "text", value: "k" },
+      { kind: "int", value: 3 },
+    ],
+  );
+  assert.deepEqual(__bynkSqlLower(q, "analytics"), {
+    sql: "SELECT count() FROM {dataset} WHERE blob1 = $1 AND double1 > $2",
+    params: [
+      { tag: "Text", value: "k" },
+      { tag: "Integer", value: 3 },
+    ],
+  });
+});

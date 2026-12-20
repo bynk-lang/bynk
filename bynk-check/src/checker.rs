@@ -990,6 +990,12 @@ pub enum Callee {
         /// quotes columns with backticks, decodes MySQL's text forms (the
         /// Postgres pass over `Int` fields) and fails as a `MySqlReadError`.
         mysql: bool,
+        /// The sql-prefix track (#5492): the tail was a `Sql`, so the call is `select[T](tail)`
+        /// and the values bound are its holes', which the emitter reads out of the value.
+        sql_tail: bool,
+        /// For a `Sql` tail fixed at compile time, the composed statement the project phase
+        /// prepares against the migrations.
+        sql_site: Option<Box<d1::D1SqlSite>>,
     },
     /// #4105: `Cap.writeValue[T](value)` on a derived `Analytics` instance. Not a declared
     /// operation: the emitter lowers it over `write(DataPoint)` from `mapping`, which the checker
@@ -1185,6 +1191,7 @@ impl Callee {
             Callee::D1Sql(site) => vec![site],
             Callee::Const(_, Some(site)) => vec![&**site],
             Callee::Capability { sql_sites, .. } => sql_sites.iter().map(|s| &**s).collect(),
+            Callee::D1Select { sql_site, .. } => sql_site.iter().map(|s| &**s).collect(),
             _ => Vec::new(),
         }
     }

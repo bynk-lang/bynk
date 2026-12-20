@@ -1,0 +1,15 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { D1 }
+
+capability Orders = D1
+
+type Order = { id: String, qty: Int }
+
+service probe {
+  on call() -> Effect[Bool] by Caller given Orders {
+    let a <- Orders.select[Order]("FROM orders")
+    a is Ok(_)
+  }
+}
