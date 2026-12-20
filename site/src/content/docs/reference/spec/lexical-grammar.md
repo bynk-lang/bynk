@@ -182,7 +182,7 @@ take no tag. A tag that names a language which also has a prefix string form
 `String`, highlighted only and neither checked nor escaped, and `html"""…"""` is
 the checked form. The hint does not change the value, and dropping the tag
 removes it. `sql` is tagged the same way and is hinted only where the string is the SQL text of
-a `D1` statement, `bynk.sql.tagged_statement` (§3.2.2c″).
+a `D1`, `Postgres` or `MySql` statement, `bynk.sql.tagged_statement` (§3.2.2c″).
 
 ```bynk,fragment
 fn insert() -> String {
@@ -260,9 +260,9 @@ same escapes, indentation rule and `\(expr)` holes. `sql "x"` is an identifier a
 is an identifier. The literal is experimental, behind the `bynk.sql.typed` opt-in, and a unit that
 writes one names `Sql` with `consumes bynk.cloudflare { Sql }`.
 
-A multi-line string tagged `sql` that is the SQL text of a `D1` statement (the text of `all`, `first`
-or `run`, or the `sql` of a `SqlStatement`) draws the hint `bynk.sql.tagged_statement`, which points to
-`sql"""…"""`, whose values are holes where the tagged string numbers them `?1`, `?2`. A statement
+A multi-line string tagged `sql` that is the SQL text of a `D1`, `Postgres` or `MySql` statement (the
+text of `all`, `first` or `run`, or the `sql` of a statement record) draws the hint `bynk.sql.tagged_statement`, which points to
+`sql"""…"""`, whose values are holes where the tagged string writes its placeholders (`?1`, `$1`, a bare `?`). A statement
 kept in a `const` draws it too, and the hint suggests a function that returns `Sql`, since a `const`
 cannot hold holes. The hint appears only in a project that allows `bynk.sql.typed`, so it never names
 an experimental form to a project that has not opted in, and it never changes the value or fails a

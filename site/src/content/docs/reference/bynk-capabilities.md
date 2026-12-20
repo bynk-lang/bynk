@@ -2879,7 +2879,9 @@ makes it an interpolated string). Tag it `"""sql` and editors highlight the
 statement as SQL; the tag is not part of the value. The statement may instead be a
 [`sql` literal](#sql-literals), a `Sql` whose holes are the parameters, which each operation takes
 in place of the text and the list; a project that allows `bynk.sql.typed` is hinted from a tagged
-statement toward that form (`bynk.sql.tagged_statement`).
+`D1`, `Postgres` or `MySql` statement toward that form (`bynk.sql.tagged_statement`).
+`bynk check --fix=bynk.sql.tagged_statement` rewrites one written inline with a list literal of
+`params`, and a statement in a `const` is hinted with the function form as its suggestion.
 A `SqlStatement` stays in the code that built it: it can't be a service
 parameter or result, a record or event field, an agent store field or a `Json`
 target (`bynk.types.sql_statement_at_boundary`), because one that came from

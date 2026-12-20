@@ -1,9 +1,11 @@
 //! The sql-prefix track (spine #5492), slice 6: the hint on a `"""sql` statement.
 //!
 //! A multi-line string tagged `sql` is a plain `String` (the tag is editor metadata). Where one is the
-//! SQL text of a `D1` statement, either the text argument of `all`, `first` and `run` or the `sql` field
-//! of a `SqlStatement`, a `sql"""…"""` literal says the same with its values as holes, bound and never
-//! spliced, so the hint points at it. A statement kept in a `const` draws it too, and there it
+//! SQL text of a `D1`, `Postgres` or `MySql` statement, either the text argument of `all`, `first` and
+//! `run` or the `sql` field of a statement record (which is also what `transaction` takes), a
+//! `sql"""…"""` literal says the same with its values as holes, bound and never spliced, so the hint
+//! points at it. Each backend writes its placeholders its own way (`?1`, `$1`, a bare `?`), and the
+//! rewrite reads the backend's own. A statement kept in a `const` draws it too, and there it
 //! suggests the function form, since a `const` cannot hold holes; a call of a function whose body is a
 //! single `sql` literal is checked against the migrations as the `const` was.
 //!
@@ -13,6 +15,7 @@
 //! `--fix` rewrites only what it can prove equal: an inline literal text with a list-literal `params`
 //! at the same call. Everything else is a suggestion in words.
 
+use super::sql_literal::Backend;
 use super::*;
 use bynk_syntax::ast::StrTag;
 use bynk_syntax::print::expr_to_string;
@@ -20,16 +23,65 @@ use bynk_syntax::print::expr_to_string;
 /// The code of the hint.
 pub const CODE: &str = "bynk.sql.tagged_statement";
 
-/// The variants of `SqlValue` that wrap a plain value: `Text(x)` binds as the hole `\(x)` does.
-const WRAPPING_VARIANTS: &[&str] = &[
-    "Integer",
-    "Real",
-    "Text",
-    "Blob",
-    "Boolean",
-    "Numeric",
-    "Timestamp",
-];
+/// The variants of the backend's value type that wrap a plain value, so that `Text(x)` binds as the
+/// hole `\(x)` does. The others (`PgJson`, `MySqlUnsigned`, …) have no plain type to stand for them and
+/// keep their constructor.
+fn wrapping_variants(backend: Backend) -> &'static [&'static str] {
+    match backend {
+        Backend::D1 => &[
+            "Integer",
+            "Real",
+            "Text",
+            "Blob",
+            "Boolean",
+            "Numeric",
+            "Timestamp",
+        ],
+        Backend::Postgres => &[
+            "PgInteger",
+            "PgReal",
+            "PgText",
+            "PgBytea",
+            "PgBoolean",
+            "PgNumeric",
+            "PgTimestamp",
+        ],
+        Backend::MySql => &[
+            "MySqlInteger",
+            "MySqlReal",
+            "MySqlText",
+            "MySqlBytes",
+            "MySqlBoolean",
+            "MySqlDecimal",
+            "MySqlTimestamp",
+        ],
+    }
+}
+
+/// How the backend is named in a hint, the record its statements are, and how it writes a placeholder.
+fn backend_name(backend: Backend) -> &'static str {
+    match backend {
+        Backend::D1 => "D1",
+        Backend::Postgres => "Postgres",
+        Backend::MySql => "MySQL",
+    }
+}
+
+fn statement_record(backend: Backend) -> &'static str {
+    match backend {
+        Backend::D1 => super::d1::SQL_STATEMENT,
+        Backend::Postgres => super::d1::PG_STATEMENT,
+        Backend::MySql => super::d1::MYSQL_STATEMENT,
+    }
+}
+
+fn placeholder_form(backend: Backend) -> &'static str {
+    match backend {
+        Backend::D1 => "`?N`",
+        Backend::Postgres => "`$N`",
+        Backend::MySql => "`?`",
+    }
+}
 
 /// The literal a text operand is, with its text and tag, when it is a plain string literal or a
 /// `const` bound to one: where the statement's text is written.
@@ -73,18 +125,18 @@ fn origin<'a>(e: &'a Expr, ctx: &'a Ctx) -> Option<Origin<'a>> {
     }
 }
 
-/// The hint for the text argument `text` of a `D1` `all`, `first` or `run` whose parameters are
-/// `params`.
-pub(super) fn text_argument(text: &Expr, params: Option<&Expr>, ctx: &mut Ctx) {
-    raise(text, params, false, ctx);
+/// The hint for the text argument `text` of an `all`, `first` or `run` of `backend` whose parameters
+/// are `params`.
+pub(super) fn text_argument(backend: Backend, text: &Expr, params: Option<&Expr>, ctx: &mut Ctx) {
+    raise(backend, text, params, false, ctx);
 }
 
-/// The hint for the `sql` field value `text` of a `SqlStatement`.
-pub(super) fn statement_field(text: &Expr, ctx: &mut Ctx) {
-    raise(text, None, true, ctx);
+/// The hint for the `sql` field value `text` of a statement record of `backend`.
+pub(super) fn statement_field(backend: Backend, text: &Expr, ctx: &mut Ctx) {
+    raise(backend, text, None, true, ctx);
 }
 
-fn raise(operand: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
+fn raise(backend: Backend, operand: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
     // Only where the literal would be accepted: the hint never names an experimental form.
     if ctx
         .input
@@ -114,26 +166,31 @@ fn raise(operand: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
     let mut err = CompileError::new(
         CODE,
         at,
-        "this `\"\"\"sql` string is a D1 statement: as a `sql` literal its values would be holes",
+        format!(
+            "this `\"\"\"sql` string is a {} statement: as a `sql` literal its values would be holes",
+            backend_name(backend)
+        ),
     );
+    let form = placeholder_form(backend);
     match o.constant {
         Some(name) => {
-            let holes = placeholders(o.text).map(|p| p.len());
-            err = err.with_note(const_note(name, holes));
+            let holes = placeholders(o.text, backend).map(|p| p.len());
+            err = err.with_note(const_note(name, holes, form));
         }
         None if field => {
-            err = err.with_note(
-                "write `sql\"\"\"…\"\"\"` and each `?N` as a hole, `\\(value)`: the values are bound \
-                 and never spliced into the text. `--fix` leaves a `SqlStatement` as it is",
-            );
+            err = err.with_note(format!(
+                "write `sql\"\"\"…\"\"\"` and each {form} as a hole, `\\(value)`: the values are bound \
+                 and never spliced into the text. `--fix` leaves a `{}` as it is",
+                statement_record(backend)
+            ));
         }
-        None => match rewrite(&o, params) {
+        None => match rewrite(&o, backend, params) {
             Ok(edits) => {
                 err = err
-                    .with_note(
-                        "write `sql\"\"\"…\"\"\"` and each `?N` as a hole, `\\(value)`: the values \
-                         are bound and never spliced into the text",
-                    )
+                    .with_note(format!(
+                        "write `sql\"\"\"…\"\"\"` and each {form} as a hole, `\\(value)`: the values \
+                         are bound and never spliced into the text"
+                    ))
                     .with_suggestion(
                         "write the statement as a `sql` literal, with its values as holes",
                         edits,
@@ -142,7 +199,7 @@ fn raise(operand: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
             }
             Err(why) => {
                 err = err.with_note(format!(
-                    "write `sql\"\"\"…\"\"\"` and each `?N` as a hole, `\\(value)`: the values are \
+                    "write `sql\"\"\"…\"\"\"` and each {form} as a hole, `\\(value)`: the values are \
                      bound and never spliced into the text. `--fix` leaves this one, because {why}"
                 ));
             }
@@ -152,7 +209,7 @@ fn raise(operand: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
 }
 
 /// The note for a statement kept in a `const`.
-fn const_note(name: &str, holes: Option<usize>) -> String {
+fn const_note(name: &str, holes: Option<usize>, form: &str) -> String {
     let mut fn_name: String = name
         .chars()
         .next()
@@ -169,7 +226,7 @@ fn const_note(name: &str, holes: Option<usize>) -> String {
     };
     format!(
         "a `const` cannot hold holes, so write a function: `fn {fn_name}({params}) -> Sql {{ \
-         sql\"\"\"…\"\"\" }}`, each `?N` as the hole `\\(value)`, and pass `{fn_name}(…)` where \
+         sql\"\"\"…\"\"\" }}`, each {form} as the hole `\\(value)`, and pass `{fn_name}(…)` where \
          `{name}` and its parameters went. The compiler follows a function whose body is a single \
          `sql` literal and checks it against the migrations as it checks the `const`. `--fix` does \
          not rewrite a `const`"
@@ -183,30 +240,19 @@ struct Placeholder {
     index: usize,
 }
 
-/// The `?N` placeholders of the literal's body, or `None` when the text uses a form this does not
-/// read (`?`, `:name`, `@name`, `$name`). A `?` inside a SQL string, a quoted identifier or a
-/// comment is not a placeholder.
-fn placeholders(body: &str) -> Option<Vec<Placeholder>> {
+/// The placeholders of the literal's body in the way `backend` writes them (`?1`, `$1`, a bare `?`
+/// counted in order), or `None` when the text uses a form this does not read (a bare `?` for D1 or
+/// Postgres, a named parameter, a dollar-quoted string). A placeholder-looking character inside a SQL
+/// string, a quoted identifier or a comment is not one.
+fn placeholders(body: &str, backend: Backend) -> Option<Vec<Placeholder>> {
     let b = body.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
     while i < b.len() {
         match b[i] {
-            q @ (b'\'' | b'"' | b'`') => {
-                i += 1;
-                while i < b.len() {
-                    if b[i] == q {
-                        if b.get(i + 1) == Some(&q) {
-                            i += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    i += 1;
-                }
-                i += 1;
-            }
-            b'[' => {
+            q @ (b'\'' | b'"') => i = skip_quoted(b, i, q),
+            b'`' if backend != Backend::Postgres => i = skip_quoted(b, i, b'`'),
+            b'[' if backend == Backend::D1 => {
                 while i < b.len() && b[i] != b']' {
                     i += 1;
                 }
@@ -217,6 +263,9 @@ fn placeholders(body: &str) -> Option<Vec<Placeholder>> {
                     i += 1;
                 }
             }
+            // A `#` comment is one the literal's own placeholder check does not read as a comment, so
+            // a `?` in it would be refused after the rewrite: left alone.
+            b'#' if backend == Backend::MySql => return None,
             b'/' if b.get(i + 1) == Some(&b'*') => {
                 i += 2;
                 while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
@@ -231,7 +280,45 @@ fn placeholders(body: &str) -> Option<Vec<Placeholder>> {
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
                 }
+                match backend {
+                    Backend::D1 => {
+                        if i == digits {
+                            return None;
+                        }
+                        let index: usize = body[digits..i].parse().ok()?;
+                        if index == 0 {
+                            return None;
+                        }
+                        out.push(Placeholder {
+                            start,
+                            end: i,
+                            index,
+                        });
+                    }
+                    // MySQL's `?` is positional: the nth one is the nth parameter.
+                    Backend::MySql => {
+                        if i != digits {
+                            return None;
+                        }
+                        out.push(Placeholder {
+                            start,
+                            end: i,
+                            index: out.len() + 1,
+                        });
+                    }
+                    // In Postgres a `?` is an operator or an error, never a parameter.
+                    Backend::Postgres => return None,
+                }
+            }
+            b'$' if backend == Backend::Postgres => {
+                let start = i;
+                i += 1;
+                let digits = i;
+                while i < b.len() && b[i].is_ascii_digit() {
+                    i += 1;
+                }
                 if i == digits {
+                    // `$$…$$`, `$tag$…$tag$` or a name: not read.
                     return None;
                 }
                 let index: usize = body[digits..i].parse().ok()?;
@@ -244,7 +331,7 @@ fn placeholders(body: &str) -> Option<Vec<Placeholder>> {
                     index,
                 });
             }
-            b':' | b'@' | b'$' => {
+            b':' | b'@' | b'$' if backend == Backend::D1 => {
                 // A named parameter: a different form, left alone.
                 if b.get(i + 1)
                     .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
@@ -259,9 +346,25 @@ fn placeholders(body: &str) -> Option<Vec<Placeholder>> {
     Some(out)
 }
 
+/// The offset after the quoted run that opens at `i`, a doubled quote being an escaped one.
+fn skip_quoted(b: &[u8], mut i: usize, q: u8) -> usize {
+    i += 1;
+    while i < b.len() {
+        if b[i] == q {
+            if b.get(i + 1) == Some(&q) {
+                i += 2;
+                continue;
+            }
+            break;
+        }
+        i += 1;
+    }
+    i + 1
+}
+
 /// The expression a parameter's hole holds: the payload of a wrapping variant (`Text(name)` binds as
-/// `\(name)` does), or the element itself, which is a `SqlValue` and binds as one.
-fn hole_expr(item: &Expr) -> &Expr {
+/// `\(name)` does), or the element itself, which is a value of the backend and binds as one.
+fn hole_expr(item: &Expr, backend: Backend) -> &Expr {
     match &item.kind {
         ExprKind::Call {
             name,
@@ -271,7 +374,7 @@ fn hole_expr(item: &Expr) -> &Expr {
             ..
         } if type_args.is_empty()
             && args.len() == 1
-            && WRAPPING_VARIANTS.contains(&name.name.as_str()) =>
+            && wrapping_variants(backend).contains(&name.name.as_str()) =>
         {
             &args[0]
         }
@@ -281,12 +384,16 @@ fn hole_expr(item: &Expr) -> &Expr {
 
 /// The edits that turn the call's `"""sql` text and list-literal `params` into one `sql` literal, or
 /// why they cannot be made safely.
-fn rewrite(o: &Origin, params: Option<&Expr>) -> Result<Vec<(Span, String)>, &'static str> {
+fn rewrite(
+    o: &Origin,
+    backend: Backend,
+    params: Option<&Expr>,
+) -> Result<Vec<(Span, String)>, &'static str> {
     if o.text.contains('\\') {
         return Err("its text has a backslash, which a `sql` literal reads as an escape or a hole");
     }
-    let marks = placeholders(o.text)
-        .ok_or("its text uses `?` or a named parameter rather than `?1`, `?2`")?;
+    let marks = placeholders(o.text, backend)
+        .ok_or("its text uses a placeholder form this does not read, or a named parameter")?;
     let items: &[Expr] = match params {
         Some(Expr {
             kind: ExprKind::ListLit(items, ..),
@@ -309,14 +416,14 @@ fn rewrite(o: &Origin, params: Option<&Expr>) -> Result<Vec<(Span, String)>, &'s
         if uses[n] == 0 {
             continue;
         }
-        let expr = hole_expr(item);
+        let expr = hole_expr(item, backend);
         let text = expr_to_string(expr);
         if text.contains(['\n', '"', '\\']) {
             return Err("a parameter is written over several lines or holds a string");
         }
-        // A reused `?N` repeats its expression; only a name is as cheap and as plain repeated.
+        // A reused placeholder repeats its expression; only a name is as cheap and as plain repeated.
         if uses[n] > 1 && !matches!(expr.kind, ExprKind::Ident(_)) {
-            return Err("a parameter used by more than one `?N` is not a bare name");
+            return Err("a parameter used by more than one placeholder is not a bare name");
         }
         holes[n] = Some(format!("\\({text})"));
     }
