@@ -1,0 +1,9 @@
+context shop
+
+type UserId = String where NonEmpty
+
+actor User { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours, sessions = true), identity = UserId }
+
+fn endAll(id: UserId) -> Effect[()] {
+  User.revokeAll(id)
+}

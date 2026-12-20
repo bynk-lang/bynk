@@ -54,6 +54,7 @@ pub(super) fn check_revoke_all(
         expr_id,
         Callee::SessionRevokeAll {
             actor: actor.name.clone(),
+            seam: Box::new(crate::actors::signed_cookie_seam_of(decl, None)?),
         },
     );
     if let Some(bynk_syntax::ast::TypeRef::Named(id)) = &decl.identity
@@ -79,7 +80,10 @@ pub(super) fn check_revoke_all(
             ),
         ));
     }
-    if !ctx.in_service_handler && !ctx.in_test_body {
+    if ctx.in_fn_body {
+        ctx.errors
+            .push(session_call_in_fn(span, &actor.name, "revokeAll"));
+    } else if !ctx.in_service_handler && !ctx.in_test_body {
         ctx.errors.push(CompileError::new(
             "bynk.actor.signed_cookie_issue_outside_handler",
             span,
@@ -90,6 +94,19 @@ pub(super) fn check_revoke_all(
         ));
     }
     Some(Some(tys.intern(Ty::Effect(tys.intern(Ty::Unit)))))
+}
+
+/// `Actor.revokeAll` and a `sessions = true` actor's `Actor.expire()` reach the session agent
+/// through a service handler's dependencies, which a function does not carry.
+pub(super) fn session_call_in_fn(span: Span, actor: &str, member: &str) -> CompileError {
+    CompileError::new(
+        "bynk.actor.session_call_in_fn",
+        span,
+        format!("`{actor}.{member}` needs the actor's session store, so it can only be called in a service handler, not in a function"),
+    )
+    .with_note(format!(
+        "call `{actor}.{member}` in the handler and pass what a function needs to it; `{actor}.issue(identity)` and, on a stateless actor, `{actor}.expire()` work in a function"
+    ))
 }
 
 /// `by Revoked` on a route whose seam keeps no sessions (#3938) and is no `ApiKey` seam (#3939):

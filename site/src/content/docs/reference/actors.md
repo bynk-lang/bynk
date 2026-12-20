@@ -112,8 +112,9 @@ context owns, as for `Bearer`. A `SignedCookie` secret may not be any other acto
 
 ## Issuing and deleting the cookie
 
-Inside the context that declares it, a `SignedCookie` actor has two members (three with `sessions = true`:
-`revokeAll`, below), so no other context can mint its identity:
+In any file of the context that declares it, a `SignedCookie` actor has two members (three with
+`sessions = true`: `revokeAll`, below), so no other context can mint its identity. The calls are written with
+the actor's name, and a `by u: User` binding has none of them (`.identity` only):
 
 ```bynk,fragment
 on POST("/login") (body: LoginRequest) -> Effect[HttpResult[String]] by v: Visitor given Clock {
@@ -130,12 +131,14 @@ on POST("/logout") () -> Effect[HttpResult[()]] by u: User {
 `User.issue(identity)` takes the actor's identity type and answers an `Effect[Cookie]`: the signed
 cookie, valid for the actor's `ttl`. It reads the time from the [`Clock`](/reference/bynk-capabilities/),
 so the handler lists `Clock` in `given` (`bynk.actor.signed_cookie_issue_needs_clock`), and a test can stub
-it. It can only be called in a service handler, where the signing key arrives, not in a provider or an agent
-(`bynk.actor.signed_cookie_issue_outside_handler`). The `Cookie` it returns is built by the scheme, not by you: the configured name,
+it. It can be called in a service handler or in a `fn` of the context, where the signing key arrives, and a `fn`
+lists `Clock` in its own `given` and is called as any effectful function is. It cannot be called in a provider or
+an agent (`bynk.actor.signed_cookie_issue_outside_handler`). The `Cookie` it returns is built by the scheme, not by you: the configured name,
 `HttpOnly`, `Secure`, `Path=/`, no `Domain`, the actor's `SameSite` and a `Max-Age` equal to `ttl`.
 There are no attributes to get wrong, so you attach it with `withCookie` and nothing else.
 `User.expire()` is the matching deletion (same name and path, empty, `Max-Age=0`), so a logout cannot
-miss the cookie it set.
+miss the cookie it set. It can be called in a handler or a `fn` of the context, so a helper such as
+`fn clearSession() -> Cookie { User.expire() }` serves every route, in any file.
 
 ### The route that issues is checked for login CSRF
 
@@ -171,8 +174,8 @@ any agent you write; its shape is the compiler's to evolve.
 - `User.issue(identity)` adds a session to the identity's agent before it signs the cookie, so a cookie
   never exists for a session the agent does not know. Expired sessions are dropped as new ones are added.
 - `User.expire()` ends the *current* session in the agent, then answers the deleting cookie. With
-  `sessions = true` it is an `Effect[Cookie]` (bind it with `<-`) and, like `issue`, can only be called in
-  a service handler. A handler the actor does not guard has no session to end and only gets the cookie.
+  `sessions = true` it is an `Effect[Cookie]` (bind it with `<-`) and can only be called in a service handler,
+  not in a `fn`, because it needs the actor's session store (`bynk.actor.session_call_in_fn`). A handler the actor does not guard has no session to end and only gets the cookie.
 - The seam asks the agent on every request, after the signature check. A session that was ended, has
   expired in the agent, or never existed is `401`, so a copy of an `expire`d cookie replayed from another
   browser is refused.
@@ -182,7 +185,8 @@ the default. A hot identity is one user's own sessions, so contention is unlikel
 `sessions` was switched on carries no session id and is refused (`401`): switching it on logs everyone out.
 
 `User.revokeAll(identity)` ends **every** session of one identity: an `Effect[()]` that takes the actor's
-identity type and, like `issue`, can only be called in a service handler. Use it to log out everywhere and
+identity type and can only be called in a service handler, not in a `fn`, because it needs the actor's session
+store (`bynk.actor.session_call_in_fn`). Use it to log out everywhere and
 after a password change or an account compromise; another identity's sessions are untouched. It exists only
 with `sessions = true` (a stateless actor has no sessions to revoke: `bynk.types.method_not_found`).
 
