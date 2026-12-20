@@ -88,7 +88,7 @@ fn check_tag_map(tag: &Expr, errors: &mut Vec<CompileError>) {
         }
     };
     for (name, value) in inserts {
-        if let ExprKind::StrLit(n) = &name.kind
+        if let ExprKind::StrLit(n, ..) = &name.kind
             && let Some(why) = name_problem(n)
         {
             report(
@@ -102,7 +102,7 @@ fn check_tag_map(tag: &Expr, errors: &mut Vec<CompileError>) {
                 ),
             );
         }
-        if let ExprKind::StrLit(v) = &value.kind
+        if let ExprKind::StrLit(v, ..) = &value.kind
             && v.contains(['\r', '\n'])
         {
             report(

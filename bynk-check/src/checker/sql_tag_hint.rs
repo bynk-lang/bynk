@@ -14,6 +14,8 @@
 //! at the same call. Everything else is a suggestion in words.
 
 use super::*;
+use bynk_syntax::ast::StrTag;
+use bynk_syntax::print::expr_to_string;
 
 /// The code of the hint.
 pub const CODE: &str = "bynk.sql.tagged_statement";
@@ -29,54 +31,37 @@ const WRAPPING_VARIANTS: &[&str] = &[
     "Timestamp",
 ];
 
-/// How a `"""sql` literal is written: where its tag and its body sit in the file.
-struct Written {
-    /// The tag's span, where the hint is reported.
-    tag: Span,
-    /// The offset just after the tag (the rest of the opening line, then the body).
-    after_tag: usize,
+/// The literal a text operand is, with its text and tag, when it is a plain string literal or a
+/// `const` bound to one: where the statement's text is written.
+struct Origin<'a> {
+    /// The string literal.
+    lit: &'a Expr,
+    /// Its decoded text.
+    text: &'a str,
+    /// Its `sql` tag.
+    tag: &'a StrTag,
+    /// The `const` it is bound to, when it is not written in the operand.
+    constant: Option<&'a str>,
 }
 
-/// The `"""sql` tag of the string literal at `lit`, when it is written that way.
-fn written(source: &str, lit: Span) -> Option<Written> {
-    let text = source.get(lit.range())?;
-    // A raw literal (`r"""sql`) reads the same once it holds no backslash, which `rewrite` requires.
-    let rest = text.strip_prefix('r').unwrap_or(text);
-    let after_quotes = rest.strip_prefix("\"\"\"")?;
-    let tag_len = after_quotes
-        .bytes()
-        .take_while(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
-        .count();
-    if &after_quotes[..tag_len] != "sql" {
-        return None;
-    }
-    let tag_start = lit.start + (text.len() - after_quotes.len());
-    Some(Written {
-        tag: Span::new_in(lit.file, tag_start, tag_start + tag_len),
-        after_tag: tag_start + tag_len,
-    })
-}
-
-/// Where a statement's text comes from.
-enum Origin<'a> {
-    /// A literal written in the argument itself.
-    Inline(&'a Expr),
-    /// A literal bound to a `const` of this file.
-    Const(&'a Expr, &'a str),
-}
-
-/// The literal a text operand is, when it is a plain string literal or a `const` bound to one in
-/// this file.
 fn origin<'a>(e: &'a Expr, ctx: &'a Ctx) -> Option<Origin<'a>> {
+    let tagged = |lit: &'a Expr, constant| match &lit.kind {
+        ExprKind::StrLit(text, Some(tag)) if tag.name == "sql" => Some(Origin {
+            lit,
+            text,
+            tag,
+            constant,
+        }),
+        _ => None,
+    };
     match &e.kind {
-        ExprKind::StrLit(_) => Some(Origin::Inline(e)),
+        ExprKind::StrLit(..) => tagged(e, None),
         ExprKind::Ident(id) if ctx.lookup(id.name.as_str()).is_none() => {
             let mut current = ctx.input.consts.get(id.name.as_str())?;
             for _ in 0..=ctx.input.consts.len() {
                 match &current.init.kind {
-                    // Another file's constant is written in text this check is not reading.
-                    ExprKind::StrLit(_) if current.init.span.file == e.span.file => {
-                        return Some(Origin::Const(&current.init, current.name.name.as_str()));
+                    ExprKind::StrLit(..) => {
+                        return tagged(&current.init, Some(current.name.name.as_str()));
                     }
                     ExprKind::Ident(next) => current = ctx.input.consts.get(next.name.as_str())?,
                     _ => return None,
@@ -94,15 +79,12 @@ pub(super) fn text_argument(text: &Expr, params: Option<&Expr>, ctx: &mut Ctx) {
     raise(text, params, false, ctx);
 }
 
-/// The hint for the `sql` field value `text` of a `SqlStatement`, written with `params` beside it.
+/// The hint for the `sql` field value `text` of a `SqlStatement`.
 pub(super) fn statement_field(text: &Expr, ctx: &mut Ctx) {
     raise(text, None, true, ctx);
 }
 
-fn raise(text: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
-    let Some(source) = ctx.input.source.clone() else {
-        return;
-    };
+fn raise(operand: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
     // Only where the literal would be accepted: the hint never names an experimental form.
     if ctx
         .input
@@ -112,33 +94,32 @@ fn raise(text: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
     {
         return;
     }
-    let Some(origin) = origin(text, ctx) else {
+    let Some(o) = origin(operand, ctx) else {
         return;
     };
-    let (lit, name) = match origin {
-        Origin::Inline(lit) => (lit, None),
-        Origin::Const(lit, name) => (lit, Some(name.to_string())),
-    };
-    let Some(w) = written(&source, lit.span) else {
-        return;
+    // A hint is reported in the file being checked: a `const` of another file is reported where it
+    // is used, at the operand, and one of this file at its tag.
+    let at = match o.constant {
+        Some(_) if o.lit.span.file != operand.span.file => operand.span,
+        _ => o.tag.span,
     };
     // One hint per literal, however many statements use it.
     if ctx
         .errors
         .iter()
-        .any(|e| e.category == CODE && e.span == w.tag)
+        .any(|e| e.category == CODE && e.span == at)
     {
         return;
     }
     let mut err = CompileError::new(
         CODE,
-        w.tag,
+        at,
         "this `\"\"\"sql` string is a D1 statement: as a `sql` literal its values would be holes",
     );
-    match name {
+    match o.constant {
         Some(name) => {
-            let holes = placeholders(&source, &w, lit.span).map(|p| p.len());
-            err = err.with_note(const_note(&name, holes));
+            let holes = placeholders(o.text).map(|p| p.len());
+            err = err.with_note(const_note(name, holes));
         }
         None if field => {
             err = err.with_note(
@@ -146,7 +127,7 @@ fn raise(text: &Expr, params: Option<&Expr>, field: bool, ctx: &mut Ctx) {
                  and never spliced into the text. `--fix` leaves a `SqlStatement` as it is",
             );
         }
-        None => match rewrite(&source, &w, lit, params) {
+        None => match rewrite(&o, params) {
             Ok(edits) => {
                 err = err
                     .with_note(
@@ -205,8 +186,7 @@ struct Placeholder {
 /// The `?N` placeholders of the literal's body, or `None` when the text uses a form this does not
 /// read (`?`, `:name`, `@name`, `$name`). A `?` inside a SQL string, a quoted identifier or a
 /// comment is not a placeholder.
-fn placeholders(source: &str, w: &Written, lit: Span) -> Option<Vec<Placeholder>> {
-    let body = source.get(w.after_tag..lit.end)?;
+fn placeholders(body: &str) -> Option<Vec<Placeholder>> {
     let b = body.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -259,8 +239,8 @@ fn placeholders(source: &str, w: &Written, lit: Span) -> Option<Vec<Placeholder>
                     return None;
                 }
                 out.push(Placeholder {
-                    start: w.after_tag + start,
-                    end: w.after_tag + i,
+                    start,
+                    end: i,
                     index,
                 });
             }
@@ -301,19 +281,11 @@ fn hole_expr(item: &Expr) -> &Expr {
 
 /// The edits that turn the call's `"""sql` text and list-literal `params` into one `sql` literal, or
 /// why they cannot be made safely.
-fn rewrite(
-    source: &str,
-    w: &Written,
-    lit: &Expr,
-    params: Option<&Expr>,
-) -> Result<Vec<(Span, String)>, &'static str> {
-    let body = source
-        .get(w.after_tag..lit.span.end)
-        .ok_or("its text cannot be read")?;
-    if body.contains('\\') {
+fn rewrite(o: &Origin, params: Option<&Expr>) -> Result<Vec<(Span, String)>, &'static str> {
+    if o.text.contains('\\') {
         return Err("its text has a backslash, which a `sql` literal reads as an escape or a hole");
     }
-    let marks = placeholders(source, w, lit.span)
+    let marks = placeholders(o.text)
         .ok_or("its text uses `?` or a named parameter rather than `?1`, `?2`")?;
     let items: &[Expr] = match params {
         Some(Expr {
@@ -338,9 +310,7 @@ fn rewrite(
             continue;
         }
         let expr = hole_expr(item);
-        let text = source
-            .get(expr.span.range())
-            .ok_or("a parameter's text cannot be read")?;
+        let text = expr_to_string(expr);
         if text.contains(['\n', '"', '\\']) {
             return Err("a parameter is written over several lines or holds a string");
         }
@@ -350,25 +320,35 @@ fn rewrite(
         }
         holes[n] = Some(format!("\\({text})"));
     }
-    let mut out = String::from("sql\"\"\"");
-    let mut at = w.after_tag;
+    let mut body = String::new();
+    let mut at = 0;
     for m in &marks {
-        out.push_str(&source[at..m.start]);
-        out.push_str(holes[m.index - 1].as_deref().unwrap_or_default());
+        body.push_str(&o.text[at..m.start]);
+        body.push_str(holes[m.index - 1].as_deref().unwrap_or_default());
         at = m.end;
     }
-    out.push_str(&source[at..lit.span.end]);
-    let mut edits = vec![(lit.span, out)];
+    body.push_str(&o.text[at..]);
+    // The body again, each line under the indentation the closing delimiter had.
+    let indent = &o.tag.indent;
+    let mut out = String::from("sql\"\"\"\n");
+    for line in body.split('\n') {
+        if !line.is_empty() {
+            out.push_str(indent);
+            out.push_str(line);
+        }
+        out.push('\n');
+    }
+    out.push_str(indent);
+    out.push_str("\"\"\"");
+    let mut edits = vec![(o.lit.span, out)];
     if let Some(params) = params {
-        // `, [..]` goes; a comment between the two arguments would go with it, so that is left.
-        let between = source
-            .get(lit.span.end..params.span.start)
-            .ok_or("the arguments' text cannot be read")?;
-        if between.trim() != "," {
-            return Err("there is a comment between the arguments");
+        // `, [..]` goes. Only the plain `text, [..]` spelling is read, since a comment in a longer
+        // gap would go with it.
+        if params.span.start != o.lit.span.end + 2 {
+            return Err("the arguments are not written `text, [params]` on one line");
         }
         edits.push((
-            Span::new_in(lit.span.file, lit.span.end, params.span.end),
+            Span::new_in(o.lit.span.file, o.lit.span.end, params.span.end),
             String::new(),
         ));
     }

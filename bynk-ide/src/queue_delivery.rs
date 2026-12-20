@@ -375,7 +375,7 @@ pub fn send_value_label(
             let d = cap.derived.as_ref()?;
             let ann = d.annotations.iter().find(|a| a.name.name == "name")?;
             match &ann.args.first()?.value.kind {
-                bynk_syntax::ast::ExprKind::StrLit(q)
+                bynk_syntax::ast::ExprKind::StrLit(q, ..)
                     if cap.name.name == instance && d.base.name == "Queue" =>
                 {
                     Some(q.clone())

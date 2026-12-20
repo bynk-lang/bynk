@@ -2288,7 +2288,7 @@ fn synthetic_render_fn() -> FnDecl {
             statements: Vec::new(),
             tail: Box::new(Expr {
                 id: ExprId::SYNTHETIC,
-                kind: ExprKind::StrLit(String::new()),
+                kind: ExprKind::StrLit(String::new(), None),
                 span,
             }),
             span,

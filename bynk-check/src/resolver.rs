@@ -308,11 +308,6 @@ pub struct ResolvedCommons {
     /// `[unstable]` policy and the imports it blocks. Set with
     /// [`ResolvedCommons::with_stability`]; the default blocks nothing.
     pub stability: crate::stability::UnitStability,
-    /// The text of the file being checked, when the caller has it: what a check that reads how a
-    /// literal was *written* (its language tag, its indentation) needs, as the AST keeps only its
-    /// value. Set with [`ResolvedCommons::with_source`]; `None` where there is no file (a suite case
-    /// body), where such a check says nothing.
-    pub source: Option<Arc<str>>,
 }
 
 /// Static information about the consuming context: the set of contexts it
@@ -562,7 +557,6 @@ impl ResolvedCommons {
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
             stability: Default::default(),
-            source: None,
             is_commons: false,
             message_scope: Default::default(),
             default_scopes: HashMap::new(),
@@ -647,11 +641,8 @@ impl ResolvedCommons {
     /// ([`ResolvedCommons::extensible_enums`], [`ResolvedCommons::unselected_types`])
     /// onto the rebuilt per-handler view.
     pub fn with_scope_facts_of(self, typed: &crate::checker::TypedCommons) -> Self {
-        let mut view = self
-            .with_extensible_enums(typed.extensible_enums.clone())
-            .with_unselected_types(typed.unselected_types.clone());
-        view.source = typed.source.clone();
-        view
+        self.with_extensible_enums(typed.extensible_enums.clone())
+            .with_unselected_types(typed.unselected_types.clone())
     }
 
     /// S3 (#1963): set [`ResolvedCommons::extensible_enums`].
@@ -663,12 +654,6 @@ impl ResolvedCommons {
     /// S3 (#1963): set [`ResolvedCommons::stability`].
     pub fn with_stability(mut self, stability: crate::stability::UnitStability) -> Self {
         self.stability = stability;
-        self
-    }
-
-    /// Set [`ResolvedCommons::source`].
-    pub fn with_source(mut self, source: Arc<str>) -> Self {
-        self.source = Some(source);
         self
     }
 
@@ -1134,7 +1119,6 @@ pub fn resolve_recovering(commons: Commons) -> (ResolvedCommons, Vec<CompileErro
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
             stability: Default::default(),
-            source: None,
             is_commons: false,
             // Single-file mode has no bundle to check a literal code against.
             message_scope: Default::default(),
@@ -4846,7 +4830,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::BoolLit(_)
         | ExprKind::None
         | ExprKind::UnitLit => {}

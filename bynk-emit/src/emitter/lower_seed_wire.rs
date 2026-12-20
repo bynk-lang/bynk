@@ -176,7 +176,7 @@ fn collection(
                 while let ExprKind::Paren(inner) = &k.kind {
                     k = inner;
                 }
-                let ExprKind::StrLit(key) = &k.kind else {
+                let ExprKind::StrLit(key, ..) = &k.kind else {
                     unreachable!("the checker admits a string literal key here");
                 };
                 (key.clone(), wire(v, false, pre, cx))

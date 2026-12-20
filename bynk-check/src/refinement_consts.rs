@@ -45,7 +45,7 @@ fn literal_arg(kind: &ExprKind, span: Span) -> Option<PendingArg> {
     };
     let sign = if negated { "-" } else { "" };
     Some(match kind {
-        ExprKind::StrLit(s) => PendingArg::Str(s.clone()),
+        ExprKind::StrLit(s, ..) => PendingArg::Str(s.clone()),
         ExprKind::IntLit { value, .. } => PendingArg::Num(PredBound::Int(IntBound {
             value: if negated { -value } else { *value },
             lexeme: [sign, &value.to_string()].concat(),

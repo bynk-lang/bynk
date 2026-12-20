@@ -281,3 +281,30 @@ fn a_sql_statement_record_is_hinted_and_not_rewritten() {
     assert_eq!(machine(&found[0]), 0);
     assert_eq!(fixed(&dir), None);
 }
+
+#[test]
+fn a_constant_of_another_file_is_hinted_at_its_use() {
+    let body = handler("    let rows <- Ledger.all(Recent, [Integer(1)])");
+    let dir = project(&body, true);
+    let text = ledger(&dir).replace("consumes bynk\n", "uses shop.queries\nconsumes bynk\n");
+    std::fs::write(dir.join("src/shop/ledger.bynk"), text).unwrap();
+    std::fs::write(
+        dir.join("src/shop/queries.bynk"),
+        "commons shop.queries\n\nconst Recent: String = \"\"\"sql\n  SELECT id FROM entries WHERE qty > ?1\n  \"\"\"\n",
+    )
+    .unwrap();
+    let found = hints(&dir);
+    assert_eq!(found.len(), 1, "{found:?} {:?}", diagnostics(&dir));
+    assert_eq!(machine(&found[0]), 0);
+    assert!(found[0].notes.join(" ").contains("fn recentSql("));
+    assert_eq!(fixed(&dir), None);
+}
+
+#[test]
+fn another_language_tag_is_not_hinted() {
+    let body = handler(
+        "    let rows <- Ledger.all(\"\"\"regex\n      SELECT id FROM entries\n      \"\"\", [])",
+    );
+    let dir = project(&body, true);
+    assert!(hints(&dir).is_empty());
+}

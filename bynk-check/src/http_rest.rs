@@ -119,7 +119,7 @@ pub(crate) fn check_rest_arguments(
         if param.name.name != name {
             continue;
         }
-        if let bynk_syntax::ast::ExprKind::StrLit(value) = &arg.kind
+        if let bynk_syntax::ast::ExprKind::StrLit(value, ..) = &arg.kind
             && let Some(why) = rest_argument_problem(pattern, value)
         {
             errors.push(

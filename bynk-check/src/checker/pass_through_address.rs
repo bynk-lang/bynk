@@ -28,7 +28,7 @@ pub(super) fn check_any_address(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
-    let Some(ExprKind::StrLit(path)) = args.first().map(|a| &a.kind) else {
+    let Some(ExprKind::StrLit(path, ..)) = args.first().map(|a| &a.kind) else {
         return None;
     };
     if method.name == "ANY" {

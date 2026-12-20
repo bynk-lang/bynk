@@ -28,7 +28,7 @@ pub(super) fn signature(op: StringOp, tys: &Types) -> (Vec<TyId>, Ty) {
 /// nothing to repeat. A literal one is refused here; a computed one faults the call.
 pub(super) fn check_pad_fill(method: &Ident, args: &[Expr], ctx: &mut Ctx) {
     if let Some(fill) = args.get(1)
-        && matches!(&fill.kind, ExprKind::StrLit(s) if s.is_empty())
+        && matches!(&fill.kind, ExprKind::StrLit(s, ..) if s.is_empty())
     {
         ctx.errors.push(
             CompileError::new(

@@ -3195,7 +3195,7 @@ impl<'a> CrossingServices<'a> {
             if bynk_syntax::ast::HttpMethod::from_ident(&method.name).is_some()
                 && args
                     .first()
-                    .is_some_and(|a| !matches!(a.kind, ExprKind::StrLit(_)))
+                    .is_some_and(|a| !matches!(a.kind, ExprKind::StrLit(..)))
             {
                 continue;
             }
@@ -5287,7 +5287,7 @@ fn expr_alpha_eq_subst(pattern: &Expr, actual: &Expr, subst: &HashMap<&str, &Exp
         (ExprKind::Ident(a), ExprKind::Ident(b)) => a.name == b.name,
         (ExprKind::IntLit { value: a, .. }, ExprKind::IntLit { value: b, .. }) => a == b,
         (ExprKind::BoolLit(a), ExprKind::BoolLit(b)) => a == b,
-        (ExprKind::StrLit(a), ExprKind::StrLit(b)) => a == b,
+        (ExprKind::StrLit(a, ..), ExprKind::StrLit(b, ..)) => a == b,
         (ExprKind::Paren(a), _) => expr_alpha_eq_subst(a, actual, subst),
         (_, ExprKind::Paren(b)) => expr_alpha_eq_subst(pattern, b, subst),
         (ExprKind::BinOp(oa, la, ra), ExprKind::BinOp(ob, lb, rb)) => {
@@ -5353,7 +5353,7 @@ fn expr_struct_eq(a: &Expr, b: &Expr) -> bool {
         (ExprKind::Ident(x), ExprKind::Ident(y)) => x.name == y.name,
         (ExprKind::IntLit { value: x, .. }, ExprKind::IntLit { value: y, .. }) => x == y,
         (ExprKind::BoolLit(x), ExprKind::BoolLit(y)) => x == y,
-        (ExprKind::StrLit(x), ExprKind::StrLit(y)) => x == y,
+        (ExprKind::StrLit(x, ..), ExprKind::StrLit(y, ..)) => x == y,
         (ExprKind::Paren(x), _) => expr_struct_eq(x, b),
         (_, ExprKind::Paren(y)) => expr_struct_eq(a, y),
         (ExprKind::BinOp(oa, la, ra), ExprKind::BinOp(ob, lb, rb)) => {
@@ -5651,7 +5651,7 @@ fn comparison_restates(
     if is_var(lhs) {
         // `v != ""`: a string that is not empty restates a lower length end of 1.
         if op == BinOp::NotEq
-            && let ExprKind::StrLit(s) = &rhs.kind
+            && let ExprKind::StrLit(s, ..) = &rhs.kind
         {
             return s.is_empty() && refinement_ends(refinement, true).0.contains(&1);
         }
@@ -5736,7 +5736,7 @@ fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate)
         (_, ExprKind::Paren(y)) => history_pred_matches(body, s, y, mode),
         (ExprKind::IntLit { value: x, .. }, ExprKind::IntLit { value: y, .. }) => x == y,
         (ExprKind::BoolLit(x), ExprKind::BoolLit(y)) => x == y,
-        (ExprKind::StrLit(x), ExprKind::StrLit(y)) => x == y,
+        (ExprKind::StrLit(x, ..), ExprKind::StrLit(y, ..)) => x == y,
         (ExprKind::Ident(x), ExprKind::Ident(y)) => x.name == y.name,
         (ExprKind::None, ExprKind::None) => true,
         (ExprKind::Some(x), ExprKind::Some(y)) => history_pred_matches(x, s, y, mode),
@@ -6542,7 +6542,7 @@ impl SuiteView {
                             &decl,
                         )
                     {
-                        decl.init.kind = ExprKind::StrLit(text);
+                        decl.init.kind = ExprKind::StrLit(text, None);
                     }
                     decl
                 });

@@ -536,7 +536,7 @@ pub fn build_model(
         for item in items {
             if let bynk_syntax::ast::CommonsItem::Const(c) = item {
                 let init = match &c.init.kind {
-                    bynk_syntax::ast::ExprKind::StrLit(_) => {
+                    bynk_syntax::ast::ExprKind::StrLit(..) => {
                         Ok((c.init.span.start, c.init.span.end))
                     }
                     bynk_syntax::ast::ExprKind::Ident(id) => Err(id.name.clone()),

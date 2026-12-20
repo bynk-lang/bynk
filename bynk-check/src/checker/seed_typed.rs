@@ -330,7 +330,7 @@ fn writable(stored: &StoreShape) -> bool {
 fn is_non_map_literal(value: &Expr) -> bool {
     matches!(
         value.kind,
-        ExprKind::StrLit(_)
+        ExprKind::StrLit(..)
             | ExprKind::IntLit { .. }
             | ExprKind::FloatLit { .. }
             | ExprKind::BoolLit(_)

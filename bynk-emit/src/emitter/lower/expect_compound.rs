@@ -104,7 +104,7 @@ fn re_evaluable(e: &Expr) -> bool {
             | ExprKind::FloatLit { .. }
             | ExprKind::DecimalLit { .. }
             | ExprKind::DurationLit { .. }
-            | ExprKind::StrLit(_)
+            | ExprKind::StrLit(..)
             | ExprKind::BoolLit(_)
     ) {
         return true;

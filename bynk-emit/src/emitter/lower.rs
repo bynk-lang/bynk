@@ -326,7 +326,7 @@ pub(crate) fn lower_expr(e: &Expr, cx: &mut LowerCtx) -> Lowered {
         ExprKind::FloatLit { lexeme, .. } => Lit::Float(lexeme).lower(),
         ExprKind::DecimalLit { coef, scale, .. } => Lit::Decimal(coef, *scale).lower(),
         ExprKind::DurationLit { millis, .. } => Lit::Duration(millis.to_string()).lower(),
-        ExprKind::StrLit(s) => Lit::Str(s).lower(),
+        ExprKind::StrLit(s, ..) => Lit::Str(s).lower(),
         ExprKind::BoolLit(b) => Lit::Bool(*b).lower(),
         ExprKind::None => Lit::None.lower(),
         ExprKind::UnitLit => Lit::Unit.lower(),

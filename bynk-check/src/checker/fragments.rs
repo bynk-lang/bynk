@@ -252,9 +252,9 @@ pub(crate) fn check_html_unsafe(
     let string = ctx.tys.intern(Ty::Base(BaseType::String));
     super::calls::check_arg(&args[0], string, "`Html.unsafe`'s markup", ctx);
     let reason = match &args[1].kind {
-        ExprKind::StrLit(s) if !s.trim().is_empty() => Some(s.clone()),
+        ExprKind::StrLit(s, ..) if !s.trim().is_empty() => Some(s.clone()),
         kind => {
-            let empty = matches!(kind, ExprKind::StrLit(_));
+            let empty = matches!(kind, ExprKind::StrLit(..));
             let _ = type_of(&args[1], None, ctx);
             ctx.errors.push(
                 CompileError::new(
@@ -271,7 +271,7 @@ pub(crate) fn check_html_unsafe(
             None
         }
     };
-    if let ExprKind::StrLit(markup) = &args[0].kind {
+    if let ExprKind::StrLit(markup, ..) = &args[0].kind {
         ctx.errors.push(unsafe_literal_hint(span, &args[0], markup));
     }
     if let Some(reason) = reason {

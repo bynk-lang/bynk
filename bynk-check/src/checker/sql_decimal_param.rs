@@ -37,7 +37,7 @@ pub(crate) fn with_decimal_fix(
         return err;
     }
     match &arg.kind {
-        ExprKind::StrLit(text) if is_decimal_text(text) => err.with_suggestion(
+        ExprKind::StrLit(text, ..) if is_decimal_text(text) => err.with_suggestion(
             format!("write the `Decimal` literal `{text}d`"),
             vec![(arg.span, format!("{text}d"))],
             Applicability::MachineApplicable,

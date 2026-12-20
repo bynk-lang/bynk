@@ -174,7 +174,7 @@ fn dead_letter_refused(span: bynk_syntax::span::Span) -> CompileError {
 fn check_dead_letter(expr: &bynk_syntax::ast::Expr, queue: &str, errors: &mut Vec<CompileError>) {
     match &expr.kind {
         ExprKind::None => {}
-        ExprKind::StrLit(name) if !is_queue_name(name) => errors.push(
+        ExprKind::StrLit(name, ..) if !is_queue_name(name) => errors.push(
             CompileError::new(
                 "bynk.queue.invalid_name",
                 expr.span,
@@ -184,17 +184,17 @@ fn check_dead_letter(expr: &bynk_syntax::ast::Expr, queue: &str, errors: &mut Ve
                 "a queue name is 1 to 63 lowercase letters, digits or `-`, and starts and ends with a letter or digit",
             ),
         ),
-        ExprKind::StrLit(name)
+        ExprKind::StrLit(name, ..)
             if let Some(error) = crate::queue_reserved::reserved_name_error(name, expr.span) =>
         {
             errors.push(error);
         }
-        ExprKind::StrLit(name) if name == queue => errors.push(bad_option(
+        ExprKind::StrLit(name, ..) if name == queue => errors.push(bad_option(
             expr.span,
             format!("the dead-letter queue is the consumer's own queue `{queue}`"),
             "a message that reached the retry limit would be redelivered to the consumer that failed it; name another queue",
         )),
-        ExprKind::StrLit(_) => {}
+        ExprKind::StrLit(..) => {}
         _ => errors.push(bad_option(
             expr.span,
             "`delivery` `deadLetter` must be a queue name, or `None`".to_string(),

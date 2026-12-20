@@ -335,7 +335,7 @@ fn base_value(base: BaseType, e: &Expr) -> Result<DefaultValue, DefaultReason> {
                 scale: *scale,
             })
         }
-        (BaseType::String, ExprKind::StrLit(s)) if !negate => Ok(DefaultValue::Str(s.clone())),
+        (BaseType::String, ExprKind::StrLit(s, ..)) if !negate => Ok(DefaultValue::Str(s.clone())),
         (BaseType::Bool, ExprKind::BoolLit(b)) if !negate => Ok(DefaultValue::Bool(*b)),
         (BaseType::Duration, ExprKind::DurationLit { millis, .. }) if !negate => {
             Ok(DefaultValue::Num(millis.to_string()))

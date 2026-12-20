@@ -26,7 +26,7 @@ pub fn jurisdiction_of(agent: &AgentDecl) -> Option<&str> {
 fn literal(ann: &Annotation) -> Option<&str> {
     match ann.args.as_slice() {
         [arg] if arg.label.is_none() => match &arg.value.kind {
-            ExprKind::StrLit(s) => Some(s.as_str()),
+            ExprKind::StrLit(s, ..) => Some(s.as_str()),
             _ => None,
         },
         _ => None,

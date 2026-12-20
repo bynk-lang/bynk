@@ -560,7 +560,6 @@ pub(super) fn integration_typed_commons(
         extensible_enums: Default::default(),
         unselected_types: Default::default(),
         stability: Default::default(),
-        source: None,
         exec_plan: Default::default(),
         default_scopes: HashMap::new(),
     }

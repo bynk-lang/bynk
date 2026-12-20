@@ -5948,7 +5948,7 @@ fn validate_cors_policy(
                 for item in items {
                     match &item.kind {
                         // #4504: a literal a browser can never send matches nothing.
-                        ExprKind::StrLit(origin) => validate_cors_origin_shape(origin, item.span, errors),
+                        ExprKind::StrLit(origin, ..) => validate_cors_origin_shape(origin, item.span, errors),
                         _ => errors.push(CompileError::new(
                             "bynk.http.cors_invalid_origins",
                             item.span,
@@ -5986,7 +5986,7 @@ fn validate_cors_policy(
     // `headers`, when present, is a list of string literals.
     if let Some(expr) = policy.field("headers") {
         let ok = matches!(&expr.kind, ExprKind::ListLit(items, ..)
-            if items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(_))));
+            if items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(..))));
         if !ok {
             errors.push(CompileError::new(
                 "bynk.http.cors_invalid_field",
@@ -6053,7 +6053,7 @@ fn refuse_null_origin_with_credentials(policy: &CorsPolicy, errors: &mut Vec<Com
         return;
     };
     for item in items {
-        if matches!(&item.kind, ExprKind::StrLit(origin) if origin == "null") {
+        if matches!(&item.kind, ExprKind::StrLit(origin, ..) if origin == "null") {
             errors.push(
                 CompileError::new(
                     "bynk.http.cors_wildcard_credentials",
@@ -6138,7 +6138,7 @@ fn validate_cors_expose(policy: &CorsPolicy, errors: &mut Vec<CompileError>) {
             (
                 i,
                 match &i.kind {
-                    ExprKind::StrLit(s) => Some(s.as_str()),
+                    ExprKind::StrLit(s, ..) => Some(s.as_str()),
                     _ => None,
                 },
             )
@@ -6304,7 +6304,7 @@ fn validate_frame_ancestors(expr: &Expr, policy: &SecurityPolicy, errors: &mut V
     };
     let wildcard = items
         .iter()
-        .any(|i| matches!(&i.kind, ExprKind::StrLit(s) if s == "*"));
+        .any(|i| matches!(&i.kind, ExprKind::StrLit(s, ..) if s == "*"));
     if wildcard && (items.len() != 1 || policy.csp().is_none()) {
         errors.push(
             invalid(
@@ -6316,8 +6316,8 @@ fn validate_frame_ancestors(expr: &Expr, policy: &SecurityPolicy, errors: &mut V
     }
     for item in items {
         match &item.kind {
-            ExprKind::StrLit(s) if s == "*" || s == "self" || is_exact_origin(s) => {}
-            ExprKind::StrLit(s) => errors.push(
+            ExprKind::StrLit(s, ..) if s == "*" || s == "self" || is_exact_origin(s) => {}
+            ExprKind::StrLit(s, ..) => errors.push(
                 invalid(
                     item.span,
                     format!("`frameAncestors` entry `{s}` is not an exact origin"),
@@ -6351,7 +6351,7 @@ fn validate_scalar_html_fields(policy: &SecurityPolicy, errors: &mut Vec<Compile
     }
     if let Some(expr) = policy.field("csp") {
         match &expr.kind {
-            ExprKind::StrLit(s) if !s.contains(['\r', '\n']) && !s.trim().is_empty() => {}
+            ExprKind::StrLit(s, ..) if !s.contains(['\r', '\n']) && !s.trim().is_empty() => {}
             ExprKind::Ident(id) if id.name == "computed" => {}
             _ => errors.push(
                 CompileError::new(
@@ -8765,12 +8765,12 @@ fn validate_raw_args(ann: &Annotation, errors: &mut Vec<CompileError>) {
         }
     }
     match content_type.map(|a| &a.value.kind) {
-        Some(ExprKind::StrLit(s)) if bynk_syntax::ast::is_media_type(s) => {}
+        Some(ExprKind::StrLit(s, ..)) if bynk_syntax::ast::is_media_type(s) => {}
         // #3912: a non-empty list of media types; `"*/*"` cannot be one of several.
         Some(ExprKind::ListLit(items, ..))
             if !items.is_empty()
                 && items.iter().all(|e| {
-                    matches!(&e.kind, ExprKind::StrLit(s)
+                    matches!(&e.kind, ExprKind::StrLit(s, ..)
                         if bynk_syntax::ast::is_media_type(s) && s != "*/*")
                 }) => {}
         Some(_) => {

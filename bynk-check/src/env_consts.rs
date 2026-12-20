@@ -159,11 +159,11 @@ fn literal(value: &VarValue, kind: Kind, at: &Expr) -> Option<Expr> {
         // Elements of a list share one synthetic id: they are never looked up
         // by it before the checker has typed the list as a whole.
         id: bynk_syntax::ast::ExprId::SYNTHETIC,
-        kind: ExprKind::StrLit(s.to_string()),
+        kind: ExprKind::StrLit(s.to_string(), None),
         span: at.span,
     };
     Some(match (kind, value) {
-        (Kind::Str, VarValue::Str(s)) => mk(ExprKind::StrLit(s.clone())),
+        (Kind::Str, VarValue::Str(s)) => mk(ExprKind::StrLit(s.clone(), None)),
         (Kind::Int, VarValue::Int(n)) if n.unsigned_abs() <= MAX_SAFE_INT as u64 => {
             mk(ExprKind::IntLit {
                 value: *n,
@@ -466,7 +466,7 @@ fn compare_defaults(
 /// not a literal.
 fn literal_text(e: &Expr) -> Option<String> {
     Some(match &e.kind {
-        ExprKind::StrLit(s) => format!("s:{s}"),
+        ExprKind::StrLit(s, ..) => format!("s:{s}"),
         ExprKind::IntLit { value, .. } => format!("i:{value}"),
         ExprKind::BoolLit(b) => format!("b:{b}"),
         ExprKind::UnaryOp(UnaryOp::Neg, inner) => match &inner.kind {
@@ -487,14 +487,14 @@ fn literal_text(e: &Expr) -> Option<String> {
 /// check then sees it, as the initialiser, when it is the value in use).
 fn default_mismatch(d: &Expr, kind: Kind) -> Option<&'static str> {
     let found = match &d.kind {
-        ExprKind::StrLit(_) => "a string",
+        ExprKind::StrLit(..) => "a string",
         ExprKind::IntLit { .. } => "an integer",
         ExprKind::UnaryOp(UnaryOp::Neg, inner) if matches!(inner.kind, ExprKind::IntLit { .. }) => {
             "an integer"
         }
         ExprKind::BoolLit(_) => "a boolean",
         ExprKind::ListLit(items, ..) => {
-            if items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(_))) {
+            if items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(..))) {
                 "a list of strings"
             } else {
                 "a list"
@@ -508,7 +508,7 @@ fn default_mismatch(d: &Expr, kind: Kind) -> Option<&'static str> {
 /// A default as it is written, for the plan: a literal's own text, else `…`.
 fn default_shown(e: &Expr) -> String {
     match &e.kind {
-        ExprKind::StrLit(s) => format!("{s:?}"),
+        ExprKind::StrLit(s, ..) => format!("{s:?}"),
         ExprKind::IntLit { lexeme, .. } => lexeme.clone(),
         ExprKind::BoolLit(b) => b.to_string(),
         ExprKind::UnaryOp(UnaryOp::Neg, inner) => format!("-{}", default_shown(inner)),

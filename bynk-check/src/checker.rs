@@ -1492,8 +1492,6 @@ pub struct TypedCommons {
     /// S3 (#1963): carried from [`ResolvedCommons::stability`] for the same
     /// per-handler checks.
     pub stability: crate::stability::UnitStability,
-    /// Carried from [`ResolvedCommons::source`] for the same per-handler checks.
-    pub source: Option<Arc<str>>,
     /// #2719: the needs-context set as of this unit — the functions that take
     /// the hidden execution-context parameter, and the handlers whose `deps`
     /// carry it. Empty until the unit's files are all checked and
@@ -1551,7 +1549,6 @@ impl TypedCommons {
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
             stability: Default::default(),
-            source: None,
             exec_plan: Default::default(),
             default_scopes: HashMap::new(),
         }
@@ -2009,7 +2006,6 @@ pub fn check_record_in(
                 extensible_enums: input.extensible_enums,
                 unselected_types: input.unselected_types,
                 stability: input.stability,
-                source: input.source,
                 exec_plan: Default::default(),
                 default_scopes: input.default_scopes,
             }),
@@ -2040,7 +2036,6 @@ pub fn check_record_in(
                 extensible_enums: input.extensible_enums,
                 unselected_types: input.unselected_types,
                 stability: input.stability,
-                source: input.source,
                 exec_plan: Default::default(),
                 default_scopes: input.default_scopes,
             }),
@@ -6396,7 +6391,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         // other literal, checked against the predicates now.
         ExprKind::DurationLit { .. } => admit_refined_literal(expr, expected, ctx)
             .or(Some(tys.intern(Ty::Base(BaseType::Duration)))),
-        ExprKind::StrLit(_) => admit_refined_literal(expr, expected, ctx)
+        ExprKind::StrLit(..) => admit_refined_literal(expr, expected, ctx)
             .or(Some(tys.intern(Ty::Base(BaseType::String)))),
         // An interpolated string (v0.43, ADR 0075). Each hole must type to a
         // base scalar (String/Int/Float/Bool) or a *refinement* of one — those
@@ -8862,7 +8857,7 @@ mod pure_helper_pins {
             Some(ConstLit::Bool(true)),
         ));
         assert!(matches!(
-            const_literal(&expr(ExprKind::StrLit("hi".into()))),
+            const_literal(&expr(ExprKind::StrLit("hi".into(), None))),
             Some(ConstLit::Str(s)) if s == "hi",
         ));
         assert!(matches!(
