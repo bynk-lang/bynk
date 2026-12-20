@@ -1,9 +1,17 @@
 context demo
 
 consumes bynk
-consumes bynk.cloudflare { MySql, MySqlError, MySqlRun, MySqlStatement, MySqlValue, Sql }
+consumes bynk.cloudflare { MySql, MySqlError, MySqlReadError, MySqlRun, MySqlStatement, MySqlValue, Sql }
 
 capability Legacy = MySql
+
+type Order = { id: Int, name: String, qty: Int }
+
+// A typed read takes its tail as a `Sql`, from `FROM` on. The compiler writes the column list, which
+// binds nothing, and each hole is a `?`, a reused value bound once per appearance.
+fn orders(low: Int) -> Sql {
+  sql"FROM `orders` WHERE qty >= \(low) OR qty = \(low) ORDER BY id"
+}
 
 // Each hole is its own `?`: a value used twice is bound twice, once per appearance.
 fn byName(name: String, min: Int) -> Sql {
@@ -35,5 +43,16 @@ service probe {
 service batch {
   on call(name: String) -> Effect[Result[List[MySqlRun], MySqlError]] by Caller given Legacy {
     Legacy.transaction([addOrder(name, None), addOrder(name, Some(2))])
+  }
+}
+
+service reads {
+  on call(name: String) -> Effect[Result[Int, MySqlReadError]] by Caller given Legacy {
+    let rows <- Legacy.select[Order](orders(1))
+    let one <- Legacy.firstAs[Order](sql"FROM `orders` WHERE name = \(name)")
+    match rows {
+      Ok(found) => Ok(found.length())
+      Err(e) => Err(e)
+    }
   }
 }

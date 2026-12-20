@@ -1,9 +1,17 @@
 context demo
 
 consumes bynk
-consumes bynk.cloudflare { Postgres, PgError, PgRun, PgStatement, PgValue, Sql }
+consumes bynk.cloudflare { Postgres, PgError, PgReadError, PgRun, PgStatement, PgValue, Sql }
 
 capability Main = Postgres
+
+type Order = { id: Int, name: String, qty: Int }
+
+// A typed read takes its tail as a `Sql`, from `FROM` on. The compiler writes the column list, which
+// binds nothing, so the tail's holes are `$1`, `$2`, in order.
+fn orders(low: Int, high: Int) -> Sql {
+  sql"FROM orders WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
 
 // The hole's type picks the value; the consuming `Postgres` call writes `$1`, `$2`, ….
 fn byName(name: String, min: Int) -> Sql {
@@ -35,5 +43,16 @@ service probe {
 service batch {
   on call(name: String) -> Effect[Result[List[PgRun], PgError]] by Caller given Main {
     Main.transaction([addOrder(name, None), addOrder(name, Some(2))])
+  }
+}
+
+service reads {
+  on call(name: String) -> Effect[Result[Int, PgReadError]] by Caller given Main {
+    let rows <- Main.select[Order](orders(1, 5))
+    let one <- Main.firstAs[Order](sql"FROM orders WHERE name = \(name)")
+    match rows {
+      Ok(found) => Ok(found.length())
+      Err(e) => Err(e)
+    }
   }
 }

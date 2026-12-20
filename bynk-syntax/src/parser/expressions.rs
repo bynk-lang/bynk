@@ -2532,9 +2532,10 @@ impl<'a> Parser<'a> {
         self.bump();
         self.hint_prefix_form_tag(t);
         let s = parse_string_literal(self.slice(t.span), t.span)?;
+        let tag = crate::lexer::string_tag(self.source, t).map(Box::new);
         Ok(Expr {
             id: self.alloc_expr_id(),
-            kind: ExprKind::StrLit(s),
+            kind: ExprKind::StrLit(s, tag),
             span: t.span,
         })
     }

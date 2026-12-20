@@ -1,0 +1,310 @@
+//! A `"""sql` string that is the SQL text of a `D1` statement is hinted: `sql"""…"""` writes the same
+//! statement with its values as holes. The hint is raised only in a project that already allows
+//! `bynk.sql.typed`. `--fix=bynk.sql.tagged_statement` rewrites a statement written inline, with a
+//! list written at the same call as its `params`, and leaves every other shape as a suggestion.
+
+use std::path::{Path, PathBuf};
+
+use bynk_driver::fix::{Scope, plan_project_in};
+use bynk_syntax::Severity;
+use bynk_syntax::error::Applicability;
+
+const CODE: &str = "bynk.sql.tagged_statement";
+
+const MIGRATION: &str = "CREATE TABLE entries (id TEXT PRIMARY KEY, qty INTEGER NOT NULL, \
+     live INTEGER NOT NULL, note TEXT);\n";
+
+/// A project whose one context holds `body` after its header, with or without the opt-in.
+fn project(body: &str, allowed: bool) -> PathBuf {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "bynk-sql-tagged-statement-{}-{n}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(dir.join("src/shop")).unwrap();
+    std::fs::create_dir_all(dir.join("migrations/shop-ledger-ledger")).unwrap();
+    let unstable = if allowed {
+        "\n[unstable]\nallow = [\"bynk.sql.typed\"]\n"
+    } else {
+        ""
+    };
+    std::fs::write(
+        dir.join("bynk.toml"),
+        format!("[project]\nname = \"tagged\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n{unstable}"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("migrations/shop-ledger-ledger/0001_create.sql"),
+        MIGRATION,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/shop/ledger.bynk"),
+        format!(
+            "context shop.ledger\n\n\
+             consumes bynk\n\
+             consumes bynk.cloudflare {{ D1, Sql, SqlStatement, SqlValue }}\n\n\
+             capability Ledger = D1\n\n{body}"
+        ),
+    )
+    .unwrap();
+    dir
+}
+
+/// A service whose handler runs `statements`, one per line.
+fn handler(statements: &str) -> String {
+    format!(
+        "service api from http {{\n  on GET(\"/run\") () -> Effect[HttpResult[String]] by Visitor given Ledger {{\n\
+         {statements}\n    Ok(\"done\")\n  }}\n}}\n"
+    )
+}
+
+/// The hints the project raises, with the machine-applicable suggestions of each.
+fn hints(dir: &Path) -> Vec<bynk_syntax::CompileError> {
+    let overlay =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::Project(dir.to_path_buf()));
+    let result = bynk_ide::diagnose_project_with(
+        &bynk_ide::AnalysisRoots::Project(dir.to_path_buf()),
+        &overlay,
+        &bynk_ide::SchemaLock::Off,
+    );
+    result
+        .files
+        .into_iter()
+        .flat_map(|f| f.diagnostics.into_iter().map(|d| d.error))
+        .filter(|e| e.category == CODE)
+        .collect()
+}
+
+/// Every diagnostic the project raises, as its code and message.
+fn diagnostics(dir: &Path) -> Vec<String> {
+    let overlay =
+        bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::Project(dir.to_path_buf()));
+    bynk_ide::diagnose_project_with(
+        &bynk_ide::AnalysisRoots::Project(dir.to_path_buf()),
+        &overlay,
+        &bynk_ide::SchemaLock::Off,
+    )
+    .files
+    .into_iter()
+    .flat_map(|f| {
+        f.diagnostics
+            .into_iter()
+            .map(|d| format!("{}: {}", d.error.category, d.error.message))
+    })
+    .collect()
+}
+
+fn machine(e: &bynk_syntax::CompileError) -> usize {
+    e.suggestions
+        .iter()
+        .filter(|s| s.applicability == Applicability::MachineApplicable)
+        .count()
+}
+
+/// What `--fix=bynk.sql.tagged_statement` makes of the context file; `None` when it changes nothing.
+fn fixed(dir: &Path) -> Option<String> {
+    let scope = Scope::codes(&[CODE.to_string()]).unwrap();
+    let plan = plan_project_in(dir, &scope)
+        .expect("the project reads")
+        .expect("the fix is not refused");
+    plan.files.into_iter().next().map(|f| f.fixed)
+}
+
+fn ledger(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("src/shop/ledger.bynk")).unwrap()
+}
+
+#[test]
+fn an_inline_statement_is_hinted_and_fixed() {
+    let body = handler(
+        "    let low = 1\n    let high = 9\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1 AND qty < ?2\n      \"\"\", [Integer(low), Integer(high)])",
+    );
+    let dir = project(&body, true);
+    let found = hints(&dir);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(Severity::for_error(&found[0]), Severity::Hint);
+    assert_eq!(machine(&found[0]), 1);
+    let text = fixed(&dir).expect("the statement is rewritten");
+    assert!(
+        text.contains(
+            "Ledger.all(sql\"\"\"\n      SELECT id FROM entries WHERE qty > \\(low) AND qty < \\(high)\n      \"\"\")"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("\"\"\"sql"), "{text}");
+    // The result is a program the checker takes, and it draws no further hint.
+    std::fs::write(dir.join("src/shop/ledger.bynk"), &text).unwrap();
+    assert!(hints(&dir).is_empty(), "{:?}", hints(&dir));
+    assert_eq!(diagnostics(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn a_hint_without_the_opt_in_is_silent() {
+    let body = handler(
+        "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries\n      \"\"\", [])",
+    );
+    let dir = project(&body, false);
+    assert!(hints(&dir).is_empty());
+}
+
+#[test]
+fn an_untagged_string_is_not_hinted() {
+    let body = handler(
+        "    let rows <- Ledger.all(\"\"\"\n      SELECT id FROM entries\n      \"\"\", [])",
+    );
+    let dir = project(&body, true);
+    assert!(hints(&dir).is_empty());
+}
+
+#[test]
+fn a_reused_bare_name_is_repeated_and_other_variants_keep_their_constructor() {
+    let body = handler(
+        "    let id = \"a\"\n    let when = 5\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE id = ?1 OR note = ?1 AND qty > ?2 -- why?\n      \"\"\", [Text(id), SqlValue.Null])",
+    );
+    let dir = project(&body, true);
+    let _ = body;
+    let found = hints(&dir);
+    assert_eq!(found.len(), 1, "{found:?}");
+    // `SqlValue.Null` is not a wrapping variant, so it stays; the program is otherwise unchanged.
+    assert_eq!(machine(&found[0]), 1, "{found:?}");
+    let text = fixed(&dir).unwrap();
+    assert!(
+        text.contains("id = \\(id) OR note = \\(id) AND qty > \\(SqlValue.Null) -- why?"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_question_mark_in_a_string_or_comment_is_not_a_placeholder() {
+    let body = handler(
+        "    let low = 1\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE note = 'why?' AND qty > ?1 /* ?2 */\n      \"\"\", [Integer(low)])",
+    );
+    let dir = project(&body, true);
+    let text = fixed(&dir).unwrap();
+    assert!(
+        text.contains("note = 'why?' AND qty > \\(low) /* ?2 */"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_statement_without_parameters_loses_its_empty_list() {
+    let body = handler(
+        "    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries\n      \"\"\", [])",
+    );
+    let dir = project(&body, true);
+    let text = fixed(&dir).unwrap();
+    assert!(
+        text.contains("Ledger.all(sql\"\"\"\n      SELECT id FROM entries\n      \"\"\")"),
+        "{text}"
+    );
+}
+
+/// Each of these is hinted, and offers no machine-applicable fix: the file is left as it was.
+#[test]
+fn an_unsafe_shape_is_a_suggestion_only() {
+    let cases: &[(&str, &str)] = &[
+        // A shared list, not written at the call.
+        (
+            "    let day = [Integer(1)]\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1\n      \"\"\", day)",
+            "a shared parameter list",
+        ),
+        // A reused `?N` whose value is not a bare name.
+        (
+            "    let n = 1\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1 OR qty < ?1\n      \"\"\", [Integer(n + 1)])",
+            "a reused computed value",
+        ),
+        // The counts disagree (already `sql_param_count`).
+        (
+            "    let n = 1\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1 AND qty < ?2\n      \"\"\", [Integer(n)])",
+            "a count mismatch",
+        ),
+        // A positional `?`.
+        (
+            "    let n = 1\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?\n      \"\"\", [Integer(n)])",
+            "a bare `?`",
+        ),
+        // A backslash in the text, which a `sql` literal would read as an escape.
+        (
+            "    let n = 1\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE note = 'a\\\\b' AND qty > ?1\n      \"\"\", [Integer(n)])",
+            "a backslash",
+        ),
+    ];
+    for (statement, why) in cases {
+        let dir = project(&handler(statement), true);
+        let before = ledger(&dir);
+        let found = hints(&dir);
+        assert_eq!(found.len(), 1, "{why}: {found:?}");
+        assert_eq!(machine(&found[0]), 0, "{why}: {found:?}");
+        assert!(
+            found[0].notes.iter().any(|n| n.contains("`--fix` leaves")),
+            "{why}: {found:?}"
+        );
+        assert_eq!(fixed(&dir), None, "{why}");
+        assert_eq!(ledger(&dir), before, "{why}");
+    }
+}
+
+#[test]
+fn a_constant_statement_suggests_the_function_form_and_is_not_rewritten() {
+    let body = format!(
+        "const Recent: String = \"\"\"sql\n  SELECT id FROM entries WHERE qty > ?1 AND qty < ?2\n  \"\"\"\n\n{}",
+        handler(
+            "    let rows <- Ledger.all(Recent, [Integer(1), Integer(2)])\n    let again <- Ledger.all(Recent, [Integer(3), Integer(4)])"
+        )
+    );
+    let dir = project(&body, true);
+    let found = hints(&dir);
+    // One hint for the constant, however many statements use it.
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(machine(&found[0]), 0);
+    let note = found[0].notes.join(" ");
+    assert!(
+        note.contains("fn recentSql(a: A, b: B) -> Sql"),
+        "the function form is named: {note}"
+    );
+    assert_eq!(fixed(&dir), None);
+}
+
+#[test]
+fn a_sql_statement_record_is_hinted_and_not_rewritten() {
+    let body = format!(
+        "fn pair() -> SqlStatement {{\n  SqlStatement {{ sql: \"\"\"sql\n    SELECT id FROM entries WHERE qty > ?1\n    \"\"\", params: [Integer(1)] }}\n}}\n\n{}",
+        handler("    Ok(\"x\")")
+    );
+    let body = body.replace("    Ok(\"x\")\n    Ok(\"done\")", "    Ok(\"done\")");
+    let dir = project(&body, true);
+    let found = hints(&dir);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(machine(&found[0]), 0);
+    assert_eq!(fixed(&dir), None);
+}
+
+#[test]
+fn a_constant_of_another_file_is_hinted_at_its_use() {
+    let body = handler("    let rows <- Ledger.all(Recent, [Integer(1)])");
+    let dir = project(&body, true);
+    let text = ledger(&dir).replace("consumes bynk\n", "uses shop.queries\nconsumes bynk\n");
+    std::fs::write(dir.join("src/shop/ledger.bynk"), text).unwrap();
+    std::fs::write(
+        dir.join("src/shop/queries.bynk"),
+        "commons shop.queries\n\nconst Recent: String = \"\"\"sql\n  SELECT id FROM entries WHERE qty > ?1\n  \"\"\"\n",
+    )
+    .unwrap();
+    let found = hints(&dir);
+    assert_eq!(found.len(), 1, "{found:?} {:?}", diagnostics(&dir));
+    assert_eq!(machine(&found[0]), 0);
+    assert!(found[0].notes.join(" ").contains("fn recentSql("));
+    assert_eq!(fixed(&dir), None);
+}
+
+#[test]
+fn another_language_tag_is_not_hinted() {
+    let body = handler(
+        "    let rows <- Ledger.all(\"\"\"regex\n      SELECT id FROM entries\n      \"\"\", [])",
+    );
+    let dir = project(&body, true);
+    assert!(hints(&dir).is_empty());
+}

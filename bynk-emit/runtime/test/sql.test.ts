@@ -114,3 +114,20 @@ test("an internal assertion holds a hand-written value to its own backend", () =
   const mysql = __bynkSql(["", ""], [{ kind: "explicit", value: { tag: "MySqlJson", value: "{}" } }]);
   assert.throws(() => __bynkSqlLower(mysql, "pg"), /PgValue/);
 });
+
+test("Analytics Engine's SQL numbers its holes $1.. and binds the same values", () => {
+  const q = __bynkSql(
+    ["SELECT count() FROM {dataset} WHERE blob1 = ", " AND double1 > ", ""],
+    [
+      { kind: "text", value: "k" },
+      { kind: "int", value: 3 },
+    ],
+  );
+  assert.deepEqual(__bynkSqlLower(q, "analytics"), {
+    sql: "SELECT count() FROM {dataset} WHERE blob1 = $1 AND double1 > $2",
+    params: [
+      { tag: "Text", value: "k" },
+      { tag: "Integer", value: 3 },
+    ],
+  });
+});

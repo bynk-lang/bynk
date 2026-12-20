@@ -77,6 +77,7 @@ mod fragments;
 mod html_rewriter_calls;
 mod rewriter;
 pub mod sql_literal;
+mod sql_tag_hint;
 pub use fragments::{fragment_analysis, fragment_inline_code};
 mod kernel_hint;
 mod kernels;
@@ -1004,6 +1005,12 @@ pub enum Callee {
         /// quotes columns with backticks, decodes MySQL's text forms (the
         /// Postgres pass over `Int` fields) and fails as a `MySqlReadError`.
         mysql: bool,
+        /// The sql-prefix track (#5492): the tail was a `Sql`, so the call is `select[T](tail)`
+        /// and the values bound are its holes', which the emitter reads out of the value.
+        sql_tail: bool,
+        /// For a `Sql` tail fixed at compile time, the composed statement the project phase
+        /// prepares against the migrations.
+        sql_site: Option<Box<d1::D1SqlSite>>,
     },
     /// #4105: `Cap.writeValue[T](value)` on a derived `Analytics` instance. Not a declared
     /// operation: the emitter lowers it over `write(DataPoint)` from `mapping`, which the checker
@@ -1029,6 +1036,11 @@ pub enum Callee {
         /// Names the tail defines with `AS`, which a read field may take instead of a column.
         aliases: Vec<String>,
         sql: Option<String>,
+        /// The tail is one `Sql` (its holes the parameters, `$1…`), so the statement ends at
+        /// `body_at` and the rest is the tail's own text, lowered when the call runs.
+        sql_tail: bool,
+        /// Where the compiler's `SELECT …` head ends in `sql`.
+        body_at: usize,
         span: Span,
     },
     /// #4099: `Ai.generateValue[T](model, request)`. The compiler writes `T`'s JSON Schema
@@ -1199,6 +1211,7 @@ impl Callee {
             Callee::D1Sql(site) => vec![site],
             Callee::Const(_, Some(site)) => vec![&**site],
             Callee::Capability { sql_sites, .. } => sql_sites.iter().map(|s| &**s).collect(),
+            Callee::D1Select { sql_site, .. } => sql_site.iter().map(|s| &**s).collect(),
             _ => Vec::new(),
         }
     }
@@ -6404,7 +6417,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
         // other literal, checked against the predicates now.
         ExprKind::DurationLit { .. } => admit_refined_literal(expr, expected, ctx)
             .or(Some(tys.intern(Ty::Base(BaseType::Duration)))),
-        ExprKind::StrLit(_) => admit_refined_literal(expr, expected, ctx)
+        ExprKind::StrLit(..) => admit_refined_literal(expr, expected, ctx)
             .or(Some(tys.intern(Ty::Base(BaseType::String)))),
         // An interpolated string (v0.43, ADR 0075). Each hole must type to a
         // base scalar (String/Int/Float/Bool) or a *refinement* of one — those
@@ -8870,7 +8883,7 @@ mod pure_helper_pins {
             Some(ConstLit::Bool(true)),
         ));
         assert!(matches!(
-            const_literal(&expr(ExprKind::StrLit("hi".into()))),
+            const_literal(&expr(ExprKind::StrLit("hi".into(), None))),
             Some(ConstLit::Str(s)) if s == "hi",
         ));
         assert!(matches!(

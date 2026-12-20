@@ -1,0 +1,18 @@
+suite shop.cart
+
+consumes bynk
+consumes bynk.cloudflare { AnalyticsSql, AnalyticsSqlResult, AnalyticsSqlStatistics, SqlValue }
+
+case "a Sql tail follows the written columns, its holes bound from $1" {
+	stub AnalyticsSql.query(_, _, _) returns Ok(AnalyticsSqlResult { data: "[{\"plan\":\"pro\",\"seats\":3}]", rows: 1, statistics: AnalyticsSqlStatistics { elapsedMs: 1, rowsRead: 1, bytesRead: 8 } })
+	let r <- api.GET("/seats/:plan", "pro") by Visitor
+	expect r is Ok(1)
+	expect AnalyticsSql.query called with sql == "SELECT index1 AS \"plan\", double1 AS \"seats\" FROM {dataset} WHERE index1 = $1 AND double1 >= $2" && params == [Text("pro"), Integer(2)]
+}
+
+case "a Sql tail that continues the select list" {
+	stub AnalyticsSql.query(_, _, _) returns Ok(AnalyticsSqlResult { data: "[{\"country\":\"GB\",\"n\":4}]", rows: 1, statistics: AnalyticsSqlStatistics { elapsedMs: 1, rowsRead: 4, bytesRead: 32 } })
+	let r <- api.GET("/countries") by Visitor
+	expect r is Ok(1)
+	expect AnalyticsSql.query called with sql == "SELECT blob1 AS \"country\", count() AS n FROM {dataset} GROUP BY country" && params == []
+}

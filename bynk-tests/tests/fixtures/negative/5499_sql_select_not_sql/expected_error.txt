@@ -1,0 +1,2 @@
+bynk.capability.op_arity capability operation `Orders.select` expects 2 argument(s), but 1 given
+# exact

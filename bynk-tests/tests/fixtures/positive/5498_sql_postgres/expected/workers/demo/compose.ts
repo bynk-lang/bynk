@@ -20,5 +20,8 @@ export function compose(env: Env) {
     async probe(name: string) {
       return handlers.probe.call(name, deps);
     },
+    async reads(name: string) {
+      return handlers.reads.call(name, deps);
+    },
   };
 }

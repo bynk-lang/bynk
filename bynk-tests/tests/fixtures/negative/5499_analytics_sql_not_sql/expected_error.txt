@@ -1,0 +1,2 @@
+bynk.capability.op_arity capability operation `AnalyticsSql.query` expects 3 argument(s), but 2 given
+# exact

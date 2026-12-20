@@ -1502,7 +1502,7 @@ impl CorsPolicy {
             ExprKind::ListLit(items, ..) => items
                 .iter()
                 .map(|e| match &e.kind {
-                    ExprKind::StrLit(s) => Some(s.clone()),
+                    ExprKind::StrLit(s, ..) => Some(s.clone()),
                     _ => None,
                 })
                 .collect(),
@@ -1585,7 +1585,7 @@ impl SecurityPolicy {
             ExprKind::ListLit(items, ..) => items
                 .iter()
                 .map(|i| match &i.kind {
-                    ExprKind::StrLit(s) => Some(s.clone()),
+                    ExprKind::StrLit(s, ..) => Some(s.clone()),
                     _ => None,
                 })
                 .collect(),
@@ -1610,7 +1610,7 @@ impl SecurityPolicy {
     /// #3923: the verbatim `csp` policy, if the field is a string literal.
     pub fn csp(&self) -> Option<&str> {
         match &self.field("csp")?.kind {
-            ExprKind::StrLit(s) => Some(s.as_str()),
+            ExprKind::StrLit(s, ..) => Some(s.as_str()),
             _ => None,
         }
     }
@@ -1991,7 +1991,7 @@ impl DeliveryPolicy {
     /// `deadLetter:`, `None` when the key is absent or malformed.
     pub fn dead_letter(&self) -> Option<DeadLetter<'_>> {
         match self.field("deadLetter").map(|e| &e.kind) {
-            Some(ExprKind::StrLit(s)) => Some(DeadLetter::Queue(s)),
+            Some(ExprKind::StrLit(s, ..)) => Some(DeadLetter::Queue(s)),
             Some(ExprKind::None) => Some(DeadLetter::Deleted),
             _ => None,
         }
@@ -2677,11 +2677,11 @@ impl Handler {
             return Vec::new();
         };
         match &value.kind {
-            ExprKind::StrLit(s) if is_media_type(s) => vec![s.as_str()],
+            ExprKind::StrLit(s, ..) if is_media_type(s) => vec![s.as_str()],
             ExprKind::ListLit(items, ..) if !items.is_empty() => items
                 .iter()
                 .map(|e| match &e.kind {
-                    ExprKind::StrLit(s) if is_media_type(s) && s != "*/*" => Some(s.as_str()),
+                    ExprKind::StrLit(s, ..) if is_media_type(s) && s != "*/*" => Some(s.as_str()),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()
@@ -3575,7 +3575,7 @@ pub fn annotation_string(annotations: &[Annotation], name: &str) -> Option<Strin
         .find(|a| a.name.name == name)
         .and_then(|a| match a.args.as_slice() {
             [arg] => match &arg.value.kind {
-                ExprKind::StrLit(s) => Some(s.clone()),
+                ExprKind::StrLit(s, ..) => Some(s.clone()),
                 _ => None,
             },
             _ => None,
@@ -5173,6 +5173,20 @@ impl ExprId {
     pub const SYNTHETIC: ExprId = ExprId(u32::MAX);
 }
 
+/// How a multi-line string was written when it carries a language tag (`"""sql`): enough for a
+/// check that points at the tag or rewrites the literal to say the same text another way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrTag {
+    /// The tag (`sql`).
+    pub name: String,
+    /// The tag's span in the file.
+    pub span: Span,
+    /// The whitespace before the closing `"""`: the indentation the value had stripped.
+    pub indent: String,
+    /// Whether the literal is raw (`r"""sql`).
+    pub raw: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct Expr {
     pub id: ExprId,
@@ -5267,7 +5281,7 @@ impl ExprKind {
     /// literal. Every other expression, a negated string included, is not one.
     pub fn refinable_literal(&self) -> Option<RefinableLiteral<'_>> {
         match self {
-            ExprKind::StrLit(s) => Some(RefinableLiteral::Str(s)),
+            ExprKind::StrLit(s, ..) => Some(RefinableLiteral::Str(s)),
             ExprKind::UnaryOp(op, inner) => match op {
                 UnaryOp::Neg => inner.kind.number_literal(true),
                 UnaryOp::Not => None,
@@ -5510,7 +5524,9 @@ pub enum ExprKind {
         /// The value in milliseconds — `value * unit factor`.
         millis: i64,
     },
-    StrLit(String),
+    /// A plain string. The second field is the multi-line form's language tag (`sql` in
+    /// `"""sql`), `None` for every other string; it never changes the value.
+    StrLit(String, Option<Box<StrTag>>),
     /// An interpolated string `"… \(expr) …"` (v0.43, ADR 0075). Chunks and
     /// holes alternate. A plain `"…"` with no holes stays [`ExprKind::StrLit`],
     /// so existing code and the emitter/formatter fast-path are untouched.
@@ -5714,7 +5730,7 @@ pub fn expr_children(e: &Expr) -> Vec<&Expr> {
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::BoolLit(_)
         | ExprKind::Ident(_)
         | ExprKind::None
@@ -6659,7 +6675,7 @@ fn f(x: Int) -> Int {
                 unit: _,
                 millis: _,
             }
-            | ExprKind::StrLit(_)
+            | ExprKind::StrLit(..)
             | ExprKind::BoolLit(_)
             | ExprKind::Ident(_)
             | ExprKind::None
@@ -7229,7 +7245,7 @@ mod expr_kind_accessor_tests {
         let inner = || Box::new(expr(ExprKind::Ident(ident("a"))));
         for kind in [
             ExprKind::int_lit(1),
-            ExprKind::StrLit("s".to_string()),
+            ExprKind::StrLit("s".to_string(), None),
             ExprKind::BoolLit(true),
             ExprKind::None,
             ExprKind::UnitLit,
@@ -7300,7 +7316,7 @@ mod expr_kind_accessor_tests {
             })
         );
         assert_eq!(
-            ExprKind::StrLit("s".to_string()).refinable_literal(),
+            ExprKind::StrLit("s".to_string(), None).refinable_literal(),
             Some(RefinableLiteral::Str("s"))
         );
     }
@@ -7312,7 +7328,7 @@ mod expr_kind_accessor_tests {
             // A negated string, a `not`, and a doubly negated number are not literals.
             ExprKind::UnaryOp(
                 UnaryOp::Neg,
-                Box::new(expr(ExprKind::StrLit("s".to_string()))),
+                Box::new(expr(ExprKind::StrLit("s".to_string(), None))),
             ),
             ExprKind::UnaryOp(UnaryOp::Not, inner()),
             ExprKind::UnaryOp(

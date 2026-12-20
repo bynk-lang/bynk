@@ -781,7 +781,7 @@ pub(in crate::emitter) fn lower_string_kernel(
     // K6c (#2600): the checker admits a regex method only with a literal
     // pattern; anything else never reaches here.
     let pattern = match args.first().map(|a| &a.kind) {
-        Some(ExprKind::StrLit(literal))
+        Some(ExprKind::StrLit(literal, ..))
             if matches!(
                 op,
                 StringOp::MatchesRegex

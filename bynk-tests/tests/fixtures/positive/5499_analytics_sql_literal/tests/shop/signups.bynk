@@ -1,0 +1,21 @@
+suite shop.signups
+
+consumes bynk
+consumes bynk.cloudflare { AnalyticsSql, AnalyticsSqlResult, AnalyticsSqlStatistics, SqlValue }
+
+// A test sees the lowered text, with `$1` and `{dataset}` as written, and the holes as its `params`.
+
+case "a hole is a numbered parameter and {dataset} stays a brace" {
+	stub Signups.dataset() returns "events.analyticsEngine.shop_signups_signups"
+	stub AnalyticsSql.query(_, _, _) returns Ok(AnalyticsSqlResult { data: "[]", rows: 0, statistics: AnalyticsSqlStatistics { elapsedMs: 1, rowsRead: 0, bytesRead: 0 } })
+	let r <- report.GET("/signups/:country", "uk") by Visitor
+	expect r is Ok(0)
+	expect AnalyticsSql.query called with dataset == "events.analyticsEngine.shop_signups_signups" && sql == "SELECT count() AS n FROM {dataset} WHERE blob1 = $1 AND double1 > $2" && params == [Text("uk"), Integer(7)]
+}
+
+case "a literal with no hole is its text" {
+	stub AnalyticsSql.query(_, _, _) returns Ok(AnalyticsSqlResult { data: "[]", rows: 0, statistics: AnalyticsSqlStatistics { elapsedMs: 1, rowsRead: 0, bytesRead: 0 } })
+	let r <- report.GET("/all") by Visitor
+	expect r is Ok(0)
+	expect AnalyticsSql.query called with sql == "SELECT count() AS n FROM {dataset}" && params == []
+}

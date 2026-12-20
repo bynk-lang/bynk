@@ -237,7 +237,7 @@ fn walk_expr(e: &Expr, reads: &mut SecretReads, warnings: &mut Vec<CompileError>
         // one argument when it is there and stays quiet when it is not, rather
         // than reporting a second diagnostic about the same call.
         match args.first().map(|a| &a.kind) {
-            Some(ExprKind::StrLit(name)) => {
+            Some(ExprKind::StrLit(name, ..)) => {
                 reads.names.insert(name.clone());
             }
             Some(_) => {

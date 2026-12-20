@@ -1,9 +1,11 @@
 context shop.items
 
 consumes bynk
-consumes bynk.cloudflare { Postgres, PgError, PgRun, Sql, PgValue }
+consumes bynk.cloudflare { Postgres, PgError, PgReadError, PgRun, Sql, PgValue }
 
 capability Main = Postgres
+
+type Row = { name: String, qty: Int }
 
 // Each hole is its own `$n`; an `Option` binds NULL when it is `None`, a `Bool` as a boolean, and a
 // hand-written `PgJson` as itself, which a literal written in the consuming call may hold.
@@ -32,6 +34,21 @@ service api from http {
 			Ok(Some(json)) => Ok(json)
 			Ok(None) => Ok("none")
 			Err(_) => Ok("query failed")
+		}
+	}
+
+	// A typed read takes its tail as a `Sql`: the compiler writes the column list, which binds
+	// nothing, so the tail's holes are `$1`, `$2`, in order.
+	on GET("/typed") () -> Effect[HttpResult[String]] by Visitor given Main {
+		let rows <- Main.select[Row](sql"FROM items WHERE qty >= \(3) AND live = \(true) ORDER BY name")
+		let one <- Main.firstAs[Row](sql"FROM items WHERE name = \("c") AND qty = \(4)")
+		match rows {
+			Ok(found) => match one {
+				Ok(Some(row)) => Ok("\(found.length()) \(row.name)")
+				Ok(None) => Ok("none")
+				Err(_) => Ok("read failed")
+			}
+			Err(_) => Ok("read failed")
 		}
 	}
 }

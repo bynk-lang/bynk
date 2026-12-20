@@ -31,7 +31,7 @@ fn forward_problem(address: &str) -> Option<String> {
 pub fn fallback_address(service: &ServiceDecl) -> Option<&str> {
     let policy = service.fallback.as_ref()?;
     match &policy.field("forward")?.kind {
-        ExprKind::StrLit(address) if forward_problem(address).is_none() => Some(address),
+        ExprKind::StrLit(address, ..) if forward_problem(address).is_none() => Some(address),
         _ => None,
     }
 }
@@ -89,7 +89,7 @@ fn check_fields(policy: &FallbackPolicy, errors: &mut Vec<CompileError>) {
         return;
     };
     match &value.kind {
-        ExprKind::StrLit(address) => {
+        ExprKind::StrLit(address, ..) => {
             if let Some(why) = forward_problem(address) {
                 errors.push(bad_option(
                     value.span,

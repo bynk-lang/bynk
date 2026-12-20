@@ -51,7 +51,7 @@ fn fixture_named<'a>(decl: &'a SuiteDecl, value: &Expr) -> Option<&'a FixtureDec
 /// The [`EnvValue`] of one entry's value, or `None` when it is neither (already
 /// `bynk.suite.env_not_literal`).
 fn env_value(decl: &SuiteDecl, value: &Expr) -> Option<EnvValue> {
-    if let ExprKind::StrLit(v) = &value.kind {
+    if let ExprKind::StrLit(v, ..) = &value.kind {
         return Some(EnvValue::Literal(v.clone()));
     }
     fixture_named(decl, value)

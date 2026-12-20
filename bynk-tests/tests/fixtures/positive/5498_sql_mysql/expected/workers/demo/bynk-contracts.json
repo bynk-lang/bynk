@@ -2,11 +2,13 @@
   "version": 1,
   "provides": {
     "batch": "6d12614d26d0cf86",
-    "probe": "317e0ca63c8ba039"
+    "probe": "317e0ca63c8ba039",
+    "reads": "2b8d0e0b2790908c"
   },
   "expects": {},
   "provides_shapes": {
     "batch": "Svc(\"batch\",P(\"name\",B(\"String\")),Ret(R(L(Rec(\"MySqlRun\",F(\"insertId\",B(\"Int\")),F(\"rowCount\",B(\"Int\")))),Sum(\"MySqlError\",V(\"MySqlConnection\",F(\"message\",B(\"String\"))),V(\"MySqlConstraint\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlFailed\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlSerialization\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\")))))))",
-    "probe": "Svc(\"probe\",P(\"name\",B(\"String\")),Ret(R(B(\"String\"),Sum(\"MySqlError\",V(\"MySqlConnection\",F(\"message\",B(\"String\"))),V(\"MySqlConstraint\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlFailed\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlSerialization\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\")))))))"
+    "probe": "Svc(\"probe\",P(\"name\",B(\"String\")),Ret(R(B(\"String\"),Sum(\"MySqlError\",V(\"MySqlConnection\",F(\"message\",B(\"String\"))),V(\"MySqlConstraint\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlFailed\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlSerialization\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\")))))))",
+    "reads": "Svc(\"reads\",P(\"name\",B(\"String\")),Ret(R(B(\"Int\"),Sum(\"MySqlReadError\",V(\"MySqlDecode\",F(\"error\",N(\"DecodeError\"))),V(\"MySqlSql\",F(\"error\",Sum(\"MySqlError\",V(\"MySqlConnection\",F(\"message\",B(\"String\"))),V(\"MySqlConstraint\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlFailed\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))),V(\"MySqlSerialization\",F(\"code\",B(\"Int\")),F(\"message\",B(\"String\"))))))))))"
   }
 }

@@ -934,7 +934,7 @@ fn check_message_literal(callee: &FnDecl, args: &[Expr], ctx: &mut Ctx) {
     let [arg] = args else {
         return; // an arity error is reported by the call check itself
     };
-    let ExprKind::StrLit(code) = &arg.kind else {
+    let ExprKind::StrLit(code, ..) = &arg.kind else {
         return;
     };
     if codes.contains(code) {
@@ -2117,7 +2117,7 @@ pub(crate) fn check_static_call(
             }
             return None;
         }
-        // The sql-prefix track (#5492): a `Sql` where D1 takes a statement.
+        // The sql-prefix track (#5492): a `Sql` where D1 or `AnalyticsSql.query` takes SQL.
         if let Some(done) = super::sql_literal::check_operand(
             cap.derived_from.as_ref(),
             &type_name.name,
@@ -4779,7 +4779,7 @@ fn check_test_service_address(
         // handler is involved: the call answers with the file the target's
         // Worker ships, as the platform would (`HttpResult.Raw`).
         if let Some(first) = args.first()
-            && !matches!(first.kind, EK::StrLit(_))
+            && !matches!(first.kind, EK::StrLit(..))
             && is_asset_value(first, ctx)
         {
             let _ = type_of(first, None, ctx);
@@ -4842,7 +4842,7 @@ fn check_test_service_address(
             let unit = ctx.tys.intern(Ty::Unit);
             return Some(effect_of(ctx.tys.intern(Ty::HttpResult(unit, None)), ctx));
         }
-        let Some(EK::StrLit(path)) = args.first().map(|a| &a.kind) else {
+        let Some(EK::StrLit(path, ..)) = args.first().map(|a| &a.kind) else {
             ctx.errors.push(
                 CompileError::new(
                     "bynk.test.service_bad_address",
@@ -5913,7 +5913,7 @@ fn schedule_address_params(
 fn schedule_literal_text(e: &Expr, ctx: &Ctx) -> Option<String> {
     use bynk_syntax::ast::ExprKind as EK;
     match &e.kind {
-        EK::StrLit(s) => Some(s.clone()),
+        EK::StrLit(s, ..) => Some(s.clone()),
         EK::Ident(id) if ctx.lookup(id.name.as_str()).is_none() => {
             let start = ctx.input.consts.get(id.name.as_str())?;
             let lit = crate::consts::chain_literal_with(
@@ -5924,7 +5924,7 @@ fn schedule_literal_text(e: &Expr, ctx: &Ctx) -> Option<String> {
                 |n| ctx.input.consts.get(n),
             )?;
             match &lit.kind {
-                EK::StrLit(s) => Some(s.clone()),
+                EK::StrLit(s, ..) => Some(s.clone()),
                 _ => None,
             }
         }
@@ -5945,7 +5945,7 @@ fn resolve_test_address<'a>(
         return sig.call_handler();
     }
     if HttpMethod::from_ident(method).is_some() {
-        let EK::StrLit(path) = &args.first()?.kind else {
+        let EK::StrLit(path, ..) = &args.first()?.kind else {
             return None;
         };
         return sig.handlers.iter().find(|h| {
@@ -6080,7 +6080,7 @@ pub(crate) fn check_effect_let_principal(
             // other shape already errors in `check_test_service_address`; only the
             // now-allowed wrong-method call would otherwise drop the `by`.)
             let wrong_method = bynk_syntax::ast::HttpMethod::from_ident(&method.name).is_some()
-                && matches!(args.first().map(|a| &a.kind), Some(bynk_syntax::ast::ExprKind::StrLit(path))
+                && matches!(args.first().map(|a| &a.kind), Some(bynk_syntax::ast::ExprKind::StrLit(path, ..))
                     if sig.handlers.iter().any(|h| matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method: m, path: p }
                         // #3752: a pass-through route's own refusal says why.
                         if p == path && *m != bynk_syntax::ast::HttpMethod::Any)));
@@ -6493,7 +6493,7 @@ fn check_principal_admitted(
     let Some(idv) = &p.identity else {
         return;
     };
-    let ExprKind::StrLit(context) = &idv.kind else {
+    let ExprKind::StrLit(context, ..) = &idv.kind else {
         return;
     };
     let mut names = vec![p.actor.name.clone()];
@@ -6672,7 +6672,7 @@ pub(crate) fn extra_headers_authorization_errors(arg: &Expr) -> Vec<CompileError
         return errors;
     }
     for line in lines {
-        if let EK::StrLit(text) = &line.kind
+        if let EK::StrLit(text, ..) = &line.kind
             && text
                 .split_once(':')
                 .is_some_and(|(n, _)| n.trim().eq_ignore_ascii_case("authorization"))

@@ -85,11 +85,11 @@ fn attribute_name_ok(name: &str) -> bool {
 /// The text of a string literal, or of a constant whose initialiser is one.
 fn string_constant<'a>(e: &'a Expr, ctx: &'a Ctx) -> Option<&'a str> {
     match &e.kind {
-        ExprKind::StrLit(s) => Some(s.as_str()),
+        ExprKind::StrLit(s, ..) => Some(s.as_str()),
         ExprKind::Paren(inner) => string_constant(inner, ctx),
         ExprKind::Ident(id) if ctx.lookup(&id.name).is_none() => {
             match ctx.input.consts.get(&id.name).map(|c| &c.init.kind) {
-                Some(ExprKind::StrLit(s)) => Some(s.as_str()),
+                Some(ExprKind::StrLit(s, ..)) => Some(s.as_str()),
                 _ => None,
             }
         }
@@ -313,7 +313,7 @@ fn is_edit_constructor(e: &Expr, ctx: &Ctx) -> bool {
 /// `Html` and `Href` forms that are constants when their own arguments are.
 fn is_constant_arg(e: &Expr, ctx: &Ctx) -> bool {
     match &e.kind {
-        ExprKind::StrLit(_) => true,
+        ExprKind::StrLit(..) => true,
         ExprKind::Paren(inner) => is_constant_arg(inner, ctx),
         ExprKind::HtmlLit(parts) => parts.iter().all(|p| matches!(p, InterpPart::Chunk(_))),
         ExprKind::SqlLit(_) => false,

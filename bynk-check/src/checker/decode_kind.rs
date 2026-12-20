@@ -94,7 +94,7 @@ pub(crate) fn migrate_string_comparison(
         ((lit, _), (_, t)) if t == kind => lit,
         _ => return err,
     };
-    let ExprKind::StrLit(text) = &literal.kind else {
+    let ExprKind::StrLit(text, ..) = &literal.kind else {
         return err;
     };
     if KINDS.contains(&text.as_str()) {

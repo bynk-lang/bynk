@@ -14,7 +14,7 @@ use super::*;
 /// What makes `e` a compile-time constant credential, or `None` when it is computed.
 fn origin(e: &Expr, ctx: &Ctx) -> Option<String> {
     match &e.kind {
-        ExprKind::StrLit(_) => Some("a string literal".to_string()),
+        ExprKind::StrLit(..) => Some("a string literal".to_string()),
         ExprKind::Paren(inner) => origin(inner, ctx),
         ExprKind::Ident(id) => {
             if ctx.lookup(&id.name).is_some() {

@@ -1787,6 +1787,81 @@ fn workers_d1_round_trips_on_workerd() {
     );
 }
 
+/// The sql-prefix track, S4: a `select[T]` and a `firstAs[T]` whose tail is a `Sql` with holes.
+const D1_SQL_SELECT_SOURCE: &str = r#"context ds.smoke
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql, SqlReadError }
+
+capability Items = D1
+
+type Item = { id: String, qty: Int, note: Option[String] }
+
+fn between(low: Int, high: Int) -> Sql {
+  sql"FROM items WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
+
+service api from http {
+  on GET("/setup") () -> Effect[HttpResult[String]] by Visitor given Items {
+    let made <- Items.run("CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, qty INTEGER NOT NULL, note TEXT)", [])
+    let none: Option[String] = None
+    let a <- Items.run(sql"INSERT INTO items (id, qty, note) VALUES (\("a"), \(3), \(Some("first")))")
+    let b <- Items.run(sql"INSERT INTO items (id, qty, note) VALUES (\("b"), \(7), \(none))")
+    let c <- Items.run(sql"INSERT INTO items (id, qty, note) VALUES (\("c"), \(9), \(none))")
+    Ok("ready")
+  }
+
+  on GET("/between/:low/:high") (low: Int, high: Int) -> Effect[HttpResult[String]] by Visitor given Items {
+    let rows <- Items.select[Item](between(low, high))
+    match rows {
+      Ok(found) => Ok("\(found.length())")
+      Err(_) => ServerError("select failed")
+    }
+  }
+
+  on GET("/note/:id") (id: String) -> Effect[HttpResult[String]] by Visitor given Items {
+    let row <- Items.firstAs[Item](sql"FROM items WHERE id = \(id)")
+    match row {
+      Ok(Some(item)) => match item.note {
+        Some(n) => Ok(n)
+        None => Ok("no note")
+      }
+      Ok(None) => NotFound
+      Err(_) => ServerError("firstAs failed")
+    }
+  }
+}
+"#;
+
+#[test]
+fn a_sql_tail_binds_its_holes_from_the_first_on_workerd() {
+    // The compiler writes the column list, which binds nothing, so the tail's holes are `?1`, `?2`,
+    // and Miniflare's own D1 reads the rows they select.
+    let Some((failures, log)) =
+        run_smoke("ds-smoke", "ds", D1_SQL_SELECT_SOURCE, "/setup", &|port| {
+            check_steps(
+                port,
+                &[
+                    ("/between/1/5", 200, r#""1""#),
+                    ("/between/3/9", 200, r#""3""#),
+                    ("/between/4/8", 200, r#""1""#),
+                    ("/between/10/20", 200, r#""0""#),
+                    ("/note/a", 200, r#""first""#),
+                    ("/note/b", 200, r#""no note""#),
+                    ("/note/z", 404, ""),
+                ],
+            )
+        })
+    else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "a `Sql` tail disagrees with the contract on workerd:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
 const D1_MIGRATIONS_SOURCE: &str = "context m.smoke
 
 consumes bynk
@@ -2687,11 +2762,13 @@ impl Drop for LocalPostgres {
 const POSTGRES_SOURCE: &str = r#"context pg.smoke
 
 consumes bynk
-consumes bynk.cloudflare { Postgres, PgError, PgValue, PgRun, Sql }
+consumes bynk.cloudflare { Postgres, PgError, PgReadError, PgValue, PgRun, Sql }
 
 capability Main = Postgres
 capability Refused = Postgres
 capability Nowhere = Postgres
+
+type Row = { name: String, qty: Int }
 
 fn why(e: PgError) -> String {
 	match e {
@@ -2715,11 +2792,16 @@ service api from http {
 		// A `sql` literal: each hole is a `$n` parameter, and its type picks the value bound.
 		let ins <- Main.run(sql"insert into items (name, qty, meta, stamp, raw) values (\(name), \(7), \(PgJson(meta)), \(at), \(raw))")
 		let one <- Main.first(sql"select name, qty, meta, stamp, raw from items where name = \(name) and qty = \(7)")
+		// A typed read takes its tail as a `Sql`: its holes are `$1` on, the column list binding none.
+		let typed <- Main.firstAs[Row](sql"FROM items WHERE name = \(name) AND qty = \(7)")
 		let del <- Main.transaction([sql"delete from items where name = \(name)"])
-		match one {
-			Ok(Some(json)) => Ok(json)
-			Ok(None) => NotFound
-			Err(e) => Ok(why(e))
+		match typed {
+			Ok(Some(row)) => match one {
+				Ok(Some(json)) => Ok(json)
+				Ok(None) => NotFound
+				Err(e) => Ok(why(e))
+			}
+			_ => Ok("typed read failed")
 		}
 	}
 
@@ -3095,11 +3177,16 @@ service api from http {
 		// A `sql` literal: each hole is a `?` parameter, and its type picks the value bound.
 		let ins <- Main.run(sql"insert into items (name, big, flag, at, doc, raw) values (\(name), \(MySqlUnsigned(big)), \(true), \(MySqlDateTime(at)), \(MySqlJson(doc)), \(raw))")
 		let one <- Main.first(sql"select name, big, flag from items where name = \(name) and flag = \(true)")
+		// A typed read takes its tail as a `Sql`: each hole is a `?`, the column list binding none.
+		let typed <- Main.firstAs[Item](sql"FROM items WHERE name = \(name) AND flag = \(true)")
 		let del <- Main.transaction([sql"delete from items where name = \(name)"])
-		match one {
-			Ok(Some(json)) => Ok(json)
-			Ok(None) => NotFound
-			Err(e) => Ok(why(e))
+		match typed {
+			Ok(Some(item)) => match one {
+				Ok(Some(json)) => Ok(json)
+				Ok(None) => NotFound
+				Err(e) => Ok(why(e))
+			}
+			_ => Ok("typed read failed")
 		}
 	}
 

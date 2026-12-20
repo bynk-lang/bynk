@@ -1,0 +1,31 @@
+context shop.signups
+
+// `AnalyticsSql.query` takes a `Sql`: its holes are the query's parameters, bound `$1`, `$2`, and
+// `{dataset}` is no hole but the same literal brace as in a string, filled with the instance's table.
+
+consumes bynk
+consumes bynk.cloudflare { Analytics, AnalyticsSql, AnalyticsSqlResult, Sql }
+
+capability Signups = Analytics
+
+fn since(country: String, days: Int) -> Sql {
+	sql"SELECT count() AS n FROM {dataset} WHERE blob1 = \(country) AND double1 > \(days)"
+}
+
+service report from http {
+	on GET("/signups/:country") (country: String) -> Effect[HttpResult[Int]] by Visitor given AnalyticsSql, Signups {
+		let res <- AnalyticsSql.query(Signups, since(country, 7))
+		match res {
+			Ok(r) => Ok(r.rows),
+			Err(_) => ServerError("the query failed"),
+		}
+	}
+
+	on GET("/all") () -> Effect[HttpResult[Int]] by Visitor given AnalyticsSql, Signups {
+		let res <- AnalyticsSql.query(Signups, sql"SELECT count() AS n FROM {dataset}")
+		match res {
+			Ok(r) => Ok(r.rows),
+			Err(_) => ServerError("the query failed"),
+		}
+	}
+}

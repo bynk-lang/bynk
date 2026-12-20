@@ -116,6 +116,10 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/5178_option_error_discarded` holds every warned shape and the forms it leaves alone, with `expected_warnings.txt`",
     ),
     (
+        "bynk.sql.tagged_statement",
+        "a hint, which the positive-fixture gate leaves out; `tests/system/sql_tagged_statement_hint.rs` holds it and its `--fix`",
+    ),
+    (
         "bynk.locale.render_shadows_bundle",
         "a warning; `positive/911_message_codes_per_unit` holds it (`shop.mixed`) with `expected_warnings.txt`",
     ),

@@ -125,7 +125,7 @@ pub fn classify_open_key<'a>(
     is_const: impl Fn(&str) -> bool,
 ) -> WsOpenKey<'a> {
     match &key.kind {
-        ExprKind::StrLit(_) | ExprKind::IntLit { .. } | ExprKind::BoolLit(_) => {
+        ExprKind::StrLit(..) | ExprKind::IntLit { .. } | ExprKind::BoolLit(_) => {
             WsOpenKey::Literal(key)
         }
         ExprKind::Ident(id) => {

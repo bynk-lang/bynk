@@ -1401,7 +1401,12 @@ type AnalyticsSqlError      = | SqlRetryable(message: String) | SqlRejected(mess
   every other failure, and a reply that is not the documented shape. `AnalyticsSqlError`
   is an [extensible enum](#extensible-enums): a `match` over it needs an `Err(_)` arm.
 - Parameters are `SqlValue`s, as for `D1`, and bind positionally as `$1`, `$2`, and so
-  on. Analytics SQL takes `Null`, `Integer`, `Real`, `Text` and `Boolean`; a `Blob`,
+  on. The query may be one `Sql` instead, `AnalyticsSql.query(Signups, sql"… WHERE blob1 =
+  \(country)")`, whose holes are the parameters, numbered `$1`, `$2`, … in order; `{dataset}`
+  in its text is a literal brace, not a hole, and is filled as in a `String`. A hole's value
+  is the `SqlValue` its type gives for `D1`, so one the platform cannot take (`Bytes`) is
+  `SqlRejected`. A test stubs `AnalyticsSql.query(_, _, _)` and sees the lowered text and the
+  values as `params`. Analytics SQL takes `Null`, `Integer`, `Real`, `Text` and `Boolean`; a `Blob`,
   an `Integer` outside the exactly-representable range or a non-finite `Real` is
   `SqlRejected`, and nothing is sent.
 
@@ -1438,6 +1443,11 @@ let by_country <- AnalyticsSql.select[ByCountry](Signups,
 
 - The tail is a literal, as for `query`, and starts at `FROM`, or at a comma that continues the
   select list with what the compiler cannot know, as `sum(_sample_interval) AS n`.
+- The tail may instead be one `Sql`, with no third argument: `AnalyticsSql.select[Seats](Signups,
+  sql"FROM {dataset} WHERE blob1 = \(plan)")`. Its holes are the parameters, `$1`, `$2`, … in order,
+  and `{dataset}` stays a literal brace. The checker has to read the `Sql`, so it is a literal in
+  place, a constant, or a call of a function whose body is one `sql` literal (otherwise
+  `bynk.types.sql_not_literal`).
 - Each field of `T` is a field of the record `Signups` is written with (`Signups.writeValue`
   anywhere in the context), read from its column, or an alias the tail defines with `AS`. An
   alias the tail defines takes the place of the written column of that name, so a field can total
@@ -2078,6 +2088,16 @@ A field selects the column of the same name; there is no renaming, so a computed
 column stays with `all` and `Json.decode`. The tail is a literal
 (`bynk.types.sql_not_literal`), and `T` is the row itself, so `select[List[Row]]`
 is refused (`bynk.types.sql_row_shape`).
+
+The tail may instead be one `Sql` (`sql"FROM …"`), whose holes are the parameters, with no second
+argument; the column list binds nothing, so they are `$1`, `$2`, … in order. A `MySql` read takes a
+`Sql` tail the same way, each hole a `?`. The tail follows the same rules as a `D1` one: a literal
+written in place, a constant, or a function whose body is one literal.
+
+```bynk,fragment
+Main.select[Order](sql"FROM orders WHERE id > \(min) ORDER BY id")
+// runs: SELECT "id", "name", "placed", "note" FROM orders WHERE id > $1 ORDER BY id
+```
 
 `select` gives `Result[List[T], PgReadError]` and `firstAs`
 `Result[Option[T], PgReadError]`. `PgReadError` is `PgSql(PgError)` for the
@@ -2762,7 +2782,11 @@ data can't reach the SQL text: write `?1` and pass `Text(id)`. A long
 statement reads best as a multi-line string, `"""…"""`, which strips the
 closing delimiter's indentation and takes no interpolation holes here (a hole
 makes it an interpolated string). Tag it `"""sql` and editors highlight the
-statement as SQL; the tag is not part of the value.
+statement as SQL; the tag is not part of the value. In a project that allows
+`bynk.sql.typed`, a `"""sql` statement that is a `D1` statement's text draws the hint
+`bynk.sql.tagged_statement`, which points to the `sql"""…"""` form with its values as holes;
+`bynk check --fix=bynk.sql.tagged_statement` rewrites one written inline with a list literal of
+`params`, and a statement in a `const` is hinted with the function form as its suggestion.
 A `SqlStatement` stays in the code that built it: it can't be a service
 parameter or result, a record or event field, an agent store field or a `Json`
 target (`bynk.types.sql_statement_at_boundary`), because one that came from
@@ -2873,6 +2897,28 @@ service feed {
 }
 // runs: SELECT "id", "event", "receivedAt" FROM deliveries WHERE repo = ?1 LIMIT 50
 ```
+
+The tail may instead be one `Sql` (`sql"FROM …"`), whose holes are
+the parameters, with no second argument. The column list binds nothing, so the holes
+are `?1`, `?2`, … in order:
+
+```bynk,fragment
+fn forRepo(repo: String, limit: Int) -> Sql {
+	sql"FROM deliveries WHERE repo = \(repo) LIMIT \(limit)"
+}
+```
+
+```bynk,fragment
+Orders.select[Activity](forRepo(repo, 50))
+// runs: SELECT "id", "event", "receivedAt" FROM deliveries WHERE repo = ?1 LIMIT ?2
+```
+
+The checker has to see the tail to hold it to the `FROM` rule, so it is a `sql` literal
+written in place, a constant, or a call of a function whose body is one `sql` literal; any
+other `Sql` is `bynk.types.sql_not_literal`. A `Sql` tail is checked against the migrations
+as a `String` tail is (`bynk.d1.sql_invalid`, `bynk.d1.select_field_missing`). `Postgres` and
+`MySql` take a `Sql` tail the same way, with the holes numbered as that backend does (`$1`, `$2`, …
+for `Postgres`, a bare `?` for `MySql`).
 
 A field selects the column of the same name; there is no renaming, so a computed
 column stays with `all` and `Json.decodeSql`. The tail is a literal

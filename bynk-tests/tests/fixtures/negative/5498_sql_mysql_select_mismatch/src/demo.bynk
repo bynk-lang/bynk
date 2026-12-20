@@ -1,0 +1,14 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { MySql, MySqlReadError, Sql, SqlValue }
+
+capability Legacy = MySql
+
+type Order = { id: Int, name: String }
+
+service probe {
+  on call(name: String) -> Effect[Result[List[Order], MySqlReadError]] by Caller given Legacy {
+    Legacy.select[Order](sql"FROM orders WHERE name = \(Text(name))")
+  }
+}

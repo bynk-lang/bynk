@@ -431,7 +431,10 @@ pub(crate) fn check_select(
         ));
         return bail(ctx);
     }
-    if args.len() != 3 {
+    // The sql-prefix track: `select[T](Instance, sql"FROM …")`, the holes the parameters.
+    let sql_tail = args.len() == 2
+        && type_of(&args[1], None, ctx).is_some_and(|t| super::sql_literal::is_sql(t, ctx));
+    if args.len() != 3 && !sql_tail {
         ctx.errors.push(
             CompileError::new(
                 "bynk.capability.op_arity",
@@ -442,13 +445,17 @@ pub(crate) fn check_select(
                 ),
             )
             .with_note(
-                "pass the `Analytics` instance, the SQL tail and the parameters: `AnalyticsSql.select[Row](Signups, \"FROM {dataset} …\", params)`",
+                "pass the `Analytics` instance, the SQL tail and the parameters: `AnalyticsSql.select[Row](Signups, \"FROM {dataset} …\", params)`, or one `Sql`: `AnalyticsSql.select[Row](Signups, sql\"FROM {dataset} …\")`",
             ),
         );
         return bail(ctx);
     }
     // The instance and the literal tail, checked as for `query`.
-    super::d1::check_analytics_sql_query("select", args, ctx);
+    if sql_tail {
+        super::d1::check_analytics_instance("select", args, ctx);
+    } else {
+        super::d1::check_analytics_sql_query("select", args, ctx);
+    }
     let instance = match &args[0].kind {
         ExprKind::Ident(id) => Some(id.name.clone()),
         _ => None,
@@ -473,7 +480,8 @@ pub(crate) fn check_select(
     };
     // The params, typed as `D1`'s are.
     let params_ty = tys.intern(Ty::List(value_ty));
-    if let Some(actual) = type_of(&args[2], Some(params_ty), ctx)
+    if !sql_tail
+        && let Some(actual) = type_of(&args[2], Some(params_ty), ctx)
         && !compatible(actual, params_ty, tys)
     {
         ctx.errors.push(CompileError::new(
@@ -508,7 +516,29 @@ pub(crate) fn check_select(
         );
         return bail(ctx);
     };
-    let tail = super::d1::sql_literal_text(&args[1], ctx)?;
+    let tail = if sql_tail {
+        match super::sql_literal::site_text(&args[1], ctx) {
+            // Analytics Engine numbers its holes `$1…`, as Postgres does.
+            Some(s) => s.text(super::sql_literal::Backend::Postgres),
+            None => {
+                ctx.errors.push(
+                    CompileError::new(
+                        "bynk.types.sql_not_literal",
+                        args[1].span,
+                        format!(
+                            "the tail of `{name}` must be a `sql` literal the checker can read"
+                        ),
+                    )
+                    .with_note(
+                        "write it in place, bind it to a `const`, or call a function whose body is one `sql` literal",
+                    ),
+                );
+                return bail(ctx);
+            }
+        }
+    } else {
+        super::d1::sql_literal_text(&args[1], ctx)?
+    };
     if !tail.trim_start().starts_with(',') && super::d1::begins_without_from(&tail) {
         ctx.errors.push(
             CompileError::new(
@@ -544,6 +574,8 @@ pub(crate) fn check_select(
             aliases: tail_aliases(&tail),
             tail,
             sql: None,
+            sql_tail,
+            body_at: 0,
             span: args[1].span,
         },
     );
@@ -800,14 +832,19 @@ pub(crate) fn resolve_selects(
         }
         let list = columns.join(", ");
         let rest = tail.trim_start();
-        let sql = match (list.is_empty(), rest.strip_prefix(',')) {
-            (true, Some(extras)) => format!("SELECT {}", extras.trim_start()),
-            (true, None) => format!("SELECT * {rest}"),
-            (false, Some(_)) => format!("SELECT {list}{rest}"),
-            (false, None) => format!("SELECT {list} {rest}"),
+        let (head, body) = match (list.is_empty(), rest.strip_prefix(',')) {
+            (true, Some(extras)) => ("SELECT ".to_string(), extras.trim_start()),
+            (true, None) => ("SELECT * ".to_string(), rest),
+            (false, Some(_)) => (format!("SELECT {list}"), rest),
+            (false, None) => (format!("SELECT {list} "), rest),
         };
-        if let Some(Callee::AnalyticsSelect { sql: slot, .. }) = callees.get_mut(&id) {
+        let sql = format!("{head}{body}");
+        if let Some(Callee::AnalyticsSelect {
+            sql: slot, body_at, ..
+        }) = callees.get_mut(&id)
+        {
             *slot = Some(sql);
+            *body_at = head.len();
         }
     }
 }

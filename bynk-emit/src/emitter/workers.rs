@@ -414,7 +414,7 @@ fn emit_queue_wrapper(
 /// (`classify_open_key` admits only a string, an integer or a boolean).
 fn open_key_literal(e: &bynk_syntax::ast::Expr) -> TsExpr {
     match &e.kind {
-        ExprKind::StrLit(v) => str_lit(v.clone()),
+        ExprKind::StrLit(v, ..) => str_lit(v.clone()),
         ExprKind::IntLit { value, .. } => num_lit(value.to_string()),
         ExprKind::BoolLit(b) => ident(b.to_string()),
         ExprKind::FloatLit { .. }

@@ -1029,7 +1029,7 @@ fn param_independent(e: &Expr, pname: &str) -> bool {
     match &e.kind {
         ExprKind::IntLit { .. }
         | ExprKind::FloatLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::BoolLit(_)
         | ExprKind::DurationLit { .. } => true,
         ExprKind::Ident(id) => id.name != pname,

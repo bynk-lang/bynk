@@ -1722,7 +1722,7 @@ fn is_simple_argument(expr: &Expr) -> bool {
             | ExprKind::FloatLit { .. }
             | ExprKind::DecimalLit { .. }
             | ExprKind::DurationLit { .. }
-            | ExprKind::StrLit(_)
+            | ExprKind::StrLit(..)
             | ExprKind::BoolLit(_)
     ) || field_path(expr)
 }
@@ -1766,7 +1766,7 @@ fn op_call_label(method: &str, args: &[Expr]) -> String {
             peel_paren(arg).kind,
             ExprKind::Ident(_)
                 | ExprKind::IntLit { .. }
-                | ExprKind::StrLit(_)
+                | ExprKind::StrLit(..)
                 | ExprKind::BoolLit(_)
         );
         if i == 0 && simple {

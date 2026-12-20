@@ -225,7 +225,7 @@ fn is_literal(e: &Expr) -> bool {
         ExprKind::IntLit { .. }
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::BoolLit(_)
         | ExprKind::UnitLit => true,
         ExprKind::UnaryOp(UnaryOp::Neg, inner) => {
@@ -256,7 +256,7 @@ fn first_non_static(
         | ExprKind::FloatLit { .. }
         | ExprKind::DecimalLit { .. }
         | ExprKind::DurationLit { .. }
-        | ExprKind::StrLit(_)
+        | ExprKind::StrLit(..)
         | ExprKind::BoolLit(_)
         | ExprKind::UnitLit
         | ExprKind::None => None,
@@ -531,7 +531,7 @@ pub fn compose_unit_consts(
                 &decl,
             )
         {
-            decl.init.kind = ExprKind::StrLit(text);
+            decl.init.kind = ExprKind::StrLit(text, None);
         }
         (n, decl)
     })
@@ -549,7 +549,7 @@ pub fn is_literal_of(kind: &ExprKind, base: BaseType) -> bool {
         _ => false,
     };
     match kind {
-        ExprKind::StrLit(_) => base == BaseType::String,
+        ExprKind::StrLit(..) => base == BaseType::String,
         ExprKind::BoolLit(_) => base == BaseType::Bool,
         ExprKind::DurationLit { .. } => base == BaseType::Duration,
         // A negative numeric literal is a static initialiser too ([`static_error`]).
@@ -624,7 +624,7 @@ pub fn alias_literal<'a>(
         Some(found.decl)
     })?;
     match &lit.kind {
-        ExprKind::StrLit(s) => Some(s.clone()),
+        ExprKind::StrLit(s, ..) => Some(s.clone()),
         _ => None,
     }
 }
@@ -692,7 +692,7 @@ pub fn resolve_string_list_const<'a>(
         }
         match &current.init.kind {
             ExprKind::ListLit(items, ..)
-                if items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(_))) =>
+                if items.iter().all(|i| matches!(i.kind, ExprKind::StrLit(..))) =>
             {
                 return Some(ResolvedConst {
                     decl,

@@ -2,13 +2,28 @@
 // context demo
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkPgRow } from "../../__bynk_runtime/time.js";
 import { __bynkSql, __bynkSqlLower } from "../../__bynk_runtime/sql.js";
-import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
+import type { DecodeError } from "../../__bynk_runtime/errors.js";
+import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../../__bynk_runtime/boundary.js";
 
-import { MySqlError, MySqlRun, MySqlStatement, MySqlValue, Sql } from "../../bynk/cloudflare.js";
+import { MySqlError, MySqlReadError, MySqlRun, MySqlStatement, MySqlValue, Sql } from "../../bynk/cloudflare.js";
 
 import * as bynk_cloudflare from "../../bynk/cloudflare.js";
-import { __serialise_MySqlError, __deserialise_MySqlError, __serialise_MySqlRun, __deserialise_MySqlRun } from "../../bynk/cloudflare.js";
+import { __serialise_MySqlError, __deserialise_MySqlError, __serialise_MySqlReadError, __deserialise_MySqlReadError, __serialise_MySqlRun, __deserialise_MySqlRun } from "../../bynk/cloudflare.js";
+
+export interface Order {
+  readonly id: number;
+  readonly name: string;
+  readonly qty: number;
+}
+
+export const Order = {
+};
+
+export function orders(low: number): Sql {
+  return __bynkSql(["FROM `orders` WHERE qty >= ", " OR qty = ", " ORDER BY id"], [{ kind: "int", value: low }, { kind: "int", value: low }]) as unknown as Sql;
+}
 
 export function byName(name: string, min: number): Sql {
   return __bynkSql(["select `id`, `name` from `orders` where `name` = ", " and (qty >= ", " or qty = ", ")"], [{ kind: "text", value: name }, { kind: "int", value: min }, { kind: "int", value: min }]) as unknown as Sql;
@@ -47,7 +62,68 @@ export const batch = {
   },
 };
 
-export { __serialise_MySqlError, __deserialise_MySqlError, __serialise_MySqlRun, __deserialise_MySqlRun };
+export const reads = {
+  async call(name: string, deps: { Legacy: Legacy }): globalThis.Promise<Result<number, MySqlReadError>> {
+    const __r0 = __bynkSqlLower(orders(1), "mysql");
+    const rows = await (async () => {
+      const __decode = (__s: string): Result<readonly Order[], DecodeError> => {
+        let __j: __JsonValue;
+        try {
+          __j = globalThis.JSON.parse(__s) as __JsonValue;
+        } catch (__e) {
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
+        }
+        const __fix = (__o: __JsonValue): void => __bynkPgRow(__o, [], ["id", "qty"], true);
+        if (globalThis.Array.isArray(__j)) __j.forEach(__fix);
+        else __fix(__j);
+        const __r = __deserialise_List_Order(__j, "$");
+        if (__r.tag === "Ok") return Ok(__r.value as readonly Order[]);
+        const __be = __r.error;
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      };
+      const __r = await deps.Legacy.all("SELECT `id`, `name`, `qty` FROM `orders` WHERE qty >= ? OR qty = ? ORDER BY id", __r0.params);
+      if (__r.tag === "Err") return Err({ tag: "MySqlSql" as const, error: __r.error });
+      const __d = __decode(__r.value);
+      return __d.tag === "Ok" ? Ok(__d.value) : Err({ tag: "MySqlDecode" as const, error: __d.error });
+    })();
+    const __r1 = __bynkSqlLower(__bynkSql(["FROM `orders` WHERE name = ", ""], [{ kind: "text", value: name }]) as unknown as Sql, "mysql");
+    const one = await (async () => {
+      const __decode = (__s: string): Result<Order, DecodeError> => {
+        let __j: __JsonValue;
+        try {
+          __j = globalThis.JSON.parse(__s) as __JsonValue;
+        } catch (__e) {
+          return Err({ kind: { tag: "Malformed" }, path: "$", message: __bynkJsonParseMessage(__e) });
+        }
+        const __fix = (__o: __JsonValue): void => __bynkPgRow(__o, [], ["id", "qty"], true);
+        if (globalThis.Array.isArray(__j)) __j.forEach(__fix);
+        else __fix(__j);
+        const __r = __deserialise_Order(__j, "$");
+        if (__r.tag === "Ok") return Ok(__r.value as Order);
+        const __be = __r.error;
+        return Err({ kind: { tag: __be.kind === "StructuralMismatch" ? "StructuralMismatch" : __be.kind === "RefinementViolation" ? "RefinementViolation" : "Malformed" }, path: (__be.kind === "StructuralMismatch" || __be.kind === "RefinementViolation") ? __be.path : "$", message: __be.kind === "StructuralMismatch" ? `expected ${__be.expected}, got ${String(__be.actual)}` : __be.kind === "RefinementViolation" ? __be.violation.message : __be.details });
+      };
+      const __r = await deps.Legacy.first("SELECT `id`, `name`, `qty` FROM `orders` WHERE name = ?", __r1.params);
+      if (__r.tag === "Err") return Err({ tag: "MySqlSql" as const, error: __r.error });
+      if (__r.value.tag === "None") return Ok(None);
+      const __d = __decode(__r.value.value);
+      return __d.tag === "Ok" ? Ok(Some(__d.value)) : Err({ tag: "MySqlDecode" as const, error: __d.error });
+    })();
+    switch (rows.tag) {
+      case "Ok": {
+        const found = rows.value;
+        return Ok((found).length);
+      }
+      case "Err": {
+        const e = rows.error;
+        return Err(e);
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+};
+
+export { __serialise_MySqlError, __deserialise_MySqlError, __serialise_MySqlReadError, __deserialise_MySqlReadError, __serialise_MySqlRun, __deserialise_MySqlRun };
 
 export function __serialise_Result_List_MySqlRun_MySqlError(value: Result<readonly MySqlRun[], MySqlError>): __JsonValue {
   if (value.tag === "Ok") return { kind: "Ok", value: __serialise_List_MySqlRun(value.value) };
@@ -115,4 +191,86 @@ export function __deserialise_Result_String_MySqlError(json: __JsonValue, path: 
     return Ok(Err(__e) as Result<string, MySqlError>);
   }
   return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
+}
+
+export function __serialise_Result_Int_MySqlReadError(value: Result<number, MySqlReadError>): __JsonValue {
+  if (value.tag === "Ok") return { kind: "Ok", value: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.value) };
+  return { kind: "Err", error: __serialise_MySqlReadError(value.error) };
+}
+
+export function __deserialise_Result_Int_MySqlReadError(json: __JsonValue, path: string = "$"): Result<Result<number, MySqlReadError>, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (obj["kind"] === "Ok") {
+    if (typeof obj["value"] !== "number") {
+      return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "number", actual: typeof obj["value"] });
+    }
+    if (!globalThis.Number.isSafeInteger(obj["value"])) {
+      return Err({ kind: "StructuralMismatch", path: `${path}.value`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["value"]) ? "integer outside the safe range" : "non-integer number" });
+    }
+    const __v = obj["value"];
+    return Ok(Ok(__v) as Result<number, MySqlReadError>);
+  } else if (obj["kind"] === "Err") {
+    const __r_e = __deserialise_MySqlReadError(obj["error"], `${path}.error`);
+    if (__r_e.tag === "Err") return __r_e;
+    const __e = __r_e.value;
+    return Ok(Err(__e) as Result<number, MySqlReadError>);
+  }
+  return Err({ kind: "StructuralMismatch", path, expected: "Ok | Err", actual: typeof obj["kind"] === "string" ? "unrecognised variant" : typeof obj["kind"] });
+}
+
+export function __serialise_Order(value: Order): __JsonValue {
+  return {
+    id: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.id),
+    name: value.name as __JsonValue,
+    qty: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(value.qty),
+  };
+}
+
+export function __deserialise_Order(json: __JsonValue, path: string = "$"): Result<Order, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["id"] !== "number") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.id`, expected: "number", actual: typeof obj["id"] });
+  }
+  if (!globalThis.Number.isSafeInteger(obj["id"])) {
+    return Err({ kind: "StructuralMismatch", path: `${path}.id`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["id"]) ? "integer outside the safe range" : "non-integer number" });
+  }
+  const __id = obj["id"];
+  if (typeof obj["name"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.name`, expected: "string", actual: typeof obj["name"] });
+  }
+  const __name = obj["name"];
+  if (typeof obj["qty"] !== "number") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "number", actual: typeof obj["qty"] });
+  }
+  if (!globalThis.Number.isSafeInteger(obj["qty"])) {
+    return Err({ kind: "StructuralMismatch", path: `${path}.qty`, expected: "safe integer", actual: globalThis.Number.isInteger(obj["qty"]) ? "integer outside the safe range" : "non-integer number" });
+  }
+  const __qty = obj["qty"];
+  return Ok({ id: __id, name: __name, qty: __qty } as Order);
+}
+
+
+export function __serialise_List_Order(value: readonly Order[]): __JsonValue {
+  return value.map((v) => __serialise_Order(v));
+}
+
+export function __deserialise_List_Order(json: __JsonValue, path: string = "$"): Result<readonly Order[], __BoundaryError> {
+  if (!globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "array", actual: typeof json });
+  }
+  const out: Order[] = [];
+  for (let i = 0; i < json.length; i++) {
+    const item = json[i];
+    const __r_el = __deserialise_Order(item, `${path}[${i}]`);
+    if (__r_el.tag === "Err") return __r_el;
+    const __el = __r_el.value;
+    out.push(__el as Order);
+  }
+  return Ok(out);
 }

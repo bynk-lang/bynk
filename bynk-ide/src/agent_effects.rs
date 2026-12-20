@@ -423,7 +423,7 @@ fn guarded(mut paths: Vec<Path>, label: String) -> Vec<Path> {
 fn simple_text(arg: &Expr) -> Option<String> {
     matches!(
         peel_paren(arg).kind,
-        ExprKind::Ident(_) | ExprKind::IntLit { .. } | ExprKind::StrLit(_) | ExprKind::BoolLit(_)
+        ExprKind::Ident(_) | ExprKind::IntLit { .. } | ExprKind::StrLit(..) | ExprKind::BoolLit(_)
     )
     .then(|| bynk_fmt::expr_to_string(arg))
 }

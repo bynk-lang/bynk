@@ -144,7 +144,7 @@ fn holds(t: &Tree, claims: &[(&str, &Value)]) -> bool {
 
 fn str_arg(e: &Expr) -> Option<&str> {
     match &e.kind {
-        ExprKind::StrLit(s) => Some(s.as_str()),
+        ExprKind::StrLit(s, ..) => Some(s.as_str()),
         _ => None,
     }
 }

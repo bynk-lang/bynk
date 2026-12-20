@@ -418,7 +418,7 @@ const BACKEND_NOT_IN_VIEW: &str =
 /// A `sql` literal written as `e` (looking through parentheses) is in view of the call that
 /// consumes it, so its backend-specific holes are judged against that backend there: lifts the
 /// refusal the literal itself raised.
-fn in_view(e: &Expr, ctx: &mut Ctx) {
+pub(crate) fn in_view(e: &Expr, ctx: &mut Ctx) {
     let mut e = e;
     while let ExprKind::Paren(inner) = &e.kind {
         e = inner;
@@ -528,7 +528,7 @@ fn statement_ty(backend: Backend, ctx: &Ctx) -> Option<TyId> {
 /// What consuming `s` as `backend` refuses: more holes than D1 binds, and a hand-written value of
 /// another backend's family. Only a statement typed in this unit (a literal written in the call)
 /// has its holes known; any other is held to the same rules where the run-time lowering writes it.
-fn consume_checks(backend: Backend, s: &Statement, at: Span, ctx: &mut Ctx) {
+pub(crate) fn consume_checks(backend: Backend, s: &Statement, at: Span, ctx: &mut Ctx) {
     if backend == Backend::D1 && s.holes() > MAX_PARAMETERS {
         ctx.errors.push(
             CompileError::new(
@@ -659,7 +659,9 @@ pub(super) fn check_operand(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
-    let (unit, base) = derived_from?;
+    let Some((unit, base)) = derived_from else {
+        return check_analytics_operand(cap, method, op, args, span, ctx);
+    };
     let backend = Backend::of_base(base).filter(|_| super::d1::is_platform_unit(unit))?;
     let [arg] = args else { return None };
     let sites = match method {
@@ -766,6 +768,37 @@ fn sites_of(
     } else {
         Vec::new()
     }
+}
+
+/// `AnalyticsSql.query(Instance, q)` with a `Sql`, or `None` when the call is not that form. The
+/// holes are the query's parameters, bound `$1`, `$2`, … as Analytics Engine's SQL API reads them, so
+/// the call is the declared three-argument operation once lowered. `{dataset}` is no hole: it is a
+/// literal brace in the text, which the binding fills with the instance's table. The query is not
+/// checked against a schema (the platform alone checks it), so nothing is recorded as a site.
+pub(super) fn check_analytics_operand(
+    cap: &str,
+    method: &str,
+    op: &CapabilityOpInfo,
+    args: &[Expr],
+    span: Span,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    if !super::d1::is_analytics_sql_query(cap, method, ctx) || op.params.len() != 3 {
+        return None;
+    }
+    let [_, query] = args else { return None };
+    if !type_of(query, None, ctx).is_some_and(|t| is_sql(t, ctx)) {
+        let mut err = CompileError::new(
+            "bynk.capability.op_arity",
+            span,
+            format!("capability operation `{cap}.{method}` expects 3 argument(s), but 2 given"),
+        );
+        err = err.with_note(super::d1::ANALYTICS_QUERY_HELP);
+        ctx.errors.push(err);
+        return Some(None);
+    }
+    super::d1::check_analytics_instance(method, args, ctx);
+    Some(Some(op.return_ty))
 }
 
 /// Whether a `batch` argument may be a list of `Sql`, so its type is read before it is judged: a

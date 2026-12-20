@@ -3,7 +3,7 @@
 //! Drives the real CLI against `behaviour/5497_sql_holes`: a `system` case runs a holed `Ledger.run`
 //! and `Ledger.all` against a real D1 database and reads back what bound (an `Int`, a `Bool` as 1, a
 //! `None` as NULL), and a unit case reads the `(text, params)` an `activatedSql`-shaped function
-//! lowers to. Skips loudly without `tsc` and `node`.
+//! lowers to, and a `select[T]` and a `firstAs[T]` over a holed `Sql` tail. Skips loudly without `tsc` and `node`.
 //!
 //! The Postgres half (`behaviour/5498_sql_postgres`) does the same through `Postgres.run`, `all`,
 //! `first` and `transaction` against a real PGlite database, where a `Bool` binds as a boolean, an
@@ -89,13 +89,13 @@ fn run_fixture(fixture: &str, scratch: &str, passed: u64) {
 #[test]
 fn a_holed_statement_binds_its_values_in_order() {
     if can_run() {
-        run_fixture("5497_sql_holes", "sql-holes-test", 2);
+        run_fixture("5497_sql_holes", "sql-holes-test", 3);
     }
 }
 
 #[test]
 fn a_holed_statement_binds_its_values_for_postgres() {
     if can_run() && tool_exists("npm") {
-        run_fixture("5498_sql_postgres", "sql-holes-postgres-test", 1);
+        run_fixture("5498_sql_postgres", "sql-holes-postgres-test", 2);
     }
 }

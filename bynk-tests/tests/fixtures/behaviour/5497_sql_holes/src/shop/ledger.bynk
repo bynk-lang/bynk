@@ -1,7 +1,7 @@
 context shop.ledger
 
 consumes bynk
-consumes bynk.cloudflare { D1, Sql, SqlStatement, SqlValue }
+consumes bynk.cloudflare { D1, Sql, SqlReadError, SqlStatement, SqlValue }
 
 capability Ledger = D1
 
@@ -22,11 +22,38 @@ fn activatedSql(start: Int, end: Int) -> Sql {
     """
 }
 
+type Entry = { id: String, qty: Int, live: Bool, note: Option[String] }
+
+// A typed read takes the tail as a `Sql`, from `FROM` on: the compiler writes the column list, which
+// binds nothing, so the holes are `?1`, `?2`, in order.
+fn entriesBetween(low: Int, high: Int) -> Sql {
+  sql"FROM entries WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
+
+fn entry(id: String) -> Sql {
+  sql"FROM entries WHERE id = \(id)"
+}
+
 fn statementFor(start: Int, end: Int) -> SqlStatement {
   activatedSql(start, end).asD1()
 }
 
 service api from http {
+  on GET("/select") () -> Effect[HttpResult[String]] by Visitor given Ledger {
+    let a <- Ledger.run(insert("a", 3, true, Some("first")))
+    let b <- Ledger.run(insert("b", 7, false, None))
+    let rows <- Ledger.select[Entry](entriesBetween(1, 5))
+    let one <- Ledger.firstAs[Entry](entry("b"))
+    match rows {
+      Ok(found) => match one {
+        Ok(Some(e)) => Ok("\(found.length()) in range; b is \(e.qty)")
+        Ok(None) => Ok("no b")
+        Err(_) => Ok("firstAs failed")
+      }
+      Err(_) => Ok("select failed")
+    }
+  }
+
   on GET("/run") () -> Effect[HttpResult[String]] by Visitor given Ledger {
     let a <- Ledger.run(insert("a", 3, true, Some("first")))
     let b <- Ledger.run(insert("b", 7, false, None))

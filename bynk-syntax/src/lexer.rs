@@ -1220,6 +1220,37 @@ pub fn prefix_form_tag(source: &str, tok: Token) -> Option<Span> {
         .then(|| Span::new_in(tok.span.file, tag.start, tag.end))
 }
 
+/// How the multi-line literal `tok` was written when it carries a language tag (`"""sql`):
+/// the tag, and the indentation its closing delimiter stripped from the value. `None` for any
+/// other literal. The tag never changes the literal's value.
+pub fn string_tag(source: &str, tok: Token) -> Option<crate::ast::StrTag> {
+    if tok.kind != TokenKind::StrLit {
+        return None;
+    }
+    let bytes = source.as_bytes();
+    let open = string_open(bytes, tok.span.start)?;
+    if !open.multi {
+        return None;
+    }
+    let (tag, _) = multiline_opener(bytes, open.body)?;
+    if tag.is_empty() {
+        return None;
+    }
+    let text = source.get(tok.span.start..tok.span.end)?;
+    let before_close = text.strip_suffix("\"\"\"")?;
+    let indent = before_close
+        .rsplit('\n')
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    Some(crate::ast::StrTag {
+        name: source[tag.clone()].to_string(),
+        span: Span::new_in(tok.span.file, tag.start, tag.end),
+        indent,
+        raw: open.raw,
+    })
+}
+
 fn unterminated_string(file: FileId, start: usize, end: usize, multi: bool) -> CompileError {
     let note = if multi {
         "a multi-line string closes with `\"\"\"` on a line of its own"

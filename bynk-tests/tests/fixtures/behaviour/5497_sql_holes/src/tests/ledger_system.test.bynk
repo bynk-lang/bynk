@@ -3,4 +3,9 @@ suite shop.ledger as system {
     let r <- api.GET("/run") by Visitor
     expect r is Ok("[{\"id\":\"a\",\"qty\":3,\"live\":1,\"note\":\"first\"}]")
   }
+
+  case "a select over a Sql tail binds its holes from the first, and a firstAs reads one row" {
+    let r <- api.GET("/select") by Visitor
+    expect r is Ok("1 in range; b is 7")
+  }
 }

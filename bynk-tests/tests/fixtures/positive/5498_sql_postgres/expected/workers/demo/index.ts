@@ -72,6 +72,26 @@ export default {
               const body = handlers.__serialise_Result_String_PgError(result);
               return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
             }
+            case "reads": {
+              __route = "call reads";
+              const __contract = request.headers.get("X-Bynk-Contract");
+              if (__contract !== "ef7f8b125c635baa") {
+                globalThis.console.error("ContractMismatch demo call reads", { service: "reads", expected: "ef7f8b125c635baa", actual: globalThis.String(__contract).slice(0, 16) });
+                return new globalThis.Response(globalThis.JSON.stringify({ kind: "ContractMismatch", service: "reads", expected: "ef7f8b125c635baa", actual: __contract }), { status: 409, headers: { "content-type": "application/json" } });
+              }
+              let args: __JsonValue;
+              try {
+                args = globalThis.JSON.parse(__body) as __JsonValue;
+              } catch {
+                return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } });
+              }
+              const __r_name = ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(args);
+              if (__r_name.tag === "Err") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_name.error)), { status: 400, headers: { "content-type": "application/json" } });
+              const name = __r_name.value;
+              const result = await surface.reads(name);
+              const body = handlers.__serialise_Result_Int_PgReadError(result);
+              return new globalThis.Response(globalThis.JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+            }
             default:
               return new globalThis.Response("Not found", { status: 404 });
           }
