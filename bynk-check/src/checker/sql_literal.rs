@@ -474,7 +474,10 @@ pub(super) fn check_operand(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
-    if !super::d1::is_d1_instance(derived_from?) {
+    let Some(from) = derived_from else {
+        return check_analytics_operand(cap, method, op, args, span, ctx);
+    };
+    if !super::d1::is_d1_instance(from) {
         return None;
     }
     let [arg] = args else { return None };
@@ -531,6 +534,37 @@ pub(super) fn check_operand(
     if let Some(Callee::Capability { sql_sites, .. }) = ctx.callees.get_mut(&expr_id) {
         *sql_sites = sites;
     }
+    Some(Some(op.return_ty))
+}
+
+/// `AnalyticsSql.query(Instance, q)` with a `Sql`, or `None` when the call is not that form. The
+/// holes are the query's parameters, bound `$1`, `$2`, … as Analytics Engine's SQL API reads them, so
+/// the call is the declared three-argument operation once lowered. `{dataset}` is no hole: it is a
+/// literal brace in the text, which the binding fills with the instance's table. The query is not
+/// checked against a schema (the platform alone checks it), so nothing is recorded as a site.
+pub(super) fn check_analytics_operand(
+    cap: &str,
+    method: &str,
+    op: &CapabilityOpInfo,
+    args: &[Expr],
+    span: Span,
+    ctx: &mut Ctx,
+) -> Option<Option<TyId>> {
+    if !super::d1::is_analytics_sql_query(cap, method, ctx) || op.params.len() != 3 {
+        return None;
+    }
+    let [_, query] = args else { return None };
+    if !type_of(query, None, ctx).is_some_and(|t| is_sql(t, ctx)) {
+        let mut err = CompileError::new(
+            "bynk.capability.op_arity",
+            span,
+            format!("capability operation `{cap}.{method}` expects 3 argument(s), but 2 given"),
+        );
+        err = err.with_note(super::d1::ANALYTICS_QUERY_HELP);
+        ctx.errors.push(err);
+        return Some(None);
+    }
+    super::d1::check_analytics_instance(method, args, ctx);
     Some(Some(op.return_ty))
 }
 

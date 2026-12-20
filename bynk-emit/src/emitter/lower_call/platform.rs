@@ -46,9 +46,31 @@ fn lower_args(args: &[Expr], cx: &mut LowerCtx, pre: &mut Pre) -> Vec<bynk_ts::T
     args.iter().map(|a| pre.lower_node(a, cx)).collect()
 }
 
-/// The arguments of the call `e`: as [`lower_args`], except that a D1 call given a `Sql` (the
-/// sql-prefix track) is the existing `(text, params)` call, so the `Sql` becomes its text with
-/// `?1…` and the values its holes bind. `batch` takes the same shape per statement.
+/// Whether the checker typed `arg` as `Sql`, or (`list`) as a `List` of it.
+fn is_sql_typed(arg: &Expr, list: bool, cx: &LowerCtx) -> bool {
+    let named = |ty: &Ty| matches!(ty, Ty::Named { name, .. } if name == "Sql");
+    match cx.commons().expr_ty(arg.id).as_deref() {
+        Some(Ty::List(inner)) if list => named(&cx.ty_render().get(*inner)),
+        Some(ty) => !list && named(ty),
+        None => false,
+    }
+}
+
+/// `const __q = __bynkSqlLower(value, backend)`, named, so that the text and the values are read
+/// from one evaluation of the `Sql`.
+fn lower_sql_value(value: TsExpr, backend: &str, cx: &mut LowerCtx, pre: &mut Pre) -> String {
+    let name = cx.fresh();
+    pre.push_node(crate::ts_build::const_(
+        name.clone(),
+        call(ident("__bynkSqlLower"), vec![value, str_lit(backend)]),
+    ));
+    name
+}
+
+/// The arguments of the call `e`: as [`lower_args`], except that a call given a `Sql` (the
+/// sql-prefix track) is the existing `(text, params)` call, so the `Sql` becomes its text with the
+/// backend's numbering and the values its holes bind: a `D1` call by `?1…` (`batch` takes the same
+/// shape per statement), and `AnalyticsSql.query(Instance, q)` by `$1…`, the instance first as ever.
 fn lower_call_args(
     e: &Expr,
     method: &str,
@@ -56,18 +78,24 @@ fn lower_call_args(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Vec<bynk_ts::TsExpr> {
-    let sql_call = matches!(
-        cx.commons().callee(e.id),
-        Some(Callee::Capability { sql_sites, .. }) if !sql_sites.is_empty()
-    );
+    if let [instance, query] = args
+        && method == "query"
+        && is_sql_typed(query, false, cx)
+    {
+        let instance = pre.lower_node(instance, cx);
+        let value = pre.lower_node(query, cx);
+        let name = lower_sql_value(value, "analytics", cx, pre);
+        return vec![
+            instance,
+            member(ident(name.clone()), "sql"),
+            member(ident(name), "params"),
+        ];
+    }
     let [arg] = args else {
         return lower_args(args, cx, pre);
     };
-    if !sql_call {
-        return lower_args(args, cx, pre);
-    }
-    let value = pre.lower_node(arg, cx);
-    if method == "batch" {
+    if method == "batch" && is_sql_typed(arg, true, cx) {
+        let value = pre.lower_node(arg, cx);
         let item = "__q";
         let lowered = call(ident("__bynkSqlLower"), vec![ident(item), str_lit("d1")]);
         let map = method_call(
@@ -77,15 +105,16 @@ fn lower_call_args(
         );
         return vec![map];
     }
-    let name = cx.fresh();
-    pre.push_node(crate::ts_build::const_(
-        name.clone(),
-        call(ident("__bynkSqlLower"), vec![value, str_lit("d1")]),
-    ));
-    vec![
-        member(ident(name.clone()), "sql"),
-        member(ident(name), "params"),
-    ]
+    if matches!(method, "all" | "first" | "run") && is_sql_typed(arg, false, cx) {
+        let value = pre.lower_node(arg, cx);
+        let name = lower_sql_value(value, "d1", cx, pre);
+        return vec![
+            member(ident(name.clone()), "sql"),
+            member(ident(name), "params"),
+        ];
+    }
+    let _ = e;
+    lower_args(args, cx, pre)
 }
 
 /// `deps` in a test case or on a `D1.peek` handle, else the handler's own deps receiver, as a node
@@ -443,11 +472,12 @@ pub(in crate::emitter) fn lower_d1_select_call(
         first,
         pg,
         mysql,
+        sql_tail,
+        ..
     }) = cx.commons().callees.get(&e.id).cloned()
     else {
         return None;
     };
-    let params = args.get(1)?;
     let tys = cx.ty_render();
     let target = if first {
         row
@@ -478,7 +508,15 @@ pub(in crate::emitter) fn lower_d1_select_call(
     // A checked row type has a JSON decoder; one that has none is a missing fact (1A.34).
     let decoder = json_decoder_fn(target, source, cx)
         .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `select` row type"));
-    let params = pre.lower_node(params, cx);
+    // A `Sql` tail is its holes' values (the checker wrote its text into `sql`, which the holes'
+    // `?1…` already number from the first, since the column list binds nothing).
+    let params = if sql_tail {
+        let value = pre.lower_node(args.first()?, cx);
+        let name = lower_sql_value(value, "d1", cx, pre);
+        member(ident(name), "params")
+    } else {
+        pre.lower_node(args.get(1)?, cx)
+    };
     let in_test = cx.in_test_case() || bynk_check::checker::peek::is_handle_local(&cap);
     let deps_node = deps_receiver(in_test, cx);
     let op = if first { "first" } else { "all" };
@@ -555,8 +593,14 @@ pub(in crate::emitter) fn lower_analytics_select_call(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Option<bynk_ts::TsExpr> {
-    let Some(Callee::AnalyticsSelect { cap, row, sql, .. }) =
-        cx.commons().callees.get(&e.id).cloned()
+    let Some(Callee::AnalyticsSelect {
+        cap,
+        row,
+        sql,
+        sql_tail,
+        body_at,
+        ..
+    }) = cx.commons().callees.get(&e.id).cloned()
     else {
         return None;
     };
@@ -565,13 +609,27 @@ pub(in crate::emitter) fn lower_analytics_select_call(
     let Some(sql) = sql else {
         return Some(cx.missing_fact(e.span, "the SQL of a typed Analytics read"));
     };
-    let params = args.get(2)?;
+    // A `Sql` tail is lowered when the call runs: the compiler's head, then the tail's text with
+    // its holes as `$1…`, and the holes' values as the parameters.
+    let (query_text, params) = if sql_tail {
+        let value = pre.lower_node(args.get(1)?, cx);
+        let name = lower_sql_value(value, "analytics", cx, pre);
+        (
+            binary(
+                bynk_ts::TsBinaryOp::Add,
+                str_lit(&sql[..body_at]),
+                member(ident(name.clone()), "sql"),
+            ),
+            member(ident(name), "params"),
+        )
+    } else {
+        (str_lit(&sql), pre.lower_node(args.get(2)?, cx))
+    };
     let target = cx.ty_render().intern(Ty::List(row));
     // The reply's rows are JSON; the platform quotes a 64-bit integer (`count()`) as text, as
     // `int8` is quoted for Postgres, so an `Int` field reads either form (`DecodeSource::Pg`).
     let decoder = json_decoder_fn(target, DecodeSource::Pg, cx)
         .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `select` row type"));
-    let params = pre.lower_node(params, cx);
     let deps_node = deps_receiver(cx.in_test_case(), cx);
     let r = || ident("__r");
     let d = || ident("__d");
@@ -599,7 +657,7 @@ pub(in crate::emitter) fn lower_analytics_select_call(
             None,
             TsExpr::Await(Box::new(call(
                 chain(deps_node, &["AnalyticsSql", "query"]),
-                vec![table, str_lit(&sql), params],
+                vec![table, query_text, params],
             ))),
         ),
         TsStmt::if_stmt(

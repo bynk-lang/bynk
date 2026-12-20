@@ -2115,7 +2115,7 @@ pub(crate) fn check_static_call(
             }
             return None;
         }
-        // The sql-prefix track (#5492): a `Sql` where D1 takes a statement.
+        // The sql-prefix track (#5492): a `Sql` where D1 or `AnalyticsSql.query` takes SQL.
         if let Some(done) = super::sql_literal::check_operand(
             cap.derived_from.as_ref(),
             &type_name.name,

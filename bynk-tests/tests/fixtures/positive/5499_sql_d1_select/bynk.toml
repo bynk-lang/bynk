@@ -1,0 +1,9 @@
+[project]
+name = "sql-d1-select"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.sql.typed"]

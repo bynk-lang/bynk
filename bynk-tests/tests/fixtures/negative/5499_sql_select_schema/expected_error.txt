@@ -1,0 +1,3 @@
+bynk.d1.select_field_missing `Wrong` has a field `price`, but the query has no column `price`
+bynk.d1.sql_invalid the SQL of `Orders.firstAs` doesn't prepare: no such table: missing
+# exact

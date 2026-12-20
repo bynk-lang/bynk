@@ -1,0 +1,31 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql }
+
+capability Orders = D1
+
+type Order = { id: String, qty: Int }
+
+fn withSelect(min: Int) -> Sql {
+  sql"SELECT id, qty FROM orders WHERE qty >= \(min)"
+}
+
+fn noFrom(min: Int) -> Sql {
+  sql"WHERE qty >= \(min)"
+}
+
+// A statement built in steps is not one literal, so the tail rule cannot be applied to it.
+fn built(min: Int) -> Sql {
+  let q = sql"FROM orders WHERE qty >= \(min)"
+  q
+}
+
+service probe {
+  on call(min: Int) -> Effect[Bool] by Caller given Orders {
+    let a <- Orders.select[Order](withSelect(min))
+    let b <- Orders.select[Order](noFrom(min))
+    let c <- Orders.firstAs[Order](built(min))
+    a is Ok(_) && b is Ok(_) && c is Ok(_)
+  }
+}

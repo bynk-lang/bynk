@@ -445,6 +445,24 @@ fn is_analytics_instance(info: &CapabilityInfo) -> bool {
 /// The instance's identifier is recorded as a `dataset` read of that capability, which is how the
 /// emitter knows to pass its table: the rule is decided once, here.
 pub(crate) fn check_analytics_sql_query(op: &str, args: &[Expr], ctx: &mut Ctx) {
+    check_analytics_instance(op, args, ctx);
+    if let Some(sql) = args.get(1)
+        && sql_literal_text(sql, ctx).is_none()
+    {
+        ctx.errors.push(
+            sql_not_literal_with(
+                sql.span,
+                &format!("the SQL of `AnalyticsSql.{op}`"),
+                "`$1`, `$2`",
+            )
+            .with_note(ANALYTICS_QUERY_HELP),
+        );
+    }
+}
+
+/// The first argument of `AnalyticsSql.query` / `select`: the `Analytics` instance whose dataset is
+/// read, recorded as a `dataset` read of that capability.
+pub(crate) fn check_analytics_instance(op: &str, args: &[Expr], ctx: &mut Ctx) {
     if let Some(first) = args.first() {
         let instance = match &first.kind {
             ExprKind::Ident(id) => Some(id),
@@ -509,18 +527,6 @@ pub(crate) fn check_analytics_sql_query(op: &str, args: &[Expr], ctx: &mut Ctx) 
                 .with_note(ANALYTICS_QUERY_HELP),
             ),
         }
-    }
-    if let Some(sql) = args.get(1)
-        && sql_literal_text(sql, ctx).is_none()
-    {
-        ctx.errors.push(
-            sql_not_literal_with(
-                sql.span,
-                &format!("the SQL of `AnalyticsSql.{op}`"),
-                "`$1`, `$2`",
-            )
-            .with_note(ANALYTICS_QUERY_HELP),
-        );
     }
 }
 
@@ -871,6 +877,39 @@ fn begins_with_select(tail: &str) -> bool {
             .is_some_and(|c| c.is_alphanumeric() || c == '_')
 }
 
+/// The sql-prefix track (#5492): on a `D1` instance, one argument that is a `Sql` is the tail of a
+/// typed read and its holes are the parameters. `Some(true)` for that form, `Some(false)` when the
+/// call is not one argument, and `None` (reported) for one argument that is not a `Sql`.
+fn typed_read_sql_tail(
+    derived_from: Option<&(String, String)>,
+    name: &str,
+    args: &[Expr],
+    span: Span,
+    ctx: &mut Ctx,
+) -> Option<bool> {
+    let [tail] = args else { return Some(false) };
+    if !derived_from.is_some_and(is_d1_instance) {
+        return Some(false);
+    }
+    match type_of(tail, None, ctx) {
+        Some(t) if super::sql_literal::is_sql(t, ctx) => Some(true),
+        _ => {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.capability.op_arity",
+                    span,
+                    format!("capability operation `{name}` expects 2 argument(s), but 1 given"),
+                )
+                .with_note(
+                    "pass the tail and its `params`, or one `Sql` (`sql\"FROM …\"`), whose holes are \
+                     its parameters",
+                ),
+            );
+            None
+        }
+    }
+}
+
 /// `D1.select[T](tail, params)` / `D1.firstAs[T](tail, params)` on a derived
 /// instance (#2865): `T` is a row record, the tail a string literal from
 /// `FROM` on. Records the lowering (`Callee::D1Select`) and types the call
@@ -914,7 +953,8 @@ pub(crate) fn check_typed_read(
         ));
         return bail(ctx);
     }
-    if args.len() != 2 {
+    let sql_tail = typed_read_sql_tail(derived_from, &name, args, span, ctx)?;
+    if args.len() != 2 && !sql_tail {
         ctx.errors.push(CompileError::new(
             "bynk.capability.op_arity",
             span,
@@ -987,13 +1027,23 @@ pub(crate) fn check_typed_read(
         ok = false;
     }
     let mut sql = None;
-    let tail_text = sql_literal_text(&args[0], ctx);
+    // A `Sql` tail fixed at compile time: a literal, a constant or a call of a function whose body
+    // is one literal. Its text is the tail, with `?1…` for its holes, which the generated column
+    // list leaves free: the `SELECT` clause binds nothing, so the holes are `?1` on.
+    let sql_statement = sql_tail
+        .then(|| super::sql_literal::site_text(&args[0], ctx))
+        .flatten();
+    let tail_text = if sql_tail {
+        sql_statement.as_ref().map(|s| s.text.clone())
+    } else {
+        sql_literal_text(&args[0], ctx)
+    };
     match tail_text.as_ref() {
         Some(tail) => {
             // A constant tail is read at compile time (the composed SQL is
             // recorded below); still type the name so hover and references
             // see it.
-            if matches!(args[0].kind, ExprKind::Ident(_)) {
+            if !sql_tail && matches!(args[0].kind, ExprKind::Ident(_)) {
                 let _ = type_of(&args[0], None, ctx);
             }
             if begins_with_select(tail) {
@@ -1029,6 +1079,25 @@ pub(crate) fn check_typed_read(
                 sql = Some(format!("SELECT {cols} {}", tail.trim_start()));
             }
         }
+        None if sql_tail => {
+            // A `Sql` the checker cannot see into (a parameter, a field, a call of a longer
+            // function) may begin anywhere, so the tail rule cannot be applied to it.
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.types.sql_not_literal",
+                    args[0].span,
+                    format!(
+                        "the tail of `{cap}.{}` must be a `sql` literal the checker can read",
+                        method.name
+                    ),
+                )
+                .with_note(
+                    "write the `sql\"FROM …\"` literal here, or in a constant or a function whose \
+                     body is that one literal, so that it can be checked to start at `FROM`",
+                ),
+            );
+            ok = false;
+        }
         None => {
             ctx.errors.push(sql_not_literal_with(
                 args[0].span,
@@ -1047,7 +1116,8 @@ pub(crate) fn check_typed_read(
         }
     }
     let params_ty = tys.intern(Ty::List(value_ty));
-    if let Some(actual) = type_of(&args[1], Some(params_ty), ctx)
+    if !sql_tail
+        && let Some(actual) = type_of(&args[1], Some(params_ty), ctx)
         && !compatible(actual, params_ty, tys)
     {
         ctx.errors.push(CompileError::new(
@@ -1063,6 +1133,9 @@ pub(crate) fn check_typed_read(
     let first = method.name == "firstAs";
     // #3108: where the literal begins in the composed text, for sub-literal spans.
     let select_literal = match (&sql, &tail_text) {
+        // A `sql"…"` tail's source has a longer opening than the lowered text's, so its spans
+        // are not narrowed to the literal.
+        _ if sql_tail => None,
         (Some(composed), Some(tail)) => {
             let trimmed = tail.len() - tail.trim_start().len();
             let prefix = composed.len() - (tail.len() - trimmed);
@@ -1071,6 +1144,7 @@ pub(crate) fn check_typed_read(
         _ => None,
     };
     let sql = sql.filter(|_| ok)?;
+    let mut sql_site = None;
     // A `Postgres` read is not recorded as a site: the schema a site is
     // prepared against is a D1 migration's SQLite, which says nothing of
     // Postgres (as for `all`, `first` and `run`).
@@ -1079,26 +1153,32 @@ pub(crate) fn check_typed_read(
         && let Ty::Named { name: row, .. } = &*tys.get(t)
         && let Some(TypeBody::Record(record)) = ctx.input.types.get(row).map(|d| &d.body)
     {
-        ctx.callees.insert(
-            args[0].id,
-            Callee::D1Sql(D1SqlSite {
-                cap: cap.to_string(),
-                op: method.name.clone(),
-                text: sql.clone(),
-                span: args[0].span,
-                row: Some((
-                    row.clone(),
-                    record.fields.iter().map(|f| f.name.name.clone()).collect(),
-                )),
-                decimals: row_base_fields(row, &ctx.input.types, BaseType::Decimal),
-                conventions: Box::new(row_conventions(row, &ctx.input.types)),
-                passed: literal_list_len(args.get(1), ctx),
-                literal: select_literal,
-                batch: None,
-                peek: None,
-                seed: false,
-            }),
-        );
+        let site = D1SqlSite {
+            cap: cap.to_string(),
+            op: method.name.clone(),
+            text: sql.clone(),
+            span: sql_statement.as_ref().map_or(args[0].span, |s| s.span),
+            row: Some((
+                row.clone(),
+                record.fields.iter().map(|f| f.name.name.clone()).collect(),
+            )),
+            decimals: row_base_fields(row, &ctx.input.types, BaseType::Decimal),
+            conventions: Box::new(row_conventions(row, &ctx.input.types)),
+            passed: match &sql_statement {
+                Some(s) => Some(s.holes),
+                None => literal_list_len(args.get(1), ctx),
+            },
+            literal: select_literal,
+            batch: None,
+            peek: None,
+            seed: false,
+        };
+        if sql_tail {
+            // The tail's own entry is its `Sql` literal's, so the site rides on the read.
+            sql_site = Some(Box::new(site));
+        } else {
+            ctx.callees.insert(args[0].id, Callee::D1Sql(site));
+        }
     }
     ctx.callees.insert(
         expr_id,
@@ -1109,6 +1189,8 @@ pub(crate) fn check_typed_read(
             first,
             pg,
             mysql,
+            sql_tail,
+            sql_site,
         },
     );
     let rows = if first {

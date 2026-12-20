@@ -1,0 +1,4 @@
+bynk.types.select_tail_has_select the SQL of `Orders.select` must start at `FROM`, not `SELECT`
+bynk.types.select_tail_has_select the SQL of `Orders.select` must start at `FROM`
+bynk.types.sql_not_literal the tail of `Orders.firstAs` must be a `sql` literal the checker can read
+# exact

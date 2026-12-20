@@ -299,7 +299,7 @@ fn run_smoke_awaiting(
     fs::write(
         tmp.join("proj/bynk.toml"),
         format!(
-            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.Tcp\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\"]\n"
+            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.Tcp\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\", \"bynk.sql.typed\"]\n"
         ),
     )
     .unwrap();
@@ -1783,6 +1783,81 @@ fn workers_d1_round_trips_on_workerd() {
     assert!(
         failures.is_empty(),
         "WorkersD1 on workerd disagrees with the contract its fake models:\n{}\n--- wrangler log ---\n{log}",
+        failures.join("\n")
+    );
+}
+
+/// The sql-prefix track, S4: a `select[T]` and a `firstAs[T]` whose tail is a `Sql` with holes.
+const D1_SQL_SELECT_SOURCE: &str = r#"context ds.smoke
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql, SqlReadError }
+
+capability Items = D1
+
+type Item = { id: String, qty: Int, note: Option[String] }
+
+fn between(low: Int, high: Int) -> Sql {
+  sql"FROM items WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
+
+service api from http {
+  on GET("/setup") () -> Effect[HttpResult[String]] by Visitor given Items {
+    let made <- Items.run("CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, qty INTEGER NOT NULL, note TEXT)", [])
+    let none: Option[String] = None
+    let a <- Items.run(sql"INSERT INTO items (id, qty, note) VALUES (\("a"), \(3), \(Some("first")))")
+    let b <- Items.run(sql"INSERT INTO items (id, qty, note) VALUES (\("b"), \(7), \(none))")
+    let c <- Items.run(sql"INSERT INTO items (id, qty, note) VALUES (\("c"), \(9), \(none))")
+    Ok("ready")
+  }
+
+  on GET("/between/:low/:high") (low: Int, high: Int) -> Effect[HttpResult[String]] by Visitor given Items {
+    let rows <- Items.select[Item](between(low, high))
+    match rows {
+      Ok(found) => Ok("\(found.length())")
+      Err(_) => ServerError("select failed")
+    }
+  }
+
+  on GET("/note/:id") (id: String) -> Effect[HttpResult[String]] by Visitor given Items {
+    let row <- Items.firstAs[Item](sql"FROM items WHERE id = \(id)")
+    match row {
+      Ok(Some(item)) => match item.note {
+        Some(n) => Ok(n)
+        None => Ok("no note")
+      }
+      Ok(None) => NotFound
+      Err(_) => ServerError("firstAs failed")
+    }
+  }
+}
+"#;
+
+#[test]
+fn a_sql_tail_binds_its_holes_from_the_first_on_workerd() {
+    // The compiler writes the column list, which binds nothing, so the tail's holes are `?1`, `?2`,
+    // and Miniflare's own D1 reads the rows they select.
+    let Some((failures, log)) =
+        run_smoke("ds-smoke", "ds", D1_SQL_SELECT_SOURCE, "/setup", &|port| {
+            check_steps(
+                port,
+                &[
+                    ("/between/1/5", 200, r#""1""#),
+                    ("/between/3/9", 200, r#""3""#),
+                    ("/between/4/8", 200, r#""1""#),
+                    ("/between/10/20", 200, r#""0""#),
+                    ("/note/a", 200, r#""first""#),
+                    ("/note/b", 200, r#""no note""#),
+                    ("/note/z", 404, ""),
+                ],
+            )
+        })
+    else {
+        return;
+    };
+    assert!(
+        failures.is_empty(),
+        "a `Sql` tail disagrees with the contract on workerd:\n{}\n--- wrangler log ---\n{log}",
         failures.join("\n")
     );
 }

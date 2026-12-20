@@ -46,14 +46,17 @@ function lowerHole(h: __BynkSqlHole): { readonly tag: string; readonly value?: u
   return { tag: D1_VARIANT[h.kind], value };
 }
 
-/** The statement `q` is for D1: its text with `?1…`, and the `SqlValue`s its holes bind. */
-export function __bynkSqlLower(q: unknown, backend: "d1"): __BynkSqlLowered {
-  void backend;
+/**
+ * The statement `q` is for a backend, and the `SqlValue`s its holes bind. `d1` numbers its holes
+ * `?1…`; `analytics` (Analytics Engine's SQL API, whose parameters are the same `SqlValue`s) `$1…`.
+ */
+export function __bynkSqlLower(q: unknown, backend: "d1" | "analytics"): __BynkSqlLowered {
+  const mark = backend === "analytics" ? "$" : "?";
   const sql = q as __BynkSql;
   let text = "";
   for (let i = 0; i < sql.chunks.length; i += 1) {
     text += sql.chunks[i];
-    if (i < sql.holes.length) text += `?${i + 1}`;
+    if (i < sql.holes.length) text += `${mark}${i + 1}`;
   }
   return { sql: text, params: sql.holes.map(lowerHole) as never[] };
 }

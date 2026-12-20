@@ -1,0 +1,43 @@
+context shop.ledger
+
+consumes bynk
+consumes bynk.cloudflare { D1, Sql, SqlReadError }
+
+capability Ledger = D1
+
+type Entry = { id: String, qty: Int, live: Bool, note: Option[String] }
+
+// A typed read takes its tail as a `Sql`, from `FROM` on. The compiler writes the column list, which
+// binds nothing, so the tail's holes are `?1`, `?2`, in order.
+fn between(low: Int, high: Int) -> Sql {
+  sql"FROM entries WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
+
+const Everything: Sql = sql"FROM entries ORDER BY id"
+
+service api from http {
+  on GET("/between") () -> Effect[HttpResult[Int]] by Visitor given Ledger {
+    let rows <- Ledger.select[Entry](between(1, 5))
+    match rows {
+      Ok(found) => Ok(found.length())
+      Err(_) => ServerError("select failed")
+    }
+  }
+
+  on GET("/all") () -> Effect[HttpResult[Int]] by Visitor given Ledger {
+    let rows <- Ledger.select[Entry](Everything)
+    match rows {
+      Ok(found) => Ok(found.length())
+      Err(_) => ServerError("select failed")
+    }
+  }
+
+  on GET("/one") () -> Effect[HttpResult[String]] by Visitor given Ledger {
+    let row <- Ledger.firstAs[Entry](sql"FROM entries WHERE qty = \(3)")
+    match row {
+      Ok(Some(e)) => Ok(e.id)
+      Ok(None) => Ok("none")
+      Err(_) => ServerError("firstAs failed")
+    }
+  }
+}
