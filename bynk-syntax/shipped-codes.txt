@@ -50,6 +50,7 @@ bynk.actor.reserved_principal_name
 bynk.actor.scheme_arg_kind
 bynk.actor.scheme_not_admissible
 bynk.actor.sender_admits_nothing
+bynk.actor.session_call_in_fn
 bynk.actor.signature_identity_unsupported
 bynk.actor.signature_missing_header
 bynk.actor.signature_missing_secret
@@ -561,6 +562,7 @@ bynk.lex.multiline_close_not_own_line
 bynk.lex.multiline_in_hole
 bynk.lex.multiline_indent
 bynk.lex.multiline_open
+bynk.lex.prefix_form_tag
 bynk.lex.slash_doc
 bynk.lex.unclosed_doc_block
 bynk.lex.unexpected_character
@@ -869,6 +871,12 @@ bynk.split.unconfirmed
 bynk.split.unrecorded
 bynk.split.unsupported_surface
 bynk.split.wrangler_old
+bynk.sql.hole_type
+bynk.sql.placeholder_in_literal
+bynk.sql.tagged_statement
+bynk.sql.too_many_parameters
+bynk.sql.type_not_in_scope
+bynk.sql.value_backend_mismatch
 bynk.stability.experimental
 bynk.store.annotation_kind_mismatch
 bynk.store.annotation_unsupported
