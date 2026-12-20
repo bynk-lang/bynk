@@ -474,7 +474,10 @@ pub(super) fn check_operand(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
-    if !super::d1::is_d1_instance(derived_from?) {
+    let Some(from) = derived_from else {
+        return check_analytics_operand(cap, method, op, args, span, ctx);
+    };
+    if !super::d1::is_d1_instance(from) {
         return None;
     }
     let [arg] = args else { return None };

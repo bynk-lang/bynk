@@ -870,6 +870,39 @@ fn begins_with_select(tail: &str) -> bool {
             .is_some_and(|c| c.is_alphanumeric() || c == '_')
 }
 
+/// The sql-prefix track (#5492): on a `D1` instance, one argument that is a `Sql` is the tail of a
+/// typed read and its holes are the parameters. `Some(true)` for that form, `Some(false)` when the
+/// call is not one argument, and `None` (reported) for one argument that is not a `Sql`.
+fn typed_read_sql_tail(
+    derived_from: Option<&(String, String)>,
+    name: &str,
+    args: &[Expr],
+    span: Span,
+    ctx: &mut Ctx,
+) -> Option<bool> {
+    let [tail] = args else { return Some(false) };
+    if !derived_from.is_some_and(is_d1_instance) {
+        return Some(false);
+    }
+    match type_of(tail, None, ctx) {
+        Some(t) if super::sql_literal::is_sql(t, ctx) => Some(true),
+        _ => {
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.capability.op_arity",
+                    span,
+                    format!("capability operation `{name}` expects 2 argument(s), but 1 given"),
+                )
+                .with_note(
+                    "pass the tail and its `params`, or one `Sql` (`sql\"FROM …\"`), whose holes are \
+                     its parameters",
+                ),
+            );
+            None
+        }
+    }
+}
+
 /// `D1.select[T](tail, params)` / `D1.firstAs[T](tail, params)` on a derived
 /// instance (#2865): `T` is a row record, the tail a string literal from
 /// `FROM` on. Records the lowering (`Callee::D1Select`) and types the call
@@ -913,30 +946,7 @@ pub(crate) fn check_typed_read(
         ));
         return bail(ctx);
     }
-    // The sql-prefix track (#5492): on a `D1` instance, one argument that is a `Sql` is the tail
-    // and its holes are the parameters.
-    let mut sql_tail = false;
-    if let [tail] = args
-        && derived_from.is_some_and(is_d1_instance)
-    {
-        match type_of(tail, None, ctx) {
-            Some(t) if super::sql_literal::is_sql(t, ctx) => sql_tail = true,
-            _ => {
-                ctx.errors.push(
-                    CompileError::new(
-                        "bynk.capability.op_arity",
-                        span,
-                        format!("capability operation `{name}` expects 2 argument(s), but 1 given"),
-                    )
-                    .with_note(
-                        "pass the tail and its `params`, or one `Sql` (`sql\"FROM …\"`), whose holes are \
-                         its parameters",
-                    ),
-                );
-                return None;
-            }
-        }
-    }
+    let sql_tail = typed_read_sql_tail(derived_from, &name, args, span, ctx)?;
     if args.len() != 2 && !sql_tail {
         ctx.errors.push(CompileError::new(
             "bynk.capability.op_arity",
