@@ -286,6 +286,11 @@ pub struct ResolvedCommons {
     /// is a value of its annotated type. Empty unless set with
     /// [`ResolvedCommons::with_consts`].
     pub consts: HashMap<String, ConstDecl>,
+    /// The actors declared anywhere in this unit's context, across all its files: the table a
+    /// handler's `by` clause resolves through, so `Actor.issue(…)`, `Actor.expire()` and
+    /// `Actor.revokeAll(…)` find an actor another file declares. Empty for a unit with none.
+    /// Set with [`ResolvedCommons::with_context_actors`].
+    pub actors: Arc<HashMap<String, ActorDecl>>,
     /// #1925: the `uses`-imported values this unit's own declarations of
     /// another kind shadow, by name. Empty unless set with
     /// [`ResolvedCommons::with_shadowed_imports`]; read through
@@ -553,6 +558,7 @@ impl ResolvedCommons {
             assets: HashMap::new(),
             embeds: HashMap::new(),
             consts: HashMap::new(),
+            actors: Arc::default(),
             shadowed_imports: HashMap::new(),
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
@@ -614,6 +620,14 @@ impl ResolvedCommons {
     /// [`ResolvedCommons::with_assets`].
     pub fn with_embeds(mut self, embeds: HashMap<String, EmbedDecl>) -> Self {
         self.embeds = embeds;
+        self
+    }
+
+    /// The actors of this unit's whole context, a builder like [`ResolvedCommons::with_consts`].
+    pub fn with_context_actors(mut self, actors: &HashMap<String, ActorDecl>) -> Self {
+        if !actors.is_empty() {
+            self.actors = Arc::new(actors.clone());
+        }
         self
     }
 
@@ -1115,6 +1129,7 @@ pub fn resolve_recovering(commons: Commons) -> (ResolvedCommons, Vec<CompileErro
             assets: local_assets,
             embeds: local_embeds,
             consts: local_consts,
+            actors: Arc::default(),
             shadowed_imports: HashMap::new(),
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
@@ -1464,6 +1479,7 @@ pub fn resolve_file_record(
                     &resolved.shadowed_imports,
                     &resolved.unselected_types,
                     &declared_caps,
+                    &resolved.actors,
                     &mut sinks,
                 );
             }
@@ -1505,6 +1521,7 @@ pub fn resolve_file_record(
                         shadowed: &resolved.shadowed_imports,
                         unselected: &resolved.unselected_types,
                         declared_caps: &declared_caps,
+                        actors: &resolved.actors,
                     },
                     &mut sinks,
                 );
@@ -1678,6 +1695,7 @@ fn check_signature_refs_single_file(
         shadowed: &HashMap::new(),
         unselected: &HashSet::new(),
         declared_caps: &HashSet::new(),
+        actors: &HashMap::new(),
     };
     check_signature_refs(item, &env, sinks);
 }
@@ -1694,6 +1712,7 @@ struct BodyEnv<'a> {
     shadowed: &'a HashMap<String, ShadowedImport>,
     unselected: &'a HashSet<String>,
     declared_caps: &'a HashSet<String>,
+    actors: &'a HashMap<String, ActorDecl>,
 }
 
 /// #4719: the reference walk of a `fn` body over a handler's or a provider operation's body, which
@@ -1742,6 +1761,7 @@ fn check_body_refs<'c>(
         given,
         cap_advice: "",
         declared_caps: &HashSet::new(),
+        actors: env.actors,
         eq_scope: None,
         defer_names: true,
         scopes: Vec::new(),
@@ -2280,6 +2300,7 @@ fn check_fn_refs(
         shadowed,
         &none,
         declared_caps,
+        &HashMap::new(),
         errors,
     );
 }
@@ -2308,6 +2329,7 @@ fn check_fn_refs_with(
     shadowed: &HashMap<String, ShadowedImport>,
     unselected: &HashSet<String>,
     declared_caps: &HashSet<String>,
+    actors: &HashMap<String, ActorDecl>,
     errors: &mut Sinks,
 ) {
     // #2868: a `given` function reaches the capabilities it names. A consumed
@@ -2436,6 +2458,7 @@ fn check_fn_refs_with(
         given: &f.given,
         cap_advice: &cap_advice,
         declared_caps,
+        actors,
         eq_scope: Some(&fn_scope),
         defer_names: false,
         scopes: Vec::new(),
@@ -2510,6 +2533,7 @@ fn check_const_refs_with(
         given: &[],
         cap_advice: "",
         declared_caps: &HashSet::new(),
+        actors: &HashMap::new(),
         eq_scope: None,
         defer_names: false,
         scopes: Vec::new(),
@@ -4525,6 +4549,9 @@ struct RefCheckCtx<'a, 'b> {
     /// #2868: every capability the context declares or consumes, for the note
     /// on a use the function's `given` does not cover.
     declared_caps: &'a HashSet<String>,
+    /// The actors of the unit's whole context: `Actor.issue(…)`, `.expire()` and `.revokeAll(…)` name one
+    /// as a receiver in a `fn` body.
+    actors: &'a HashMap<String, ActorDecl>,
     /// #3958: the bounds the enclosing function's parameters carry, for the
     /// bounded types an annotation applies to them; none for a constant.
     eq_scope: Option<&'a crate::checker::equality::EqScope>,
@@ -5029,6 +5056,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     )
                     .with_note(cx.cap_advice.replace("{cap}", &id.name)),
                 );
+            } else if cx.actors.contains_key(&id.name) {
+                // A receiver `Actor.issue(…)` / `.expire()` / `.revokeAll(…)` names an actor of the
+                // context; the checker types the call.
+                cx.errors.refs.record(id.span, SymbolKind::Actor, &id.name);
             } else if !cx.defer_names {
                 cx.errors.push(
                     CompileError::new(

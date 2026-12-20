@@ -4036,14 +4036,22 @@ fn check_method_call_inner(
             return None;
         }
         _ => {
-            ctx.errors.push(CompileError::new(
+            let mut err = CompileError::new(
                 "bynk.types.method_on_non_named_type",
                 method.span,
                 format!(
                     "type `{}` has no methods — only user-declared types support method calls",
                     recv_ty.display(tys)
                 ),
-            ));
+            );
+            if let Some((message, note)) =
+                super::kernels::signed_cookie_binding_fix(recv_ty, method, ctx)
+            {
+                err =
+                    CompileError::new("bynk.types.method_on_non_named_type", method.span, message)
+                        .with_note(note);
+            }
+            ctx.errors.push(err);
             return None;
         }
     };

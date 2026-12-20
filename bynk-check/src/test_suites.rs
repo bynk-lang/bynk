@@ -7201,6 +7201,7 @@ pub fn build_privileged_resolved(
     .with_message_scope(crate::symbols::message_scope(owning_unit, &[], |u| {
         unit_tables.get(u)
     }))
+    .with_context_actors(&local.actors)
     // #1883, slice 3: the target's assets, nameable and fetchable in a case.
     .with_assets(assets)
     .with_embeds(embeds)

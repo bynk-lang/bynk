@@ -54,6 +54,7 @@ pub(super) fn check_revoke_all(
         expr_id,
         Callee::SessionRevokeAll {
             actor: actor.name.clone(),
+            seam: Box::new(crate::actors::signed_cookie_seam_of(decl, None)?),
         },
     );
     if let Some(bynk_syntax::ast::TypeRef::Named(id)) = &decl.identity
@@ -79,7 +80,7 @@ pub(super) fn check_revoke_all(
             ),
         ));
     }
-    if !ctx.in_service_handler && !ctx.in_test_body {
+    if !ctx.in_service_handler && !ctx.in_fn_body && !ctx.in_test_body {
         ctx.errors.push(CompileError::new(
             "bynk.actor.signed_cookie_issue_outside_handler",
             span,

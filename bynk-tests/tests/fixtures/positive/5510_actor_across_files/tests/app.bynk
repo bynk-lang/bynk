@@ -1,0 +1,53 @@
+suite demo.app {
+	case "a route in another file than the actor deletes the cookie with the actor's own call" {
+		let r <- profile.POST("/leave") by User("ada")
+		expect r is NoContent
+		match r.cookies().first() {
+			Some(c) => {
+				expect c.name == "__Host-session"
+				expect c.value == ""
+				expect c.maxAge == Some(0.seconds)
+			}
+			None => {
+				expect false
+			}
+		}
+	}
+
+	case "a route in another file than the actor deletes the cookie through a function" {
+		let r <- profile.POST("/signout") by User("ada")
+		expect r is NoContent
+		match r.cookies().first() {
+			Some(c) => {
+				expect c.name == "__Host-session"
+				expect c.value == ""
+				expect c.maxAge == Some(0.seconds)
+			}
+			None => {
+				expect false
+			}
+		}
+	}
+
+	case "a function of the context issues the cookie for a route in another file" {
+		let r <- profile.POST("/signin", Login { user: "ada" })
+		expect r is Created("welcome")
+		match r.cookies().first() {
+			Some(c) => {
+				expect c.name == "__Host-session"
+				expect c.httpOnly
+				expect c.secure
+				expect c.maxAge == Some(1.hour)
+			}
+			None => {
+				expect false
+			}
+		}
+	}
+
+	case "a bad identity is refused, not signed" {
+		let r <- profile.POST("/signin", Login { user: "" })
+		expect r is BadRequest(_)
+		expect r.cookies().length() == 0
+	}
+}

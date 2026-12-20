@@ -903,10 +903,20 @@ pub enum Callee {
     /// #3386: `Actor.issue(identity)` / `Actor.expire()` on a local `SignedCookie`
     /// actor: the session cookie the actor mints, or its matching deletion.
     /// `issue` reads the `Clock` and is an `Effect`; `expire` is pure.
-    SignedCookie { actor: String, issue: bool },
+    ///
+    /// `seam` is the actor's cookie contract, read where the actor is declared, which may be
+    /// another file of the context than the one the call is lowered in.
+    SignedCookie {
+        actor: String,
+        issue: bool,
+        seam: Box<crate::actors::SignedCookieSeam>,
+    },
     /// #3938: `Actor.revokeAll(identity)` on a `SignedCookie` actor with `sessions = true`: end
     /// every session of the identity in its session agent. An `Effect[()]`.
-    SessionRevokeAll { actor: String },
+    SessionRevokeAll {
+        actor: String,
+        seam: Box<crate::actors::SignedCookieSeam>,
+    },
     /// #3939: `Actor.mint(identity, label)` on a local `ApiKey` actor: make, store and answer a key
     /// once. An `Effect[Result[ApiKeySecret, TooManyKeys]]`.
     ApiKeyMint { actor: String },
