@@ -7,7 +7,7 @@
 bynk-emit/src/testgen/system_support.rs::emit_system_http_support = 992
 bynk-driver/src/project/pipeline.rs::run_checks = 936
 bynk-emit/src/testgen/test_module.rs::emit_test_module = 923
-bynk-check/src/checker/calls.rs::check_method_call_inner = 856
+bynk-check/src/checker/calls.rs::check_method_call_inner = 858
 bynk-emit/src/testgen/integration_module.rs::emit_integration_module = 768
 bynk-driver/src/test_runner.rs::run_test = 757
 bynk-emit/src/emitter/workers_entry/http.rs::emit_http_route_dispatch = 741
@@ -15,7 +15,7 @@ bynk-check/src/analysis.rs::analyse_project_inner = 643
 bynk-check/src/resolver.rs::check_expr_references = 629
 bynk-check/src/checker.rs::type_of = 628
 bynk-emit/src/emitter/serialisation/generics.rs::emit_generic_helpers_qualified = 569
-bynk-check/src/checker/calls.rs::check_static_call = 562
+bynk-check/src/checker/calls.rs::check_static_call = 564
 bynk-emit/src/emitter/compose/workers.rs::emit_worker_compose = 546
 bynk-emit/src/emitter/emit/agent_state.rs::emit_agent_load_commit_state = 542
 bynk-check/src/symbols.rs::build_unit_table = 521

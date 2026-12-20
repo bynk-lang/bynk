@@ -1,0 +1,42 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { MySql, MySqlError, MySqlRun, MySqlStatement, MySqlValue, Sql }
+
+capability Legacy = MySql
+
+// Each hole is its own `?`: a value used twice is bound twice, once per appearance.
+fn byName(name: String, min: Int) -> Sql {
+  sql"select `id`, `name` from `orders` where `name` = \(name) and (qty >= \(min) or qty = \(min))"
+}
+
+fn addOrder(name: String, qty: Option[Int]) -> Sql {
+  sql"""
+    insert ignore into orders (name, qty)
+    values (\(name), ifnull(\(qty), 1))
+    """
+}
+
+fn withJson(body: String) -> Sql {
+  sql"select \(MySqlJson(body)) as body, \(MySqlUnsigned("7")) as n"
+}
+
+fn statementFor(name: String) -> MySqlStatement {
+  byName(name, 1).asMySql()
+}
+
+service probe {
+  on call(name: String) -> Effect[Result[String, MySqlError]] by Caller given Legacy {
+    let a <- Legacy.all(byName(name, 1))
+    let b <- Legacy.first(byName(name, 2))
+    let c <- Legacy.run(addOrder(name, Some(3)))
+    let d <- Legacy.all(withJson("{}"))
+    Legacy.all(sql"select count(*) from orders where name = \(name)")
+  }
+}
+
+service batch {
+  on call(name: String) -> Effect[Result[List[MySqlRun], MySqlError]] by Caller given Legacy {
+    Legacy.transaction([addOrder(name, None), addOrder(name, Some(2))])
+  }
+}

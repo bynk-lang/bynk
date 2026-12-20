@@ -4,6 +4,10 @@
 //! and `Ledger.all` against a real D1 database and reads back what bound (an `Int`, a `Bool` as 1, a
 //! `None` as NULL), and a unit case reads the `(text, params)` an `activatedSql`-shaped function
 //! lowers to. Skips loudly without `tsc` and `node`.
+//!
+//! The Postgres half (`behaviour/5498_sql_postgres`) does the same through `Postgres.run`, `all`,
+//! `first` and `transaction` against a real PGlite database, where a `Bool` binds as a boolean, an
+//! `Option` as NULL and a hand-written `PgJson` as itself; it also needs `npm`, which installs PGlite.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -48,9 +52,10 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-fn project(scratch: &str) -> (PathBuf, PathBuf) {
-    let fixture =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/behaviour/5497_sql_holes");
+fn project(fixture: &str, scratch: &str) -> (PathBuf, PathBuf) {
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/behaviour")
+        .join(fixture);
     let scratch = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(scratch);
     let _ = std::fs::remove_dir_all(&scratch);
     let project = scratch.join("project");
@@ -58,12 +63,9 @@ fn project(scratch: &str) -> (PathBuf, PathBuf) {
     (scratch, project)
 }
 
-#[test]
-fn a_holed_statement_binds_its_values_in_order() {
-    if !can_run() {
-        return;
-    }
-    let (scratch, project) = project("sql-holes-test");
+/// Run `bynk test` over a copy of the fixture and assert `passed` cases and no failure.
+fn run_fixture(fixture: &str, scratch: &str, passed: u64) {
+    let (scratch, project) = project(fixture, scratch);
     let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
         .arg("test")
         .arg(&project)
@@ -80,6 +82,20 @@ fn a_holed_statement_binds_its_values_in_order() {
         )
     });
     assert!(doc.get("error").is_none(), "{doc:#}");
-    assert_eq!(doc["passed"], 2, "{doc:#}");
+    assert_eq!(doc["passed"], passed, "{doc:#}");
     assert_eq!(doc["failed"], 0, "{doc:#}");
+}
+
+#[test]
+fn a_holed_statement_binds_its_values_in_order() {
+    if can_run() {
+        run_fixture("5497_sql_holes", "sql-holes-test", 2);
+    }
+}
+
+#[test]
+fn a_holed_statement_binds_its_values_for_postgres() {
+    if can_run() && tool_exists("npm") {
+        run_fixture("5498_sql_postgres", "sql-holes-postgres-test", 1);
+    }
 }

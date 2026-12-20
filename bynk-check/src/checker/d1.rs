@@ -49,9 +49,9 @@ pub(crate) fn is_cloudflare_type(name: &str, types: &HashMap<String, Arc<TypeDec
     })
 }
 
-/// Whether a capability derived from `(unit, base)` is an instance of the platform's `D1`.
-pub(crate) fn is_d1_instance((unit, base): &(String, String)) -> bool {
-    unit == crate::firstparty::CLOUDFLARE_UNIT && base == "D1"
+/// Whether `unit` is the platform library, the one that declares `D1`, `Postgres` and `MySql`.
+pub(crate) fn is_platform_unit(unit: &str) -> bool {
+    unit == crate::firstparty::CLOUDFLARE_UNIT
 }
 
 /// The note that tells a unit how to bring the platform type `name` into scope.
@@ -469,6 +469,7 @@ pub(crate) fn check_analytics_sql_query(op: &str, args: &[Expr], ctx: &mut Ctx) 
                         event: None,
                         type_args: Vec::new(),
                         sql_sites: Vec::new(),
+                        sql_backend: None,
 },
                 );
             }
@@ -583,10 +584,15 @@ fn record_batch_sites(cap: &str, list: Option<&Expr>, ctx: &mut Ctx) {
 /// one. `params` is the call's parameter list, whose length is checked when it
 /// is written out.
 fn check_pg_text(text: &str, span: Span, params: Option<&Expr>, ctx: &mut Ctx) {
+    let passed = literal_list_len(params, ctx);
+    check_pg_text_counted(text, span, passed, ctx);
+}
+
+/// [`check_pg_text`] for a statement whose parameter count is already known (a `sql` literal's holes).
+pub(crate) fn check_pg_text_counted(text: &str, span: Span, passed: Option<usize>, ctx: &mut Ctx) {
     if !ctx.input.stability.policy.pg_sql {
         return;
     }
-    let passed = literal_list_len(params, ctx);
     for problem in crate::pg_sql::check_statement(text, passed) {
         ctx.errors.push(pg_problem(problem, span));
     }
@@ -630,10 +636,20 @@ fn check_pg_transaction(list: Option<&Expr>, ctx: &mut Ctx) {
 
 /// Hyperdrive H5 (#3322): [`check_pg_text`] for a `MySql` statement.
 fn check_mysql_text(text: &str, span: Span, params: Option<&Expr>, ctx: &mut Ctx) {
+    let passed = literal_list_len(params, ctx);
+    check_mysql_text_counted(text, span, passed, ctx);
+}
+
+/// [`check_mysql_text`] for a statement whose parameter count is already known.
+pub(crate) fn check_mysql_text_counted(
+    text: &str,
+    span: Span,
+    passed: Option<usize>,
+    ctx: &mut Ctx,
+) {
     if !ctx.input.stability.policy.pg_sql {
         return;
     }
-    let passed = literal_list_len(params, ctx);
     for problem in crate::mysql_sql::check_statement(text, passed) {
         ctx.errors.push(mysql_problem(problem, span));
     }

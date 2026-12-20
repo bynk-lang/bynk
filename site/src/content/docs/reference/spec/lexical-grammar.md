@@ -261,20 +261,42 @@ writes one names `Sql` with `consumes bynk.cloudflare { Sql }`.
 
 *Static semantics.* The literal has the opaque type `Sql`, which only a literal builds. Each hole
 is its own bound parameter, numbered in the order the holes are written, so a value used twice is
-bound twice. The type of a hole's expression picks the value it binds: a `String` as `Text`, an
-`Int` as `Integer`, a `Float` as `Real`, a `Bool` as `Boolean`, a `Decimal` as `Numeric`, an
-`Instant` as `Timestamp`, `Bytes` as `Blob`, a `SqlValue` as itself, and an `Option` of one of
-those as `Null` when it is `None` and as its value otherwise. A refined or opaque type over one of
-these binds as its base. Any other type is `bynk.sql.hole_type`. A `?` written in the text is
-`bynk.sql.placeholder_in_literal`, since the literal numbers its own holes. A statement with more
-than 100 holes is `bynk.sql.too_many_parameters`, D1's limit.
+bound twice. The type of a hole's expression picks the value it binds, and the backend that runs
+the statement picks the family it belongs to:
 
-A `D1` operation (`all`, `first`, `run`) takes a `Sql` in place of the text and the parameters,
-and `batch` takes a list of them. The statement is checked against the migrations as a literal
-string is: a literal written in the call, a constant, and a call of a function whose body is a
-single `sql` literal are all checked. `q.asD1()` reads a `Sql` out as the `SqlStatement` D1 runs,
-its text numbered `?1…` and its parameters the holes' values. A `Sql` is not `Codable` and does
-not cross a boundary.
+| Hole type | `D1` | `Postgres` | `MySql` |
+|---|---|---|---|
+| `String` | `Text` | `PgText` | `MySqlText` |
+| `Int` | `Integer` | `PgInteger` | `MySqlInteger` |
+| `Float` | `Real` | `PgReal` | `MySqlReal` |
+| `Bool` | `Boolean` | `PgBoolean` | `MySqlBoolean` |
+| `Decimal` | `Numeric` | `PgNumeric` | `MySqlDecimal` |
+| `Instant` | `Timestamp` | `PgTimestamp` | `MySqlTimestamp` |
+| `Bytes` | `Blob` | `PgBytea` | `MySqlBytes` |
+| `Option[T]` | `Null` when `None`, else as `T` | `PgNull`, else as `T` | `MySqlNull`, else as `T` |
+| `SqlValue`, `PgValue`, `MySqlValue` | itself, in a `D1` statement only | itself, in a `Postgres` statement only | itself, in a `MySql` statement only |
+
+A refined or opaque type over one of these binds as its base. Any other type is
+`bynk.sql.hole_type`. A value of another backend's family, written by hand, is
+`bynk.sql.value_backend_mismatch` where the statement is consumed: a `PgValue` is accepted when
+the statement goes to `Postgres`, and refused when it goes to `D1`. Where the statement reaches its
+consumer through a variable or a call that is not followed, the lowering refuses it when the
+statement runs. A `?`, `?1` or `$1` written in the text is `bynk.sql.placeholder_in_literal`, since
+the literal numbers its own holes.
+
+A `D1`, `Postgres` or `MySql` operation (`all`, `first`, `run`) takes a `Sql` in place of the text
+and the parameters, and `batch` (`D1`) or `transaction` (`Postgres`, `MySql`) takes a list of them.
+The call is the existing operation, given the statement's text written with the backend's own
+placeholders (`?1` for `D1`, `$1` for `Postgres`, a bare `?` for `MySql`) and the values its holes
+bind, so a stub or an `expect … called with` sees that text. A statement for `D1` with more than
+100 holes is `bynk.sql.too_many_parameters`, D1's limit. A `D1` statement is checked against the
+migrations, and a `Postgres` or `MySql` one against the project's `schema.sql`, as a literal string
+is: a literal written in the call, a constant, and a call of a function whose body is a single
+`sql` literal are all checked.
+
+`q.asD1()`, `q.asPostgres()` and `q.asMySql()` read a `Sql` out as the `SqlStatement`,
+`PgStatement` or `MySqlStatement` that backend takes, its text numbered as the backend does and its
+parameters the holes' values. A `Sql` is not `Codable` and does not cross a boundary.
 
 ### §3.2.2d multiline_opener_rest
 

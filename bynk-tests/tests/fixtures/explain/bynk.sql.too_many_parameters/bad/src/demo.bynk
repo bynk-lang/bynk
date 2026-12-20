@@ -1,7 +1,14 @@
-commons demo
+context demo
 
-consumes bynk.cloudflare { Sql }
+consumes bynk
+consumes bynk.cloudflare { D1, Sql }
 
-fn many(a: Int) -> Sql {
-  sql"SELECT \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a)"
+capability Db = D1
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Db {
+    let a = 1
+    let r <- Db.run(sql"SELECT \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a) + \(a)")
+    Ok("x")
+  }
 }

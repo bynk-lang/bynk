@@ -1,10 +1,10 @@
 {
-  "blurb": "A `sql\"…\"` literal numbers its own holes: the first hole is `?1`, the second `?2`, and so on. A `?` written in the text would share a number with a hole and bind the wrong value, so it is refused. Write each value as a hole, `\\(value)`, in its place.",
+  "blurb": "A `sql\"…\"` literal numbers its own holes: the first hole is `?1`, the second `?2`, and so on. A `?`, `?1` or `$1` written in the text would share a number with a hole and bind the wrong value, so it is refused. Write each value as a hole, `\\(value)`, in its place.",
   "category": "Other",
   "categoryAnchor": "other",
   "code": "bynk.sql.placeholder_in_literal",
   "constructs": [],
   "example": "fn byId(id: Int) -> Sql {\n  sql\"SELECT id FROM users WHERE id = ?1 AND \\(id) > 0\"   // ✗ a written `?1`\n}\n\nfn byId(id: Int) -> Sql {\n  sql\"SELECT id FROM users WHERE id = \\(id)\"   // ✓ the value is a hole\n}",
   "severity": "error",
-  "summary": "A `?` placeholder is written in the text of a `sql\"…\"` literal, which numbers its own holes."
+  "summary": "A `?`, `?1` or `$1` placeholder is written in the text of a `sql\"…\"` literal, which numbers its own holes."
 }

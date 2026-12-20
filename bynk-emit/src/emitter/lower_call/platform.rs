@@ -56,20 +56,21 @@ fn lower_call_args(
     cx: &mut LowerCtx,
     pre: &mut Pre,
 ) -> Vec<bynk_ts::TsExpr> {
-    let sql_call = matches!(
-        cx.commons().callee(e.id),
-        Some(Callee::Capability { sql_sites, .. }) if !sql_sites.is_empty()
-    );
+    let backend = match cx.commons().callee(e.id) {
+        Some(Callee::Capability { sql_backend, .. }) => *sql_backend,
+        _ => None,
+    };
     let [arg] = args else {
         return lower_args(args, cx, pre);
     };
-    if !sql_call {
+    let Some(backend) = backend else {
         return lower_args(args, cx, pre);
-    }
+    };
+    let tag = backend.tag();
     let value = pre.lower_node(arg, cx);
-    if method == "batch" {
+    if method == "batch" || method == "transaction" {
         let item = "__q";
-        let lowered = call(ident("__bynkSqlLower"), vec![ident(item), str_lit("d1")]);
+        let lowered = call(ident("__bynkSqlLower"), vec![ident(item), str_lit(tag)]);
         let map = method_call(
             value,
             "map",
@@ -80,7 +81,7 @@ fn lower_call_args(
     let name = cx.fresh();
     pre.push_node(crate::ts_build::const_(
         name.clone(),
-        call(ident("__bynkSqlLower"), vec![value, str_lit("d1")]),
+        call(ident("__bynkSqlLower"), vec![value, str_lit(tag)]),
     ));
     vec![
         member(ident(name.clone()), "sql"),

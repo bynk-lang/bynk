@@ -1,0 +1,16 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { Postgres, PgError, Sql }
+
+capability Main = Postgres
+
+fn byId(id: Int) -> Sql {
+  sql"selec id from orders where id = \(id)"
+}
+
+service probe {
+  on call(id: Int) -> Effect[Result[String, PgError]] by Caller given Main {
+    Main.all(byId(id))
+  }
+}

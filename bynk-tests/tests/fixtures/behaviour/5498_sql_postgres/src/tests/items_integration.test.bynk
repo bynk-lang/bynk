@@ -1,0 +1,8 @@
+suite shop.items as integration {
+	case "a hole binds its value for Postgres, in order, in a call and in a transaction" {
+		let r <- api.GET("/run") by Visitor
+		expect r is Ok("[{\"name\":\"a\",\"qty\":\"3\",\"live\":true,\"note\":\"first\",\"meta\":{\"k\":1}},{\"name\":\"c\",\"qty\":\"4\",\"live\":true,\"note\":null,\"meta\":null}]")
+		let o <- api.GET("/one") by Visitor
+		expect o is Ok("{\"name\":\"b\"}")
+	}
+}

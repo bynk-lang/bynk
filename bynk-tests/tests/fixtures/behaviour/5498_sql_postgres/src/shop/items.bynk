@@ -1,0 +1,37 @@
+context shop.items
+
+consumes bynk
+consumes bynk.cloudflare { Postgres, PgError, PgRun, Sql, PgValue }
+
+capability Main = Postgres
+
+// Each hole is its own `$n`; an `Option` binds NULL when it is `None`, a `Bool` as a boolean, and a
+// hand-written `PgJson` as itself.
+fn addItem(name: String, qty: Int, live: Bool, note: Option[String], meta: String) -> Sql {
+	sql"insert into items (name, qty, live, note, meta) values (\(name), \(qty), \(live), \(note), \(PgJson(meta)))"
+}
+
+fn between(low: Int, high: Int) -> Sql {
+	sql"select name, qty, live, note, meta from items where qty >= \(low) and qty <= \(high) order by name"
+}
+
+service api from http {
+	on GET("/run") () -> Effect[HttpResult[String]] by Visitor given Main {
+		let a <- Main.run(addItem("a", 3, true, Some("first"), "{\"k\":1}"))
+		let b <- Main.transaction([addItem("b", 7, false, None, "[]"), addItem("c", 4, true, None, "null")])
+		let rows <- Main.all(between(1, 5))
+		match rows {
+			Ok(json) => Ok(json)
+			Err(_) => Ok("query failed")
+		}
+	}
+
+	on GET("/one") () -> Effect[HttpResult[String]] by Visitor given Main {
+		let row <- Main.first(sql"select name from items where qty = \(7) and live = \(false)")
+		match row {
+			Ok(Some(json)) => Ok(json)
+			Ok(None) => Ok("none")
+			Err(_) => Ok("query failed")
+		}
+	}
+}

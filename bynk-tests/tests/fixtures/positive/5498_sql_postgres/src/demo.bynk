@@ -1,0 +1,43 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { Postgres, PgError, PgRun, PgStatement, PgValue, Sql }
+
+capability Main = Postgres
+
+// The hole's type picks the value; the consuming `Postgres` call writes `$1`, `$2`, ….
+fn byName(name: String, min: Int) -> Sql {
+  sql"select id, name from orders where name = \(name) and qty >= \(min) and qty <= \(min + 100)"
+}
+
+// A hand-written value binds as itself, in a statement of its own backend.
+fn withMeta(meta: String) -> Sql {
+  sql"select \(PgJson(meta))::jsonb as meta, \(PgNumeric(1d)) as one"
+}
+
+fn addOrder(name: String, qty: Option[Int]) -> Sql {
+  sql"""
+    insert into orders (name, qty)
+    values (\(name), coalesce(\(qty), 1))
+    """
+}
+
+fn statementFor(name: String) -> PgStatement {
+  byName(name, 1).asPostgres()
+}
+
+service probe {
+  on call(name: String) -> Effect[Result[String, PgError]] by Caller given Main {
+    let a <- Main.all(byName(name, 1))
+    let b <- Main.first(byName(name, 2))
+    let c <- Main.run(addOrder(name, Some(3)))
+    let d <- Main.all(withMeta("{}"))
+    Main.all(sql"select count(*) from orders where name = \(name)")
+  }
+}
+
+service batch {
+  on call(name: String) -> Effect[Result[List[PgRun], PgError]] by Caller given Main {
+    Main.transaction([addOrder(name, None), addOrder(name, Some(2))])
+  }
+}

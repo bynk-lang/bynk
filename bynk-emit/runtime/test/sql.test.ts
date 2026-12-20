@@ -63,3 +63,54 @@ test("an explicit SqlValue passes through, and inside an Option too", () => {
   assert.equal(params[0].tag, "Blob");
   assert.deepEqual(params[1], { tag: "Null" });
 });
+
+test("Postgres numbers its placeholders $1.. and binds the Pg family", () => {
+  const q = __bynkSql(
+    ["SELECT a FROM t WHERE x = ", " AND y = ", " AND z = ", ""],
+    [
+      { kind: "int", value: 7 },
+      { kind: "text", value: { tag: "None" }, opt: true },
+      { kind: "int", value: 7 },
+    ],
+  );
+  assert.deepEqual(__bynkSqlLower(q, "pg"), {
+    sql: "SELECT a FROM t WHERE x = $1 AND y = $2 AND z = $3",
+    params: [{ tag: "PgInteger", value: 7 }, { tag: "PgNull" }, { tag: "PgInteger", value: 7 }],
+  });
+});
+
+test("MySQL writes a bare ? for each hole, a reused value once per appearance", () => {
+  const q = __bynkSql(
+    ["SELECT a FROM t WHERE x = ", " OR y = ", ""],
+    [
+      { kind: "bool", value: true },
+      { kind: "bool", value: true },
+    ],
+  );
+  assert.deepEqual(__bynkSqlLower(q, "mysql"), {
+    sql: "SELECT a FROM t WHERE x = ? OR y = ?",
+    params: [{ tag: "MySqlBoolean", value: true }, { tag: "MySqlBoolean", value: true }],
+  });
+});
+
+test("each kind binds as the Postgres and MySQL variant", () => {
+  const holes = [
+    { kind: "real", value: 1.5 },
+    { kind: "decimal", value: { coefficient: 5n, scale: 1 } },
+    { kind: "instant", value: 1000 },
+    { kind: "bytes", value: new Uint8Array([1]) },
+  ] as const;
+  const q = __bynkSql(["", "", "", "", ""], holes);
+  const tags = (b: "pg" | "mysql") => __bynkSqlLower(q, b).params.map((p: { tag: string }) => p.tag);
+  assert.deepEqual(tags("pg"), ["PgReal", "PgNumeric", "PgTimestamp", "PgBytea"]);
+  assert.deepEqual(tags("mysql"), ["MySqlReal", "MySqlDecimal", "MySqlTimestamp", "MySqlBytes"]);
+});
+
+test("a hand-written value binds only in its own backend", () => {
+  const pg = __bynkSql(["", ""], [{ kind: "explicit", value: { tag: "PgJson", value: "{}" } }]);
+  assert.deepEqual(__bynkSqlLower(pg, "pg").params, [{ tag: "PgJson", value: "{}" }]);
+  assert.throws(() => __bynkSqlLower(pg, "d1"), /bynk\.sql\.value_backend_mismatch: hole 1 is a PgValue/);
+  assert.throws(() => __bynkSqlLower(pg, "mysql"), /MySqlValue/);
+  const mysql = __bynkSql(["", ""], [{ kind: "explicit", value: { tag: "MySqlJson", value: "{}" } }]);
+  assert.throws(() => __bynkSqlLower(mysql, "pg"), /PgValue/);
+});
