@@ -181,7 +181,8 @@ take no tag. A tag that names a language which also has a prefix string form
 (`html`, §3.2.2e) draws the hint `bynk.lex.prefix_form_tag`: `"""html` is a plain
 `String`, highlighted only and neither checked nor escaped, and `html"""…"""` is
 the checked form. The hint does not change the value, and dropping the tag
-removes it.
+removes it. `sql` is tagged the same way and is hinted only where the string is the SQL text of
+a `D1` statement, `bynk.sql.tagged_statement` (§3.2.2c″).
 
 ```bynk,fragment
 fn insert() -> String {
@@ -258,6 +259,15 @@ same escapes, indentation rule and `\(expr)` holes. `sql "x"` is an identifier a
 `"""sql` remains a language tag on a plain string (§3.2.2e), and a longer name ending in `sql`
 is an identifier. The literal is experimental, behind the `bynk.sql.typed` opt-in, and a unit that
 writes one names `Sql` with `consumes bynk.cloudflare { Sql }`.
+
+A multi-line string tagged `sql` that is the SQL text of a `D1` statement (the text of `all`, `first`
+or `run`, or the `sql` of a `SqlStatement`) draws the hint `bynk.sql.tagged_statement`, which points to
+`sql"""…"""`, whose values are holes where the tagged string numbers them `?1`, `?2`. A statement
+kept in a `const` draws it too, and the hint suggests a function that returns `Sql`, since a `const`
+cannot hold holes. The hint appears only in a project that allows `bynk.sql.typed`, so it never names
+an experimental form to a project that has not opted in, and it never changes the value or fails a
+build. `bynk check --fix=bynk.sql.tagged_statement` rewrites a statement written inline whose `params`
+is a list written at the same call; every other shape is left as it is.
 
 *Static semantics.* The literal has the opaque type `Sql`, which only a literal builds. Each hole
 is its own bound parameter, numbered in the order the holes are written, so a value used twice is

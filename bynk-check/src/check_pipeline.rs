@@ -803,7 +803,8 @@ pub fn check_file_core(
     .with_extensible_enums(extensible_names(imported_from))
     // #3536: the first-party types this unit's braces leave out.
     .with_unselected_types(unit_info[name].table.unselected_names_in(imported_from))
-    .with_stability(unit_stability(pf, ctx, imported_from));
+    .with_stability(unit_stability(pf, ctx, imported_from))
+    .with_source(Arc::from(pf.source()));
     refs.enter_file(&pf.identity_path(), name, pf.is_synthetic());
     // v0.27: synthetic and test/integration files record no hints — neither
     // surfaces in an editor (the `assemble_index` rule).

@@ -1092,6 +1092,7 @@ pub(super) fn synthetic_typed_commons_for_target(
         extensible_enums: Default::default(),
         unselected_types: Default::default(),
         stability: Default::default(),
+        source: None,
         exec_plan: table_plan,
         default_scopes: HashMap::new(),
     }

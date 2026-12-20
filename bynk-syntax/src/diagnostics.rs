@@ -5806,6 +5806,21 @@ fn byId(id: Int) -> Sql {\n\
 }",
     },
     Explain {
+        code: "bynk.sql.tagged_statement",
+        blurb: "A `\"\"\"sql` string is a plain `String`: the tag only tells an editor how to highlight it, and the statement it holds binds its values by `?1`, `?2`, … from a separate `params` list. Where one is the SQL text of a `D1` statement (the text of `all`, `first` or `run`, or the `sql` of a `SqlStatement`), `sql\"\"\"…\"\"\"` says the same as a `Sql` whose values are holes, `\\(value)`, written where they are bound. This hint appears only in a project that already allows `bynk.sql.typed` under `[unstable]`. It is a hint, not an error, and the statement is unchanged. `bynk check --fix` rewrites a statement written inline, with a list written at the same call as its `params`, each `?N` becoming the hole of the matching parameter: a `Text(name)` becomes `\\(name)`, and any other value keeps its own text. It leaves a statement as it is, with the reason in the hint, when `params` is not a list written at the call, when the text uses `?` or a named parameter, when a `?N` that is used twice does not name a bare variable, or when the count of placeholders and parameters differ. A statement kept in a `const` draws the hint too, and the suggestion is a function, `fn xSql(a: A, b: B) -> Sql { sql\"\"\"…\"\"\" }`, since a `const` cannot hold holes: the compiler follows a function whose body is a single `sql` literal and checks it against the migrations as it checks the `const`. `--fix` does not rewrite a `const`.",
+        example: "fn recent(since: Int) -> Effect[Unit] given Orders {\n\
+\x20 Orders.all(\"\"\"sql\n\
+\x20   SELECT id FROM orders WHERE placed > ?1\n\
+\x20   \"\"\", [Integer(since)])   // hint: a `Sql` literal binds its values as holes\n\
+}\n\
+\n\
+fn recent(since: Int) -> Effect[Unit] given Orders {\n\
+\x20 Orders.all(sql\"\"\"\n\
+\x20   SELECT id FROM orders WHERE placed > \\(since)\n\
+\x20   \"\"\")   // ✓\n\
+}",
+    },
+    Explain {
         code: "bynk.sql.too_many_parameters",
         blurb: "D1 binds at most 100 parameters to one statement, and every hole of a `sql\"…\"` literal is its own parameter: a value used twice is bound twice. A literal with more holes than that cannot run. Bind a list as one JSON text and expand it with `json_each`, or split the statement.",
         example: "fn many(a: Int) -> Sql {\n\
@@ -12730,6 +12745,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.sql.placeholder_in_literal",
         "A `?` placeholder is written in the text of a `sql\"…\"` literal, which numbers its own holes.",
     ),
+    hint(d(
+        "bynk.sql.tagged_statement",
+        "A `\"\"\"sql` string is the SQL text of a `D1` statement, which a `sql\"\"\"…\"\"\"` literal would write with its values as holes (hint).",
+    )),
     d(
         "bynk.sql.too_many_parameters",
         "A `sql\"…\"` literal has more than 100 holes, the number of parameters D1 binds to one statement.",
