@@ -44,6 +44,9 @@ column (`count(*) AS total`) stays with `all` and `Json.decodeSql`.
 The `sql` after the opening `"""` is a language tag: editors highlight the
 statement as SQL, and the value is the same as without it.
 
+The tail can also be a `Sql`, with its values as `\(…)` holes instead of a list: see
+[Writing SQL statements](/book/guides/effects-and-capabilities/write-sql-statements/).
+
 The tail is still a string literal, or a `String` `const` bound to one (declare
 a tail once and use it at every call), so the injection guarantee holds: data
 reaches the statement only as a bound `?1`, `?2`, … parameter. It must not begin
