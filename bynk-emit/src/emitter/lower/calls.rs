@@ -136,10 +136,11 @@ pub(super) fn lower_method_call(e: &Expr, cx: &mut LowerCtx) -> Lowered {
             ty: bynk_ts::TsType::named("Html"),
         });
     }
-    // The sql-prefix track: `q.asD1()` is the statement `q` is for D1.
-    if let Some(Callee::SqlAsD1) = cx.commons().callees.get(&e.id) {
+    // The sql-prefix track: `q.asD1()`, `q.asPostgres()` and `q.asMySql()` are the statement `q`
+    // is for that backend.
+    if let Some(Callee::SqlAsStatement(backend)) = cx.commons().callees.get(&e.id).cloned() {
         let q = pre.lower_node(receiver, cx);
-        return pre.finish(super::sql_literal::as_d1(q));
+        return pre.finish(super::sql_literal::as_statement(q, backend));
     }
     // #3927: `shell.fill(fields)` calls the template's function.
     if let Some(Callee::TemplateFill { template }) = cx.commons().callees.get(&e.id).cloned()

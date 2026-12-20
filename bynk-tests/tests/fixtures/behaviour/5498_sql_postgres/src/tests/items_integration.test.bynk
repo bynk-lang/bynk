@@ -1,0 +1,14 @@
+suite shop.items as integration {
+	case "a hole binds its value for Postgres, in order, in a call and in a transaction" {
+		let r <- api.GET("/run") by Visitor
+		expect r is Ok("[{\"name\":\"a\",\"qty\":\"3\",\"live\":true,\"note\":\"first\",\"meta\":{\"k\":1}},{\"name\":\"c\",\"qty\":\"4\",\"live\":true,\"note\":null,\"meta\":null}]")
+		let o <- api.GET("/one") by Visitor
+		expect o is Ok("{\"name\":\"b\"}")
+	}
+
+	case "a typed read over a Sql tail binds its holes from $1" {
+		let r <- api.GET("/run") by Visitor
+		let t <- api.GET("/typed") by Visitor
+		expect t is Ok("2 c")
+	}
+}

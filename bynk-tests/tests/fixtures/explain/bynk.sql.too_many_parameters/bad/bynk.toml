@@ -1,5 +1,5 @@
 [project]
-name = "bynk-sql-too-many-parameters"
+name = "sql-too-many-parameters"
 version = "0.1.0"
 
 [unstable]

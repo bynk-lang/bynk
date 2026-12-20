@@ -1,0 +1,54 @@
+context shop.items
+
+consumes bynk
+consumes bynk.cloudflare { Postgres, PgError, PgReadError, PgRun, Sql, PgValue }
+
+capability Main = Postgres
+
+type Row = { name: String, qty: Int }
+
+// Each hole is its own `$n`; an `Option` binds NULL when it is `None`, a `Bool` as a boolean, and a
+// hand-written `PgJson` as itself, which a literal written in the consuming call may hold.
+fn between(low: Int, high: Int) -> Sql {
+	sql"select name, qty, live, note, meta from items where qty >= \(low) and qty <= \(high) order by name"
+}
+
+service api from http {
+	on GET("/run") () -> Effect[HttpResult[String]] by Visitor given Main {
+		let none: Option[String] = None
+		let m1 = "{\"k\":1}"
+		let m2 = "[]"
+		let m3 = "null"
+		let a <- Main.run(sql"insert into items (name, qty, live, note, meta) values (\("a"), \(3), \(true), \(Some("first")), \(PgJson(m1)))")
+		let b <- Main.transaction([sql"insert into items (name, qty, live, note, meta) values (\("b"), \(7), \(false), \(none), \(PgJson(m2)))", sql"insert into items (name, qty, live, note, meta) values (\("c"), \(4), \(true), \(none), \(PgJson(m3)))"])
+		let rows <- Main.all(between(1, 5))
+		match rows {
+			Ok(json) => Ok(json)
+			Err(_) => Ok("query failed")
+		}
+	}
+
+	on GET("/one") () -> Effect[HttpResult[String]] by Visitor given Main {
+		let row <- Main.first(sql"select name from items where qty = \(7) and live = \(false)")
+		match row {
+			Ok(Some(json)) => Ok(json)
+			Ok(None) => Ok("none")
+			Err(_) => Ok("query failed")
+		}
+	}
+
+	// A typed read takes its tail as a `Sql`: the compiler writes the column list, which binds
+	// nothing, so the tail's holes are `$1`, `$2`, in order.
+	on GET("/typed") () -> Effect[HttpResult[String]] by Visitor given Main {
+		let rows <- Main.select[Row](sql"FROM items WHERE qty >= \(3) AND live = \(true) ORDER BY name")
+		let one <- Main.firstAs[Row](sql"FROM items WHERE name = \("c") AND qty = \(4)")
+		match rows {
+			Ok(found) => match one {
+				Ok(Some(row)) => Ok("\(found.length()) \(row.name)")
+				Ok(None) => Ok("none")
+				Err(_) => Ok("read failed")
+			}
+			Err(_) => Ok("read failed")
+		}
+	}
+}

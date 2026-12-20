@@ -91,13 +91,21 @@ fn lower_call_args(
             member(ident(name), "params"),
         ];
     }
+    let backend = match cx.commons().callee(e.id) {
+        Some(Callee::Capability { sql_backend, .. }) => *sql_backend,
+        _ => None,
+    };
     let [arg] = args else {
         return lower_args(args, cx, pre);
     };
-    if method == "batch" && is_sql_typed(arg, true, cx) {
-        let value = pre.lower_node(arg, cx);
+    let Some(backend) = backend else {
+        return lower_args(args, cx, pre);
+    };
+    let tag = backend.tag();
+    let value = pre.lower_node(arg, cx);
+    if method == "batch" || method == "transaction" {
         let item = "__q";
-        let lowered = call(ident("__bynkSqlLower"), vec![ident(item), str_lit("d1")]);
+        let lowered = call(ident("__bynkSqlLower"), vec![ident(item), str_lit(tag)]);
         let map = method_call(
             value,
             "map",
@@ -105,16 +113,11 @@ fn lower_call_args(
         );
         return vec![map];
     }
-    if matches!(method, "all" | "first" | "run") && is_sql_typed(arg, false, cx) {
-        let value = pre.lower_node(arg, cx);
-        let name = lower_sql_value(value, "d1", cx, pre);
-        return vec![
-            member(ident(name.clone()), "sql"),
-            member(ident(name), "params"),
-        ];
-    }
-    let _ = e;
-    lower_args(args, cx, pre)
+    let name = lower_sql_value(value, tag, cx, pre);
+    vec![
+        member(ident(name.clone()), "sql"),
+        member(ident(name), "params"),
+    ]
 }
 
 /// `deps` in a test case or on a `D1.peek` handle, else the handler's own deps receiver, as a node
@@ -509,10 +512,17 @@ pub(in crate::emitter) fn lower_d1_select_call(
     let decoder = json_decoder_fn(target, source, cx)
         .unwrap_or_else(|| cx.missing_fact(e.span, "JSON decoder for a `select` row type"));
     // A `Sql` tail is its holes' values (the checker wrote its text into `sql`, which the holes'
-    // `?1…` already number from the first, since the column list binds nothing).
+    // placeholders already number from the first, since the column list binds nothing).
     let params = if sql_tail {
         let value = pre.lower_node(args.first()?, cx);
-        let name = lower_sql_value(value, "d1", cx, pre);
+        let backend = if pg {
+            "pg"
+        } else if mysql {
+            "mysql"
+        } else {
+            "d1"
+        };
+        let name = lower_sql_value(value, backend, cx, pre);
         member(ident(name), "params")
     } else {
         pre.lower_node(args.get(1)?, cx)

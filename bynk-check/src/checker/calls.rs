@@ -1938,6 +1938,7 @@ pub(crate) fn check_static_call(
                 event: None,
                 type_args: Vec::new(),
                 sql_sites: Vec::new(),
+                sql_backend: None,
             },
         );
         let mut err = CompileError::new(
@@ -2009,6 +2010,7 @@ pub(crate) fn check_static_call(
                 event: None,
                 type_args: Vec::new(),
                 sql_sites: Vec::new(),
+                sql_backend: None,
             },
         );
         if !ctx.effectful {
@@ -3800,8 +3802,10 @@ fn check_method_call_inner(
     {
         return record_kernel(ctx, expr_id, recv_ty, Some(op), method, r);
     }
-    // The sql-prefix track (#5492): `q.asD1()` reads a `Sql` out.
-    if let Some(r) = super::sql_literal::check_read_out(recv_ty, method, args, span, expr_id, ctx) {
+    // The sql-prefix track (#5492): `q.asD1()`, `q.asPostgres()` and `q.asMySql()` read a `Sql` out.
+    if let Some(r) =
+        super::sql_literal::check_read_out(receiver, recv_ty, method, args, span, expr_id, ctx)
+    {
         return r;
     }
     // v0.20b: built-in kernel methods on the collection types. These are
@@ -8012,6 +8016,7 @@ fn record_capability_wire(
             event: None,
             type_args: resolved,
             sql_sites: Vec::new(),
+            sql_backend: None,
         },
     );
     true

@@ -5801,7 +5801,7 @@ fn byAge(age: Int) -> Sql {\n\
     },
     Explain {
         code: "bynk.sql.placeholder_in_literal",
-        blurb: "A `sql\"…\"` literal numbers its own holes: the first hole is `?1`, the second `?2`, and so on. A `?` written in the text would share a number with a hole and bind the wrong value, so it is refused. Write each value as a hole, `\\(value)`, in its place.",
+        blurb: "A `sql\"…\"` literal numbers its own holes: the first hole is `?1`, the second `?2`, and so on. A `?`, `?1` or `$1` written in the text would share a number with a hole and bind the wrong value, so it is refused. Write each value as a hole, `\\(value)`, in its place.",
         example: "fn byId(id: Int) -> Sql {\n\
 \x20 sql\"SELECT id FROM users WHERE id = ?1 AND \\(id) > 0\"   // ✗ a written `?1`\n\
 }\n\
@@ -5827,14 +5827,10 @@ fn recent(since: Int) -> Effect[Unit] given Orders {\n\
     },
     Explain {
         code: "bynk.sql.too_many_parameters",
-        blurb: "D1 binds at most 100 parameters to one statement, and every hole of a `sql\"…\"` literal is its own parameter: a value used twice is bound twice. A literal with more holes than that cannot run. Bind a list as one JSON text and expand it with `json_each`, or split the statement.",
-        example: "fn many(a: Int) -> Sql {\n\
-\x20 sql\"SELECT \\(a) + \\(a) + …\"   // ✗ 101 holes\n\
-}\n\
+        blurb: "D1 binds at most 100 parameters to one statement, and every hole of a `sql\"…\"` literal is its own parameter: a value used twice is bound twice. A literal with more holes than that cannot run on D1, so it is refused where a `D1` call, or `asD1()`, consumes it. A statement for Postgres or MySQL has no such limit. Bind a list as one JSON text and expand it with `json_each`, or split the statement.",
+        example: "let r <- Db.run(sql\"SELECT \\(a) + \\(a) + …\")   // ✗ 101 holes in a D1 statement\n\
 \n\
-fn few(a: Int) -> Sql {\n\
-\x20 sql\"SELECT \\(a) + \\(a)\"   // ✓ two\n\
-}",
+let r <- Db.run(sql\"SELECT \\(a) + \\(a)\")   // ✓ two",
     },
     Explain {
         code: "bynk.sql.type_not_in_scope",
@@ -5849,14 +5845,11 @@ consumes bynk.cloudflare { Sql }   // ✓",
     },
     Explain {
         code: "bynk.sql.value_backend_mismatch",
-        blurb: "A hole of a `sql\"…\"` literal binds the value for the backend that runs the statement. A `PgValue` is a Postgres value and a `MySqlValue` a MySQL one, and a `D1` statement binds `SqlValue`s, so a value of another backend's type cannot be a hole of a statement that D1 runs. Bind the hole from a plain value (a `String`, an `Int`) and let the hole's type pick the value.",
-        example: "fn byId(id: PgValue) -> Sql {\n\
-\x20 sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✗ a `PgValue` in a D1 statement\n\
-}\n\
+        blurb: "A hole of a `sql\"…\"` literal binds the value for the backend that runs the statement: `SqlValue`s for `D1`, `PgValue`s for `Postgres` and `MySqlValue`s for `MySql`. A hole written as another backend's value cannot be bound there. A `Sql` carries no backend, so such a hole is allowed only where the consuming call is in view: the literal written directly in the call, or read out on the literal itself with `asD1()`, `asPostgres()` or `asMySql()`. A literal that holds one anywhere else (a `let`, a constant, a function body) is refused. Bind the hole from a plain value (a `String`, an `Int`) and let the hole's type pick the value, which works in every backend, or write the literal at the call.",
+        example: "let r <- Db.run(sql\"SELECT name FROM users WHERE id = \\(PgInteger(1))\")   // ✗ a `PgValue` in a D1 statement\n\
+let q = sql\"SELECT name FROM users WHERE id = \\(PgInteger(1))\"   // ✗ no consuming call in view\n\
 \n\
-fn byId(id: Int) -> Sql {\n\
-\x20 sql\"SELECT name FROM users WHERE id = \\(id)\"   // ✓ an `Int`\n\
-}",
+let r <- Db.run(sql\"SELECT name FROM users WHERE id = \\(1)\")   // ✓ an `Int`",
     },
     Explain {
         code: "bynk.stability.experimental",
@@ -12752,7 +12745,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.sql.placeholder_in_literal",
-        "A `?` placeholder is written in the text of a `sql\"…\"` literal, which numbers its own holes.",
+        "A `?`, `?1` or `$1` placeholder is written in the text of a `sql\"…\"` literal, which numbers its own holes.",
     ),
     hint(d(
         "bynk.sql.tagged_statement",
@@ -12760,7 +12753,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     )),
     d(
         "bynk.sql.too_many_parameters",
-        "A `sql\"…\"` literal has more than 100 holes, the number of parameters D1 binds to one statement.",
+        "A `sql\"…\"` statement consumed by D1 has more than 100 holes, the number of parameters D1 binds to one statement.",
     ),
     d(
         "bynk.sql.type_not_in_scope",
@@ -12768,7 +12761,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     d(
         "bynk.sql.value_backend_mismatch",
-        "A hole of a `sql\"…\"` literal is a value of another backend (`PgValue`, `MySqlValue`) than the one that runs it.",
+        "A hole of a `sql\"…\"` literal is written as a backend-specific value (`SqlValue`, `PgValue`, `MySqlValue`) where the statement's backend is not in view, or is another than the one that consumes it.",
     ),
     d(
         "bynk.stability.experimental",

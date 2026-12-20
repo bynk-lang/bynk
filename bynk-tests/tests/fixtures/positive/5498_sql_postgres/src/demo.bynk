@@ -1,0 +1,58 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { Postgres, PgError, PgReadError, PgRun, PgStatement, PgValue, Sql }
+
+capability Main = Postgres
+
+type Order = { id: Int, name: String, qty: Int }
+
+// A typed read takes its tail as a `Sql`, from `FROM` on. The compiler writes the column list, which
+// binds nothing, so the tail's holes are `$1`, `$2`, in order.
+fn orders(low: Int, high: Int) -> Sql {
+  sql"FROM orders WHERE qty >= \(low) AND qty <= \(high) ORDER BY id"
+}
+
+// The hole's type picks the value; the consuming `Postgres` call writes `$1`, `$2`, ….
+fn byName(name: String, min: Int) -> Sql {
+  sql"select id, name from orders where name = \(name) and qty >= \(min) and qty <= \(min + 100)"
+}
+
+fn addOrder(name: String, qty: Option[Int]) -> Sql {
+  sql"""
+    insert into orders (name, qty)
+    values (\(name), coalesce(\(qty), 1))
+    """
+}
+
+fn statementFor(name: String) -> PgStatement {
+  byName(name, 1).asPostgres()
+}
+
+service probe {
+  on call(name: String) -> Effect[Result[String, PgError]] by Caller given Main {
+    let a <- Main.all(byName(name, 1))
+    let b <- Main.first(byName(name, 2))
+    let c <- Main.run(addOrder(name, Some(3)))
+    // A hand-written value binds as itself, in a statement of its own backend, where the call is in view.
+    let d <- Main.all(sql"select \(PgJson(name))::jsonb as meta, \(PgNumeric(1d)) as one")
+    Main.all(sql"select count(*) from orders where name = \(name)")
+  }
+}
+
+service batch {
+  on call(name: String) -> Effect[Result[List[PgRun], PgError]] by Caller given Main {
+    Main.transaction([addOrder(name, None), addOrder(name, Some(2))])
+  }
+}
+
+service reads {
+  on call(name: String) -> Effect[Result[Int, PgReadError]] by Caller given Main {
+    let rows <- Main.select[Order](orders(1, 5))
+    let one <- Main.firstAs[Order](sql"FROM orders WHERE name = \(name)")
+    match rows {
+      Ok(found) => Ok(found.length())
+      Err(e) => Err(e)
+    }
+  }
+}

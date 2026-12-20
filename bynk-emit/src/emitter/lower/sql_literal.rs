@@ -7,7 +7,7 @@
 //! stands behind a cast, as `Html` does.
 
 use bynk_check::checker::Callee;
-use bynk_check::checker::sql_literal::SqlHole;
+use bynk_check::checker::sql_literal::{Backend, SqlHole};
 use bynk_syntax::ast::{Expr, InterpPart};
 use bynk_ts::{TsExpr, TsType};
 
@@ -25,14 +25,15 @@ fn kind(hole: &SqlHole) -> &'static str {
         SqlHole::Numeric => "decimal",
         SqlHole::Timestamp => "instant",
         SqlHole::Blob => "bytes",
-        SqlHole::Value => "explicit",
+        SqlHole::Value(_) => "explicit",
         SqlHole::Optional(inner) => kind(inner),
     }
 }
 
-/// `q.asD1()`: the statement record, its text numbered `?1…` and its bound values.
-pub(super) fn as_d1(q: TsExpr) -> TsExpr {
-    call(ident("__bynkSqlLower"), vec![q, str_lit("d1")])
+/// `q.asD1()`, `q.asPostgres()` or `q.asMySql()`: the statement record for that backend, its text
+/// numbered as the backend does and its bound values of the backend's family.
+pub(super) fn as_statement(q: TsExpr, backend: Backend) -> TsExpr {
+    call(ident("__bynkSqlLower"), vec![q, str_lit(backend.tag())])
 }
 
 /// Lower the `sql"…"` literal `e`.

@@ -299,7 +299,7 @@ fn run_smoke_awaiting(
     fs::write(
         tmp.join("proj/bynk.toml"),
         format!(
-            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.Tcp\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\", \"bynk.sql.typed\"]\n"
+            "[project]\nname = \"{project}\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.given.parameters\", \"bynk.crypto\", \"bynk.cloudflare.R2\", \"bynk.cloudflare.Tcp\", \"bynk.cloudflare.RateLimit\", \"bynk.cloudflare.Queue\", \"bynk.cloudflare.Analytics\", \"bynk.cloudflare.Version\", \"bynk.cloudflare.StoredSecret\", \"bynk.cloudflare.Email\", \"bynk.cloudflare.Ai\", \"bynk.cloudflare.Postgres\", \"bynk.cloudflare.MySql\", \"bynk.sql.typed\", \"bynk.Fetch.sendWith\", \"bynk.Fetch.receiveBytes\", \"bynk.Fetch.sendBytes\", \"bynk.Fetch.receiveStream\", \"bynk.Fetch.sendStream\", \"bynk.cloudflare.Kv.getWith\", \"bynk.cloudflare.Kv.putWith\", \"bynk.cloudflare.Kv.getBytes\", \"bynk.cloudflare.Kv.putBytes\", \"bynk.cloudflare.Kv.listPage\", \"bynk.http.rest\"]\n"
         ),
     )
     .unwrap();
@@ -2762,11 +2762,13 @@ impl Drop for LocalPostgres {
 const POSTGRES_SOURCE: &str = r#"context pg.smoke
 
 consumes bynk
-consumes bynk.cloudflare { Postgres, PgError, PgValue, PgRun }
+consumes bynk.cloudflare { Postgres, PgError, PgReadError, PgValue, PgRun, Sql }
 
 capability Main = Postgres
 capability Refused = Postgres
 capability Nowhere = Postgres
+
+type Row = { name: String, qty: Int }
 
 fn why(e: PgError) -> String {
 	match e {
@@ -2781,6 +2783,26 @@ fn why(e: PgError) -> String {
 service api from http {
 	on GET("/ready") () -> Effect[HttpResult[String]] by Visitor {
 		Ok("ready")
+	}
+
+	on GET("/sql/:name") (name: String) -> Effect[HttpResult[String]] by Visitor given Main {
+		let at = Instant.fromIso("2026-02-03T04:05:06Z").getOrElse(Instant.fromEpochMillis(0))
+		let raw = Bytes.fromHex("0102").getOrElse(Bytes.empty())
+		let meta = "{\"k\":[3]}"
+		// A `sql` literal: each hole is a `$n` parameter, and its type picks the value bound.
+		let ins <- Main.run(sql"insert into items (name, qty, meta, stamp, raw) values (\(name), \(7), \(PgJson(meta)), \(at), \(raw))")
+		let one <- Main.first(sql"select name, qty, meta, stamp, raw from items where name = \(name) and qty = \(7)")
+		// A typed read takes its tail as a `Sql`: its holes are `$1` on, the column list binding none.
+		let typed <- Main.firstAs[Row](sql"FROM items WHERE name = \(name) AND qty = \(7)")
+		let del <- Main.transaction([sql"delete from items where name = \(name)"])
+		match typed {
+			Ok(Some(row)) => match one {
+				Ok(Some(json)) => Ok(json)
+				Ok(None) => NotFound
+				Err(e) => Ok(why(e))
+			}
+			_ => Ok("typed read failed")
+		}
 	}
 
 	on GET("/setup") () -> Effect[HttpResult[String]] by Visitor given Main {
@@ -2906,6 +2928,9 @@ fn workers_postgres_runs_through_hyperdrive_on_workerd() {
                 q("updated 0"),
                 q("constraint 23505"),
             );
+            let sql_row = q(
+                r#"{"name":"s","qty":"7","meta":{"k":[3]},"stamp":"2026-02-03T04:05:06.000Z","raw":"AQI="}"#,
+            );
             let mut failures = check_steps(
                 port,
                 &[
@@ -2920,6 +2945,9 @@ fn workers_postgres_runs_through_hyperdrive_on_workerd() {
                     ("/first/zzz", 404, ""),
                     ("/update/a", 200, &updated),
                     ("/update/zzz", 200, &none),
+                    // A `sql` literal's holes are `$1…`, each bound as its type's `Pg` value
+                    // (a hand-written `PgJson` as itself), in a `first` and a `transaction`.
+                    ("/sql/s", 200, &sql_row),
                     // A unique violation is `PgConstraint` with its SQLSTATE.
                     ("/insert/a", 200, &duplicate),
                 ],
@@ -3118,7 +3146,7 @@ impl Drop for LocalMySql {
 const MYSQL_SOURCE: &str = r#"context my.smoke
 
 consumes bynk
-consumes bynk.cloudflare { MySql, MySqlError, MySqlReadError, MySqlValue, MySqlRun, MySqlStatement }
+consumes bynk.cloudflare { MySql, MySqlError, MySqlReadError, MySqlValue, MySqlRun, MySqlStatement, Sql }
 
 capability Main = MySql
 capability Refused = MySql
@@ -3139,6 +3167,27 @@ type Item = { name: String, big: String, flag: Bool }
 service api from http {
 	on GET("/ready") () -> Effect[HttpResult[String]] by Visitor {
 		Ok("ready")
+	}
+
+	on GET("/sql/:name") (name: String) -> Effect[HttpResult[String]] by Visitor given Main {
+		let raw = Bytes.fromHex("0102").getOrElse(Bytes.empty())
+		let big = "5"
+		let at = "2026-02-03 04:05:06"
+		let doc = "{\"k\":[3]}"
+		// A `sql` literal: each hole is a `?` parameter, and its type picks the value bound.
+		let ins <- Main.run(sql"insert into items (name, big, flag, at, doc, raw) values (\(name), \(MySqlUnsigned(big)), \(true), \(MySqlDateTime(at)), \(MySqlJson(doc)), \(raw))")
+		let one <- Main.first(sql"select name, big, flag from items where name = \(name) and flag = \(true)")
+		// A typed read takes its tail as a `Sql`: each hole is a `?`, the column list binding none.
+		let typed <- Main.firstAs[Item](sql"FROM items WHERE name = \(name) AND flag = \(true)")
+		let del <- Main.transaction([sql"delete from items where name = \(name)"])
+		match typed {
+			Ok(Some(item)) => match one {
+				Ok(Some(json)) => Ok(json)
+				Ok(None) => NotFound
+				Err(e) => Ok(why(e))
+			}
+			_ => Ok("typed read failed")
+		}
 	}
 
 	on GET("/setup") () -> Effect[HttpResult[String]] by Visitor given Main {
@@ -3295,6 +3344,9 @@ fn workers_mysql_runs_through_hyperdrive_on_workerd() {
                     // nothing: `t1` was rolled back.
                     ("/tx", 200, &duplicate),
                     ("/tx-count", 200, &q(r#"{"n":"0"}"#)),
+                    // A `sql` literal's holes are `?`, each bound as its type's `MySql` value
+                    // (a hand-written one as itself), in a `first` and a `transaction`.
+                    ("/sql/s", 200, &q(r#"{"name":"s","big":"5","flag":true}"#)),
                 ],
             );
             // The rows: a `BIGINT UNSIGNED` past 2^63 is text, a `TINYINT(1)` a

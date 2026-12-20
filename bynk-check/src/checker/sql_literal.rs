@@ -35,6 +35,81 @@ pub const NEEDS_TYPE: &str = "bynk.sql.type_not_in_scope";
 /// The code of a placeholder (`?`, `?1`) written in a literal's text.
 pub const PLACEHOLDER_IN_LITERAL: &str = "bynk.sql.placeholder_in_literal";
 
+/// The backend a `Sql` is consumed by: it picks the placeholder (`?1`, `$1`, `?`) and the family of
+/// value (`SqlValue`, `PgValue`, `MySqlValue`) each hole binds as. A literal does not know it; the
+/// consuming call, or the read-out method, does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    D1,
+    Postgres,
+    MySql,
+}
+
+impl Backend {
+    /// The backend of a derived instance of the platform capability `base`.
+    pub fn of_base(base: &str) -> Option<Backend> {
+        match base {
+            "D1" => Some(Backend::D1),
+            "Postgres" => Some(Backend::Postgres),
+            "MySql" => Some(Backend::MySql),
+            _ => None,
+        }
+    }
+
+    /// The tag the run-time lowering takes.
+    pub fn tag(self) -> &'static str {
+        match self {
+            Backend::D1 => "d1",
+            Backend::Postgres => "pg",
+            Backend::MySql => "mysql",
+        }
+    }
+
+    /// The record the backend's multi-statement call takes.
+    fn statement_type(self) -> &'static str {
+        match self {
+            Backend::D1 => super::d1::SQL_STATEMENT,
+            Backend::Postgres => super::d1::PG_STATEMENT,
+            Backend::MySql => super::d1::MYSQL_STATEMENT,
+        }
+    }
+
+    /// The operation that takes a list of statements.
+    fn batch_op(self) -> &'static str {
+        match self {
+            Backend::D1 => "batch",
+            Backend::Postgres | Backend::MySql => "transaction",
+        }
+    }
+
+    /// The read-out method of a `Sql` for this backend.
+    pub fn read_out(self) -> &'static str {
+        match self {
+            Backend::D1 => "asD1",
+            Backend::Postgres => "asPostgres",
+            Backend::MySql => "asMySql",
+        }
+    }
+
+    /// Where the statement's `n`th parameter (counting from 1) is written.
+    fn placeholder(self, n: usize) -> String {
+        match self {
+            Backend::D1 => format!("?{n}"),
+            Backend::Postgres => format!("${n}"),
+            Backend::MySql => "?".to_string(),
+        }
+    }
+
+    /// The name of the value type a hole of this backend's own family is written as.
+    fn value_type(self) -> &'static str {
+        match self {
+            Backend::D1 => "SqlValue",
+            Backend::Postgres => "PgValue",
+            Backend::MySql => "MySqlValue",
+        }
+    }
+}
+
 /// What a hole of a `sql` literal binds, from its static type. The emitter reads it to build the
 /// value; the backend's family is chosen where the statement is consumed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -46,25 +121,20 @@ pub enum SqlHole {
     Numeric,
     Timestamp,
     Blob,
-    /// A `SqlValue`: written by hand, so it binds as itself.
-    Value,
+    /// A `SqlValue`, `PgValue` or `MySqlValue`: written by hand, so it binds as itself, in a
+    /// statement of its own backend.
+    Value(Backend),
     /// An `Option[T]`: `NULL` for `None`, else as `T`.
     Optional(Box<SqlHole>),
 }
 
 impl SqlHole {
-    /// The name of the value this binds for D1, as the platform's `SqlValue` spells it.
-    pub fn d1_variant(&self) -> &'static str {
+    /// The backend of a hand-written value this hole is, through an `Option`.
+    fn explicit(&self) -> Option<Backend> {
         match self {
-            SqlHole::Text => "Text",
-            SqlHole::Integer => "Integer",
-            SqlHole::Real => "Real",
-            SqlHole::Boolean => "Boolean",
-            SqlHole::Numeric => "Numeric",
-            SqlHole::Timestamp => "Timestamp",
-            SqlHole::Blob => "Blob",
-            SqlHole::Value => "SqlValue",
-            SqlHole::Optional(inner) => inner.d1_variant(),
+            SqlHole::Value(b) => Some(*b),
+            SqlHole::Optional(inner) => inner.explicit(),
+            _ => None,
         }
     }
 }
@@ -82,14 +152,14 @@ pub(crate) fn is_sql(ty: TyId, ctx: &Ctx) -> bool {
         if name == SQL_TYPE && super::d1::is_cloudflare_type(name, &ctx.input.types))
 }
 
-fn needs_type(span: Span, what: &str, ctx: &mut Ctx) {
+fn needs_type(span: Span, what: &str, name: &str, ctx: &mut Ctx) {
     ctx.errors.push(
         CompileError::new(
             NEEDS_TYPE,
             span,
-            format!("{what} needs `Sql` in scope, which this unit does not name"),
+            format!("{what} needs `{name}` in scope, which this unit does not name"),
         )
-        .with_note(super::d1::consume_note(SQL_TYPE)),
+        .with_note(super::d1::consume_note(name)),
     );
 }
 
@@ -150,20 +220,13 @@ fn classify(ty: TyId, span: Span, ctx: &Ctx) -> Result<SqlHole, CompileError> {
                 }
                 if super::d1::is_cloudflare_type(name, types) {
                     return match name.as_str() {
-                        "SqlValue" => Ok(SqlHole::Value),
-                        "PgValue" | "MySqlValue" => Err(CompileError::new(
-                            VALUE_BACKEND_MISMATCH,
-                            span,
-                            format!("a `{shown}` binds only in a statement of its own backend"),
-                        )
-                        .with_note(
-                            "a `sql` literal is consumed by `D1` here, whose values are `SqlValue`s; \
-                             bind the hole from a `String`, an `Int` or another plain value",
-                        )),
+                        "SqlValue" => Ok(SqlHole::Value(Backend::D1)),
+                        "PgValue" => Ok(SqlHole::Value(Backend::Postgres)),
+                        "MySqlValue" => Ok(SqlHole::Value(Backend::MySql)),
                         _ => Err(refused(
                             span,
                             &shown,
-                            "only a plain value, an `Option` of one, or a `SqlValue` binds",
+                            "only a plain value, an `Option` of one, or a backend's value type binds",
                         )),
                     };
                 }
@@ -201,38 +264,28 @@ fn classify(ty: TyId, span: Span, ctx: &Ctx) -> Result<SqlHole, CompileError> {
         _ => Err(refused(
             span,
             &shown,
-            "only a plain value, an `Option` of one, or a `SqlValue` binds",
+            "only a plain value, an `Option` of one, or a backend's value type binds",
         )),
     }
 }
 
-/// The text of a statement of `parts` as D1 reads it: the literal's chunks, with `?1`, `?2`, … where
-/// the holes were. A hole's own value is never part of the text.
-pub fn lowered_text(parts: &[InterpPart]) -> String {
-    let mut out = String::new();
-    let mut n = 0;
+/// The literal's chunks: the text between the holes, so `chunks.len()` is one more than the holes.
+pub fn chunks_of(parts: &[InterpPart]) -> Vec<String> {
+    let mut chunks = vec![String::new()];
     for part in parts {
         match part {
-            InterpPart::Chunk(text) => out.push_str(text),
-            InterpPart::Hole(_) => {
-                n += 1;
-                out.push('?');
-                out.push_str(&n.to_string());
+            InterpPart::Chunk(text) => {
+                if let Some(last) = chunks.last_mut() {
+                    last.push_str(text);
+                }
             }
+            InterpPart::Hole(_) => chunks.push(String::new()),
         }
     }
-    out
+    chunks
 }
 
-/// The number of holes of `parts`.
-pub fn hole_count(parts: &[InterpPart]) -> usize {
-    parts
-        .iter()
-        .filter(|p| matches!(p, InterpPart::Hole(_)))
-        .count()
-}
-
-/// Whether `text` holds a placeholder (`?`, `?1`) outside a SQL string, a quoted identifier and a
+/// Whether `text` holds a placeholder (`?`, `?1`, `$1`) outside a SQL string, a quoted identifier and a
 /// comment. A literal binds its holes itself, numbering them in order, so one the author wrote would
 /// share a number with a hole and bind to it silently.
 fn has_placeholder(text: &str) -> bool {
@@ -274,6 +327,7 @@ fn has_placeholder(text: &str) -> bool {
                 i += 2;
             }
             b'?' => return true,
+            b'$' if b.get(i + 1).is_some_and(u8::is_ascii_digit) => return true,
             _ => i += 1,
         }
     }
@@ -295,7 +349,7 @@ pub(super) fn check_sql_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ctx
         .map(|h| (h, type_of(h, None, ctx)))
         .collect();
     let Some(sql) = sql_ty(ctx) else {
-        needs_type(expr.span, "a `sql\"…\"` literal", ctx);
+        needs_type(expr.span, "a `sql\"…\"` literal", SQL_TYPE, ctx);
         return None;
     };
     let mut kinds = Vec::with_capacity(holes.len());
@@ -314,24 +368,175 @@ pub(super) fn check_sql_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ctx
                 CompileError::new(
                     PLACEHOLDER_IN_LITERAL,
                     expr.span,
-                    "a `sql` literal's text holds a `?` placeholder",
+                    "a `sql` literal's text holds a `?` or `$n` placeholder",
                 )
                 .with_note(
                     "the literal numbers its own holes, so write each value as a hole, `\\(value)`, \
-                     in place of `?1`",
+                     in place of the placeholder",
                 ),
             );
             break;
         }
     }
-    if holes.len() > MAX_PARAMETERS {
+    if ctx.errors.len() == before && kinds.len() == holes.len() {
+        ctx.callees.insert(expr.id, Callee::SqlLit(kinds.clone()));
+        // A hand-written value belongs to one backend, and a `Sql` carries none, so it is allowed
+        // only where the consuming call is in view: the call that takes the literal as written, or
+        // `asD1()`, `asPostgres()` or `asMySql()` on it. Those calls lift this refusal; any other
+        // place the literal is written (a `let`, a constant, a function body) leaves it.
+        if let Some((i, b)) = kinds
+            .iter()
+            .enumerate()
+            .find_map(|(i, k)| k.explicit().map(|b| (i, b)))
+        {
+            ctx.errors.push(
+                CompileError::new(
+                    VALUE_BACKEND_MISMATCH,
+                    expr.span,
+                    format!(
+                        "{BACKEND_NOT_IN_VIEW} (hole {} is a `{}`)",
+                        i + 1,
+                        b.value_type()
+                    ),
+                )
+                .with_note(
+                    "write the literal directly in the call that consumes it (`Db.run(sql\"…\")`) \
+                     or read it out on the literal itself (`sql\"…\".asPostgres()`); or bind the \
+                     hole from a `String`, an `Int`, an `Option[…]` or another plain value, which \
+                     binds in any backend",
+                ),
+            );
+        }
+    }
+    Some(sql)
+}
+
+/// What a backend-specific hole is refused with where no consuming call is in view.
+const BACKEND_NOT_IN_VIEW: &str =
+    "a hole of a backend-specific value type binds only where the statement's backend is in view";
+
+/// A `sql` literal written as `e` (looking through parentheses) is in view of the call that
+/// consumes it, so its backend-specific holes are judged against that backend there: lifts the
+/// refusal the literal itself raised.
+pub(crate) fn in_view(e: &Expr, ctx: &mut Ctx) {
+    let mut e = e;
+    while let ExprKind::Paren(inner) = &e.kind {
+        e = inner;
+    }
+    if matches!(e.kind, ExprKind::SqlLit(_)) {
+        let span = e.span;
+        ctx.errors.retain(|err| {
+            !(err.category == VALUE_BACKEND_MISMATCH
+                && err.span == span
+                && err.message.starts_with(BACKEND_NOT_IN_VIEW))
+        });
+    }
+}
+
+/// What a `Sql` operand of a consuming call is, known at compile time.
+pub(crate) struct Statement {
+    /// The literal's text between its holes: one more than the holes there are.
+    pub chunks: Vec<String>,
+    /// What each hole binds, when the literal was typed in this unit (it is written in the call).
+    pub kinds: Option<Vec<SqlHole>>,
+    /// Where a diagnostic about it is reported: the literal.
+    pub span: Span,
+}
+
+impl Statement {
+    /// The number of values it binds.
+    pub fn holes(&self) -> usize {
+        self.chunks.len() - 1
+    }
+
+    /// The statement as `backend` reads it: the chunks, with a placeholder where each hole was. A
+    /// hole's own value is never part of the text.
+    pub fn text(&self, backend: Backend) -> String {
+        let mut out = String::new();
+        for (i, chunk) in self.chunks.iter().enumerate() {
+            if i > 0 {
+                out.push_str(&backend.placeholder(i));
+            }
+            out.push_str(chunk);
+        }
+        out
+    }
+}
+
+/// The statement a `Sql` operand is, when it is fixed at compile time: a literal written in place, a
+/// constant declared `Sql` whose value is a hole-free literal (constants are static), or a call of a
+/// function whose body is a single `sql` literal. `None` for anything else, which is not checked
+/// against the schema.
+pub(crate) fn site_text(e: &Expr, ctx: &Ctx) -> Option<Statement> {
+    match &e.kind {
+        ExprKind::SqlLit(parts) => Some(statement(parts, e, ctx)),
+        ExprKind::Paren(inner) => site_text(inner, ctx),
+        ExprKind::Ident(id) if ctx.lookup(id.name.as_str()).is_none() => {
+            // A chain longer than the constants in scope is a cycle, already reported.
+            let mut current = ctx.input.consts.get(id.name.as_str())?;
+            for _ in 0..=ctx.input.consts.len() {
+                match &current.init.kind {
+                    ExprKind::SqlLit(parts) => return Some(statement(parts, &current.init, ctx)),
+                    ExprKind::Ident(next) => current = ctx.input.consts.get(next.name.as_str())?,
+                    _ => return None,
+                }
+            }
+            None
+        }
+        ExprKind::Call { .. } => match ctx.callees.get(&e.id)? {
+            Callee::Fn(decl, _) => follow(decl, ctx),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn statement(parts: &[InterpPart], literal: &Expr, ctx: &Ctx) -> Statement {
+    let kinds = match ctx.callees.get(&literal.id) {
+        Some(Callee::SqlLit(kinds)) => Some(kinds.clone()),
+        _ => None,
+    };
+    Statement {
+        chunks: chunks_of(parts),
+        kinds,
+        span: literal.span,
+    }
+}
+
+/// The statement of a function whose body is a single `sql` literal (a block with no statement,
+/// ending in one): what the function returns, whatever its arguments. A function with any other body
+/// is not followed.
+fn follow(decl: &FnDecl, ctx: &Ctx) -> Option<Statement> {
+    let body = &decl.body;
+    if !body.statements.is_empty() {
+        return None;
+    }
+    match &body.tail.kind {
+        ExprKind::SqlLit(parts) => Some(statement(parts, &body.tail, ctx)),
+        _ => None,
+    }
+}
+
+/// The record `backend`'s multi-statement call takes, when the unit has it in scope.
+fn statement_ty(backend: Backend, ctx: &Ctx) -> Option<TyId> {
+    let name = backend.statement_type();
+    let decl = ctx.input.types.get(name)?;
+    super::d1::is_cloudflare_type(name, &ctx.input.types)
+        .then(|| crate::checker::named_ty(decl, ctx.tys))
+}
+
+/// What consuming `s` as `backend` refuses: more holes than D1 binds, and a hand-written value of
+/// another backend's family. Only a statement typed in this unit (a literal written in the call)
+/// has its holes known; any other is held to the same rules where the run-time lowering writes it.
+pub(crate) fn consume_checks(backend: Backend, s: &Statement, at: Span, ctx: &mut Ctx) {
+    if backend == Backend::D1 && s.holes() > MAX_PARAMETERS {
         ctx.errors.push(
             CompileError::new(
                 TOO_MANY_PARAMETERS,
-                expr.span,
+                at,
                 format!(
                     "this statement binds {} parameters, and D1 takes at most {MAX_PARAMETERS}",
-                    holes.len()
+                    s.holes()
                 ),
             )
             .with_note(
@@ -340,84 +545,46 @@ pub(super) fn check_sql_literal(expr: &Expr, parts: &[InterpPart], ctx: &mut Ctx
             ),
         );
     }
-    if ctx.errors.len() == before && kinds.len() == holes.len() {
-        ctx.callees.insert(expr.id, Callee::SqlLit(kinds));
-    }
-    Some(sql)
-}
-
-/// What a `Sql` operand of a consuming call is, known at compile time.
-pub(crate) struct Statement {
-    /// The statement as D1 reads it.
-    pub text: String,
-    /// The number of values it binds.
-    pub holes: usize,
-    /// Where a diagnostic about it is reported: the literal.
-    pub span: Span,
-}
-
-/// The statement a `Sql` operand is, when it is fixed at compile time: a literal written in place, a
-/// constant declared `Sql` whose value is a hole-free literal (constants are static), or a call of a
-/// function whose body is a single `sql` literal. `None` for anything else, which is not checked
-/// against the migrations.
-pub(crate) fn site_text(e: &Expr, ctx: &Ctx) -> Option<Statement> {
-    match &e.kind {
-        ExprKind::SqlLit(parts) => Some(statement(parts, e.span)),
-        ExprKind::Paren(inner) => site_text(inner, ctx),
-        ExprKind::Ident(id) if ctx.lookup(id.name.as_str()).is_none() => {
-            // A chain longer than the constants in scope is a cycle, already reported.
-            let mut current = ctx.input.consts.get(id.name.as_str())?;
-            for _ in 0..=ctx.input.consts.len() {
-                match &current.init.kind {
-                    ExprKind::SqlLit(parts) => return Some(statement(parts, current.init.span)),
-                    ExprKind::Ident(next) => current = ctx.input.consts.get(next.name.as_str())?,
-                    _ => return None,
-                }
-            }
-            None
-        }
-        ExprKind::Call { .. } => match ctx.callees.get(&e.id)? {
-            Callee::Fn(decl, _) => follow(decl),
-            _ => None,
-        },
-        _ => None,
+    let Some(kinds) = &s.kinds else { return };
+    if let Some((i, other)) = kinds
+        .iter()
+        .enumerate()
+        .find_map(|(i, k)| k.explicit().filter(|b| *b != backend).map(|b| (i, b)))
+    {
+        ctx.errors.push(
+            CompileError::new(
+                VALUE_BACKEND_MISMATCH,
+                at,
+                format!(
+                    "hole {} is a `{}`, which binds only in a statement of its own backend",
+                    i + 1,
+                    other.value_type()
+                ),
+            )
+            .with_note(format!(
+                "this statement is consumed by `{}`, whose values are `{}`s; bind the hole from a \
+                 `String`, an `Int` or another plain value, which binds in any backend",
+                backend_name(backend),
+                backend.value_type()
+            )),
+        );
     }
 }
 
-fn statement(parts: &[InterpPart], span: Span) -> Statement {
-    Statement {
-        text: lowered_text(parts),
-        holes: hole_count(parts),
-        span,
+fn backend_name(backend: Backend) -> &'static str {
+    match backend {
+        Backend::D1 => "D1",
+        Backend::Postgres => "Postgres",
+        Backend::MySql => "MySql",
     }
 }
 
-/// The statement of a function whose body is a single `sql` literal (a block with no statement,
-/// ending in one): what the function returns, whatever its arguments. A function with any other body
-/// is not followed.
-fn follow(decl: &FnDecl) -> Option<Statement> {
-    let body = &decl.body;
-    if !body.statements.is_empty() {
-        return None;
-    }
-    match &body.tail.kind {
-        ExprKind::SqlLit(parts) => Some(statement(parts, body.tail.span)),
-        _ => None,
-    }
-}
-
-/// The platform's `SqlStatement`, when the unit has it in scope.
-fn statement_ty(ctx: &Ctx) -> Option<TyId> {
-    let decl = ctx.input.types.get(super::d1::SQL_STATEMENT)?;
-    super::d1::is_cloudflare_type(super::d1::SQL_STATEMENT, &ctx.input.types)
-        .then(|| crate::checker::named_ty(decl, ctx.tys))
-}
-
-/// `q.asD1()` on a `Sql`: the `SqlStatement` it lowers to, whose text is a literal's and whose
-/// parameters are the holes' values. Reading out is no use of a capability, and the result is a
-/// record the statement checks already trust (its text came from a literal), so it is allowed
-/// wherever a `Sql` is. `None` when the receiver is not a `Sql` or the method is not a read-out.
+/// `q.asD1()`, `q.asPostgres()` and `q.asMySql()` on a `Sql`: the statement record each lowers to,
+/// whose text is a literal's and whose parameters are the holes' values. Reading out is no use of
+/// a capability, and the result is a record the statement checks already trust (its text came from
+/// a literal), so it is allowed wherever a `Sql` is. `None` when the receiver is not a `Sql`.
 pub(super) fn check_read_out(
+    recv: &Expr,
     recv_ty: TyId,
     method: &Ident,
     args: &[Expr],
@@ -428,7 +595,10 @@ pub(super) fn check_read_out(
     if !is_sql(recv_ty, ctx) {
         return None;
     }
-    if method.name != "asD1" {
+    let Some(backend) = [Backend::D1, Backend::Postgres, Backend::MySql]
+        .into_iter()
+        .find(|b| b.read_out() == method.name)
+    else {
         ctx.errors.push(
             CompileError::new(
                 "bynk.types.method_not_found",
@@ -436,33 +606,48 @@ pub(super) fn check_read_out(
                 format!("`Sql` has no method `{}`", method.name),
             )
             .with_note(
-                "a `Sql` is read out with `asD1()`, as the `SqlStatement` a `D1` call binds",
+                "a `Sql` is read out with `asD1()`, `asPostgres()` or `asMySql()`, as the statement \
+                 record that backend's call binds",
             ),
         );
         return Some(None);
-    }
+    };
     if !args.is_empty() {
         ctx.errors.push(CompileError::new(
             "bynk.types.method_arity",
             span,
-            format!("`asD1` takes no arguments, but {} given", args.len()),
+            format!(
+                "`{}` takes no arguments, but {} given",
+                backend.read_out(),
+                args.len()
+            ),
         ));
         return Some(None);
     }
-    let Some(statement) = statement_ty(ctx) else {
-        needs_type(span, "`asD1()`", ctx);
+    let Some(statement) = statement_ty(backend, ctx) else {
+        needs_type(
+            span,
+            &format!("`{}()`", backend.read_out()),
+            backend.statement_type(),
+            ctx,
+        );
         return Some(None);
     };
-    ctx.callees.insert(expr_id, Callee::SqlAsD1);
+    in_view(recv, ctx);
+    if let Some(s) = site_text(recv, ctx) {
+        consume_checks(backend, &s, span, ctx);
+    }
+    ctx.callees.insert(expr_id, Callee::SqlAsStatement(backend));
     Some(Some(statement))
 }
 
-/// A call of a derived `D1` operation whose statement is a `Sql` (`all`, `first` and `run` with the
-/// one argument, `batch` with a `List[Sql]`), or `None` when the call is any other. The call is the
-/// existing operation: the emitter binds the lowered text and values, so no signature changes, and
-/// `stub D1.all(…)` and `expect D1.all called with sql == …` see the lowered `?1…` text. Each
-/// statement fixed at compile time is recorded as a site, so the migrations check it as they check
-/// a literal `String`.
+/// A call of a derived `D1`, `Postgres` or `MySql` operation whose statement is a `Sql` (`all`,
+/// `first` and `run` with the one argument, `batch` or `transaction` with a `List[Sql]`), or `None`
+/// when the call is any other. The call is the existing operation: the emitter binds the lowered
+/// text and values, so no signature changes, and `stub D1.all(…)` and `expect D1.all called with
+/// sql == …` see the lowered text (`?1…`, `$1…` or `?`). A D1 statement fixed at compile time is
+/// recorded as a site, so the migrations check it as they check a literal `String`; a Postgres or
+/// MySQL one is checked at once against the `schema.sql`, as a literal one is.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn check_operand(
     derived_from: Option<&(String, String)>,
@@ -474,12 +659,10 @@ pub(super) fn check_operand(
     expr_id: ExprId,
     ctx: &mut Ctx,
 ) -> Option<Option<TyId>> {
-    let Some(from) = derived_from else {
+    let Some((unit, base)) = derived_from else {
         return check_analytics_operand(cap, method, op, args, span, ctx);
     };
-    if !super::d1::is_d1_instance(from) {
-        return None;
-    }
+    let backend = Backend::of_base(base).filter(|_| super::d1::is_platform_unit(unit))?;
     let [arg] = args else { return None };
     let sites = match method {
         "all" | "first" | "run" if op.params.len() == 2 => {
@@ -501,18 +684,23 @@ pub(super) fn check_operand(
                 }
                 return Some(None);
             }
-            site_text(arg, ctx)
-                .map(|s| single_site(cap, method, s))
-                .into_iter()
-                .collect()
+            in_view(arg, ctx);
+            match site_text(arg, ctx) {
+                Some(s) => {
+                    consume_checks(backend, &s, arg.span, ctx);
+                    check_text(backend, &s, ctx);
+                    sites_of(backend, cap, method, s, None)
+                }
+                None => Vec::new(),
+            }
         }
-        "batch" if is_sql_batch_candidate(arg) => {
+        m if m == backend.batch_op() && is_sql_batch_candidate(arg) => {
             let Some(ty) = type_of(arg, None, ctx) else {
                 return Some(None);
             };
             let is_sql_list = matches!(&*ctx.tys.get(ty), Ty::List(e) if is_sql(*e, ctx));
             if !is_sql_list {
-                // Not a list of `Sql`: judged as the declared `List[SqlStatement]` it is.
+                // Not a list of `Sql`: judged as the declared `List` of statement records it is.
                 let param = op.params[0];
                 if !compatible(ty, param, ctx.tys) {
                     ctx.errors.push(CompileError::new(
@@ -527,14 +715,59 @@ pub(super) fn check_operand(
                 }
                 return Some(Some(op.return_ty));
             }
-            batch_sites(cap, arg, ctx)
+            batch_sites(backend, cap, method, arg, ctx)
         }
         _ => return None,
     };
-    if let Some(Callee::Capability { sql_sites, .. }) = ctx.callees.get_mut(&expr_id) {
+    if let Some(Callee::Capability {
+        sql_sites,
+        sql_backend,
+        ..
+    }) = ctx.callees.get_mut(&expr_id)
+    {
         *sql_sites = sites;
+        *sql_backend = Some(backend);
     }
     Some(Some(op.return_ty))
+}
+
+/// The H4 and H5 checks of a statement consumed by Postgres or MySQL, against its lowered text, when
+/// the project has a `schema.sql`. D1's are the migrations' sites.
+fn check_text(backend: Backend, s: &Statement, ctx: &mut Ctx) {
+    let text = s.text(backend);
+    let passed = Some(s.holes());
+    let before = ctx.errors.len();
+    match backend {
+        Backend::D1 => {}
+        Backend::Postgres => super::d1::check_pg_text_counted(&text, s.span, passed, ctx),
+        Backend::MySql => super::d1::check_mysql_text_counted(&text, s.span, passed, ctx),
+    }
+    // A function followed from several calls is the same literal: report it once.
+    let added = ctx.errors.split_off(before);
+    for err in added {
+        let seen = ctx.errors[..before]
+            .iter()
+            .any(|e| e.category == err.category && e.span == err.span && e.message == err.message);
+        if !seen {
+            ctx.errors.push(err);
+        }
+    }
+}
+
+/// The D1 sites of a statement: one, or none for Postgres and MySQL, whose text is checked at once.
+#[allow(clippy::vec_box)]
+fn sites_of(
+    backend: Backend,
+    cap: &str,
+    op: &str,
+    s: Statement,
+    batch: Option<super::d1::BatchPosition>,
+) -> Vec<Box<super::d1::D1SqlSite>> {
+    if backend == Backend::D1 {
+        vec![Box::new(site(cap, op, s, batch))]
+    } else {
+        Vec::new()
+    }
 }
 
 /// `AnalyticsSql.query(Instance, q)` with a `Sql`, or `None` when the call is not that form. The
@@ -579,10 +812,6 @@ fn is_sql_batch_candidate(arg: &Expr) -> bool {
     }
 }
 
-fn single_site(cap: &str, method: &str, s: Statement) -> Box<super::d1::D1SqlSite> {
-    Box::new(site(cap, method, s, None))
-}
-
 fn site(
     cap: &str,
     op: &str,
@@ -592,12 +821,12 @@ fn site(
     super::d1::D1SqlSite {
         cap: cap.to_string(),
         op: op.to_string(),
-        text: s.text,
+        text: s.text(Backend::D1),
         span: s.span,
         row: None,
         decimals: Vec::new(),
         conventions: Box::default(),
-        passed: Some(s.holes),
+        passed: Some(s.holes()),
         literal: None,
         batch,
         peek: None,
@@ -605,25 +834,101 @@ fn site(
     }
 }
 
-/// The statements of a `batch` list literal that are fixed at compile time, each in its position, so
-/// the batch is checked in order against the schema the earlier statements leave.
+/// The statements of a `batch` or `transaction` list literal that are fixed at compile time, each
+/// in its position, so a D1 batch is checked in order against the schema the earlier statements
+/// leave.
 #[allow(clippy::vec_box)]
-fn batch_sites(cap: &str, list: &Expr, ctx: &Ctx) -> Vec<Box<super::d1::D1SqlSite>> {
+fn batch_sites(
+    backend: Backend,
+    cap: &str,
+    op: &str,
+    list: &Expr,
+    ctx: &mut Ctx,
+) -> Vec<Box<super::d1::D1SqlSite>> {
     let ExprKind::ListLit(items, ..) = &list.kind else {
         return Vec::new();
     };
     let group = list.span.start;
-    items
-        .iter()
-        .enumerate()
-        .filter_map(|(index, item)| {
-            let s = site_text(item, ctx)?;
-            Some(Box::new(site(
-                cap,
-                "batch",
-                s,
-                Some(super::d1::BatchPosition { group, index }),
-            )))
-        })
-        .collect()
+    let mut sites = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        in_view(item, ctx);
+        let Some(s) = site_text(item, ctx) else {
+            continue;
+        };
+        consume_checks(backend, &s, item.span, ctx);
+        check_text(backend, &s, ctx);
+        sites.extend(sites_of(
+            backend,
+            cap,
+            op,
+            s,
+            Some(super::d1::BatchPosition { group, index }),
+        ));
+    }
+    sites
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn statement(chunks: &[&str]) -> Statement {
+        Statement {
+            chunks: chunks.iter().map(|c| c.to_string()).collect(),
+            kinds: None,
+            span: Span::default(),
+        }
+    }
+
+    #[test]
+    fn a_statement_is_written_with_each_backends_placeholders() {
+        let s = statement(&["select a where x = ", " or y = ", " and z = ", ""]);
+        assert_eq!(s.holes(), 3);
+        assert_eq!(
+            s.text(Backend::D1),
+            "select a where x = ?1 or y = ?2 and z = ?3"
+        );
+        assert_eq!(
+            s.text(Backend::Postgres),
+            "select a where x = $1 or y = $2 and z = $3"
+        );
+        assert_eq!(
+            s.text(Backend::MySql),
+            "select a where x = ? or y = ? and z = ?"
+        );
+    }
+
+    #[test]
+    fn a_hole_free_statement_is_its_text() {
+        let s = statement(&["select 1"]);
+        assert_eq!(s.holes(), 0);
+        assert_eq!(s.text(Backend::Postgres), "select 1");
+    }
+
+    #[test]
+    fn a_written_placeholder_is_found_outside_strings_and_comments_only() {
+        assert!(has_placeholder("select ?"));
+        assert!(has_placeholder("select ?1"));
+        assert!(has_placeholder("select $1"));
+        assert!(!has_placeholder("select '?' , \"?\", `?` -- ?\n"));
+        assert!(!has_placeholder("select '$1' /* $2 ? */"));
+        assert!(!has_placeholder("select $a"));
+    }
+
+    #[test]
+    fn a_hand_written_value_has_its_own_backend_through_an_option() {
+        let hole = SqlHole::Optional(Box::new(SqlHole::Value(Backend::Postgres)));
+        assert_eq!(hole.explicit(), Some(Backend::Postgres));
+        assert_eq!(SqlHole::Text.explicit(), None);
+    }
+
+    #[test]
+    fn the_backends_are_found_by_the_capability_they_derive_from() {
+        assert_eq!(Backend::of_base("D1"), Some(Backend::D1));
+        assert_eq!(Backend::of_base("Postgres"), Some(Backend::Postgres));
+        assert_eq!(Backend::of_base("MySql"), Some(Backend::MySql));
+        assert_eq!(Backend::of_base("Kv"), None);
+        assert_eq!(Backend::Postgres.read_out(), "asPostgres");
+        assert_eq!(Backend::MySql.tag(), "mysql");
+    }
 }

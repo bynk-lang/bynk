@@ -281,7 +281,7 @@ fn self_call_args<'e>(
         | Callee::TemplateFill { .. }
         | Callee::HtmlLit(_)
         | Callee::SqlLit(_)
-        | Callee::SqlAsD1
+        | Callee::SqlAsStatement(_)
         | Callee::HtmlUnsafe(_)
         | Callee::CookieField { .. }
         | Callee::Intrinsic { .. }

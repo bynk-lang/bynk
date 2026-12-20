@@ -1,7 +1,14 @@
-commons demo
+context demo
 
-consumes bynk.cloudflare { Sql, PgValue }
+consumes bynk
+consumes bynk.cloudflare { D1, Sql, PgValue }
 
-fn byId(id: PgValue) -> Sql {
-  sql"SELECT name FROM users WHERE id = \(id)"
+capability Db = D1
+
+service api from http {
+  on GET("/x") () -> Effect[HttpResult[String]] by Visitor given Db {
+    let r <- Db.run(sql"SELECT name FROM users WHERE id = \(PgInteger(1))")
+    let q = sql"SELECT name FROM users WHERE id = \(PgInteger(1))"
+    Ok("x")
+  }
 }

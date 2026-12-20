@@ -1,0 +1,58 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { MySql, MySqlError, MySqlReadError, MySqlRun, MySqlStatement, MySqlValue, Sql }
+
+capability Legacy = MySql
+
+type Order = { id: Int, name: String, qty: Int }
+
+// A typed read takes its tail as a `Sql`, from `FROM` on. The compiler writes the column list, which
+// binds nothing, and each hole is a `?`, a reused value bound once per appearance.
+fn orders(low: Int) -> Sql {
+  sql"FROM `orders` WHERE qty >= \(low) OR qty = \(low) ORDER BY id"
+}
+
+// Each hole is its own `?`: a value used twice is bound twice, once per appearance.
+fn byName(name: String, min: Int) -> Sql {
+  sql"select `id`, `name` from `orders` where `name` = \(name) and (qty >= \(min) or qty = \(min))"
+}
+
+fn addOrder(name: String, qty: Option[Int]) -> Sql {
+  sql"""
+    insert ignore into orders (name, qty)
+    values (\(name), ifnull(\(qty), 1))
+    """
+}
+
+fn statementFor(name: String) -> MySqlStatement {
+  byName(name, 1).asMySql()
+}
+
+service probe {
+  on call(name: String) -> Effect[Result[String, MySqlError]] by Caller given Legacy {
+    let a <- Legacy.all(byName(name, 1))
+    let b <- Legacy.first(byName(name, 2))
+    let c <- Legacy.run(addOrder(name, Some(3)))
+    // A hand-written value binds as itself, in a statement of its own backend, where the call is in view.
+    let d <- Legacy.all(sql"select \(MySqlJson(name)) as body, \(MySqlUnsigned("7")) as n")
+    Legacy.all(sql"select count(*) from orders where name = \(name)")
+  }
+}
+
+service batch {
+  on call(name: String) -> Effect[Result[List[MySqlRun], MySqlError]] by Caller given Legacy {
+    Legacy.transaction([addOrder(name, None), addOrder(name, Some(2))])
+  }
+}
+
+service reads {
+  on call(name: String) -> Effect[Result[Int, MySqlReadError]] by Caller given Legacy {
+    let rows <- Legacy.select[Order](orders(1))
+    let one <- Legacy.firstAs[Order](sql"FROM `orders` WHERE name = \(name)")
+    match rows {
+      Ok(found) => Ok(found.length())
+      Err(e) => Err(e)
+    }
+  }
+}

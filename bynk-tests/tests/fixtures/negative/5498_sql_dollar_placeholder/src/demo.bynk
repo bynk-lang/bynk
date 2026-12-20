@@ -1,0 +1,7 @@
+commons demo
+
+consumes bynk.cloudflare { Sql }
+
+fn byId(id: Int) -> Sql {
+  sql"select id from orders where id = $1 and qty > \(id)"
+}

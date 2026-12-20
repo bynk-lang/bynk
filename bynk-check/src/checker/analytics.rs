@@ -518,7 +518,8 @@ pub(crate) fn check_select(
     };
     let tail = if sql_tail {
         match super::sql_literal::site_text(&args[1], ctx) {
-            Some(s) => s.text,
+            // Analytics Engine numbers its holes `$1…`, as Postgres does.
+            Some(s) => s.text(super::sql_literal::Backend::Postgres),
             None => {
                 ctx.errors.push(
                     CompileError::new(

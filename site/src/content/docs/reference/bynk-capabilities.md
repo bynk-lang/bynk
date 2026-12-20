@@ -2089,6 +2089,16 @@ column stays with `all` and `Json.decode`. The tail is a literal
 (`bynk.types.sql_not_literal`), and `T` is the row itself, so `select[List[Row]]`
 is refused (`bynk.types.sql_row_shape`).
 
+The tail may instead be one `Sql` (`sql"FROM …"`), whose holes are the parameters, with no second
+argument; the column list binds nothing, so they are `$1`, `$2`, … in order. A `MySql` read takes a
+`Sql` tail the same way, each hole a `?`. The tail follows the same rules as a `D1` one: a literal
+written in place, a constant, or a function whose body is one literal.
+
+```bynk,fragment
+Main.select[Order](sql"FROM orders WHERE id > \(min) ORDER BY id")
+// runs: SELECT "id", "name", "placed", "note" FROM orders WHERE id > $1 ORDER BY id
+```
+
 `select` gives `Result[List[T], PgReadError]` and `firstAs`
 `Result[Option[T], PgReadError]`. `PgReadError` is `PgSql(PgError)` for the
 statement's own failure and `PgDecode(DecodeError)` for a row that did not
@@ -2906,8 +2916,9 @@ Orders.select[Activity](forRepo(repo, 50))
 The checker has to see the tail to hold it to the `FROM` rule, so it is a `sql` literal
 written in place, a constant, or a call of a function whose body is one `sql` literal; any
 other `Sql` is `bynk.types.sql_not_literal`. A `Sql` tail is checked against the migrations
-as a `String` tail is (`bynk.d1.sql_invalid`, `bynk.d1.select_field_missing`). Only `D1`
-takes a `Sql` tail.
+as a `String` tail is (`bynk.d1.sql_invalid`, `bynk.d1.select_field_missing`). `Postgres` and
+`MySql` take a `Sql` tail the same way, with the holes numbered as that backend does (`$1`, `$2`, …
+for `Postgres`, a bare `?` for `MySql`).
 
 A field selects the column of the same name; there is no renaming, so a computed
 column stays with `all` and `Json.decodeSql`. The tail is a literal

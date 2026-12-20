@@ -1,0 +1,12 @@
+context demo
+
+consumes bynk
+consumes bynk.cloudflare { MySql, MySqlError, MySqlRun, PgValue, Sql }
+
+capability Legacy = MySql
+
+service batch {
+  on call(name: String) -> Effect[Result[List[MySqlRun], MySqlError]] by Caller given Legacy {
+    Legacy.transaction([sql"delete from orders where qty < \(PgNull)"])
+  }
+}

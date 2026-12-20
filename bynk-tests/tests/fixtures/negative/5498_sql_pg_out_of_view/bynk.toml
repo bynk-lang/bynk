@@ -1,0 +1,6 @@
+[project]
+name = "5498-sql-pg-out-of-view"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.cloudflare.Postgres", "bynk.sql.typed"]
