@@ -117,6 +117,7 @@
     - [Write a library that uses a capability](guides/effects-and-capabilities/write-a-library-that-uses-a-capability.md)
     - [Store files in R2](guides/effects-and-capabilities/store-files-in-r2.md)
     - [Query rows into a record without repeating the columns](guides/effects-and-capabilities/query-rows-into-a-record.md)
+    - [Writing SQL statements](guides/effects-and-capabilities/write-sql-statements.md)
     - [Connect an existing Postgres database](guides/effects-and-capabilities/connect-an-existing-postgres-database.md)
     - [Connect an existing MySQL database](guides/effects-and-capabilities/connect-an-existing-mysql-database.md)
   - Calling out

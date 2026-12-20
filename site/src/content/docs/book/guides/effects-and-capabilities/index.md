@@ -25,6 +25,7 @@ Effects are explicit and capability-gated: a handler declares what it needs via
 - [Talk to a TCP service](/book/guides/effects-and-capabilities/talk-to-a-tcp-service/)
 - [Read your analytics in the Worker](/book/guides/effects-and-capabilities/read-your-analytics-in-the-worker/)
 - [Query rows into a record without repeating the columns](/book/guides/effects-and-capabilities/query-rows-into-a-record/)
+- [Writing SQL statements](/book/guides/effects-and-capabilities/write-sql-statements/)
 - [Connect an existing Postgres database](/book/guides/effects-and-capabilities/connect-an-existing-postgres-database/)
 - [Connect an existing MySQL database](/book/guides/effects-and-capabilities/connect-an-existing-mysql-database/)
 - [Apply webhook events that arrive late, twice or out of order](/book/guides/effects-and-capabilities/apply-webhook-events-out-of-order/)

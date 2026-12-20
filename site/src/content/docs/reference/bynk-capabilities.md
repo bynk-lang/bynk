@@ -1995,8 +1995,10 @@ and [Connect an existing Postgres database](/book/guides/effects-and-capabilitie
 **The statement.** The SQL is a string literal (or a `String` constant bound to
 one), as for [`D1`](#sql-databases-d1), so data reaches a statement only as a
 parameter: placeholders are `$1`, `$2`, …, and `params` binds them in order.
-Bynk does not check the statement or the parameter count: Postgres does, and
-answers a `PgError`.
+The statement may instead be a [`sql` literal](#sql-literals), whose holes are the
+parameters and which `all`, `first`, `run` and `transaction` take in place of the text and the
+list. Without a `schema.sql`, Bynk does not check the statement or the parameter count:
+Postgres does, and answers a `PgError`.
 
 | `PgValue` | Binds |
 |---|---|
@@ -2238,6 +2240,9 @@ substituted too, so it counts as a parameter:** write string literals with singl
 quotes, and comments with `--`. Bynk uses `query`, not a prepared statement, because a prepared
 statement does not survive Hyperdrive's transaction pooling and cannot bind
 `LIMIT ?, ?`. `??` (mysql2's identifier placeholder) is not supported.
+
+The statement may instead be a [`sql` literal](#sql-literals), whose holes are the parameters, each written as a `?`,
+which `all`, `first`, `run` and `transaction` take in place of the text and the list.
 
 | `MySqlValue` | Binds |
 |---|---|
@@ -2736,6 +2741,95 @@ class: deploy with `wrangler deploy`, with Docker running.
 `Container` is experimental: list `"bynk.cloudflare.Container"` under
 `[unstable] allow`.
 
+### SQL statements: `sql` literals {#sql-literals}
+
+A `sql"…"` or `sql"""…"""` literal is a SQL statement whose `\(expr)` holes are bound parameters,
+not text spliced into the statement. Its type is `Sql`, an opaque type that only a literal builds,
+and a `D1`, `Postgres` or `MySql` operation takes it in place of the statement's text and
+parameters. The form is experimental: a project opts in with `bynk.sql.typed` under `[unstable]` in
+`bynk.toml`, and a unit that writes one names the type with `consumes bynk.cloudflare { Sql }`.
+For a walk-through, see [Writing SQL statements](/book/guides/effects-and-capabilities/write-sql-statements/).
+
+```bynk,fragment
+fn byOwner(owner: String, minTotal: Int) -> Sql {
+	sql"SELECT id, total FROM orders WHERE owner = \(owner) AND total >= \(minTotal) ORDER BY id"
+}
+
+service orders {
+	on call(owner: String) -> Effect[Result[String, SqlError]] by Caller given Orders {
+		Orders.all(byOwner(owner, 100))
+	}
+}
+```
+
+**Holes.** Each hole is one parameter, numbered in the order the holes are written, so a value
+used twice is bound twice. The type of the hole's expression picks the value that is bound, and
+the backend that runs the statement picks its family:
+
+| Hole type | `D1` | `Postgres` | `MySql` |
+|---|---|---|---|
+| `String` | `Text` | `PgText` | `MySqlText` |
+| `Int` | `Integer` | `PgInteger` | `MySqlInteger` |
+| `Float` | `Real` | `PgReal` | `MySqlReal` |
+| `Bool` | `Boolean` | `PgBoolean` | `MySqlBoolean` |
+| `Decimal` | `Numeric` | `PgNumeric` | `MySqlDecimal` |
+| `Instant` | `Timestamp` | `PgTimestamp` | `MySqlTimestamp` |
+| `Bytes` | `Blob` | `PgBytea` | `MySqlBytes` |
+| `Option[T]` | `Null` when `None`, else as `T` | `PgNull`, else as `T` | `MySqlNull`, else as `T` |
+| `SqlValue`, `PgValue`, `MySqlValue` | itself, in a `D1` statement | itself, in a `Postgres` statement | itself, in a `MySql` statement |
+
+A refined or opaque type over one of these binds as its base. A hole is a value, so no hole is
+an identifier or a list, and any other type is `bynk.sql.hole_type`: bind a `Duration` as its
+milliseconds, and a list as one JSON text expanded in the statement
+(`WHERE id IN (SELECT value FROM json_each(\(Json.encode(ids))))`). A `?`, `?1` or `$1` written in
+the text is `bynk.sql.placeholder_in_literal`, since the literal numbers its own holes; a PostgreSQL
+`jsonb` existence test is written with `jsonb_exists`, `jsonb_exists_any` or `jsonb_exists_all`,
+which are the same tests as functions.
+
+**A value of one backend.** A hole of `SqlValue`, `PgValue` or `MySqlValue` binds as itself, in a
+statement of its own backend. A `Sql` carries no backend, so such a hole is accepted only where the
+backend that runs the statement is in view: the literal is written directly in the consuming call
+(or as an element of the list `batch` or `transaction` takes), or is read out on the literal itself
+with `asD1()`, `asPostgres()` or `asMySql()`. Written there for another backend, it is
+`bynk.sql.value_backend_mismatch`; written anywhere else (a `let`, a constant or a function body) it
+is the same code, and the hole is bound from a plain value instead, which binds in every backend.
+
+**Where a statement goes.** The operation lowers the statement to the text its backend reads, with
+the holes' values as the parameters, so a `stub` or an `expect … called with` sees that text:
+
+| Backend | Operations that take a `Sql` | Placeholders |
+|---|---|---|
+| `D1` | `all`, `first`, `run`; `batch` takes a `List[Sql]`; the tail of `select[T]` and `firstAs[T]` | `?1`, `?2`, … |
+| `Postgres` | `all`, `first`, `run`; `transaction` takes a `List[Sql]`; the tail of `select[T]` and `firstAs[T]` | `$1`, `$2`, … |
+| `MySql` | `all`, `first`, `run`; `transaction` takes a `List[Sql]`; the tail of `select[T]` and `firstAs[T]` | a bare `?` for each hole |
+| `AnalyticsSql` | `query` takes the instance and a `Sql`; the tail of `select[T]` | `$1`, `$2`, … |
+
+A `D1` statement binds at most 100 parameters, D1's limit (`bynk.sql.too_many_parameters`). A typed
+read's tail starts at `FROM`, the compiler writing the column list, which binds nothing, so the
+tail's holes are numbered from the first. The checker has to read the tail to hold it to that rule,
+so it is a literal written in the call, a constant, or a call of a function whose body is a single
+`sql` literal; any other `Sql` is `bynk.types.sql_not_literal`.
+
+**Checking.** A statement the checker can read is checked as a string literal is: a `D1` one against
+the migrations ([SQL checked against the migrations](#sql-checked-against-the-migrations)), a
+`Postgres` or `MySql` one against the project's `schema.sql`
+([Postgres](#postgres-sql-checked-for-syntax), [MySQL](#mysql-sql-checked-for-syntax)). A literal
+written in the call, a hole-free constant, and a call of a function whose body is a single `sql`
+literal are all read; a `Sql` that arrives some other way (a parameter, a field) is not checked
+against a schema, and a typed read refuses it.
+
+**Reading a `Sql` out.** `q.asD1()`, `q.asPostgres()` and `q.asMySql()` give the `SqlStatement`,
+`PgStatement` or `MySqlStatement` that backend's operation takes: the text numbered as the backend
+numbers it, and the holes' values as `params`. A test reads them to assert on a statement without a
+database. A `Sql` is not `Codable`: it cannot be a service parameter or result, a record or event
+field, a store field or a `Json` target (`bynk.types.sql_statement_at_boundary`), because one that
+came from outside would carry SQL that was never a literal.
+
+A multi-line string tagged `sql` that is a `D1` statement's text draws the hint
+`bynk.sql.tagged_statement` in a project that allows `bynk.sql.typed`, and
+`bynk check --fix=bynk.sql.tagged_statement` rewrites one written at the call with its `params` as a
+list literal. The static rules are in [Static semantics, Sql literals](/reference/spec/static-semantics/#sql-literals).
+
 ### SQL databases: `D1`
 
 `D1` queries a D1 database, Cloudflare's SQLite. Each database is a named
@@ -2782,11 +2876,10 @@ data can't reach the SQL text: write `?1` and pass `Text(id)`. A long
 statement reads best as a multi-line string, `"""…"""`, which strips the
 closing delimiter's indentation and takes no interpolation holes here (a hole
 makes it an interpolated string). Tag it `"""sql` and editors highlight the
-statement as SQL; the tag is not part of the value. In a project that allows
-`bynk.sql.typed`, a `"""sql` statement that is a `D1` statement's text draws the hint
-`bynk.sql.tagged_statement`, which points to the `sql"""…"""` form with its values as holes;
-`bynk check --fix=bynk.sql.tagged_statement` rewrites one written inline with a list literal of
-`params`, and a statement in a `const` is hinted with the function form as its suggestion.
+statement as SQL; the tag is not part of the value. The statement may instead be a
+[`sql` literal](#sql-literals), a `Sql` whose holes are the parameters, which each operation takes
+in place of the text and the list; a project that allows `bynk.sql.typed` is hinted from a tagged
+statement toward that form (`bynk.sql.tagged_statement`).
 A `SqlStatement` stays in the code that built it: it can't be a service
 parameter or result, a record or event field, an agent store field or a `Json`
 target (`bynk.types.sql_statement_at_boundary`), because one that came from
@@ -2898,9 +2991,8 @@ service feed {
 // runs: SELECT "id", "event", "receivedAt" FROM deliveries WHERE repo = ?1 LIMIT 50
 ```
 
-The tail may instead be one `Sql` (`sql"FROM …"`), whose holes are
-the parameters, with no second argument. The column list binds nothing, so the holes
-are `?1`, `?2`, … in order:
+The tail may instead be one `Sql` (`sql"FROM …"`), whose holes are the parameters, with no second
+argument. The column list binds nothing, so the holes are `?1`, `?2`, … in order:
 
 ```bynk,fragment
 fn forRepo(repo: String, limit: Int) -> Sql {
@@ -2913,12 +3005,10 @@ Orders.select[Activity](forRepo(repo, 50))
 // runs: SELECT "id", "event", "receivedAt" FROM deliveries WHERE repo = ?1 LIMIT ?2
 ```
 
-The checker has to see the tail to hold it to the `FROM` rule, so it is a `sql` literal
-written in place, a constant, or a call of a function whose body is one `sql` literal; any
-other `Sql` is `bynk.types.sql_not_literal`. A `Sql` tail is checked against the migrations
-as a `String` tail is (`bynk.d1.sql_invalid`, `bynk.d1.select_field_missing`). `Postgres` and
-`MySql` take a `Sql` tail the same way, with the holes numbered as that backend does (`$1`, `$2`, …
-for `Postgres`, a bare `?` for `MySql`).
+The tail is a literal written in place, a constant, or a call of a function whose body is one
+`sql` literal; any other `Sql` is `bynk.types.sql_not_literal`. It is checked against the
+migrations as a `String` tail is (`bynk.d1.sql_invalid`, `bynk.d1.select_field_missing`). See
+[SQL statements](#sql-literals) for the holes and for `Postgres`, `MySql` and `AnalyticsSql`.
 
 A field selects the column of the same name; there is no renaming, so a computed
 column stays with `all` and `Json.decodeSql`. The tail is a literal

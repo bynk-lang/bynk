@@ -466,6 +466,10 @@
             "link": "/book/guides/effects-and-capabilities/query-rows-into-a-record/"
           },
           {
+            "label": "Writing SQL statements",
+            "link": "/book/guides/effects-and-capabilities/write-sql-statements/"
+          },
+          {
             "label": "Connect an existing Postgres database",
             "link": "/book/guides/effects-and-capabilities/connect-an-existing-postgres-database/"
           },
