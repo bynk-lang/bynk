@@ -82,6 +82,33 @@ fn a_path_dependency_that_needs_a_newer_bynk_is_refused() {
     assert!(out.contains(&line), "missing {line}\n{out}");
 }
 
+/// #5565: a dependency written for a later edition can't be read here. Its minimum names the `bynk`
+/// to upgrade to, so that is what is reported; without one, the edition is.
+#[test]
+fn a_dependency_in_an_unknown_edition_reports_its_minimum_first() {
+    let edition = "edition = \"2030\"\n";
+    let shop = workspace(
+        &scratch("dep_edition_minimum"),
+        &format!("toolchain = \"99.0.0\"\n{edition}"),
+    );
+    let (code, out) = check(&shop);
+    assert_eq!(code, 1, "{out}");
+    assert!(
+        out.contains("`acme-labs/money` 1.4.0 needs bynk 99.0.0 or newer") && !out.contains("2030"),
+        "{out}"
+    );
+
+    for minimum in ["", "toolchain = \"0.1.0\"\n"] {
+        let shop = workspace(&scratch("dep_edition"), &format!("{minimum}{edition}"));
+        let (code, out) = check(&shop);
+        assert_eq!(code, 1, "{out}");
+        assert!(
+            out.contains("`[package]` `edition` is \"2030\", which this bynk doesn't know"),
+            "{out}"
+        );
+    }
+}
+
 #[test]
 fn a_minimum_this_bynk_meets_is_silent() {
     for min in [NOW, "0.1.0"] {

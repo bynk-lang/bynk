@@ -13,7 +13,7 @@ its layout. Its keys:
 
 | Table | Key | Controls |
 |---|---|---|
-| `[project]` | `name`, `version` | the project's name and version |
+| `[project]` | `name`, `version`, `edition` | the project's name and version, and its language edition (`"2027"`, the only one and the default) |
 | `[paths]` | `include` | the trees to compile (array; defaults below) |
 | | `exclude` | subtrees to skip during discovery (array) |
 | | `out` | the default output directory |
