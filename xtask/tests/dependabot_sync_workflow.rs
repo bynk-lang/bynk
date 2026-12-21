@@ -193,7 +193,9 @@ fn problems(yaml: &str) -> Vec<String> {
         "select(.user.login == \"dependabot[bot]\"",
         ".head.repo.full_name == env.REPO",
         "[ \"$authors\" != \"dependabot[bot]\" ]",
-        "\"modified bynk-tests/tests/wrangler/package.json\") ;;",
+        "\"modified bynk-tests/tests/wrangler/package.json\") kind=wrangler ;;",
+        "grep -vxE 'typescript|mysql2'",
+        "[ -n \"$other\" ] || [ -n \"$foreign\" ] || [ -z \"$names\" ]",
     ] {
         if !find_text.contains(gate) {
             out.push(format!("job `find` lost a gate: `{gate}`"));
@@ -552,6 +554,22 @@ fn an_edit_that_breaks_a_rule_is_caught() {
             edit(
                 "if [ \"$authors\" != \"dependabot[bot]\" ]; then",
                 "if false; then",
+            ),
+            "lost a gate",
+        ),
+        (
+            "a runtime manifest gate that lets another dependency through",
+            edit(
+                "grep -vxE 'typescript|mysql2'",
+                "grep -vxE 'typescript|mysql2|postgres'",
+            ),
+            "lost a gate",
+        ),
+        (
+            "a runtime manifest gate that no longer reads the names",
+            edit(
+                "[ -n \"$other\" ] || [ -n \"$foreign\" ] || [ -z \"$names\" ]",
+                "false",
             ),
             "lost a gate",
         ),
