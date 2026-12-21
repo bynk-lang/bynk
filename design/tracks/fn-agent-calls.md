@@ -1,9 +1,10 @@
 # Calling an agent from a `fn`
 
-- **Status:** Settling (21 December 2026). A draft for the maintainer's
-  rulings on Q1 to Q8 (§9). Nothing here is built. Spine issue: #5534.
+- **Status:** Settled (21 December 2026). The maintainer accepted every
+  recommendation as written: Q1 to Q8 (§9; the ruling is recorded in a comment
+  on #5534, comment 7908503411). Nothing here is built. Spine issue: #5534.
 - **Realises:** #5534, *Track: calling an agent from a fn*. The slices (§7)
-  become sub-issues of it once the rulings are in.
+  become sub-issues of it; none is built until its proposal is `accepted`.
 - **Posture:** Feature track per
   [ADR 0076](../decisions/0076-feature-track-posture.md), run per
   [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It
@@ -443,34 +444,34 @@ caller; if that track's ADR has landed, this is a one-line amendment.
 
 ## 9. Decisions: the questions and their recommendations
 
-**Q1. Which option?** (a), `given` an agent. Reasons in §5.5.
+**Q1. Which option?** *(Ruled: accepted as recommended.)* (a), `given` an agent. Reasons in §5.5.
 
-**Q2. Does a handler calling such a `fn` need the agent in its `given`?** No.
+**Q2. Does a handler calling such a `fn` need the agent in its `given`?** *(Ruled: accepted as recommended.)* No.
 A handler already addresses every agent of its context, and requiring it would
 add noise with no safety benefit. The waiver is for agent entries only;
 capabilities follow ADR 0726 B.
 
-**Q3. Does the `fn` carry the agent's capabilities?** No. The agent provisions
+**Q3. Does the `fn` carry the agent's capabilities?** *(Ruled: accepted as recommended.)* No. The agent provisions
 its own, per the encapsulation track. If the maintainer prefers to ship before
 that track, the alternative is to refuse a `fn` call to an agent method that
 declares `given` at all, until the split lands. Recommended: sequence after.
 
-**Q4. Whose agents?** The `fn`'s own context's. A consumed context's agents
+**Q4. Whose agents?** *(Ruled: accepted as recommended.)* The `fn`'s own context's. A consumed context's agents
 are not addressable from a handler either, so there is nothing to extend.
 
-**Q5. Commons and suite helpers?** Refused, as ADR 0726 A refuses `given`
+**Q5. Commons and suite helpers?** *(Ruled: accepted as recommended.)* Refused, as ADR 0726 A refuses `given`
 there. A commons is shared by contexts that may declare different agents.
 
-**Q6. Should this track add `Ref[A]` or an agent-typed parameter?** No. It
+**Q6. Should this track add `Ref[A]` or an agent-typed parameter?** *(Ruled: accepted as recommended.)* No. It
 costs the escape rules of §5.2 and #5534's own cases are served by (a). The
 spelling `Ref[A]` stays reserved, and an agent name stays unusable as a
 parameter type, with the diagnostic's note pointing at `given`.
 
-**Q7. Should #5514 be folded in?** No. It is a different name (the session
+**Q7. Should #5514 be folded in?** *(Ruled: accepted as recommended.)* No. It is a different name (the session
 store) and a different decision (whether it is nameable). Record that (a) is
 the mechanism its first branch needs.
 
-**Q8. Re-entrancy in a `fn`?** Keep ADR 0781's run-time rule and add no static
+**Q8. Re-entrancy in a `fn`?** *(Ruled: accepted as recommended.)* Keep ADR 0781's run-time rule and add no static
 check. A `fn` adds no new edge the checker could see that a handler's own
 call does not.
 
