@@ -9,7 +9,7 @@ this commit; the lines will drift as the paydown proceeds, so search for the nam
 (`bynk-syntax`, `bynk-check`) appears only where the back half leans on it.
 **Question:** is technical debt accumulating in the back half faster than it is being paid down?
 And are the repository's own debt gauges telling us?
-**Leads to:** [`../tracks/back-half-paydown.md`](../tracks/back-half-paydown.md).
+**Leads to:** the back-half paydown track, now retired ([closing summary](../archive/retired-tracks.md)).
 
 ---
 
@@ -524,7 +524,7 @@ to be* rather than *what this does now*, and every change must keep both true.
 ## 7. Recommendations
 
 The sequence, freeze policy and exit criteria are in
-[`../tracks/back-half-paydown.md`](../tracks/back-half-paydown.md). In brief:
+the back-half paydown track, now retired ([closing summary](../archive/retired-tracks.md)). In brief:
 
 1. **Make the gauges hold** (§1).
    - Turn the growth-type gated probes into ratchets that can only go down.

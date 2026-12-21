@@ -2974,3 +2974,44 @@ imposed; entries keep the order they were retired in.
   semver checks at publish, mirrors run by Bynk, and sign-in providers beyond GitHub.
 
   This track's doc, `design/tracks/first-party-registry.md`, is removed.
+
+- **`back-half-paydown.md`** — a feature freeze to pay down the code generator, driver and deploy debt
+  ([#3676](https://github.com/bynk-lang/bynk/issues/3676)). Settled 17 November 2026 on the
+  [back-half debt review](../reviews/2026-11-17-back-half-debt-review.md): the back half had tripled to
+  about 110k production lines in seven weeks and the debt gauges had drifted. Feature work paused from
+  v0.639.1 ([ADR 0876](../decisions/0876-back-half-feature-freeze.md)) until Phase 1 finished on
+  23 November 2026 ([#4119](https://github.com/bynk-lang/bynk/pull/4119)). The spine lists every slice
+  with its issue and pull request. What shipped:
+
+  - **Phase 0, the gauges** (P0.1 to P0.5). The growth probes became ratchets: a fall is free, and a rise
+    needs its ceiling raised in the same change. P0.6 was folded into 1B.3.
+  - **Phase 1A, tree-native lowering.** The lowering builds `bynk_ts` nodes and the text bridge is
+    deleted. A generated module's imports come from its tree. `bynk-emit` has no wildcard enum arm.
+  - **Phase 1B, composition and test generation.** One `ComposePlan` serves both build targets, test
+    generation lives in `bynk-emit::testgen`, and the test runtime is first-party runtime code.
+  - **Phase 1C, one binding model.** `WorkerBindings` is shared by the emitter, the driver and the CLI.
+  - **Phase 1D, deploy.** A `ResourceKind` per resource, an apply step that executes its `Plan`, one typed
+    Cloudflare client, and account resources over REST (1D.4, after the freeze).
+  - **Phase 2, module size.** No back-half file is over 2,000 production lines, held by a ratchet.
+  - **Phase 3, tests.** `bynk-check`'s own coverage rose from 24.9% to 60.8% (3.1, and the
+    [21 December review](../reviews/2026-12-21-unit-test-coverage-review.md) of 3.2), 24 negative
+    fixtures gave way to unit tests (3.3), each product crate has a unit-test floor (3.4), and the
+    printer's tests are split by concern (2.6c)
+    ([#5571](https://github.com/bynk-lang/bynk/pull/5571),
+    [#5580](https://github.com/bynk-lang/bynk/pull/5580)). `bynk-driver` and `bynk` refuse wildcard enum
+    arms too ([#5584](https://github.com/bynk-lang/bynk/pull/5584)).
+
+  **Closed with one exit target missed.** `ts_writes`, the count of text-writing calls in the code
+  generator, was to fall to 20% of its 1,502 baseline, about 300. It reads 516. On 21 December 2026 the
+  maintainer ruled that the track closes there: the ratchet stops the count rising, and the rest is not
+  worth the risk to emitted output before 1.0. Every other exit row is met. The one deliberate `any` in
+  the lowering, a generic method's unnameable receiver type argument, was reviewed and is kept, for the
+  reason its function records (`unnameable_receiver_type_arg`).
+
+  **Named follow-ons.** The remaining `ts_writes`. A project harness inside `bynk-emit`, so that the
+  node-level tests in `bynk-tests` can move into the crate they test. The direction the doc recorded for
+  later: first-party bindings that carry their own resource kind, a bundling step that Bynk owns,
+  Miniflare for `bynk dev`, and script upload over REST.
+
+  This track's doc, `design/tracks/back-half-paydown.md`, is removed. Comments that name its slices
+  (`1A.37b`, `1D.3` and so on) refer to the phases above.
