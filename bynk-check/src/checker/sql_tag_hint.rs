@@ -454,7 +454,9 @@ fn rewrite(
         // would go with it.
         let follow = &o.tag.follow;
         if !follow.starts_with(',') || params.span.start != o.lit.span.end + follow.len() {
-            return Err("the arguments are not written `text, [params]`, with only whitespace between");
+            return Err(
+                "the arguments are not written `text, [params]`, with only whitespace between",
+            );
         }
         edits.push((
             Span::new_in(o.lit.span.file, o.lit.span.end, params.span.end),
