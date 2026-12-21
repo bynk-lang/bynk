@@ -1323,3 +1323,28 @@ service api from http {
     assert!(op.get("requestBody").is_none());
     assert!(!doc.to_string().contains("RequestCf"), "{doc}");
 }
+
+/// A status a handler reaches only through a helper `fn` is documented on its route, as
+/// it is in the generated client.
+#[test]
+fn a_status_reached_through_a_helper_fn_is_documented() {
+    let dir = manifest_dir().join("tests/fixtures/http_client/helpers");
+    let d = doc(&dir, &[]);
+    let statuses = |path: &str| -> BTreeSet<String> {
+        d["paths"][path]["post"]["responses"]
+            .as_object()
+            .unwrap_or_else(|| panic!("no responses for {path}"))
+            .keys()
+            .cloned()
+            .collect()
+    };
+    for path in ["/claim/{name}", "/shared/{name}"] {
+        let s = statuses(path);
+        assert!(s.contains("404") && s.contains("409"), "{path}: {s:?}");
+    }
+    let nested = statuses("/nested/{name}");
+    assert!(
+        ["404", "409", "410"].iter().all(|c| nested.contains(*c)),
+        "{nested:?}"
+    );
+}

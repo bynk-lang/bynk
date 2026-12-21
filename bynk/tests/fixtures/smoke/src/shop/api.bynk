@@ -13,16 +13,18 @@ type Item = { sku: Sku, qty: Int where Positive }
 // An inline `Matches` on a field takes an example as a type does.
 type Tag = { code: String where Matches("[a-z]+") @example("abc") }
 
-// A helper's result is one the walk of a handler's body can't see into, so the
-// `409` below is not among `/clash`'s declared statuses (#2685).
-fn taken() -> HttpResult[String] {
+// A method's result is one the walk of a handler's body can't see into, so the
+// `409` below is not among `/clash`'s declared statuses (#2685). A free function's
+// result is followed, so it would be.
+type Marker = { tag: String }
+fn Marker.taken(self) -> HttpResult[String] {
   Conflict("taken")
 }
 
 service api from http {
   // Answers a status it does not declare: a warning, not a failure.
   on GET("/clash") () -> Effect[HttpResult[String]] by v: Visitor {
-    Effect.pure(taken())
+    Effect.pure(Marker { tag: "x" }.taken())
   }
   on GET("/ping") () -> Effect[HttpResult[String]] by v: Visitor {
     Ok("pong")

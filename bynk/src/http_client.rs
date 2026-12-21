@@ -481,6 +481,12 @@ fn route_of(
     path: &str,
 ) -> Result<RouteInput, String> {
     unsupported(sel.info, h)?;
+    if let Some(call) = model.unresolved_calls.first() {
+        return Err(format!(
+            "it calls `{call}`, which answers an `HttpResult` the generator cannot read, so the \
+             statuses it sends are not known"
+        ));
+    }
     let in_path: Vec<&str> = path
         .split('/')
         .filter_map(|s| s.strip_prefix(':'))

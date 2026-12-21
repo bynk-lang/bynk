@@ -34,6 +34,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+type HelperScopes = HashMap<String, std::sync::Arc<bynk_check::analysis::HelperScope>>;
+
 use bynk_check::analysis::ContextBoundaryInfo;
 use bynk_check::checker::{Ty, TyId, Types};
 use bynk_check::contract;
@@ -152,6 +154,11 @@ pub struct WireContractModel {
     pub type_sites: HashMap<String, Span>,
     /// Empty for a non-HTTP handler.
     pub responses: Vec<HttpResponse>,
+    /// The calls in the handler's body that answer an `HttpResult` but whose body the walk
+    /// could not follow (a method, a dependency's function, a function passed as a value),
+    /// as written. A status such a call yields is not in [`Self::responses`], so a consumer
+    /// that must list every reply says so rather than reporting the set as complete.
+    pub unresolved_calls: Vec<String>,
     /// Whether the handler may answer `Ok`: its body constructs one, or yields
     /// an `HttpResult` the walk cannot see into (a helper's result). The
     /// declared success is always listed in [`Self::responses`] (as
@@ -322,13 +329,17 @@ pub fn wire_contract_for_service(
     let success = success_type(&kind, handler, contract.is_some())
         .filter(|t| !matches!(t, TypeRef::Unit(_)))
         .map(|t| wire::wire_ref(t, &info.types));
-    let (responses, ok_reachable) = if matches!(kind, BoundaryKind::Http { .. }) {
+    let scope = (unit, &info.helpers);
+    let (responses, unresolved_calls, ok_reachable) = if matches!(kind, BoundaryKind::Http { .. }) {
+        let (responses, unresolved) =
+            http_responses(handler, real.span.file, scope, expr_types, tys);
         (
-            http_responses(handler, real.span.file, expr_types, tys),
-            ok_is_reachable(handler, real.span.file, expr_types, tys),
+            responses,
+            unresolved,
+            ok_is_reachable(handler, real.span.file, scope, expr_types, tys),
         )
     } else {
-        (Vec::new(), false)
+        (Vec::new(), Vec::new(), false)
     };
 
     Some(WireContractModel {
@@ -342,6 +353,7 @@ pub fn wire_contract_for_service(
         boundary,
         type_sites,
         responses,
+        unresolved_calls,
         ok_reachable,
         success,
         no_cross_context,
@@ -428,9 +440,10 @@ fn contract_form(
 fn http_responses(
     handler: &Handler,
     file: FileId,
+    scope: (&str, &HelperScopes),
     expr_types: &[(Span, TyId)],
     tys: &Types,
-) -> Vec<HttpResponse> {
+) -> (Vec<HttpResponse>, Vec<String>) {
     let declared_is_http_result =
         matches!(strip_effect(&handler.return_type), TypeRef::HttpResult(..));
 
@@ -451,9 +464,14 @@ fn http_responses(
         seen: out.iter().map(response_key).collect(),
         saw_option_question: false,
         out: Vec::new(),
+        helpers: scope.1,
+        scope_unit: scope.0.to_string(),
+        visiting: Vec::new(),
+        call_site: None,
+        unresolved: Vec::new(),
     };
     walk.walk_block(&handler.body);
-    out.extend(walk.out);
+    out.extend(std::mem::take(&mut walk.out));
 
     if !handler.params.is_empty() {
         out.push(HttpResponse {
@@ -551,7 +569,7 @@ fn http_responses(
             },
         });
     }
-    out
+    (out, walk.unresolved)
 }
 
 /// Whether the handler may answer `Ok`: its body constructs one, or returns
@@ -562,6 +580,7 @@ fn http_responses(
 fn ok_is_reachable(
     handler: &Handler,
     file: FileId,
+    scope: (&str, &HelperScopes),
     expr_types: &[(Span, TyId)],
     tys: &Types,
 ) -> bool {
@@ -576,6 +595,11 @@ fn ok_is_reachable(
         seen: Default::default(),
         saw_option_question: false,
         out: Vec::new(),
+        helpers: scope.1,
+        scope_unit: scope.0.to_string(),
+        visiting: Vec::new(),
+        call_site: None,
+        unresolved: Vec::new(),
     };
     walk.walk_block(&handler.body);
     if walk.out.iter().any(|r| r.variant == "Ok") {
@@ -699,6 +723,18 @@ struct ResponseWalk<'a> {
     seen: std::collections::HashSet<String>,
     saw_option_question: bool,
     out: Vec<HttpResponse>,
+    /// The project functions a call in the walked body can reach, by the unit that
+    /// declares the body (see [`ContextBoundaryInfo::helpers`]).
+    helpers: &'a HelperScopes,
+    /// The unit whose scope a call in the body being walked resolves in.
+    scope_unit: String,
+    /// The helpers being walked into, innermost last: a call back into one is a cycle.
+    visiting: Vec<(String, String)>,
+    /// The call in the handler that led into the helper being walked: a status found in a
+    /// helper's body is reported there, since the helper may be in another file.
+    call_site: Option<Span>,
+    /// Calls the walk could not follow to a body although they answer an `HttpResult`.
+    unresolved: Vec<String>,
 }
 
 impl<'a> ResponseWalk<'a> {
@@ -760,6 +796,7 @@ impl<'a> ResponseWalk<'a> {
     }
 
     fn push_status(&mut self, variant: HttpVariant, status: u16, span: Span) {
+        let span = self.call_site.unwrap_or(span);
         if self.seen.insert(variant_key(variant.name, status)) {
             self.out.push(HttpResponse {
                 status,
@@ -782,6 +819,7 @@ impl<'a> ResponseWalk<'a> {
 
     fn walk_expr(&mut self, e: &Expr) {
         self.classify(e);
+        self.follow_call(e);
         for child in expr_children(e) {
             self.walk_expr(child);
         }
@@ -812,6 +850,68 @@ impl<'a> ResponseWalk<'a> {
             || expr_children(e)
                 .into_iter()
                 .any(|c| self.opaque_http_result(c))
+    }
+
+    /// A call to a project function that answers an `HttpResult` is followed into its body,
+    /// through however many calls, so a status the handler only reaches through a helper is
+    /// still one of its replies. A function already being walked is not entered again. A call
+    /// the walk cannot resolve to a body (a method, a dependency's function, a function
+    /// passed as a value) is recorded in [`Self::unresolved`].
+    fn follow_call(&mut self, e: &Expr) {
+        let (spelling, is_call) = match &e.kind {
+            ExprKind::Call { name, .. } if http_variant(&name.name).is_none() => {
+                (name.name.clone(), true)
+            }
+            ExprKind::MethodCall {
+                receiver, method, ..
+            } => {
+                let path = bynk_fmt::expr_to_string(receiver);
+                let plain = !path.is_empty()
+                    && path
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || "_.".contains(c));
+                if path == HTTP_RESULT || !plain {
+                    (String::new(), false)
+                } else {
+                    (format!("{path}.{}", method.name), true)
+                }
+            }
+            _ => (String::new(), false),
+        };
+        if !is_call || !matches!(self.expr_ty(e.span).as_deref(), Some(Ty::HttpResult(_, _))) {
+            return;
+        }
+        let Some(helper) = self
+            .helpers
+            .get(&self.scope_unit)
+            .and_then(|scope| scope.get(&spelling))
+            .cloned()
+        else {
+            self.unresolved.push(spelling);
+            return;
+        };
+        let key = (helper.unit.clone(), helper.decl.name.ident().name.clone());
+        if self.visiting.contains(&key) {
+            return;
+        }
+        let outer = (
+            std::mem::replace(&mut self.file, helper.decl.span.file),
+            std::mem::replace(&mut self.scope_unit, helper.unit.clone()),
+            std::mem::replace(
+                &mut self.declared_is_http_result,
+                matches!(
+                    strip_effect(&helper.decl.return_type),
+                    TypeRef::HttpResult(..)
+                ),
+            ),
+        );
+        let outer_site = self.call_site.or(Some(e.span));
+        let outer_site = std::mem::replace(&mut self.call_site, outer_site);
+        self.visiting.push(key);
+        self.walk_block(&helper.decl.body);
+        self.visiting.pop();
+        self.call_site = outer_site;
+        (self.file, self.scope_unit, self.declared_is_http_result) = outer;
     }
 
     fn classify(&mut self, e: &Expr) {
@@ -1142,6 +1242,11 @@ service api from http {
             seen: Default::default(),
             saw_option_question: false,
             out: Vec::new(),
+            helpers: &HashMap::new(),
+            scope_unit: String::new(),
+            visiting: Vec::new(),
+            call_site: None,
+            unresolved: Vec::new(),
         };
         all.iter()
             .map(|e| {
@@ -1503,6 +1608,11 @@ service api from http {
             seen: Default::default(),
             saw_option_question: false,
             out: Vec::new(),
+            helpers: &HashMap::new(),
+            scope_unit: String::new(),
+            visiting: Vec::new(),
+            call_site: None,
+            unresolved: Vec::new(),
         };
 
         // A reparsed span (`FileId::UNKNOWN`) over the same range matches.

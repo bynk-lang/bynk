@@ -191,6 +191,10 @@ pub struct ContextBoundaryInfo {
     pub agents: HashMap<String, Arc<AgentDecl>>,
     /// #3386: the unit's actors, so a document can describe the credential a route needs.
     pub actors: HashMap<String, bynk_syntax::ast::ActorDecl>,
+    /// The project functions a handler of this unit can call, as [`ContextSequenceInfo::helpers`]
+    /// holds them, so the wire-contract walk can follow a call into a function that answers
+    /// an `HttpResult`.
+    pub helpers: HashMap<String, Arc<HelperScope>>,
 }
 
 /// Where a unit in [`ProjectAnalysis::type_info`] originates.
@@ -696,13 +700,14 @@ fn per_unit_infos(
             crate::symbols::contract_types_for(name, unit_tables, unit_uses, unit_consumes).0;
         let argument_names =
             sequence_argument_names(name, table, &cross_context, &contract_types, unit_tables);
+        let reachable = reachable_helper_scopes(name, unit_uses, &helper_scopes);
         sequence_info.insert(
             name.clone(),
             ContextSequenceInfo {
                 cross_context,
                 agents: agents.clone(),
                 argument_names,
-                helpers: reachable_helper_scopes(name, unit_uses, &helper_scopes),
+                helpers: reachable.clone(),
             },
         );
         // Recorded even when empty: a context that dropped its last `on call`
@@ -723,6 +728,7 @@ fn per_unit_infos(
                 services: table.services.clone(),
                 agents,
                 actors: table.actors.clone(),
+                helpers: reachable,
             },
         );
     }
