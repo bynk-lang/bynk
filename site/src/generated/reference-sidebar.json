@@ -799,6 +799,10 @@
         ]
       },
       {
+        "label": "Stability and compatibility",
+        "link": "/reference/stability/"
+      },
+      {
         "label": "Upgrading",
         "link": "/reference/upgrading/"
       }

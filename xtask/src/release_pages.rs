@@ -10,6 +10,7 @@
 //! checks need for a new page: its entry in the generated Reference sidebar and its published route
 //! (#4805, S0.4 of the CI/CD redesign, #4889); `site/scripts/check-release-cut.mjs` checks all three.
 
+use crate::release_notes::{UPGRADING_PAGE, parse_entries};
 use crate::stamp::{Version, insert_after_table_separator};
 use std::fs;
 use std::io;
@@ -198,7 +199,13 @@ pub fn plan_cut(root: &Path, version: Version, date: &str) -> Result<(String, Cu
         .map_err(|e| {
             format!("node is needed to regenerate {REFERENCE_SIDEBAR}, and cannot run: {e}")
         })?;
-    let mut done = cut(&read(UNRELEASED_PAGE)?, &read(INDEX_PAGE)?, version, date)?;
+    let mut done = cut(
+        &read(UNRELEASED_PAGE)?,
+        &read(INDEX_PAGE)?,
+        &read(UPGRADING_PAGE)?,
+        version,
+        date,
+    )?;
     done.release = with_candidate_links(&done.release, version, &candidates_cut(root, version));
     let rows = done
         .release
@@ -315,7 +322,16 @@ pub fn apply_cut(
 /// Cut Unreleased into the release page for `version`, released on `date`
 /// (`YYYY-MM-DD`). Refuses an Unreleased with no rows: there is nothing to
 /// release.
-pub fn cut(unreleased: &str, index: &str, version: Version, date: &str) -> Result<Cut, String> {
+///
+/// `upgrading` is the Book's Upgrading page. When it has no entry for the increments being cut, the
+/// release page says there is nothing to change, so a reader can tell that from a missing note (#5544).
+pub fn cut(
+    unreleased: &str,
+    index: &str,
+    upgrading: &str,
+    version: Version,
+    date: &str,
+) -> Result<Cut, String> {
     let rows: Vec<&str> = unreleased
         .lines()
         .filter(|l| l.starts_with("| **v"))
@@ -343,10 +359,29 @@ pub fn cut(unreleased: &str, index: &str, version: Version, date: &str) -> Resul
     } else {
         format!("the increments from v{oldest} to v{newest}.")
     };
+    // A release also answers for its candidates: a reader moving from the last full release passes
+    // over every one of them, though their rows are on the candidates' own pages.
+    let of_a_candidate = |v: &Version| {
+        version.rc.is_none()
+            && v.rc.is_some()
+            && (v.major, v.minor, v.patch) == (version.major, version.minor, version.patch)
+    };
+    let breaking = parse_entries(upgrading).iter().any(|(v, _)| {
+        of_a_candidate(v) || rows.iter().any(|r| row_version(r) == Some(&v.to_string()))
+    });
+    let to_change = if breaking {
+        "See [Upgrading](/reference/upgrading/) for what to change when you move to it."
+    } else if oldest == newest {
+        "This increment is not breaking: there is nothing to change when you move to it from the \
+         release before."
+    } else {
+        "None of these increments is breaking: there is nothing to change when you move to it from \
+         the release before."
+    };
     let release = format!(
         "---\ntitle: v{version}\ndescription: The increments released in Bynk v{version}.\n---\n\
          Released on {when} as **v{version}**, with {span}\n\
-         See [Upgrading](/reference/upgrading/) for what to change when you move to it.\n\n\
+         {to_change}\n\n\
          {TABLE}\n{}\n",
         rows.join("\n")
     );
@@ -415,6 +450,43 @@ mod tests {
         | Release | Released | Versions | Increments |\n|---|---|---|---|\n\
         | [v0.1.0](/reference/releases/v0-1-0/) | 1 January 2026 | v0.1.0 | 1 |\n";
 
+    const NOTHING_BREAKS: &str = "<!-- stamp:breaking-entries -->\n\n## v0.1.0\n\nOld break.\n";
+
+    #[test]
+    fn a_cut_says_whether_there_is_anything_to_change() {
+        let two = unreleased(&["| **v0.2.1** | Second |", "| **v0.2.0** | First |"]);
+        let quiet = cut(&two, INDEX, NOTHING_BREAKS, v("0.2.1"), "2026-11-22").unwrap();
+        assert!(
+            quiet
+                .release
+                .contains("None of these increments is breaking: there is nothing to change"),
+            "{}",
+            quiet.release
+        );
+        assert!(!quiet.release.contains("/reference/upgrading/"));
+        // A break in any increment of the range, not only the newest, brings the pointer back.
+        let page = "<!-- stamp:breaking-entries -->\n\n## v0.2.0\n\nA break.\n";
+        let breaks = cut(&two, INDEX, page, v("0.2.1"), "2026-11-22").unwrap();
+        assert!(
+            breaks
+                .release
+                .contains("See [Upgrading](/reference/upgrading/) for what to change"),
+            "{}",
+            breaks.release
+        );
+        // The release after a candidate that broke something points there too.
+        let page = "<!-- stamp:breaking-entries -->\n\n## v0.2.0-rc.1\n\nA break.\n";
+        let one = unreleased(&["| **v0.2.0** | Only |"]);
+        let after = cut(&one, INDEX, page, v("0.2.0"), "2026-11-22").unwrap();
+        assert!(
+            after.release.contains("See [Upgrading]"),
+            "{}",
+            after.release
+        );
+        let single = cut(&one, INDEX, NOTHING_BREAKS, v("0.2.0"), "2026-11-22").unwrap();
+        assert!(single.release.contains("This increment is not breaking"));
+    }
+
     fn unreleased(rows: &[&str]) -> String {
         format!(
             "---\ntitle: Unreleased\n---\nSince v0.1.0.\n\n{TABLE}\n{}\n",
@@ -431,7 +503,7 @@ mod tests {
     #[test]
     fn a_cut_moves_every_row_and_empties_unreleased() {
         let page = unreleased(&["| **v0.2.1** | Second |", "| **v0.2.0** | First |"]);
-        let cut = cut(&page, INDEX, v("0.2.1"), "2026-11-22").unwrap();
+        let cut = cut(&page, INDEX, NOTHING_BREAKS, v("0.2.1"), "2026-11-22").unwrap();
         assert!(cut.release.contains("title: v0.2.1"));
         assert!(
             cut.release
@@ -450,7 +522,7 @@ mod tests {
     #[test]
     fn a_cut_adds_the_release_to_the_top_of_the_index() {
         let page = unreleased(&["| **v0.2.0** | Only |"]);
-        let cut = cut(&page, INDEX, v("0.2.0"), "2026-11-22").unwrap();
+        let cut = cut(&page, INDEX, NOTHING_BREAKS, v("0.2.0"), "2026-11-22").unwrap();
         let new = cut.index.find("[v0.2.0]").unwrap();
         let old = cut.index.find("[v0.1.0]").unwrap();
         assert!(new < old, "{}", cut.index);
@@ -469,20 +541,36 @@ mod tests {
     #[test]
     fn rows_that_end_at_another_version_are_refused() {
         let page = unreleased(&["| **v0.2.0** | Only |"]);
-        let err = cut(&page, INDEX, v("0.2.1"), "2026-11-22").unwrap_err();
+        let err = cut(&page, INDEX, NOTHING_BREAKS, v("0.2.1"), "2026-11-22").unwrap_err();
         assert!(err.contains("newest increment is v0.2.0"), "{err}");
     }
 
     #[test]
     fn an_empty_unreleased_is_refused() {
-        let err = cut(&unreleased(&[]), INDEX, v("0.2.0"), "2026-11-22").unwrap_err();
+        let err = cut(
+            &unreleased(&[]),
+            INDEX,
+            NOTHING_BREAKS,
+            v("0.2.0"),
+            "2026-11-22",
+        )
+        .unwrap_err();
         assert!(err.contains("nothing to release"), "{err}");
     }
 
     #[test]
     fn an_index_without_its_table_is_refused() {
         let page = unreleased(&["| **v0.2.0** | Only |"]);
-        assert!(cut(&page, "no table here", v("0.2.0"), "2026-11-22").is_err());
+        assert!(
+            cut(
+                &page,
+                "no table here",
+                NOTHING_BREAKS,
+                v("0.2.0"),
+                "2026-11-22"
+            )
+            .is_err()
+        );
     }
 
     const ROUTES: &str = "# Every page.\n#\n\n/\n/reference/releases/\n/reference/releases/v0-1-0/\n/reference/releases/v0-10-0/\n/reference/zz/\n";

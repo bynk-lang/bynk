@@ -627,6 +627,9 @@ Errors:
 - A `given B.Cap` whose `B` is not `consumes`-d is the ordinary
   `bynk.resolve.unconsumed_context`.
 
+An agent draws the same kind of boundary inside a context: a handler that calls an agent does not
+declare [the capabilities the agent's handler uses](/reference/agents/#capabilities-a-handler-needs).
+
 Out of scope (deferred): remote routing of capability calls to the providing
 Worker, capabilities backed by another context's private agent state, and
 transitive re-export of a consumed capability.

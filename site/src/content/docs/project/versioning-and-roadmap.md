@@ -148,13 +148,14 @@ book. Their absence is a roadmap decision, not an oversight; when they land, the
 will arrive as specified increments with fixtures and docs, exactly like every
 feature before them.
 
-## Compatibility during 0.x
+## Compatibility
 
 While Bynk is pre-1.0, increments may change behaviour. The
 [releases](/reference/releases/) record what changed in each increment, one
-page per release, and [Upgrading](/reference/upgrading/) notes breaking changes. Full multi-version documentation is itself deferred until
-the run-up to 1.0, when stability makes it worthwhile; until then the book tracks
-a single current version.
+page per release, and [Upgrading](/reference/upgrading/) notes breaking changes.
+From 1.0.0, [Stability and compatibility](/reference/stability/) says what stays the
+same across 1.x and what may still change. The book tracks a single current
+version.
 
 ## See also
 

@@ -130,3 +130,36 @@ fn direct_call_records_a_direct_requirement_with_no_bespoke_text() {
     assert!(pay.covered);
     assert_eq!(pay.source.reason("Payments"), "calls `Payments.authorise`");
 }
+
+/// #5543 (S0): an agent's capabilities are its own. A handler that calls an agent whose handler
+/// needs `Clock` is not charged for it, so its ledger stays empty and no ghost `given` is offered.
+#[test]
+fn calling_an_agent_does_not_charge_the_caller_for_its_capabilities() {
+    let src = "context shop\n\
+        \n\
+        consumes bynk { Clock }\n\
+        \n\
+        agent Sessions {\n\
+        \x20 key id: String\n\
+        \x20 store live: Cache[String, Int] @ttl(5.minutes)\n\
+        \x20 on call put(t: String, u: Int) -> Effect[()] given Clock {\n\
+        \x20   let _ <- live.put(t, u)\n\
+        \x20   Effect.pure(())\n\
+        \x20 }\n\
+        }\n\
+        \n\
+        service api {\n\
+        \x20 on call(t: String) -> Effect[()] by Caller {\n\
+        \x20   Sessions(t).put(t, 1)\n\
+        \x20 }\n\
+        }\n";
+    let reqs = requirements_for("agent_call", src);
+    assert!(
+        reqs.iter().any(|r| r.capability == "Clock" && r.covered),
+        "the agent's own requirement is recorded: {reqs:?}"
+    );
+    assert!(
+        reqs.iter().all(|r| r.covered),
+        "the calling handler is charged for nothing: {reqs:?}"
+    );
+}

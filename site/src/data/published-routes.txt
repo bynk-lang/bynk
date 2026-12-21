@@ -2809,6 +2809,7 @@
 /reference/spec/static-semantics/
 /reference/spec/syntactic-grammar/
 /reference/spec/type-system/
+/reference/stability/
 /reference/stdlib/
 /reference/stdlib/bynk-cloudflare/
 /reference/stdlib/bynk-crypto/

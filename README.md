@@ -199,9 +199,11 @@ there — that repository's nightly gate is what reports it.
 
 ## Status
 
-Bynk is pre-1.0. Some designed features (events, sagas, storage kinds) are
-**deferred, not missing**, and land in later increments. See the
-[status and roadmap](design/bynk-status-and-roadmap.md).
+Bynk is pre-1.0, at the release-candidate stage.
+[Stability and compatibility](https://bynk-lang.org/reference/stability/) says what 1.0
+promises not to break. Two designed features, sagas and event replay, are **deferred, not
+missing**: they are additions planned for after 1.0. See
+[Versioning & roadmap](https://bynk-lang.org/project/versioning-and-roadmap/).
 
 ## Licence
 

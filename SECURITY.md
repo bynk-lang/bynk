@@ -2,15 +2,23 @@
 
 ## Supported versions
 
-Bynk is pre-1.0 and ships from a single moving release line: only the **latest
-released version** receives security fixes. There are no long-term-support or
-back-ported release branches. If you are affected by a security issue, upgrade
-to the most recent release first.
+Bynk ships from a single release line, so security fixes go into the **newest
+release** and are not back-ported. If you are affected by a security issue,
+upgrade to the newest release first.
 
-| Release           | Supported          |
-| ----------------- | ------------------ |
-| Latest release    | :white_check_mark: |
-| Older releases    | :x:                |
+| Release | Security fixes |
+| ------- | -------------- |
+| The newest release | Yes |
+| The last 1.x release, once 2.0 is out | Yes, for six months after 2.0.0 is released |
+| Any other release | No |
+
+From 1.0.0, a program that compiles on one 1.x release keeps compiling on later
+ones, with a few announced exceptions, so upgrading within 1.x is meant to be
+safe. See [Stability and compatibility](https://bynk-lang.org/reference/stability/).
+
+Until 1.0.0 is released, the newest release may be a release candidate, and an
+upgrade may need changes, which [Upgrading](https://bynk-lang.org/reference/upgrading/)
+lists.
 
 ## Reporting a vulnerability
 

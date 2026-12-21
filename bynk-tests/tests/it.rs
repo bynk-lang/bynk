@@ -211,6 +211,8 @@ mod integration {
     mod source_map;
     #[path = "source_map_bodies.rs"]
     mod source_map_bodies;
+    #[path = "stability_page.rs"]
+    mod stability_page;
     #[path = "stdlib_pages.rs"]
     mod stdlib_pages;
     #[path = "storage_layout_marker.rs"]
