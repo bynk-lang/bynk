@@ -1,0 +1,21 @@
+# Floors on each product crate's own unit tests (back-half paydown 3.4, #3676).
+# `crate = n`: at least n test functions under the crate's `src/` for every 1,000
+# production lines there. Tests in `tests/` and in `bynk-tests` do not count. A crate may
+# not fall below its floor: add unit tests with the code. `cargo xtask unit-test-floors`
+# prints the readings, and `--apply` raises each floor to 5% under its reading. It never
+# lowers one; lowering a floor is an edit by hand, justified in review.
+bynk = 20.9
+bynk-check = 7.6
+bynk-driver = 15.4
+bynk-emit = 5.5
+bynk-fmt = 19.5
+bynk-ide = 20.8
+bynk-lsp = 18.1
+bynk-model = 15.0
+bynk-project = 16.2
+bynk-registry-core = 9.2
+bynk-std = 10.8
+bynk-strip = 40.4
+bynk-syntax = 7.2
+bynk-ts = 30.5
+bynk-wasm = 42.1

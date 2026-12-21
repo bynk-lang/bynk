@@ -363,9 +363,9 @@ out carries its unit tests with it.
 | Slice | Change |
 |---|---|
 | **3.1** | Unit tests at each new seam: a lowering returns a `TsExpr` to assert on, a `ComposePlan` decision, a `WorkerBindings` derivation, and a `ResourceKind`'s plan and apply against the 1D.3 fakes. **Done in #5335 (PRs #5342, #5348, #5354).** |
-| **3.2** | Re-measure coverage per crate with `cargo-llvm-cov`, as the [9 October review](../reviews/2026-10-09-unit-test-coverage-review.md) did, for own versus full coverage. Record the result as a new dated review. |
+| **3.2** | Re-measure coverage per crate with `cargo-llvm-cov`, as the [9 October review](../reviews/2026-10-09-unit-test-coverage-review.md) did, for own versus full coverage. Record the result as a new dated review. **Done:** [21 December review](../reviews/2026-12-21-unit-test-coverage-review.md). `bynk-check`'s own coverage went from 24.9% to 60.8%; `bynk-emit`'s did not move (38.6% to 36.8%), because its node-level tests live in `bynk-tests`. |
 | **3.3** | Thin the corpus. A fixture whose only assertion is now made by a unit test is retired. Goldens remain for end-to-end shape, `tsc_verify` coverage and a curated set of behavioural run fixtures. Retirement follows Q6's three conditions (§9). **Done:** 24 of the 2,406 negative fixtures are retired. Two more reasons to keep a fixture came out of the pass: a parse or lex fixture also asserts that the tree-sitter grammar rejects the source (`tree-sitter-bynk/tests/conformance.rs`), and a fixture whose diagnostics carry a fix also asserts that the fix compiles (`fix_gate.rs`). Positive fixtures are all run fixtures or goldens, so condition 3 keeps them. |
-| **3.4** | Per-crate floors on own-unit-test density (or own coverage, if 3.2 makes that cheap enough to gate), ratcheted. |
+| **3.4** | Per-crate floors on own-unit-test density (or own coverage, if 3.2 makes that cheap enough to gate), ratcheted. **Done:** density, because own coverage needs a second, instrumented build. The floors are in `xtask/unit-test-floors.txt`, 5% under the readings of 21 December; `xtask/tests/unit_test_floors_ratchet.rs` is the gate. |
 
 ---
 
@@ -390,7 +390,7 @@ out carries its unit tests with it.
 | Crates denying wildcard arms | 2 (bynk-ts, bynk-model) | bynk-ts, bynk-model, bynk-emit (**met by 1A.37b**) | + bynk-driver, bynk |
 | Back-half files ≥ 3,000 lines (production) | 8 (read by `module_lines`) | 8 | 0 (Q5) (**met in Phase 2**: none is over 2,000) |
 | Files newly crossing 2,000 production lines | — | 0, by ratchet (**2.0**) | 0, by ratchet (Q5) |
-| bynk-emit unit tests per 1k production lines | 7.1 | — | per 3.4's floor |
+| bynk-emit unit tests per 1k production lines | 7.1 (5.0 on 3.4's measure) | — | per 3.4's floor (5.5; reads 5.8: **met by 3.4**) |
 
 The store-head match is gone (1A.33): `emit.rs` no longer compares `f.kind.head.name` with `"Map"`, `"Set"`, `"Cache"`, `"Log"` or `"Cell"`; the agent store decisions read `StoreFieldIr`'s `StoreKindIr`. `bynk-model` still maps the head name to `StoreKindIr` once, which 1A.imports (1A.36) leaves as the single place.
 
