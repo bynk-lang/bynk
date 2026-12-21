@@ -635,13 +635,20 @@ fn the_release_is_a_draft_until_every_asset_is_uploaded() {
     assert!(step.contains("prerelease: ${{ contains(github.ref_name, '-') }}"));
     let line = yaml[..upload].lines().last().unwrap();
     assert!(line.trim_start().starts_with("- "), "{line}");
+    // Pinned by a full commit SHA, whichever one: Dependabot moves the pin with each release, and
+    // what matters is that the action is never referenced by a tag or a branch.
+    let uses = yaml[upload..].lines().next().unwrap();
+    let pin = uses
+        .split("softprops/action-gh-release@")
+        .nth(1)
+        .unwrap_or_else(|| panic!("the release step uses the release action: {uses}"));
+    let sha = pin.split_whitespace().next().unwrap_or("");
     assert!(
-        yaml[upload..]
-            .lines()
-            .next()
-            .unwrap()
-            .contains("@88b783939ccdbabad21b9a37510aed7fad5f2e60"),
-        "the release action stays pinned by SHA"
+        sha.len() == 40
+            && sha
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "the release action stays pinned by a full commit SHA, not a tag or a branch: {uses}"
     );
     // Nothing else in the workflows reacts to a release being published, so nothing depends on it
     // existing before the publish step: every workflow file is read, not a chosen few.
