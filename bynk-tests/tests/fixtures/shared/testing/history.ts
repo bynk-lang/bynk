@@ -137,12 +137,13 @@ function __bynkHistoryReached(spec: __BynkHistorySpec, seq: __BynkHistoryStep[],
   });
 }
 // The note under a passing property when a handler that can write state was generated but never
-// changed it, in the style of #5225's short-run note.
+// changed it, in the style of #5225's short-run note. Which handlers are idle depends on the draws, so
+// the note carries the seed that repeats them (#5546).
 function __bynkHistoryNote(spec: __BynkHistorySpec, reach: __BynkHistoryReach[]): string | undefined {
   const idle = reach.filter((r, i) => r.steps > 0 && r.changed === 0 && !spec.handlers[i]?.readOnly).map((r) => "`" + r.handler + "`");
   if (idle.length === 0) return undefined;
   const which = idle.length === 1 ? `no generated ${idle[0]} step` : `no generated ${idle.slice(0, -1).join(", ")} or ${idle[idle.length - 1]} step`;
-  return `passed after ${__bynkGrouped(spec.cases)} runs; ${which} changed the agent's state`;
+  return `passed after ${__bynkGrouped(spec.cases)} runs; ${which} changed the agent's state (seed 0x${(__bynkSeed >>> 0).toString(16)})`;
 }
 async function __bynkRunHistory(spec: __BynkHistorySpec): Promise<{ pass: boolean, note?: string, reached?: __BynkHistoryReach[], error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string }, refusals?: Array<{ index: number, call: string, kind: string, agent: string, name: string, location: string }> }, kind?: string, seed?: string, counterexample?: string }> {
   const rng = __bynkRng(spec.seed);

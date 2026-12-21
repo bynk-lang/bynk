@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ExpectationError } from "../src/testing/expectation.ts";
-import { __bynkRng, __bynkShrinkInt } from "../src/testing/property.ts";
+import { __bynkRng, __bynkSeed, __bynkShrinkInt } from "../src/testing/property.ts";
 import { __bynkGenHistory, __bynkRunHistory, __bynkShrinkHistory } from "../src/testing/history.ts";
 
 const word = (key: string | undefined) => ({
@@ -135,7 +135,7 @@ test("a handler none of whose steps changed the state is named under the passing
   const r = await __bynkRunHistory(spec({
     drive: async (seq: any[]) => seq.map((st) => ({ call: st, accepted: true, old: { n: 0 }, new: { n: st.h === 0 ? 1 : 0 } })),
   }));
-  assert.equal(r.note, "passed after 60 runs; no generated `Release` step changed the agent's state");
+  assert.equal(r.note, `passed after 60 runs; no generated \`Release\` step changed the agent's state (seed 0x${__bynkSeed.toString(16)})`);
 });
 
 test("a handler that cannot write state is not named", async () => {
@@ -151,7 +151,7 @@ test("two idle handlers are named together, and a stored layout version is not a
   const r = await __bynkRunHistory(spec({
     drive: async (seq: any[]) => seq.map((st) => ({ call: st, accepted: true, old: { n: 0 }, new: { n: 0, __v: 1 } })),
   }));
-  assert.equal(r.note, "passed after 60 runs; no generated `Reserve` or `Release` step changed the agent's state");
+  assert.equal(r.note, `passed after 60 runs; no generated \`Reserve\` or \`Release\` step changed the agent's state (seed 0x${__bynkSeed.toString(16)})`);
 });
 
 test("a failing history property has no note (the failure is the news)", async () => {
