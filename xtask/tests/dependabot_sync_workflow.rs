@@ -1,10 +1,11 @@
 //! `dependabot-sync.yml` pushes to a Dependabot pull request's branch with a write token, from a
-//! `pull_request_target` run: the riskiest shape a workflow here has. Its safety is three rules, and
+//! scheduled run on `main`: the riskiest shape a workflow here has. Its safety is three rules, and
 //! this pins them, so an edit that breaks one fails here and not in review:
 //!
-//! 1. Nothing from the pull request is run. The tool is built from a checkout of the default branch;
-//!    the pull request's head is checked out as data, into `pr/`, and only `sync --root ../pr`, `git`,
-//!    `gh` and `jq` ever touch it.
+//! 1. Nothing from the pull request is run. The tool is built from a checkout of `main`; the pull
+//!    request's head is checked out as data, into `pr/`, and only `sync --root ../pr`, `git`, `gh`
+//!    and `jq` ever touch it. The workflow has no pull request trigger, and does nothing when it is
+//!    started from a branch other than `main`.
 //! 2. The App token is minted after every step that handles the pull request's files, and only the
 //!    push uses it.
 //! 3. Permissions are minimal at the workflow, and at each job.
@@ -145,13 +146,13 @@ fn problems(yaml: &str) -> Vec<String> {
         .filter(|l| l.starts_with("  ") && !l.starts_with("   ") && !is_comment(l))
         .map(|l| l.trim().trim_end_matches(':'))
         .collect();
-    if events != ["pull_request_target"] {
+    if events != ["schedule", "workflow_dispatch"] {
         out.push(format!(
-            "the only trigger is `pull_request_target`, found {events:?}"
+            "the only triggers are `schedule` and `workflow_dispatch`, found {events:?}"
         ));
     }
-    if !on_text.contains("bynk-tests/tests/wrangler/package.json") {
-        out.push("the trigger is not filtered to the manifest's path".into());
+    if on_text.contains("pull_request") || on_text.contains("workflow_run") {
+        out.push("a trigger runs in the context of a pull request or another run".into());
     }
     let top_perms: Vec<&str> = lines
         .iter()
@@ -174,6 +175,30 @@ fn problems(yaml: &str) -> Vec<String> {
         })
         .unwrap_or_default()
     };
+    let find_job = job_block(&lines, "find");
+    if perms_of(&find_job) != ["contents: read", "pull-requests: read"] {
+        out.push(format!(
+            "job `find` permissions must be contents: read and pull-requests: read, found {:?}",
+            perms_of(&find_job)
+        ));
+    }
+    if !text(&find_job).contains("if: github.ref == 'refs/heads/main'") {
+        out.push("job `find` must run only from `main`".into());
+    }
+    let find_text = text(&find_job);
+    if find_text.contains("uses:") || find_text.contains("secrets.") {
+        out.push("job `find` reads the API only: no action, no secret".into());
+    }
+    for gate in [
+        "select(.user.login == \"dependabot[bot]\"",
+        ".head.repo.full_name == env.REPO",
+        "[ \"$authors\" != \"dependabot[bot]\" ]",
+        "\"modified bynk-tests/tests/wrangler/package.json\") ;;",
+    ] {
+        if !find_text.contains(gate) {
+            out.push(format!("job `find` lost a gate: `{gate}`"));
+        }
+    }
     let sync_job = job_block(&lines, "sync");
     if perms_of(&sync_job) != ["contents: read", "pull-requests: read"] {
         out.push(format!(
@@ -196,13 +221,10 @@ fn problems(yaml: &str) -> Vec<String> {
         ));
     }
     let job_text = text(&sync_job);
-    if !job_text.contains("github.event.pull_request.user.login == 'dependabot[bot]'")
-        || !job_text.contains("github.event.pull_request.head.repo.full_name == github.repository")
+    if !job_text.contains("needs: find")
+        || !job_text.contains("pr: ${{ fromJSON(needs.find.outputs.pulls) }}")
     {
-        out.push(
-            "job `sync` must run only for a dependabot[bot] pull request from this repository"
-                .into(),
-        );
+        out.push("job `sync` must take its pull requests from the gated list `find` makes".into());
     }
     if yaml
         .lines()
@@ -235,17 +257,16 @@ fn problems(yaml: &str) -> Vec<String> {
                 name_of(&steps[i])
             ));
         }
-        let pr_head = t.contains("pull_request.head");
+        let pr_head = t.contains("matrix.pr");
         let ok = if pr_head {
-            t.contains("ref: ${{ github.event.pull_request.head.sha }}") && t.contains("path: pr\n")
+            t.contains("ref: ${{ matrix.pr.sha }}") && t.contains("path: pr\n")
                 || t.ends_with("path: pr")
         } else {
-            t.contains("ref: ${{ github.event.repository.default_branch }}")
-                && (t.contains("path: tool\n") || t.ends_with("path: tool"))
+            t.contains("ref: main") && (t.contains("path: tool\n") || t.ends_with("path: tool"))
         };
         if !ok {
             out.push(format!(
-                "checkout `{}` must be the default branch into `tool`, or the pull request's head SHA into `pr`",
+                "checkout `{}` must be `main` into `tool`, or the pull request's head SHA into `pr`",
                 name_of(&steps[i])
             ));
         }
@@ -254,12 +275,12 @@ fn problems(yaml: &str) -> Vec<String> {
     for step in &steps {
         let t = text(step);
         let is_checkout = t.contains("uses: actions/checkout@");
-        let is_push = t.contains("HEAD_REF: ${{ github.event.pull_request.head.ref }}");
-        let mentions = t.contains("pull_request.head");
+        let is_push = t.contains("HEAD_REF: ${{ matrix.pr.ref }}");
+        let mentions = t.contains("matrix.pr");
         let only_that = t
             .lines()
-            .filter(|l| l.contains("pull_request.head"))
-            .all(|l| l.contains("HEAD_REF: ${{ github.event.pull_request.head.ref }}"));
+            .filter(|l| l.contains("matrix.pr"))
+            .all(|l| l.contains("HEAD_REF: ${{ matrix.pr.ref }}"));
         if mentions && !is_checkout && !(is_push && only_that) {
             out.push(format!(
                 "step `{}` uses the pull request's head outside its checkout",
@@ -461,8 +482,8 @@ fn an_edit_that_breaks_a_rule_is_caught() {
         (
             "an interpreter in the push step",
             edit(
-                "          version=\"$(jq -r",
-                "          node -p 1\n          version=\"$(jq -r",
+                "          uid=\"$(gh api",
+                "          node -p 1\n          uid=\"$(gh api",
             ),
             "over the pull request's files",
         ),
@@ -482,7 +503,7 @@ fn an_edit_that_breaks_a_rule_is_caught() {
         (
             "the pull request checked out into the workspace root",
             edit("          path: pr\n", "          path: .\n"),
-            "must be the default branch into `tool`, or the pull request's head SHA into `pr`",
+            "must be `main` into `tool`, or the pull request's head SHA into `pr`",
         ),
         (
             "a wider token",
@@ -498,31 +519,68 @@ fn an_edit_that_breaks_a_rule_is_caught() {
             "workflow-level permissions",
         ),
         (
-            "a job with more permissions",
+            "the sync job with more permissions",
             edit(
-                "      pull-requests: read\n",
-                "      pull-requests: read\n      actions: write\n",
+                "      pull-requests: read\n    steps:",
+                "      pull-requests: read\n      actions: write\n    steps:",
             ),
             "job `sync` permissions",
         ),
         (
-            "the pull_request trigger",
-            edit("  pull_request_target:", "  pull_request:"),
-            "the only trigger",
+            "the find job with more permissions",
+            edit(
+                "      pull-requests: read\n    outputs:",
+                "      pull-requests: write\n    outputs:",
+            ),
+            "job `find` permissions",
+        ),
+        (
+            "a pull request trigger",
+            edit(
+                "  workflow_dispatch:\n",
+                "  workflow_dispatch:\n  pull_request_target:\n",
+            ),
+            "the only triggers",
+        ),
+        (
+            "a run started from another branch",
+            edit("    if: github.ref == 'refs/heads/main'\n", ""),
+            "must run only from `main`",
+        ),
+        (
+            "a gate dropped from the list",
+            edit(
+                "if [ \"$authors\" != \"dependabot[bot]\" ]; then",
+                "if false; then",
+            ),
+            "lost a gate",
+        ),
+        (
+            "a pull request list that is not the gated one",
+            edit("fromJSON(needs.find.outputs.pulls)", "fromJSON('[]')"),
+            "gated list",
+        ),
+        (
+            "the tool checked out from the pull request",
+            edit(
+                "          ref: main\n",
+                "          ref: ${{ matrix.pr.sha }}\n",
+            ),
+            "must be `main` into `tool`",
         ),
         (
             "an expression in a script",
             edit(
                 "          set -euo pipefail\n          uid=",
-                "          set -euo pipefail\n          echo ${{ github.event.pull_request.head.ref }}\n          uid=",
+                "          set -euo pipefail\n          echo ${{ matrix.pr.ref }}\n          uid=",
             ),
             "puts an expression in a script",
         ),
         (
             "a secret passed to the push step",
             edit(
-                "          HEAD_REF: ${{ github.event.pull_request.head.ref }}",
-                "          HEAD_REF: ${{ github.event.pull_request.head.ref }}\n          LEAK: ${{ secrets.SYNC_APP_KEY }}",
+                "          HEAD_REF: ${{ matrix.pr.ref }}",
+                "          HEAD_REF: ${{ matrix.pr.ref }}\n          LEAK: ${{ secrets.SYNC_APP_KEY }}",
             ),
             "names a secret",
         ),

@@ -326,3 +326,71 @@ fn sync_runs_over_another_checkout_with_root() {
     );
     let _ = fs::remove_dir_all(other);
 }
+
+/// What a Dependabot bump of `mysql2` does: it changes the runtime manifest and its lock, and
+/// nothing else. `sync` carries the version to `bynk-std` and to every blessed fixture that prints it.
+#[test]
+fn a_mysql2_bump_is_completed_by_sync() {
+    let other = scratch_copy("mysql2");
+    let manifest = other.join(sync::TYPESCRIPT_MANIFEST);
+    let from = sync::runtime_pin(&other, sync::MYSQL2).unwrap();
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace(
+            &format!("\"mysql2\": \"{from}\""),
+            "\"mysql2\": \"99.88.77\"",
+        ),
+    )
+    .unwrap();
+    let behind = drift(&other).unwrap();
+    assert!(
+        behind.iter().any(|l| l.contains(sync::FIRST_PARTY_RS)),
+        "{behind:?}"
+    );
+    assert!(
+        behind
+            .iter()
+            .any(|l| l.contains("fixtures") && l.contains("package.json")),
+        "{behind:?}"
+    );
+    let written = sync::apply(&other).unwrap();
+    assert!(written.len() >= 2, "{written:?}");
+    assert_eq!(drift(&other).unwrap(), Vec::<String>::new());
+    assert!(
+        read(&other, sync::FIRST_PARTY_RS)
+            .contains("package: \"mysql2\",\n        version: \"99.88.77\""),
+        "bynk-std carries the new version"
+    );
+    let fixtures = sync::fixture_manifests(&other, sync::MYSQL2);
+    assert!(
+        !fixtures.is_empty(),
+        "the fixtures that print mysql2 are found"
+    );
+    for relative in fixtures {
+        let text = read(&other, &relative);
+        assert!(text.contains("\"mysql2\": \"99.88.77\""), "{relative}");
+        assert!(
+            !text.contains(&format!("\"mysql2\": \"{from}\"")),
+            "{relative}"
+        );
+    }
+    // The other first-party pins are not touched.
+    assert!(read(&other, sync::FIRST_PARTY_RS).contains("package: \"postgres\","));
+    let _ = fs::remove_dir_all(other);
+}
+
+#[test]
+fn the_dependency_rewrites_leave_other_packages_and_text_alone() {
+    let json = "{\n  \"dependencies\": {\n    \"mysql2\": \"3.27.0\",\n    \"mysql2-extra\": \"1.0.0\"\n  }\n}\n";
+    assert_eq!(
+        sync::with_dependency_version(json, "mysql2", "4.0.0"),
+        json.replace("3.27.0", "4.0.0")
+    );
+    let rs = "package: \"postgres\",\n version: \"4.3.0\",\n package: \"mysql2\",\n version: \"3.27.0\",\n";
+    assert_eq!(
+        sync::with_first_party_version(rs, "mysql2", "3.28.0").unwrap(),
+        rs.replace("3.27.0", "3.28.0")
+    );
+    assert!(sync::with_first_party_version(rs, "nope", "1.0.0").is_err());
+}
