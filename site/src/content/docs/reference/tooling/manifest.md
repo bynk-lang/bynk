@@ -28,6 +28,7 @@ A fully-populated manifest, with every key set to its default:
 [project]
 name = "my-project"     # display only; no default
 version = "0.1.0"       # display only; no default
+edition = "2027"        # the language edition; "2027" is the only one
 
 [paths]
 include = ["src", "tests"]  # trees to compile; default: the conventional
@@ -136,6 +137,7 @@ description = "Money and currency commons"
 license = "MIT"
 repository = "https://github.com/acme/money"
 toolchain = "X.Y.Z"          # the oldest bynk it compiles with; no default
+edition = "2027"            # the language edition; "2027" is the only one
 exports = ["currency", "money"]   # default: every commons and adapter
 
 [dependencies]
@@ -219,13 +221,14 @@ The language server doesn't analyse `bynk.toml` itself yet.
 
 ## `[project]`
 
-Project metadata. Neither key affects compilation; both are display only and
-have no default (unset stays unset).
+Project metadata. No key here affects compilation today. `name` and `version`
+are display only and have no default (unset stays unset).
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | — | Display name for the project. |
 | `version` | string | — | Version string for the project. |
+| `edition` | string | `"2027"` | The language edition the project is written for. See [editions](#editions). |
 
 ## `[package]`
 
@@ -243,7 +246,37 @@ dependency is fetched and locked (see [`[dependencies]`](#dependencies)).
 | `license` | string | — | The licence, as an SPDX expression. |
 | `repository` | string | — | The source repository's URL. |
 | `toolchain` | string | — | The oldest `bynk` the package compiles with, as a bare version like `X.Y.Z`, never a range. See [the minimum toolchain](#the-minimum-toolchain). |
+| `edition` | string | `"2027"` | The language edition the package is written for. See [editions](#editions). |
 | `exports` | array of strings | every commons and adapter | The units the package shares. |
+
+### Editions
+
+```toml
+[project]
+name = "my-project"
+edition = "2027"
+```
+
+`edition` names the edition of the language that a project or package is written
+for. There is one edition, `"2027"`, and leaving the key out means the same, so
+today the key changes nothing. `bynk new` writes it.
+
+The key is reserved so that a later `bynk` can offer a second edition without
+breaking existing code. A project that declares `"2027"`, or declares nothing,
+would keep today's meaning, and only a project that asked for the new edition
+would get the new one. An edition belongs to the package that declares it, not
+to the project that depends on it. No second edition is planned.
+
+Any other value is refused:
+
+```text
+bynk: error: `[project]` `edition` is "2030", which this bynk doesn't know (it knows "2027") — if a newer bynk added it, upgrade
+```
+
+When a dependency declares an edition this `bynk` doesn't know and also states a
+[minimum toolchain](#the-minimum-toolchain) that is newer than this one, the
+error names the `bynk` to upgrade to instead. Release candidates from before the
+key was added refuse it as an unknown key.
 
 ### The minimum toolchain
 

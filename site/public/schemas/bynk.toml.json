@@ -602,6 +602,14 @@
           "description": "A one-line description of the package.",
           "type": "string"
         },
+        "edition": {
+          "default": "2027",
+          "description": "The language edition the package is written for, whatever edition the\nproject that depends on it uses. `\"2027\"` is the only one, so the key\nchanges nothing yet. Default: `\"2027\"`.",
+          "enum": [
+            "2027"
+          ],
+          "type": "string"
+        },
         "exports": {
           "description": "The units the package shares: commons and adapters it declares, never\na context. Default: every commons and adapter.",
           "items": {
@@ -718,8 +726,16 @@
     },
     "project": {
       "additionalProperties": false,
-      "description": "Project metadata. Neither key affects compilation: both are for display\nonly, and have no default.",
+      "description": "Project metadata. `name` and `version` are for display only, and have no\ndefault.",
       "properties": {
+        "edition": {
+          "default": "2027",
+          "description": "The language edition the project is written for. `\"2027\"` is the only\none, so the key changes nothing yet. Default: `\"2027\"`.",
+          "enum": [
+            "2027"
+          ],
+          "type": "string"
+        },
         "name": {
           "description": "Display name for the project.",
           "type": "string"

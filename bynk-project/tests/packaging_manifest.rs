@@ -51,6 +51,34 @@ fn a_full_package_is_accepted_and_read() {
     ok("[package]\nname = \"acme-labs/ledger_kit\"\n");
 }
 
+/// #5565: both tables take the edition, and neither takes one this toolchain
+/// doesn't know.
+#[test]
+fn an_edition_is_one_this_toolchain_knows() {
+    let tables = [
+        ("project", "[project]\n"),
+        ("package", "[package]\nname = \"acme/money\"\n"),
+    ];
+    for (table, head) in tables {
+        ok(head);
+        ok(&format!("{head}edition = \"2027\"\n"));
+        for unknown in ["2030", "", "1"] {
+            assert_eq!(
+                err(&format!("{head}edition = \"{unknown}\"\n")),
+                format!(
+                    "`[{table}]` `edition` is \"{unknown}\", which this bynk doesn't know (it knows \"2027\") — if a newer bynk added it, upgrade"
+                )
+            );
+        }
+        for not_text in ["2027", "true", "[\"2027\"]"] {
+            assert_eq!(
+                err(&format!("{head}edition = {not_text}\n")),
+                format!("`[{table}]` `edition` must be a string, one of \"2027\"")
+            );
+        }
+    }
+}
+
 #[test]
 fn project_and_package_are_exclusive() {
     assert_eq!(

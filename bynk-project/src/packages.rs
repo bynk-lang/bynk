@@ -698,6 +698,19 @@ fn dependency_toolchain_problem(id: &PackageId, config: &PackageConfig) -> Optio
     )
 }
 
+/// [`dependency_toolchain_problem`] for a dependency whose manifest this `bynk`
+/// refuses, read from the raw table. `None` when it states no minimum, or one
+/// this `bynk` meets, and the manifest is then reported as invalid.
+fn unreadable_toolchain_problem(doc: &toml::Table) -> Option<GraphProblem> {
+    let package = doc.get("package")?.as_table()?;
+    let text = |key: &str| package.get(key).and_then(|v| v.as_str());
+    toolchain_problem(
+        TOOLCHAIN_VERSION,
+        Some((text("name")?, text("version"))),
+        text("toolchain")?,
+    )
+}
+
 /// A path or fetched dependency's manifest, read and validated: its parsed
 /// document and its `[package]`, or the problem to report.
 fn read_dependency(
@@ -717,6 +730,12 @@ fn read_dependency(
         ));
     };
     if let Err(e) = crate::check_manifest_str(&doc.1) {
+        // A package written for a newer `bynk` may hold an edition or a key
+        // this one doesn't know (#5565). Its stated minimum says which `bynk`
+        // to upgrade to, so report that when there is one.
+        if let Some(too_old) = unreadable_toolchain_problem(&doc.0) {
+            return Err(too_old);
+        }
         return Err(GraphProblem::new(
             DEPENDENCY_NOT_FOUND,
             format!(

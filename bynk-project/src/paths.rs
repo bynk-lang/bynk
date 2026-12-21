@@ -201,6 +201,9 @@ pub enum ProjectPathsError {
     ProjectAndPackage,
     /// #2207: a `[package]` key whose value isn't well formed (decision D).
     BadPackage { key: &'static str, reason: String },
+    /// #5565: `edition` in `[project]` or `[package]` that isn't an edition
+    /// this toolchain knows ([`crate::manifest::EDITIONS`]).
+    BadEdition { table: &'static str, reason: String },
     /// #2207: a `[dependencies]`/`[dev-dependencies]` entry that isn't well
     /// formed (decisions A and G).
     BadDependency {
@@ -240,7 +243,7 @@ pub enum ProjectPathsError {
 /// `[fmt]`'s keys are `bynk-fmt`'s to check (`FmtConfig`, `deny_unknown_fields`),
 /// so its list here is empty and unchecked.
 pub const MANIFEST_TABLES: &[(&str, &[&str])] = &[
-    ("project", &["name", "version"]),
+    ("project", &["name", "version", "edition"]),
     (
         "package",
         &[
@@ -250,6 +253,7 @@ pub const MANIFEST_TABLES: &[(&str, &[&str])] = &[
             "license",
             "repository",
             "toolchain",
+            "edition",
             "exports",
         ],
     ),
@@ -522,6 +526,9 @@ impl std::fmt::Display for ProjectPathsError {
             ProjectPathsError::BadPackage { key, reason } => {
                 write!(f, "`[package]` `{key}` {reason}")
             }
+            ProjectPathsError::BadEdition { table, reason } => {
+                write!(f, "`[{table}]` `edition` {reason}")
+            }
             ProjectPathsError::BadDependency {
                 table,
                 alias,
@@ -691,7 +698,11 @@ pub fn check_manifest_str(content: &str) -> Result<(), ProjectPathsError> {
                 drop(test_targets_from(entries)?);
                 test_postgres_from(entries)?;
             }
-            "package" => drop(crate::manifest::package_config_from(entries)?),
+            "project" => crate::manifest::check_edition("project", entries)?,
+            "package" => {
+                drop(crate::manifest::package_config_from(entries)?);
+                crate::manifest::check_edition("package", entries)?;
+            }
             "workspace" => drop(crate::manifest::workspace_config_from(entries)?),
             "deploy" => {
                 drop(crate::hyperdrive::deploy_hyperdrive_from(entries)?);
@@ -2155,7 +2166,10 @@ mod manifest_tests {
         assert!(
             err("[lsp]\ndiagnostics_mod = \"live\"\n").contains("did you mean `diagnostics_mode`?")
         );
-        assert!(err("[project]\nlicense = \"MIT\"\n").contains("its keys are `name`, `version`"));
+        assert!(
+            err("[project]\nlicense = \"MIT\"\n")
+                .contains("its keys are `name`, `version`, `edition`")
+        );
     }
 
     #[test]
