@@ -15,7 +15,7 @@
     "@electric-sql/pglite": "0.6.3",
     "@types/node": "26.6.12",
     "html-rewriter-wasm": "0.4.1",
-    "mysql2": "3.26.6",
+    "mysql2": "3.27.0",
     "postal-mime": "4.2.1",
     "postgres": "4.3.0",
     "typescript": "7.0.2",
