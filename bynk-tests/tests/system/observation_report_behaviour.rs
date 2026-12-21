@@ -125,7 +125,7 @@ fn a_failed_observation_lists_the_recorded_calls_and_never_a_secret() {
     // marker a secret prints as: its value and its length are not there.
     let nested = block("a secret held inside another argument is not listed");
     assert!(
-        nested.contains("\"authorization\":Some(\"<secret>\")"),
+        nested.contains("authorization: Some(\"<secret>\")"),
         "{nested}"
     );
     for leaked in ["hunter2", "Bearer"] {
@@ -182,7 +182,7 @@ fn the_json_report_carries_the_whole_list_as_actual() {
     let nested = case("a secret held inside another argument is not listed");
     let actual = nested["actual"].as_str().unwrap();
     assert!(
-        actual.contains("\"authorization\":Some(\"<secret>\")"),
+        actual.contains("authorization: Some(\"<secret>\")"),
         "{actual}"
     );
     assert!(

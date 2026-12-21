@@ -1,0 +1,2 @@
+# #5437: every case passes: `Val` fills a `File`, `Bytes`, `Duration` and `Instant` field.
+passed=3 failed=0

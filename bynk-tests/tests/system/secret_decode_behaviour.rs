@@ -65,7 +65,7 @@ fn a_decoded_secret_is_a_secret_and_never_reaches_a_failure_report() {
     }
     // The observation fails on purpose, and lists the call record with the token as the marker.
     assert!(
-        text.contains("recorded: 1 call\n      { cred: {\"token\":\"<secret>\",\"expires\":9} }"),
+        text.contains("recorded: 1 call\n      { cred: { token: \"<secret>\", expires: 9 } }"),
         "{text}"
     );
     assert!(
