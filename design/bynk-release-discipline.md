@@ -334,7 +334,7 @@ external bar is met on a series of candidates, is in
 
 The phase starts at `1.0.0-rc.1`, which is cut once the pre-1.0 programme
 ([#4093](https://github.com/bynk-lang/bynk/issues/4093)) and the three gates are done,
-and ends only when 1.0.0 is tagged. At the 8-week limit the maintainer rules. If the first-party evidence is accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. It sits
+and ends only when 1.0.0 is tagged. At the 8-week limit the maintainer rules. If the evidence the 1.0 definition names is complete and accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. It sits
 between Part 1's pre-1.0 releases and its monthly cadence from 1.0.
 
 ### Versioning and publication
@@ -441,6 +441,7 @@ and the freedom above ends:
 
 - **The Foundations layer**: source that compiles keeps compiling, with its documented
   static and runtime semantics, across 1.x. A breaking change is a 2.0 event.
+  The only exception for a checker bug is the 1.0 definition's soundness exception.
 - **The stable kernel and commons items** of the standard library, on the same terms.
   Stable capabilities and platform adapters become additive-only.
 - **The stored-state encoding**: changed in a 1.x release only by shipping the

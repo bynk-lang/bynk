@@ -1,7 +1,7 @@
 # Release versioning and compatibility: versions at releases, changes classified by promise, a frozen compatibility corpus, and an edition key
 
-- **Status:** Settled (12 December 2026). The maintainer gave the five directions in §2 and
-  decided every question in §9 as recommended. Spine: not yet opened.
+- **Status:** Settled (12 December 2026; the soundness exception added 21 December 2026). The
+  maintainer gave the five directions in §2 and decided every question in §9 as recommended. Spine: not yet opened.
 - **Theme:** the release and compatibility machinery that the 1.0 promise needs, built before
   1.0.0 is tagged. It changes how the stamp numbers increments, what a pending file declares, what
   CI holds every change to, and what `bynk.toml` reserves. It realises
@@ -137,8 +137,10 @@ one may be listed, comma-separated.
 `cargo xtask check-pending` (which CI already runs on every PR and in the merge queue) gains rules
 that combine `surface:` with `breaking:`:
 
-1. `breaking:` with `foundations` or `stable-core` is refused on the 1.x line. `carve_out:` does
-   not change that.
+1. `breaking:` with `foundations` or `stable-core` is refused on the 1.x line, unless the file
+   carries `soundness:` naming the documented guarantee the checker failed to enforce (the
+   soundness exception in the 1.0 definition; amended 21 December 2026). `carve_out:` does not
+   change that.
 2. `breaking:` with `stable-platform` is refused unless the file carries `carve_out:` naming the
    platform change, which the release note then quotes.
 3. `state` always requires a `reencodes:` key naming the classes whose generated re-encoding step
@@ -192,7 +194,8 @@ that added to it, starting with `1.0.0/`:
 3. Every PR runs the corpus with the PR's build: `bynk check`, `bynk test` (unit tier, no network),
    and the stored-state decode. A failure names the corpus project and the release it was frozen at.
 4. **Known changes.** A fix that must ship in 1.x and changes a corpus outcome is limited to a
-   security fix, or a platform change under the carve-out. It is listed in
+   security fix, a platform change under the carve-out, or a soundness fix under the 1.0
+   definition's soundness exception (amended by the maintainer, 21 December 2026). It is listed in
    `bynk-tests/compat/known-changes.toml`, outside every frozen directory: the corpus project, the
    expectation that changed, the PR, the ADR that records the decision, and the release note that
    tells adopters. The check accepts exactly the listed change and nothing else. An entry needs the
@@ -314,7 +317,7 @@ All six were decided by the maintainer on 12 December 2026, as recommended.
 | The corpus grows slow | Unit tier only, no network; one fixture per construct (Q6); measured in S4 against the redesign's D11 budget |
 | A `-dev` version confuses a tool outside this repository | D1.4's table, a search in S1, and `-dev` builds are never published to crates.io or npm |
 | A platform change forces a stable L3 break | `carve_out:` in D2.2, quoted in the release note, as the 1.0 definition already allows |
-| The corpus freezes a bug | A behaviour fix that changes a corpus program's output is a breaking change under the promise, which is the point. A security fix or a platform carve-out that must ship goes through `known-changes.toml` (D3.2 rule 4); anything else waits for 2.0 or a new edition |
+| The corpus freezes a bug | A behaviour fix that changes a corpus program's output is a breaking change under the promise, which is the point. A security fix, a platform carve-out or a soundness fix that must ship goes through `known-changes.toml` (D3.2 rule 4); anything else waits for 2.0 or a new edition |
 
 ## 11. Out of scope
 
