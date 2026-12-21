@@ -217,14 +217,16 @@ alerts = "ci-health"
 workflow = ".github/workflows/greenfield-trends.yml"
 jobs = ["refresh"]
 
-# Keeps a Dependabot bump of the Wrangler pin complete: runs `cargo xtask sync` over the pull request and pushes the result to its branch (S4.1, D4).
+# Keeps a Dependabot bump of a pinned tool complete: an hourly sweep runs `cargo xtask sync` over each eligible pull request and pushes the result to its branch (S4.1, D4).
 [gate."dependabot-sync"]
 owner = "accuser"
-cadence = "on-dispatch"
+# Runs hourly and reports itself (`report-failure`, `report-recovered`), not through the run reporter.
+cadence = "daily"
+self_reported = true
 blocking = false
 alerts = "ci-health"
 workflow = ".github/workflows/dependabot-sync.yml"
-jobs = ["sync", "report-failure", "report-recovered"]
+jobs = ["find", "sync", "report-failure", "report-recovered"]
 
 # The registry canary and its report.
 [gate."registry-canary"]

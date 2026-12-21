@@ -1,28 +1,59 @@
 name: Dependabot sync
 
-# Keeps a Dependabot bump of the Wrangler pin complete (CI/CD S4.1, #4890; D4 of
-# design/tracks/ci-cd-redesign.md). The pin is in ONE file, bynk-tests/tests/wrangler/package.json,
-# and Dependabot changes only that file. `cargo xtask sync` copies the new version to the files that
-# print it (pins.rs, the goldens, the docs, the Dev Container feature), and `xtask/tests/
-# wrangler_pin_sync.rs` fails until that has been done. This workflow does it: it runs `sync` over the
-# pull request and pushes the result to the pull request's branch as one commit.
+# Keeps a Dependabot bump of a pinned tool complete (CI/CD S4.1, #4890; D4 of
+# design/tracks/ci-cd-redesign.md). A pin is written in ONE manifest, and Dependabot changes only
+# that manifest. `cargo xtask sync` copies the new version to the files that print it, and the checks
+# `xtask/tests/wrangler_pin_sync.rs` and `feature_sync.rs` fail until that has been done. This
+# workflow does it: it runs `sync` over the pull request and pushes the result to the pull request's
+# branch as one commit.
 #
-# NOTHING FROM THE PULL REQUEST IS EXECUTED. The trigger is `pull_request_target`, so this file and
-# every script it runs come from `main`, not from the branch. The tool is built from a checkout of
-# `main` and pointed at a second checkout of the branch (`--root`), which it only reads and writes as
-# data: no build script, test or script of the branch ever runs. Three gates stand in front of that,
-# all checked through the API before anything is checked out:
-#   - the pull request is from `dependabot[bot]`, and from a branch of this repository, not a fork;
+# WHAT IT COVERS. Each of these is a bump of a manifest Dependabot edits and nothing else, and
+# `cargo xtask sync` finishes it:
+#   - Wrangler (`bynk-tests/tests/wrangler/package.json`): the pin in `pins.rs`, the goldens, the
+#     docs and the Dev Container feature.
+#   - TypeScript and `mysql2` (`bynk-emit/runtime/package.json`, with its lock): TypeScript is
+#     printed into the Dev Container feature, which moves its version and `features/bynk.lock`;
+#     `mysql2` is copied to `FIRST_PARTY_NPM` in `bynk-std` and to the blessed fixtures that print
+#     it. A bump of any other pin in that manifest is skipped, and stays a hand bump (below).
+# NOT COVERED, and left as by-hand bumps:
+#   - `tree-sitter-cli` (`tree-sitter-bynk/package.json`, with its lock). Its bump changes the
+#     generated parser, so regenerate `tree-sitter-bynk/src/` with the pinned CLI and commit the
+#     `src/` change (including the vendored `src/tree_sitter/array.h`) with the bump. Regenerating
+#     runs the package at a version the branch chose, which this workflow does not do. The corpus job's
+#     `git diff --exit-code -- src/` guard in `ci.yml` goes red until it is done.
+#   - The first-party npm pins other than `mysql2` (`postgres`, `postal-mime`, `html-rewriter-wasm`,
+#     `@electric-sql/pglite`): their versions are also written in other tests and docs, so a bump of
+#     one is made by hand, with `FIRST_PARTY_NPM` in `bynk-std`.
+# The gate skips a runtime manifest change that touches any other dependency, by the names on the
+# changed lines of the manifest's diff. (`@types/node` and `yaml` have no copy and need no sync: their
+# Dependabot pull request is complete as it is.)
+#
+# WHEN IT RUNS. On `main`, on a schedule (hourly) and by hand. There is no pull request trigger, so
+# nothing here runs in the context of a pull request, and every run has the repository's Actions
+# secrets and a token of its own: GitHub's default policy refuses `pull_request_target` on a public
+# repository, and a `pull_request` run from Dependabot has neither. The cost is up to an hour
+# between Dependabot opening a pull request and its sync landing. A run started from another branch
+# does nothing, so the code that runs is always `main`'s.
+#
+# NOTHING FROM THE PULL REQUEST IS EXECUTED. This file and every script it runs come from `main`.
+# The tool is built from a checkout of `main` and pointed at a second checkout of the branch
+# (`--root`), which it only reads and writes as data: no build script, test or script of the branch
+# ever runs. Gates stand in front of that, checked through the API before anything is checked out:
+#   - the pull request is from `dependabot[bot]`, from a `dependabot/` branch of this repository,
+#     not a fork;
 #   - every commit on it is by `dependabot[bot]`;
-#   - its changed files are EXACTLY bynk-tests/tests/wrangler/package.json, modified.
-# A pull request that fails a gate is skipped, not failed. After the push the branch has more files
-# than that, so the run it triggers skips too: no loop.
+#   - its changed files are exactly one of the manifests above, modified (with that manifest's lock
+#     where it has one).
+# A pull request that fails a gate is skipped, not failed. After the push the branch has a commit by
+# the App, so the next run skips it too: no loop.
 #
 # WHAT A MAINTAINER NEEDS TO KNOW AFTER A SYNC. Once a commit by someone other than Dependabot is on
 # its branch, Dependabot stops updating that pull request: it will not rebase it, and
 # `@dependabot rebase` answers that it was edited by someone else. If the branch falls behind `main`
-# or a newer Wrangler release comes out, comment `@dependabot recreate`: Dependabot rebuilds the
-# branch from scratch (the sync commit goes) and this workflow puts it back.
+# or a newer release comes out, comment `@dependabot recreate`: Dependabot rebuilds the branch from
+# scratch (the sync commit goes) and the next run puts it back. Two bumps that each move the Dev
+# Container feature's version raise it to the same number with different content: the second one
+# needs a `@dependabot recreate` after the first has merged.
 #
 # The push uses a GitHub App token, not the GITHUB_TOKEN, because a push made with the GITHUB_TOKEN
 # starts no workflow runs and the synced head would never get CI. As in stamp-batch.yml, the token is
@@ -33,67 +64,112 @@ name: Dependabot sync
 # SETUP (a maintainer's, once; nothing in this repository makes it):
 #   1. A GitHub App (say `bynk-sync`) with ONE repository permission, Contents: Read and write,
 #      installed on this repository only.
-#   2. Its ID and a private key as SYNC_APP_ID and SYNC_APP_KEY. Which secret store a
-#      `pull_request_target` run on Dependabot's pull request reads (Actions secrets or Dependabot
-#      secrets) is NOT settled by anything here, so put both in BOTH stores; the "Check the App
-#      credentials" step fails first, cheaply and by name, if the run sees neither.
-#   3. The `report-*` jobs below need the run's token to be allowed `issues: write`. If GitHub gives a
-#      Dependabot-triggered run a read-only token whatever `permissions:` says, they fail and the red
-#      run on the pull request is the only signal; confirm on the first live run.
-# Until then the run is red on the Dependabot pull request, and the pull request waits for
-# `cargo xtask sync` by hand, as before.
+#   2. Its ID and a private key as the Actions secrets SYNC_APP_ID and SYNC_APP_KEY. The "Check the
+#      App credentials" step fails first, cheaply and by name, if the run sees neither.
+# The `report-*` jobs write to the CI health issue with the run's own token (`issues: write`), which
+# a scheduled run is allowed. Until the App is set up the run is red and a Dependabot pull request
+# waits for `cargo xtask sync` by hand, as before.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
-    paths:
-      - bynk-tests/tests/wrangler/package.json
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
 
 # The jobs ask for what they need.
 permissions: {}
 
-# One run per pull request; a newer push supersedes a run that has not pushed yet.
+# One sweep at a time; a sweep that has begun is let finish, so a push is never cut off.
 concurrency:
-  group: dependabot-sync-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: dependabot-sync
+  cancel-in-progress: false
 
 jobs:
-  sync:
-    name: Sync the Wrangler pin
+  # The pull requests to sync, found and gated through the API. Nothing is checked out.
+  find:
+    name: Find the Dependabot pull requests to sync
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      pushed: ${{ steps.push.outputs.pushed }}
-    # Cheap checks first; the steps below re-check through the API.
-    if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]'
-      && github.event.pull_request.head.repo.full_name == github.repository
+    timeout-minutes: 10
+    # Only `main`'s copy of this file: a run started from another branch does nothing.
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      pulls: ${{ steps.gate.outputs.pulls }}
+      any: ${{ steps.gate.outputs.any }}
     steps:
-      - name: Check that this is only a Wrangler bump
+      - name: Gate the open Dependabot pull requests
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          skip() {
-            echo "eligible=false" >> "$GITHUB_OUTPUT"
-            echo "Skipped: $1" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          }
-          authors="$(gh api --paginate "repos/$REPO/pulls/$PR/commits" --jq '.[].author.login // "none"' | sort -u)"
-          [ "$authors" = "dependabot[bot]" ] || skip "a commit on the pull request is not by dependabot[bot] ($(echo $authors))."
-          files="$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[] | "\(.status) \(.filename)"')"
-          [ "$files" = "modified bynk-tests/tests/wrangler/package.json" ] || skip "the changed files are not exactly bynk-tests/tests/wrangler/package.json ($(echo $files))."
-          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          pulls='[]'
+          rows="$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.user.login == "dependabot[bot]" and .head.repo.full_name == env.REPO and (.head.ref | startswith("dependabot/"))) | "\(.number)\t\(.head.ref)\t\(.head.sha)"')"
+          while IFS=$'\t' read -r number ref sha; do
+            [ -n "$number" ] || continue
+            skip() { echo "Skipped #$number: $1" | tee -a "$GITHUB_STEP_SUMMARY"; }
+            authors="$(gh api --paginate "repos/$REPO/pulls/$number/commits" --jq '.[].author.login // "none"' | sort -u)"
+            if [ "$authors" != "dependabot[bot]" ]; then
+              skip "a commit on it is not by dependabot[bot] ($(echo $authors))."
+              continue
+            fi
+            files="$(gh api --paginate "repos/$REPO/pulls/$number/files" --jq '.[] | "\(.status) \(.filename)"' | sort)"
+            kind=""
+            case "$files" in
+              "modified bynk-tests/tests/wrangler/package.json") kind=wrangler ;;
+              "modified bynk-emit/runtime/package.json") kind=runtime ;;
+              "modified bynk-emit/runtime/package-lock.json"$'\n'"modified bynk-emit/runtime/package.json") kind=runtime ;;
+              *)
+                skip "the changed files are not exactly one covered manifest ($(echo $files))."
+                continue
+                ;;
+            esac
+            # The runtime manifest pins several packages and `sync` follows only two of them: a bump of
+            # any other would be examined every hour and never completed here.
+            if [ "$kind" = runtime ]; then
+              changed="$(gh api --paginate "repos/$REPO/pulls/$number/files" --jq '.[] | select(.filename == "bynk-emit/runtime/package.json") | .patch // ""' | grep -E '^[-+]' || true)"
+              dep='^[-+][[:space:]]*"[^"]+": "[^"]*",?[[:space:]]*$'
+              other="$(grep -vE "$dep" <<< "$changed" || true)"
+              names="$(sed -nE 's/^[-+][[:space:]]*"([^"]+)": "[^"]*",?[[:space:]]*$/\1/p' <<< "$changed" | sort -u)"
+              foreign="$(grep -vxE 'typescript|mysql2' <<< "$names" || true)"
+              if [ -n "$other" ] || [ -n "$foreign" ] || [ -z "$names" ]; then
+                skip "the runtime manifest change is not only a bump of typescript or mysql2 ($(echo ${foreign:-$names $other}))."
+                continue
+              fi
+            fi
+            pulls="$(jq -c --argjson n "$number" --arg ref "$ref" --arg sha "$sha" '. + [{number: $n, ref: $ref, sha: $sha}]' <<< "$pulls")"
+            echo "Eligible: #$number at $sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          done <<< "$rows"
+          echo "pulls=$pulls" >> "$GITHUB_OUTPUT"
+          if [ "$pulls" = "[]" ]; then
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            echo "No Dependabot pull request to sync." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "any=true" >> "$GITHUB_OUTPUT"
+          fi
 
+  sync:
+    name: Sync #${{ matrix.pr.number }}
+    needs: find
+    if: needs.find.outputs.any == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        pr: ${{ fromJSON(needs.find.outputs.pulls) }}
+    outputs:
+      pushed: ${{ steps.push.outputs.pushed }}
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
       # Fail first, cheaply and by name, if the credentials the push needs are not visible to this
       # run (see SETUP), rather than after a 20-minute build. The values are only tested, never shown.
       - name: Check the App credentials
-        if: steps.gate.outputs.eligible == 'true'
         env:
           SYNC_APP_ID: ${{ secrets.SYNC_APP_ID }}
           SYNC_APP_KEY: ${{ secrets.SYNC_APP_KEY }}
@@ -102,58 +178,53 @@ jobs:
           [ -n "$SYNC_APP_ID" ] || missing="$missing SYNC_APP_ID"
           [ -n "$SYNC_APP_KEY" ] || missing="$missing SYNC_APP_KEY"
           if [ -n "$missing" ]; then
-            echo "::error::This run cannot see:$missing. Add them as Dependabot secrets and as Actions secrets (see the setup note at the top of dependabot-sync.yml)."
+            echo "::error::This run cannot see:$missing. Add them as Actions secrets (see the setup note at the top of dependabot-sync.yml)."
             exit 1
           fi
 
       # The tooling: `main`, as reviewed. Never the pull request.
       - name: Check out the tooling from the default branch
-        if: steps.gate.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: main
           path: tool
           persist-credentials: false
 
       # The pull request, as data to sync. The exact head the gate saw.
       - name: Check out the pull request
-        if: steps.gate.outputs.eligible == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ matrix.pr.sha }}
           path: pr
           persist-credentials: false
 
-      - if: steps.gate.outputs.eligible == 'true'
-        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       # Restore only: this run may not write the cache `main`'s runs read.
-      - if: steps.gate.outputs.eligible == 'true'
-        uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
         with:
           workspaces: tool
           save-if: "false"
 
       - name: Sync the pull request's tree
         id: sync
-        if: steps.gate.outputs.eligible == 'true'
         working-directory: tool
         run: |
           set -euo pipefail
           cargo run --quiet --locked --package xtask -- sync --root ../pr
-          # Only tracked files that `sync` changed. The manifest is Dependabot's, never ours.
+          # Only tracked files that `sync` changed. A manifest is Dependabot's, never ours.
           git -C ../pr add --update
           if git -C ../pr diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
-            echo "Nothing to sync: every copy already matches the manifest." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Nothing to sync: every copy already matches its manifest." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if git -C ../pr diff --cached --name-only | grep -qx 'bynk-tests/tests/wrangler/package.json'; then
-            echo "::error::sync changed the manifest, which is the source."
+          if git -C ../pr diff --cached --name-only | grep -qEx 'bynk-tests/tests/wrangler/package\.json|bynk-emit/runtime/package(-lock)?\.json'; then
+            echo "::error::sync changed a manifest, which is the source."
             exit 1
           fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
           {
-            echo "### Synced the Wrangler pin"
+            echo "### Synced the pinned copies"
             echo
             git -C ../pr diff --cached --stat
           } | tee -a "$GITHUB_STEP_SUMMARY"
@@ -176,27 +247,26 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
           # A branch name is the pull request's to choose: it goes in as data, never into the script.
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REF: ${{ matrix.pr.ref }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
           set -euo pipefail
           uid="$(gh api "/users/${APP_SLUG}[bot]" --jq .id)"
           git config user.name "${APP_SLUG}[bot]"
           git config user.email "${uid}+${APP_SLUG}[bot]@users.noreply.github.com"
-          version="$(jq -r '.devDependencies.wrangler' bynk-tests/tests/wrangler/package.json)"
-          git commit -q -m "chore(deps): sync the Wrangler pin to ${version}" \
-            -m "cargo xtask sync, run by .github/workflows/dependabot-sync.yml: pins.rs, the goldens, the docs and the Dev Container feature follow the manifest."
+          git commit -q -m "chore(deps): sync the pinned copies after the bump" \
+            -m "cargo xtask sync, run by .github/workflows/dependabot-sync.yml: the files that print a pinned version follow its manifest."
           # Not a force: it fails if Dependabot moved the branch since the head this run checked.
           git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${HEAD_REF}"
           echo "pushed=true" >> "$GITHUB_OUTPUT"
           echo "Pushed the sync to ${HEAD_REF}." | tee -a "$GITHUB_STEP_SUMMARY"
 
   # A failed sync (the App token is missing, the push was refused) is seen on the CI health issue as
-  # well as on the pull request.
+  # well as in the run.
   report-failure:
     name: Report a failed sync
-    needs: sync
-    if: always() && needs.sync.result == 'failure'
+    needs: [find, sync]
+    if: always() && (needs.find.result == 'failure' || needs.sync.result == 'failure')
     permissions:
       contents: read
       issues: write
@@ -205,7 +275,7 @@ jobs:
       gate: dependabot-sync
       state: failing
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      note: "The Wrangler pin sync for a Dependabot pull request failed (dependabot-sync.yml): the pull request needs `cargo xtask sync` by hand. If the App token step failed, SYNC_APP_ID and SYNC_APP_KEY are missing as Dependabot secrets."
+      note: "The sync of a Dependabot pull request failed (dependabot-sync.yml): the pull request needs `cargo xtask sync` by hand. If the App token step failed, SYNC_APP_ID and SYNC_APP_KEY are missing as Actions secrets."
 
   # A later sync that pushed clears the entry a failure made, so it does not stay open until someone
   # does by hand.
@@ -221,4 +291,4 @@ jobs:
       gate: dependabot-sync
       state: passing
       url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      note: "A Dependabot Wrangler pull request was synced and pushed (dependabot-sync.yml)."
+      note: "A Dependabot pull request was synced and pushed (dependabot-sync.yml)."

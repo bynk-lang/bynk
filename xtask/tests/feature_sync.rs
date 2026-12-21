@@ -8,33 +8,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use xtask::feature_lock::{self, State};
 use xtask::sync::{
-    self, FEATURE_JSON, FEATURE_SCRIPT, LOCK, MANIFEST, PIN_PRINTERS, PIN_WORKFLOWS, PINS_RS,
-    SPEC_SCRIPT, TYPESCRIPT_MAJOR_FILE, TYPESCRIPT_MANIFEST, drift, feature_state,
+    self, FEATURE_JSON, FEATURE_SCRIPT, LOCK, MANIFEST, TYPESCRIPT_MAJOR_FILE, TYPESCRIPT_MANIFEST,
+    drift, feature_state,
 };
 
 fn real_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
+/// Every file `sync` reads: the list `xtask::sync` keeps, so a new read is added in one place.
 fn inputs() -> Vec<String> {
-    let mut files = vec![
-        MANIFEST.to_string(),
-        PINS_RS.to_string(),
-        SPEC_SCRIPT.to_string(),
-        TYPESCRIPT_MANIFEST.to_string(),
-        TYPESCRIPT_MAJOR_FILE.to_string(),
-        LOCK.to_string(),
-    ];
-    files.extend(PIN_PRINTERS.iter().map(|p| p.to_string()));
-    files.extend(
-        PIN_WORKFLOWS
-            .iter()
-            .map(|n| format!(".github/workflows/{n}")),
-    );
-    files.extend(xtask::tools::input_files(&real_root()));
-    files.sort();
-    files.dedup();
-    files
+    xtask::sync::input_files(&real_root())
 }
 
 fn scratch(tag: &str) -> PathBuf {

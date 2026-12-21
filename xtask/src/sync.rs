@@ -41,6 +41,17 @@ pub use crate::feature_lock::LOCK;
 pub const TYPESCRIPT_MANIFEST: &str = "bynk-emit/runtime/package.json";
 pub const TYPESCRIPT_MAJOR_FILE: &str = "bynk-emit/src/lib.rs";
 
+/// The package whose pin in `bynk-emit/runtime/package.json` is copied to `bynk-std` and to the blessed
+/// fixtures that print it: a Dependabot bump of it is complete after `cargo xtask sync`.
+pub const MYSQL2: &str = "mysql2";
+
+/// Where the first-party npm pins are written (`FIRST_PARTY_NPM`).
+pub const FIRST_PARTY_RS: &str = "bynk-std/src/lib.rs";
+
+/// The directory whose `expected/package.json` files print the pin of a package a fixture's
+/// emitted project depends on.
+pub const FIXTURES: &str = "bynk-tests/tests/fixtures";
+
 /// The files, relative to the repository root, that print the pinned Wrangler in an install
 /// command: the goldens of `bynk doctor` and `bynk dev`'s preflight, the editor contract snapshot
 /// taken from the doctor golden, the reference and install pages that print one, and the Dev
@@ -72,7 +83,7 @@ pub const SPEC_SCRIPT: &str = "scripts/ci/wrangler-spec.sh";
 #[derive(Debug, PartialEq)]
 pub struct Edit {
     /// Relative to the repository root.
-    pub path: &'static str,
+    pub path: String,
     pub text: String,
 }
 
@@ -133,6 +144,105 @@ pub fn typescript_version(root: &Path) -> Result<String, String> {
         ));
     }
     Ok(version)
+}
+
+/// The version the runtime manifest pins `package` at, an exact one.
+pub fn runtime_pin(root: &Path, package: &str) -> Result<String, String> {
+    let text = read(root, TYPESCRIPT_MANIFEST)?;
+    let key = format!("\"{package}\": \"");
+    let at = text
+        .find(&key)
+        .ok_or_else(|| format!("{TYPESCRIPT_MANIFEST} has no `{package}` dependency"))?
+        + key.len();
+    let version = text[at..].split('"').next().unwrap_or_default().to_string();
+    if !is_exact(&version) {
+        return Err(format!(
+            "{TYPESCRIPT_MANIFEST} pins {package} `{version}`: an exact version, not a range or a tag"
+        ));
+    }
+    Ok(version)
+}
+
+/// `text` (`bynk-std/src/lib.rs`) with the `version` of the `FIRST_PARTY_NPM` entry for `package`
+/// made `version`.
+pub fn with_first_party_version(
+    text: &str,
+    package: &str,
+    version: &str,
+) -> Result<String, String> {
+    let head = format!("package: \"{package}\",");
+    let at = text.find(&head).ok_or_else(|| {
+        format!("{FIRST_PARTY_RS} has no `FIRST_PARTY_NPM` entry for `{package}`")
+    })? + head.len();
+    let key = "version: \"";
+    let from = at
+        + text[at..]
+            .find(key)
+            .ok_or_else(|| format!("{FIRST_PARTY_RS}: the `{package}` entry has no `version`"))?
+        + key.len();
+    let to = from
+        + text[from..]
+            .find('"')
+            .ok_or_else(|| format!("{FIRST_PARTY_RS}: the `{package}` version is not closed"))?;
+    Ok(format!("{}{version}{}", &text[..from], &text[to..]))
+}
+
+/// `text` with every `"<package>": "<version>"` made `version`.
+pub fn with_dependency_version(text: &str, package: &str, version: &str) -> String {
+    let key = format!("\"{package}\": \"");
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(&key) {
+        let from = at + key.len();
+        out.push_str(&rest[..from]);
+        let after = &rest[from..];
+        match after.find('"') {
+            Some(end) => {
+                out.push_str(version);
+                rest = &after[end..];
+            }
+            None => {
+                rest = after;
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The blessed fixture manifests (`expected/package.json` under [`FIXTURES`]) that depend on
+/// `package`, relative to `root`, sorted.
+pub fn fixture_manifests(root: &Path, package: &str) -> Vec<String> {
+    fn walk(dir: &Path, root: &Path, key: &str, out: &mut Vec<String>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, root, key, out);
+            } else if path.file_name().is_some_and(|n| n == "package.json")
+                && path
+                    .parent()
+                    .and_then(Path::file_name)
+                    .is_some_and(|n| n == "expected")
+                && fs::read_to_string(&path).is_ok_and(|t| t.contains(key))
+                && let Ok(relative) = path.strip_prefix(root)
+            {
+                out.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(
+        &root.join(FIXTURES),
+        root,
+        &format!("\"{package}\": \""),
+        &mut out,
+    );
+    out.sort();
+    out
 }
 
 /// `script` with the string in `TYPESCRIPT_SPEC="…"` made `spec`.
@@ -246,9 +356,12 @@ fn read(root: &Path, relative: &str) -> Result<String, String> {
 pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
     let want = format!("wrangler@{}", pinned_version(root)?);
     let mut edits = Vec::new();
-    let mut push = |path: &'static str, before: &str, after: String| {
+    let mut push = |path: &str, before: &str, after: String| {
         if before != after {
-            edits.push(Edit { path, text: after });
+            edits.push(Edit {
+                path: path.to_string(),
+                text: after,
+            });
         }
     };
 
@@ -265,6 +378,23 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
         push(relative, &text, with_spec_tokens(&text, &want));
     }
 
+    // `mysql2`'s pin follows the runtime manifest into `bynk-std` and the blessed fixtures that print it.
+    let mysql = runtime_pin(root, MYSQL2)?;
+    let first_party = read(root, FIRST_PARTY_RS)?;
+    push(
+        FIRST_PARTY_RS,
+        &first_party,
+        with_first_party_version(&first_party, MYSQL2, &mysql)?,
+    );
+    for relative in fixture_manifests(root, MYSQL2) {
+        let text = read(root, &relative)?;
+        push(
+            &relative,
+            &text,
+            with_dependency_version(&text, MYSQL2, &mysql),
+        );
+    }
+
     // The feature's TypeScript follows the runtime manifest, within the tested major (S4.3).
     let typescript = format!("typescript@{}", typescript_version(root)?);
     let script = text_after(root, &edits, FEATURE_SCRIPT)?;
@@ -272,7 +402,7 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
     if followed != script {
         edits.retain(|e| e.path != FEATURE_SCRIPT);
         edits.push(Edit {
-            path: FEATURE_SCRIPT,
+            path: FEATURE_SCRIPT.to_string(),
             text: followed,
         });
     }
@@ -288,7 +418,7 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
             .map(|i| edits.remove(i).text)
             .unwrap_or(json);
         edits.push(Edit {
-            path: FEATURE_JSON,
+            path: FEATURE_JSON.to_string(),
             text: with_bumped_patch(&synced)?,
         });
     }
@@ -303,14 +433,14 @@ pub fn plan(root: &Path) -> Result<Vec<Edit>, String> {
     if settled != manifest {
         edits.retain(|e| e.path != FEATURE_JSON);
         edits.push(Edit {
-            path: FEATURE_JSON,
+            path: FEATURE_JSON.to_string(),
             text: settled,
         });
     }
     let recorded_text = feature_lock::render(&recorded);
     if lock_text.as_deref() != Some(recorded_text.as_str()) {
         edits.push(Edit {
-            path: LOCK,
+            path: LOCK.to_string(),
             text: recorded_text,
         });
     }
@@ -364,10 +494,12 @@ pub fn input_files(root: &Path) -> Vec<String> {
         TYPESCRIPT_MANIFEST,
         TYPESCRIPT_MAJOR_FILE,
         LOCK,
+        FIRST_PARTY_RS,
     ]
     .iter()
     .map(|s| s.to_string())
     .collect();
+    files.extend(fixture_manifests(root, MYSQL2));
     files.extend(PIN_PRINTERS.iter().map(|s| s.to_string()));
     files.extend(
         PIN_WORKFLOWS

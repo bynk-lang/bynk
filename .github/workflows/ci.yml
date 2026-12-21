@@ -429,6 +429,8 @@ jobs:
               - 'features/src/bynk/devcontainer-feature.json'
               - 'bynk/tests/golden/dev-preflight.txt'
               - 'bynk/tests/golden/doctor.short'
+              # The blessed fixture manifests that print a first-party pin (`mysql2`).
+              - 'bynk-tests/tests/fixtures/**/expected/package.json'
             grammar:
               - *global
               - 'tree-sitter-bynk/**'
