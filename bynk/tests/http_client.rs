@@ -975,10 +975,10 @@ fn a_status_reached_through_a_helper_fn_is_a_reply_of_the_route() {
     }
 }
 
-/// A call the generator cannot read the body of (a method) leaves its route out with the
-/// reason, rather than listing a set of statuses it knows to be incomplete.
+/// A call the generator cannot read the body of (a method) keeps its route, with the
+/// statuses the walk can see, and warns that the set may be incomplete.
 #[test]
-fn a_route_calling_an_unreadable_http_result_fn_is_left_out_and_named() {
+fn a_route_calling_an_unreadable_http_result_fn_is_kept_with_a_warning() {
     let dir = scratch("unreadable");
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::copy(fixture("one").join("bynk.toml"), dir.join("bynk.toml")).unwrap();
@@ -992,8 +992,30 @@ fn a_route_calling_an_unreadable_http_result_fn_is_left_out_and_named() {
     let (ok, stdout, stderr) = client(&[dir.to_str().unwrap()]);
     assert!(ok, "{stderr}");
     assert!(
-        stderr.contains("skipped `GET /a/:name` of `api`: it calls `name.check`"),
+        stderr.contains("`GET /a/:name` of `api`: it calls `name.check`")
+            && stderr.contains("may be incomplete")
+            && !stderr.contains("skipped"),
         "{stderr}"
     );
-    assert!(stdout.contains("getB") && !stdout.contains("getA"));
+    assert!(stdout.contains("getA") && stdout.contains("getB"));
+    assert!(!stderr.contains("/b/:name"), "{stderr}");
+}
+
+/// `HttpResult`'s own methods (`withCookie`, `clearCookie`, `withHeader`, `retryAfter`, `at`)
+/// answer their receiver's status; none is an unreadable call. A route that uses one
+/// beside a helper `fn` is kept with the status of both and no warning.
+#[test]
+fn the_methods_of_an_http_result_keep_their_receivers_status() {
+    let (ok, stdout, stderr) = client(&[fixture("kernel").to_str().unwrap()]);
+    assert!(ok, "{stderr}");
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let kinds = |route: &str, kind: &str| {
+        replies_of_route(&stdout, route).contains(&format!("kind: \"{kind}\""))
+    };
+    assert!(kinds("POST /cookie/:name", "Unauthorized"));
+    assert!(kinds("POST /cookie/:name", "NotFound") && kinds("POST /cookie/:name", "Conflict"));
+    assert!(kinds("POST /clear", "Unauthorized"));
+    assert!(kinds("POST /header", "Forbidden"));
+    assert!(kinds("POST /retry", "TooManyRequests"));
+    assert!(kinds("POST /at", "Created"));
 }

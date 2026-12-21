@@ -870,7 +870,7 @@ impl<'a> ResponseWalk<'a> {
                     && path
                         .chars()
                         .all(|c| c.is_alphanumeric() || "_.".contains(c));
-                if path == HTTP_RESULT || !plain {
+                if path == HTTP_RESULT || !plain || self.is_result_method(receiver, &method.name) {
                     (String::new(), false)
                 } else {
                     (format!("{path}.{}", method.name), true)
@@ -912,6 +912,30 @@ impl<'a> ResponseWalk<'a> {
         self.visiting.pop();
         self.call_site = outer_site;
         (self.file, self.scope_unit, self.declared_is_http_result) = outer;
+    }
+
+    /// Whether `receiver.method` is one of `HttpResult`'s own methods (`withCookie`, `withHeader`
+    /// and the rest): it answers the receiver's status, which the walk reads from the receiver
+    /// itself, so it is not a call into a function.
+    fn is_result_method(&self, receiver: &Expr, method: &str) -> bool {
+        const KERNEL: [&str; 8] = [
+            "withCookie",
+            "clearCookie",
+            "cookies",
+            "withHeader",
+            "retryAfter",
+            "at",
+            "download",
+            "headers",
+        ];
+        match self.expr_ty(receiver.span).as_deref() {
+            Some(Ty::HttpResult(_, _)) => true,
+            Some(_) => false,
+            None => {
+                KERNEL.contains(&method)
+                    || matches!(&receiver.kind, ExprKind::Ident(id) if http_variant(&id.name).is_some())
+            }
+        }
     }
 
     fn classify(&mut self, e: &Expr) {

@@ -1,0 +1,38 @@
+context kernel
+
+consumes bynk { Cookie }
+
+// A helper beside the methods `HttpResult` has itself.
+fn claimable(name: String) -> HttpResult[String] {
+  if name == "" {
+    HttpResult.NotFound
+  } else {
+    HttpResult.Conflict("taken")
+  }
+}
+
+service api from http {
+  on POST("/cookie/:name") (name: String) -> Effect[HttpResult[String]] by v: Visitor {
+    if name == "x" {
+      Unauthorized.withCookie(Cookie { name: "sid", value: "a" })
+    } else {
+      claimable(name)
+    }
+  }
+
+  on POST("/clear") () -> Effect[HttpResult[String]] by v: Visitor {
+    Unauthorized.clearCookie(Cookie { name: "sid", value: "" })
+  }
+
+  on POST("/header") () -> Effect[HttpResult[String]] by v: Visitor {
+    Forbidden.withHeader("X-Reason", "no")
+  }
+
+  on POST("/retry") () -> Effect[HttpResult[String]] by v: Visitor {
+    TooManyRequests("slow").retryAfter(30.seconds)
+  }
+
+  on POST("/at") () -> Effect[HttpResult[String]] by v: Visitor {
+    Created("ok").at("/things/1")
+  }
+}
