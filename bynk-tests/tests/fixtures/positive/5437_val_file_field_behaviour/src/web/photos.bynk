@@ -1,0 +1,25 @@
+context web.photos
+
+consumes bynk { File }
+
+type PhotoForm = {
+	order: String where NonEmpty,
+	photo: File,
+}
+
+type Stamp = {
+	raw: Bytes,
+	ttl: Duration,
+	at: Instant,
+}
+
+service photos from http {
+	limits {
+		maxBody: 4096,
+	}
+
+	@multipart
+	on POST("/photo") (body: PhotoForm) -> Effect[HttpResult[String]] by v: Visitor {
+		Ok("\(body.order) \(body.photo.bytes.length())")
+	}
+}

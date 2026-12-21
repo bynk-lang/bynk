@@ -387,12 +387,13 @@ fn a_streamed_upload_with_typed_headers_checks_and_runs() {
     let doc = document(&o);
     assert!(o.status.success(), "{doc:#}\n{stderr}");
     assert!(
-        stderr.contains("smoke: 2 cases from 3 routes, 1 skipped"),
+        stderr.contains("smoke: 4 cases from 4 routes, 1 skipped"),
         "{stderr}"
     );
     let all = outcomes(&doc);
     for (case, outcome) in [
         ("smoke: PUT /photos/:name answers", "pass"),
+        ("smoke: POST /photo answers", "pass"),
         ("smoke: GET /raw/:name answers", "pass"),
         ("smoke: GET /signed answers", "skipped"),
     ] {
