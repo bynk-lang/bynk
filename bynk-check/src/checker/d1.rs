@@ -793,9 +793,8 @@ pub(crate) fn check_statement_fields(ty: TyId, fields: &[FieldInit], ctx: &mut C
         {
             // A `Sql` is not a statement's text, and the field's own type check has already said so
             // in its own words; one error, which says where a `Sql` goes.
-            ctx.errors.retain(|e| {
-                !(e.category == "bynk.types.field_value_mismatch" && e.span == v.span)
-            });
+            ctx.errors
+                .retain(|e| !(e.category == "bynk.types.field_value_mismatch" && e.span == v.span));
             let op = batch_operation(&statement);
             ctx.errors.push(
                 CompileError::new(
