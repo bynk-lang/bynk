@@ -15,9 +15,10 @@ fn entries(files: &[(&str, &str)]) -> Vec<EntryHandler> {
 }
 
 fn only_field(h: &EntryHandler) -> &EntryShape {
-    match &h.params[0].shape {
-        EntryShape::Record { fields, .. } => &fields[0].1,
-        other => panic!("expected a record, got {other:?}"),
+    if let EntryShape::Record { fields, .. } = &h.params[0].shape {
+        &fields[0].1
+    } else {
+        panic!("expected a record, got {:?}", h.params[0].shape)
     }
 }
 
@@ -37,11 +38,10 @@ fn a_used_records_field_is_not_shadowed_by_a_local_type() {
         ),
     ]);
     assert_eq!(es.len(), 1);
-    match only_field(&es[0]) {
-        EntryShape::Refined { name, base } => {
-            assert_eq!((name.as_str(), *base), ("Id", "Int"));
-        }
-        other => panic!("expected lib's Id (Int), got {other:?}"),
+    if let EntryShape::Refined { name, base } = only_field(&es[0]) {
+        assert_eq!((name.as_str(), *base), ("Id", "Int"));
+    } else {
+        panic!("expected lib's Id (Int), got {:?}", only_field(&es[0]))
     }
 }
 
@@ -64,11 +64,10 @@ fn a_field_two_uses_hops_away_resolves() {
         ),
     ]);
     assert_eq!(es.len(), 1);
-    match only_field(&es[0]) {
-        EntryShape::Refined { name, base } => {
-            assert_eq!((name.as_str(), *base), ("Code", "Int"));
-        }
-        other => panic!("expected Code, got {other:?}"),
+    if let EntryShape::Refined { name, base } = only_field(&es[0]) {
+        assert_eq!((name.as_str(), *base), ("Code", "Int"));
+    } else {
+        panic!("expected Code, got {:?}", only_field(&es[0]))
     }
 }
 
@@ -89,13 +88,13 @@ fn a_sum_payload_from_a_used_unit_resolves() {
             "context app.web\n\nuses lib.b\n\nservice s {\n  on call(e: Ev) -> Effect[Int] by Caller { 1 }\n}\n",
         ),
     ]);
-    match &es[0].params[0].shape {
-        EntryShape::Sum { variants, .. } => match &variants[1].1[0].1 {
-            EntryShape::Refined { name, base } => {
-                assert_eq!((name.as_str(), *base), ("Code", "Int"));
-            }
-            other => panic!("expected Code, got {other:?}"),
-        },
-        other => panic!("expected a sum, got {other:?}"),
+    if let EntryShape::Sum { variants, .. } = &es[0].params[0].shape {
+        if let EntryShape::Refined { name, base } = &variants[1].1[0].1 {
+            assert_eq!((name.as_str(), *base), ("Code", "Int"));
+        } else {
+            panic!("expected Code, got {:?}", variants[1].1[0].1)
+        }
+    } else {
+        panic!("expected a sum, got {:?}", es[0].params[0].shape)
     }
 }

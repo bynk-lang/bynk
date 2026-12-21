@@ -1,7 +1,7 @@
 //! Back-half paydown 1D.1 (#3929): the byte-identity fixtures every `ResourceKind` slice is
 //! held to. Added before any of the deploy code moves, and never re-blessed by a conversion:
 //! a diff here is a change in what `bynk deploy` prints or writes, which 1D.1 promises not to
-//! make (`design/tracks/back-half-paydown.md` §3, and #3929's "Goldens").
+//! make (the back-half paydown track, `design/archive/retired-tracks.md`, and #3929's "Goldens").
 //!
 //! - `every_kind.deploy.lock` records every kind with ledger state, in two environments, with
 //!   `superseded` entries, adopted records, reused queues and orphans of each kind. Read and

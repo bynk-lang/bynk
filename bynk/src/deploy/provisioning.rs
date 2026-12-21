@@ -198,9 +198,11 @@ pub(crate) fn push(
             Failure::Wait(_) => DeployFailure::driver(format!(
                 "could not wait for wrangler deploy for `{deployed}`: {e}"
             )),
-            _ => DeployFailure::driver(format!(
-                "could not run wrangler deploy for `{deployed}`: {e}"
-            )),
+            Failure::Start(_) | Failure::Io(_) | Failure::Pipe(_) | Failure::Exit { .. } => {
+                DeployFailure::driver(format!(
+                    "could not run wrangler deploy for `{deployed}`: {e}"
+                ))
+            }
         })?;
     let exit = watch
         .as_ref()
@@ -712,17 +714,23 @@ mod tests {
         // API reference documents no code for a name already taken (Cloudflare answered 409
         // `11009`, #4056), so the code is not read.
         for code in [11009, 10101, 100] {
-            let raced = Recording::new(move |op: &Op<'_>| match op {
-                Op::QueueCreate { .. } => Err(queue_refusal("POST", 409, code)),
-                _ => Ok(String::new()),
+            let raced = Recording::new(move |op: &Op<'_>| {
+                if let Op::QueueCreate { .. } = op {
+                    Err(queue_refusal("POST", 409, code))
+                } else {
+                    Ok(String::new())
+                }
             });
             assert_eq!(create_queue(&raced, "jobs"), Ok(false), "code {code}");
             assert_eq!(raced.calls(), ["queues create jobs", "queues info jobs"]);
         }
         // Refused and still not listed: the create's own error.
-        let refused = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueCreate { .. } => Err(queue_refusal("POST", 409, 11009)),
-            _ => Ok("absent".to_string()),
+        let refused = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueCreate { .. } = op {
+                Err(queue_refusal("POST", 409, 11009))
+            } else {
+                Ok("absent".to_string())
+            }
         });
         let e = create_queue(&refused, "jobs").unwrap_err();
         assert!(e.to_string().contains("409"), "{e}");
@@ -734,9 +742,12 @@ mod tests {
             assert_eq!(failing.calls(), ["queues create jobs"]);
         }
         // A lookup that fails too is reported after the create's error.
-        let both = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueCreate { .. } => Err(queue_refusal("POST", 409, 11009)),
-            _ => Err(queue_refusal("GET", 500, 10000)),
+        let both = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueCreate { .. } = op {
+                Err(queue_refusal("POST", 409, 11009))
+            } else {
+                Err(queue_refusal("GET", 500, 10000))
+            }
         });
         let e = create_queue(&both, "jobs").unwrap_err().to_string();
         assert!(
@@ -926,11 +937,14 @@ mod tests {
         use crate::cloudflare::Op;
         use crate::cloudflare::fake::{Recording, failed};
         Recording::new(|op| -> Result<String, crate::cloudflare::CloudflareError> {
-            Ok(match op {
-                Op::D1MigrationsApply { binding, .. } if binding.starts_with("D1_BROKEN") => {
+            Ok(
+                if let Op::D1MigrationsApply { binding, .. } = op
+                    && binding.starts_with("D1_BROKEN")
+                {
                     return Err(failed(op, "", "✘ [ERROR] Migration 0001_bad.sql failed\n").into());
-                }
-                Op::D1Create { name, .. } if name.contains("taken") => {
+                } else if let Op::D1Create { name, .. } = op
+                    && name.contains("taken")
+                {
                     return Err(crate::cloudflare::RestError::answered(
                         "POST",
                         "/d1/database",
@@ -938,18 +952,20 @@ mod tests {
                         "[]",
                     )
                     .into());
-                }
-                Op::D1Create { name, .. } => {
+                } else if let Op::D1Create { name, .. } = op {
                     format!("0d1d0000-0000-4000-8000-00000000000{}", name.len())
-                }
-                Op::D1List => "adadadad-0000-4000-8000-000000000000".into(),
-                _ if op.line().contains("--json") => {
+                } else if let Op::D1List = op {
+                    "adadadad-0000-4000-8000-000000000000".into()
+                } else if op.line().contains("--json") {
                     return Err(failed(op, "", "✘ [ERROR] Unknown argument: json\n").into());
-                }
-                Op::KvCreate { .. } => "minted-id".into(),
-                Op::KvList => "[[kv_namespaces]]\nbinding = \"t\"\nid = \"minted-id\"\n".into(),
-                _ => String::new(),
-            })
+                } else if let Op::KvCreate { .. } = op {
+                    "minted-id".into()
+                } else if let Op::KvList = op {
+                    "[[kv_namespaces]]\nbinding = \"t\"\nid = \"minted-id\"\n".into()
+                } else {
+                    String::new()
+                },
+            )
         })
     }
 
@@ -1719,7 +1735,7 @@ mod tests {
             }
             match tail {
                 Tail::Fails => Err(crate::cloudflare::fake::failed(op, "", "")),
-                _ => Ok(String::new()),
+                Tail::Ok | Tail::Script(_) => Ok(String::new()),
             }
         });
         let seen = root.join("seen.log");

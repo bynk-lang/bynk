@@ -159,7 +159,10 @@ fn walk(
                 walk(item, visit);
             }
         }
-        _ => {}
+        serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)
+        | serde_json::Value::String(_) => {}
     }
 }
 
@@ -309,7 +312,7 @@ impl RestError {
     pub(crate) fn status(&self) -> Option<u16> {
         match self.failure {
             RestFailure::Answered { status, .. } => Some(status),
-            _ => None,
+            RestFailure::Transport(_) | RestFailure::Unreadable(_) => None,
         }
     }
 
@@ -353,7 +356,7 @@ impl RestError {
             RestFailure::Answered { errors, .. } => {
                 serde_json::from_str(errors).unwrap_or(serde_json::Value::Null)
             }
-            _ => serde_json::Value::Null,
+            RestFailure::Transport(_) | RestFailure::Unreadable(_) => serde_json::Value::Null,
         }
     }
 
@@ -388,7 +391,9 @@ impl RestError {
                 retry_after: Some(seconds),
                 ..
             } => Some(Duration::from_secs(seconds)),
-            _ => None,
+            RestFailure::Transport(_)
+            | RestFailure::Unreadable(_)
+            | RestFailure::Answered { .. } => None,
         }
     }
 

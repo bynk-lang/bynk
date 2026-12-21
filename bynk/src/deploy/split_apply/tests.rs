@@ -83,54 +83,49 @@ fn api(model: &Rc<RefCell<Model>>) -> Recording {
     Recording::new(move |op: &Op<'_>| -> Result<String, WranglerError> {
         let mut m = model.borrow_mut();
         m.log.push(op.line());
-        match op {
-            Op::VersionsUpload { .. } => {
-                if m.kill == Kill::Upload {
-                    return Err(failed(op, "", "upload refused"));
-                }
-                m.uploads += 1;
-                let id = format!("v{}", m.uploads);
-                Ok(format!(
-                    "{{\"type\":\"wrangler-session\"}}\n{{\"type\":\"version-upload\",\"version_id\":\"{id}\"}}\n"
-                ))
+        if let Op::VersionsUpload { .. } = op {
+            if m.kill == Kill::Upload {
+                return Err(failed(op, "", "upload refused"));
             }
-            Op::VersionsDeploy { versions, .. } => {
-                let landed = dep(
-                    &format!("d{}", m.deployments.len()),
-                    &versions
-                        .iter()
-                        .map(|(v, p)| (*v, *p))
-                        .collect::<Vec<(&str, u32)>>(),
-                );
-                match m.kill {
-                    Kill::DeployRefused => Err(failed(op, "", "the percentages did not add up")),
-                    Kill::DeployInterrupted => {
-                        Err(WranglerError::exit(op, Exit::Signal(2), "", ""))
-                    }
-                    Kill::DeployLandsReplyLost => {
-                        m.deployments.insert(0, landed);
-                        Err(failed(op, "", "connection reset"))
-                    }
-                    Kill::SomeoneDeploysAfter => {
-                        m.deployments.insert(0, landed);
-                        let other = dep("dX", &[("outside", 100)]);
-                        m.deployments.insert(0, other);
-                        Ok(String::new())
-                    }
-                    _ => {
-                        m.deployments.insert(0, landed);
-                        Ok(String::new())
-                    }
+            m.uploads += 1;
+            let id = format!("v{}", m.uploads);
+            Ok(format!(
+                "{{\"type\":\"wrangler-session\"}}\n{{\"type\":\"version-upload\",\"version_id\":\"{id}\"}}\n"
+            ))
+        } else if let Op::VersionsDeploy { versions, .. } = op {
+            let landed = dep(
+                &format!("d{}", m.deployments.len()),
+                &versions
+                    .iter()
+                    .map(|(v, p)| (*v, *p))
+                    .collect::<Vec<(&str, u32)>>(),
+            );
+            match m.kill {
+                Kill::DeployRefused => Err(failed(op, "", "the percentages did not add up")),
+                Kill::DeployInterrupted => Err(WranglerError::exit(op, Exit::Signal(2), "", "")),
+                Kill::DeployLandsReplyLost => {
+                    m.deployments.insert(0, landed);
+                    Err(failed(op, "", "connection reset"))
+                }
+                Kill::SomeoneDeploysAfter => {
+                    m.deployments.insert(0, landed);
+                    let other = dep("dX", &[("outside", 100)]);
+                    m.deployments.insert(0, other);
+                    Ok(String::new())
+                }
+                Kill::None | Kill::Status(_) | Kill::Upload => {
+                    m.deployments.insert(0, landed);
+                    Ok(String::new())
                 }
             }
-            Op::DeploymentsStatus { .. } => {
-                m.statuses += 1;
-                if m.kill == Kill::Status(m.statuses) {
-                    return Err(failed(op, "", "network down"));
-                }
-                Ok(status_json(&m.deployments[0]))
+        } else if let Op::DeploymentsStatus { .. } = op {
+            m.statuses += 1;
+            if m.kill == Kill::Status(m.statuses) {
+                return Err(failed(op, "", "network down"));
             }
-            other => panic!("the apply asked for {}", other.line()),
+            Ok(status_json(&m.deployments[0]))
+        } else {
+            panic!("the apply asked for {}", op.line())
         }
     })
 }

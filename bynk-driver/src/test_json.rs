@@ -915,7 +915,10 @@ fn location_from_json(value: &serde_json::Value) -> Option<Location> {
                 .and_then(serde_json::Value::as_u64)
                 .unwrap_or(0) as u32,
         }),
-        _ => None,
+        serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)
+        | serde_json::Value::Array(_) => None,
     })
 }
 

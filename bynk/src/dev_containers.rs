@@ -37,9 +37,12 @@ fn capabilities_of(model: &bynk_emit::emit_model::WorkersBuild, worker: &str) ->
         .bindings
         .of_worker(worker)
         .iter()
-        .filter_map(|binding| match &binding.source {
-            BindingSource::ContainerInstance { capability, .. } => Some(capability.clone()),
-            _ => None,
+        .filter_map(|binding| {
+            if let BindingSource::ContainerInstance { capability, .. } = &binding.source {
+                Some(capability.clone())
+            } else {
+                None
+            }
         })
         .collect();
     names.sort();

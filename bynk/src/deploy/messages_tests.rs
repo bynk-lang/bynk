@@ -299,7 +299,7 @@ const OPERATIONS_B: &[(&str, RunB)] = &[
         // `Unknown` carries the typed error since 1D.3c; the fixture pinned its text.
         match worker_presence(c.api, "billing") {
             WorkerPresence::Unknown(said) => format!("Unknown({:?})", said.to_string()),
-            known => format!("{known:?}"),
+            known @ (WorkerPresence::Present | WorkerPresence::Missing) => format!("{known:?}"),
         }
     }),
     ("secret list (default)", |c| {

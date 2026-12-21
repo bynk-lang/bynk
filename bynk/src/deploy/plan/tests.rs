@@ -155,7 +155,9 @@ fn contexts_sharing_a_session_key_are_set_to_one_minted_value() {
             value,
             minted: true,
         } => value.clone(),
-        other => panic!("expected a minted key, got {other:?}"),
+        other @ (ForeignKey::Keep | ForeignKey::Set { .. }) => {
+            panic!("expected a minted key, got {other:?}")
+        }
     };
     assert_eq!(value("api"), value("login"));
 }

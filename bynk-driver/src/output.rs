@@ -137,7 +137,11 @@ pub fn write_document(
             Some(bynk_ts::print(program, "", "", &path.to_string_lossy()).text)
         }
         Document::Js(s) => Some(s.clone()),
-        _ => None,
+        Document::Toml(_)
+        | Document::Json(_)
+        | Document::SourceMap(_)
+        | Document::DebugSidecar(_)
+        | Document::Sql(_) => None,
     };
     if let Some(text) = mapped_text {
         match docs.get(&sibling_path(path, "map")) {

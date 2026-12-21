@@ -157,7 +157,11 @@ impl WranglerError {
     pub(crate) fn stderr_only(&self) -> String {
         match &self.failure {
             Failure::Exit { stderr, .. } => stderr.trim().to_string(),
-            _ => self.said(),
+            Failure::Missing
+            | Failure::Start(_)
+            | Failure::Wait(_)
+            | Failure::Io(_)
+            | Failure::Pipe(_) => self.said(),
         }
     }
 
@@ -170,7 +174,12 @@ impl WranglerError {
             {
                 silent.to_string()
             }
-            _ => self.said(),
+            Failure::Missing
+            | Failure::Start(_)
+            | Failure::Wait(_)
+            | Failure::Io(_)
+            | Failure::Pipe(_)
+            | Failure::Exit { .. } => self.said(),
         }
     }
 
@@ -185,7 +194,11 @@ impl WranglerError {
                     stderr.trim().to_string()
                 }
             }
-            _ => self.said(),
+            Failure::Missing
+            | Failure::Start(_)
+            | Failure::Wait(_)
+            | Failure::Io(_)
+            | Failure::Pipe(_) => self.said(),
         }
     }
 
@@ -364,7 +377,9 @@ impl CloudflareError {
     pub(crate) fn rest(&self) -> Option<&super::rest::RestError> {
         match self {
             CloudflareError::Rest(e) => Some(e),
-            _ => None,
+            CloudflareError::Wrangler(_)
+            | CloudflareError::Credentials(_)
+            | CloudflareError::Other(_) => None,
         }
     }
 

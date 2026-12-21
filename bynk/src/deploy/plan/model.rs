@@ -1806,7 +1806,11 @@ pub(crate) fn kv_unchecked_note(why: &crate::cloudflare::CloudflareError) -> Str
              to check it",
             crate::cloudflare::rest::Purpose::Kv.permission()
         ),
-        other => format!("bynk: note: the KV drift check was skipped: {skipped}; {other}"),
+        other @ (crate::cloudflare::CloudflareError::Wrangler(_)
+        | crate::cloudflare::CloudflareError::Rest(_)
+        | crate::cloudflare::CloudflareError::Other(_)) => {
+            format!("bynk: note: the KV drift check was skipped: {skipped}; {other}")
+        }
     }
 }
 

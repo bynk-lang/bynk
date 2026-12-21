@@ -299,7 +299,12 @@ mod tests {
         let lone = allocate(&names(&["links"]), None, &DevOptions::default());
         let port = |args: &[&str]| match serving_event(&lone, &names(args)) {
             DevEvent::Serving { contexts } => (contexts[0].port, contexts[0].inspector_port),
-            other => panic!("{other:?}"),
+            other @ (DevEvent::Rebuilding
+            | DevEvent::RebuildOk
+            | DevEvent::RebuildFailed
+            | DevEvent::Stopped { .. }
+            | DevEvent::Request { .. }
+            | DevEvent::Log { .. }) => panic!("{other:?}"),
         };
         assert_eq!(port(&[]), (8787, None));
         assert_eq!(port(&["--port", "9000"]), (9000, None));

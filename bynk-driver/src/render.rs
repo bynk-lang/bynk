@@ -172,7 +172,9 @@ fn render_in(
     for (i, label) in err.labels.iter().enumerate() {
         match home(i) {
             LabelHome::Primary => local.labels.push(label.clone()),
-            other => elsewhere.push((label.clone(), other)),
+            other @ (LabelHome::File { .. } | LabelHome::Unavailable) => {
+                elsewhere.push((label.clone(), other))
+            }
         }
     }
     let touches_long = |s: &span::Span, text: &str| {
@@ -195,7 +197,7 @@ fn render_in(
             LabelHome::File { source: text, .. } if touches_long(&span, text) => {
                 LabelHome::Unavailable
             }
-            other => other,
+            other @ (LabelHome::Primary | LabelHome::File { .. } | LabelHome::Unavailable) => other,
         };
         shown_err.labels.push((span, label));
         shown_homes.push(home);

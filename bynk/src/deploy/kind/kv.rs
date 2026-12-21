@@ -733,9 +733,12 @@ mod tests {
     fn a_namespace_made_again_says_so_after_the_plan_said_reuse() {
         use crate::cloudflare::fake::Recording;
         let lock = lock_of(&[("default", "shop", "KV", "kv-gone")]);
-        let api = Recording::new(|op: &crate::cloudflare::Op<'_>| match op {
-            crate::cloudflare::Op::KvCreate { .. } => Ok::<_, CloudflareError>("kv-new".into()),
-            _ => Ok(String::new()),
+        let api = Recording::new(|op: &crate::cloudflare::Op<'_>| {
+            if let crate::cloudflare::Op::KvCreate { .. } = op {
+                Ok::<_, CloudflareError>("kv-new".into())
+            } else {
+                Ok(String::new())
+            }
         });
         let tools = Tools {
             api: &api,

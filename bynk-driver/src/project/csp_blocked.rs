@@ -103,36 +103,30 @@ fn found_in_unit(
         }
         let mut at = |e: &Expr| {
             let (line, column) = bynk_syntax::span::line_col(pf.source(), e.span.start);
-            match &e.kind {
-                ExprKind::HtmlLit(parts) => {
-                    let a = bynk_check::checker::fragment_analysis(parts);
-                    for b in blocked_constructs(&a.analysis) {
-                        out.push((
-                            package.clone(),
-                            pf.identity_path(),
-                            line,
-                            column,
-                            b.kind.code().to_string(),
-                            format!("{} in an `html\"…\"` fragment", b.kind.describe()),
-                        ));
-                    }
+            if let ExprKind::HtmlLit(parts) = &e.kind {
+                let a = bynk_check::checker::fragment_analysis(parts);
+                for b in blocked_constructs(&a.analysis) {
+                    out.push((
+                        package.clone(),
+                        pf.identity_path(),
+                        line,
+                        column,
+                        b.kind.code().to_string(),
+                        format!("{} in an `html\"…\"` fragment", b.kind.describe()),
+                    ));
                 }
-                _ => {
-                    if let Some(Callee::HtmlUnsafe(site)) = unsafe_calls.and_then(|m| m.get(&e.id))
-                    {
-                        out.push((
-                            package.clone(),
-                            pf.identity_path(),
-                            line,
-                            column,
-                            "unsafe_html".to_string(),
-                            format!(
-                                "`Html.unsafe` markup, which the compiler does not read: {:?}",
-                                site.reason
-                            ),
-                        ));
-                    }
-                }
+            } else if let Some(Callee::HtmlUnsafe(site)) = unsafe_calls.and_then(|m| m.get(&e.id)) {
+                out.push((
+                    package.clone(),
+                    pf.identity_path(),
+                    line,
+                    column,
+                    "unsafe_html".to_string(),
+                    format!(
+                        "`Html.unsafe` markup, which the compiler does not read: {:?}",
+                        site.reason
+                    ),
+                ));
             }
         };
         fragments_of(pf.items(), &mut at);

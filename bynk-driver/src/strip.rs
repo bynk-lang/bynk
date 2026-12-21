@@ -61,7 +61,12 @@ fn strip_project(
             .iter()
             .filter_map(|(p, d)| match d {
                 Document::SourceMap(s) => Some((p.clone(), s.clone())),
-                _ => None,
+                Document::Ts(_)
+                | Document::Toml(_)
+                | Document::Json(_)
+                | Document::Js(_)
+                | Document::DebugSidecar(_)
+                | Document::Sql(_) => None,
             })
             .collect()
     } else {
