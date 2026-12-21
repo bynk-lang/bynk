@@ -117,6 +117,15 @@ alerts = "ci-health"
 workflow = ".github/workflows/ci-health-runs.yml"
 jobs = ["decide", "report", "report-self-failure", "report-self-recovered"]
 
+# Re-runs a `CI` run on `main` that failed only because GitHub never gave a job a runner (#5555).
+[gate."ci-rerun"]
+owner = "accuser"
+cadence = "per-merge"
+blocking = false
+alerts = "ci-health"
+workflow = ".github/workflows/ci-rerun.yml"
+jobs = ["rerun"]
+
 # Re-triggers a pull request whose event was dropped (runs every 30 minutes).
 [gate."ci-sweep"]
 owner = "accuser"
