@@ -3,6 +3,7 @@
 
 import { Some, None } from "../__bynk_runtime/result.js";
 import { __bynkSecret } from "../__bynk_runtime/secret.js";
+import { __bynkIntSub } from "../__bynk_runtime/int.js";
 import * as __ns_demo_shop from "./../demo/shop.js";
 import * as __ns_bynk from "./../bynk.js";
 
@@ -262,7 +263,7 @@ async function test_a_name_a_lambda_binds_is_its_own__even_one_a_recorded_call_d
     if (!(r === 7)) { throw __bynkExpectFailure("tests/shop.bynk:19:10", 565, 571, "expect r == 7\n  expected: r == 7\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((7))); }
     if (!((((__obs.log["Vault.charge"] ?? []).filter((__c: { args: unknown[] }) => {
       const { amount, note } = { amount: __c.args[0], note: __c.args[2] } as __Vault_charge_Call;
-      return (([1, 2]).some((__x: number) => ((token: number) => token === amount - 5)(__x)));
+      return (([1, 2]).some((__x: number) => ((token: number) => token === __bynkIntSub(amount, 5))(__x)));
     }).length) === (1)))) { throw __bynkExpectCompound("tests/shop.bynk:21:10", 656, 728, "expect Vault.charge called once with [1, 2].any((token) => token == amount - 5)", () => __bynkRObserved([{ op: "Vault.charge", calls: (__obs.log["Vault.charge"] ?? []), params: [{ name: "amount", index: 0, show: (v) => __bynkShow((v)) }, { name: "note", index: 2, show: (v) => __bynkShow((v)) }] }], false)); }
     if (!((((__obs.log["Vault.charge"] ?? []).filter((__c: { args: unknown[] }) => {
       const { amount, note } = { amount: __c.args[0], note: __c.args[2] } as __Vault_charge_Call;

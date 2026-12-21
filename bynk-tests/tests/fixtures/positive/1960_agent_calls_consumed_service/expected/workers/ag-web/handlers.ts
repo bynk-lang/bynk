@@ -2,6 +2,7 @@
 // context ag.web
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
@@ -55,7 +56,7 @@ export class Calls {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.n = ((c: number) => c + 1)(__state.n);
+        __state.n = ((c: number) => __bynkIntAdd(c, 1))(__state.n);
         return undefined;
       })();
       return __state.n;
@@ -135,7 +136,7 @@ export class Acc {
     const __result = await (async () => {
       const d = await __callService(deps.env.AG_DOUBLER, "double", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(n), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "ag.web", "ba9949c18d7d9b5a", deps.env, "ag.doubler");
       const __r0 = await (() => {
-        __state.total = ((t: number) => t + d)(__state.total);
+        __state.total = ((t: number) => __bynkIntAdd(t, d))(__state.total);
         return undefined;
       })();
       const __r1 = await __makeCalls(this.__key, deps.env).bump(deps);

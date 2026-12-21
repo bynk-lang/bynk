@@ -2,6 +2,7 @@
 // commons fragment.demo
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
+import { __bynkIntMul } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 export type Metres = number & { readonly __brand: "Metres" };
@@ -22,5 +23,5 @@ export const Metres = {
 };
 
 export function double(n: number): number {
-  return n * 2;
+  return __bynkIntMul(n, 2);
 }

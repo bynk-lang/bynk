@@ -2,6 +2,7 @@
 // context desk.tickets
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import { __invariantViolation } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
@@ -183,7 +184,7 @@ export class Gate {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.hits = ((n: number) => n + 1)(__state.hits);
+        __state.hits = ((n: number) => __bynkIntAdd(n, 1))(__state.hits);
         return undefined;
       })();
       return undefined;

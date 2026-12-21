@@ -2,6 +2,7 @@
 // commons text
 
 import { Some, None, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntSub } from "./__bynk_runtime/int.js";
 
 export function firstWord(s: string): string {
   return ((__o: Option<string>, __d: string) => __o.tag === "Some" ? __o.value : __d)(((__xs: readonly string[], __i: number) => __i >= 0 && __i < __xs.length ? Some(__xs[__i] as string) : None)(s.split(" "), 0), "");
@@ -20,7 +21,7 @@ export function initials(s: string): readonly string[] {
 }
 
 export function middle(s: string): string {
-  return s.slice(globalThis.Math.max(0, 1), globalThis.Math.max(0, s.length - 1));
+  return s.slice(globalThis.Math.max(0, 1), globalThis.Math.max(0, __bynkIntSub(s.length, 1)));
 }
 
 export function findIn(s: string, sub: string): Option<number> {

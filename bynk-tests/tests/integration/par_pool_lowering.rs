@@ -34,7 +34,7 @@ fn par_traverse_with_awaits_the_pool_over_a_literal_limit() {
         "ids.parTraverseWith((id: Int) => Effect.pure(id * 10), ParOptions { limit: 2 })",
     );
     assert!(
-        ts.contains("return (async (__xs: readonly number[]) => await __bynkSettlePool(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(id * 10))(__x)), ({ limit: 2 }).limit))(ids);"),
+        ts.contains("return (async (__xs: readonly number[]) => await __bynkSettlePool(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(__bynkIntMul(id, 10)))(__x)), ({ limit: 2 }).limit))(ids);"),
         "{ts}"
     );
     assert!(

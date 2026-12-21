@@ -2,14 +2,14 @@
 // commons demo.xs
 
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
-import { __bynkIntRem } from "../__bynk_runtime/int.js";
+import { __bynkIntMul, __bynkIntRem } from "../__bynk_runtime/int.js";
 
 /**
  * #3963: `filterMap`, `zipWith`, `takeWhile`, `skipWhile` and `count(p)`.
  */
 
 export function big(n: number): Option<number> {
-  return (n > 2 ? Some(n * 10) : None);
+  return (n > 2 ? Some(__bynkIntMul(n, 10)) : None);
 }
 
 export function bigs(xs: readonly number[]): readonly number[] {
@@ -20,7 +20,7 @@ export function bigs(xs: readonly number[]): readonly number[] {
 }
 
 export function totals(prices: readonly number[], qtys: readonly number[]): readonly number[] {
-  return ((__xs: readonly number[], __ys, __f) => __xs.slice(0, __ys.length).map((__x, __i) => __f(__x, __ys[__i])))(prices, qtys, (p: number, q: number) => p * q);
+  return ((__xs: readonly number[], __ys, __f) => __xs.slice(0, __ys.length).map((__x, __i) => __f(__x, __ys[__i])))(prices, qtys, (p: number, q: number) => __bynkIntMul(p, q));
 }
 
 export function head(xs: readonly number[]): readonly number[] {

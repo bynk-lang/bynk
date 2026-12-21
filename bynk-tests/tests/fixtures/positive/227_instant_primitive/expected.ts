@@ -2,17 +2,18 @@
 // commons clockwork
 
 import { Some, None, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub } from "./__bynk_runtime/int.js";
 
 export function horizon(now: number): number {
-  return now + 3600000;
+  return __bynkIntAdd(now, 3600000);
 }
 
 export function rewind(now: number): number {
-  return now - 1800000;
+  return __bynkIntSub(now, 1800000);
 }
 
 export function elapsed(start: number, end: number): number {
-  return end - start;
+  return __bynkIntSub(end, start);
 }
 
 export function isBefore(a: number, b: number): boolean {

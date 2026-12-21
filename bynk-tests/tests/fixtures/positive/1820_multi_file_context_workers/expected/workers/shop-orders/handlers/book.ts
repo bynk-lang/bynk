@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../../__bynk_runtime/boundary.js";
@@ -72,10 +73,10 @@ export class Book {
       const s = await deps.Stamp.next();
       __state.last = Some(line);
       const __r0 = await (() => {
-        __state.count = ((c: number) => c + line.qty)(__state.count);
+        __state.count = ((c: number) => __bynkIntAdd(c, line.qty))(__state.count);
         return undefined;
       })();
-      return __state.count + s + f;
+      return __bynkIntAdd(__bynkIntAdd(__state.count, s), f);
     })();
     await this.commitState(__state);
     return __result;

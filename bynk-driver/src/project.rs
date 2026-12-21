@@ -59,6 +59,7 @@ mod entry;
 mod entry_scope_tests;
 mod env_report;
 mod in_memory;
+pub mod int_overflow;
 mod options;
 mod output;
 mod pipeline;

@@ -2,7 +2,7 @@
 // context demo.orders
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
-import { __bynkIntDiv } from "../__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 import { __fault } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
@@ -144,14 +144,14 @@ export const guards = {
 export const effectGuards = {
   async call(n: number, deps: {}): globalThis.Promise<number> {
     const __r0 = (n < 0 ? __fault("Unreachable", "negative", "demo/orders.bynk:104:26") : undefined);
-    const doubled = await globalThis.Promise.resolve(n * 2);
+    const doubled = await globalThis.Promise.resolve(__bynkIntMul(n, 2));
     return doubled;
   },
 };
 
 export const picks = {
   async call(n: number, deps: {}): globalThis.Promise<number> {
-    return pickSecond(n) + pickFirst(n);
+    return __bynkIntAdd(pickSecond(n), pickFirst(n));
   },
 };
 
@@ -235,7 +235,7 @@ export class Ledger {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.total = ((n: number) => n + 1)(__state.total);
+        __state.total = ((n: number) => __bynkIntAdd(n, 1))(__state.total);
         return undefined;
       })();
       return (fail ? __fault("Unreachable", "the ledger was told to fail", "demo/orders.bynk:155:17") : __state.total);

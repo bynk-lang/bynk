@@ -1,0 +1,4 @@
+# #5572: an overflowing draw is set aside, so `contract next` passes, and `contract tripled` still
+# fails on a value that does not overflow.
+passed=8 failed=1
+fail contract tripled

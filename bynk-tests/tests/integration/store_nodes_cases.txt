@@ -55,7 +55,7 @@
           if (!__p) {
             throw new globalThis.Error("Map.update: key absent");
           }
-          return ((i: Item) => ({ ...i, qty: i.qty + 1 }))(__c!);
+          return ((i: Item) => ({ ...i, qty: __bynkIntAdd(i.qty, 1) }))(__c!);
         });
         return undefined;
       })();
@@ -69,7 +69,7 @@
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (async () => {
-        await __state.items.modify(String(k), (__c, __p) => ((i: Item) => ({ ...i, qty: i.qty + 1 }))(__p ? __c! : (d)));
+        await __state.items.modify(String(k), (__c, __p) => ((i: Item) => ({ ...i, qty: __bynkIntAdd(i.qty, 1) }))(__p ? __c! : (d)));
         return undefined;
       })();
       return undefined;
@@ -182,7 +182,7 @@
           if (!(__e !== undefined && __e.exp > __now)) {
             throw new globalThis.Error("Cache.update: key absent");
           }
-          return { v: ((v: number) => v + 1)(__e.v), exp: __now + 300000 };
+          return { v: ((v: number) => __bynkIntAdd(v, 1))(__e.v), exp: __now + 300000 };
         });
         return undefined;
       })();
@@ -200,7 +200,7 @@
         const __k = String(k);
         await __state.seen.modify(__k, (__e) => {
           const __cur = (__e !== undefined && __e.exp > __now) ? __e.v : (d);
-          return { v: ((v: number) => v + 1)(__cur), exp: __now + 300000 };
+          return { v: ((v: number) => __bynkIntAdd(v, 1))(__cur), exp: __now + 300000 };
         });
         return undefined;
       })();
@@ -273,7 +273,7 @@
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.n = ((c: number) => c + 1)(__state.n);
+        __state.n = ((c: number) => __bynkIntAdd(c, 1))(__state.n);
         return undefined;
       })();
       return undefined;
@@ -521,7 +521,7 @@
               return 1;
             }
             default: {
-              return c + 1;
+              return __bynkIntAdd(c, 1);
             }
           }
           throw new globalThis.Error("non-exhaustive match");
@@ -538,7 +538,7 @@
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.n = ((c: number) => c + ((__xs: readonly string[], __d: string) => __xs.length > 0 ? __xs[0] : __d)(((__s: string, __r: globalThis.RegExp): readonly string[] => {
+        __state.n = ((c: number) => __bynkIntAdd(c, ((__xs: readonly string[], __d: string) => __xs.length > 0 ? __xs[0] : __d)(((__s: string, __r: globalThis.RegExp): readonly string[] => {
           if (__s.length === 0) {
             return __r.exec(__s) === null ? [""] : [];
           }
@@ -560,7 +560,7 @@
           }
           __out.push(__s.slice(__p));
           return __out;
-        })(k, new globalThis.RegExp(",", "yu")), k).length)(__state.n);
+        })(k, new globalThis.RegExp(",", "yu")), k).length))(__state.n);
         return undefined;
       })();
       return undefined;

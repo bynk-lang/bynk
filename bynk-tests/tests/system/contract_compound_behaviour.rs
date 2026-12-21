@@ -110,10 +110,12 @@ fn a_failed_compound_clause_names_the_part_that_failed() {
         "{bound}"
     );
 
-    // The attack on a contract shows the part too, under its counterexample.
+    // The attack on a contract shows the part too, under its counterexample. Which part depends on
+    // the seed: a negative draw breaks the first, a positive one the second.
     let attack = case(&doc, "contract after");
     assert!(
-        attack.contains("failed: result < 5") && attack.contains("reproduce: bynk test"),
+        (attack.contains("failed: result >= 0") || attack.contains("failed: result < 5"))
+            && attack.contains("reproduce: bynk test"),
         "{attack}"
     );
 }

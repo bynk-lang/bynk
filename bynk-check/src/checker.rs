@@ -64,6 +64,7 @@ mod let_shadow;
 pub mod peek;
 mod secret_literal;
 pub use d1::{BatchPosition, Conventions, D1DecodeSite, D1SqlSite, RowLink};
+pub use int_products::IntProductSite;
 pub(crate) mod equality;
 pub mod keying;
 pub mod ordering;
@@ -79,6 +80,7 @@ mod rewriter;
 pub mod sql_literal;
 mod sql_tag_hint;
 pub use fragments::{fragment_analysis, fragment_inline_code};
+mod int_products;
 mod kernel_hint;
 mod kernels;
 mod linearity;
@@ -940,6 +942,9 @@ pub enum Callee {
     /// #3927: `Html.unsafe(markup, reason)`, the one raw door to `Html`, listed by
     /// `bynk check --unsafe-html`.
     HtmlUnsafe(crate::templates::UnsafeSite),
+    /// #5572: an `Int` or `Duration` multiplication whose operands do not keep it in range, listed
+    /// by `bynk check --int-overflow`. Not call-shaped; lowering ignores it.
+    IntProduct(IntProductSite),
     /// #3446: `Record.field.cookie(value)` / `Record.field.expire()` on a cookie record: the
     /// `Cookie` the field's decoder reads back (named by its wire name, valued by the decoder's
     /// leaf rules), or its matching deletion.
@@ -6619,7 +6624,7 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             }
         }
         ExprKind::UnaryOp(op, inner) => check_unary(*op, inner, expr.span, ctx),
-        ExprKind::BinOp(op, lhs, rhs) => check_binop(*op, lhs, rhs, ctx),
+        ExprKind::BinOp(op, lhs, rhs) => int_products::check(expr, *op, lhs, rhs, ctx),
         ExprKind::Block(b) => type_of_block(b, expected, ctx),
         ExprKind::If {
             cond,

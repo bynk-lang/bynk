@@ -2,6 +2,7 @@
 // context shop.dedupe
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -57,7 +58,7 @@ export class Ledger {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.total = ((n: number) => n + 1)(__state.total);
+        __state.total = ((n: number) => __bynkIntAdd(n, 1))(__state.total);
         return undefined;
       })();
       const cached = await __bynkCapabilityReply(deps.Idempotency.dedup(`shop.dedupe.Ledger.bump::${"same-key"}`), { encode: __serialise_Option_String, decode: __deserialise_Option_String }, { capability: "Idempotency", operation: "dedup", type: "Option[String]" }, "miss");

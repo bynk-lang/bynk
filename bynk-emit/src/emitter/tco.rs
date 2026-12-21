@@ -283,6 +283,7 @@ fn self_call_args<'e>(
         | Callee::SqlLit(_)
         | Callee::SqlAsStatement(_)
         | Callee::HtmlUnsafe(_)
+        | Callee::IntProduct(_)
         | Callee::CookieField { .. }
         | Callee::Intrinsic { .. }
         | Callee::Fault { .. }

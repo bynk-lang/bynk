@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import { __bynkRegExp } from "../../__bynk_runtime/text.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
@@ -82,7 +83,7 @@ export class Counter {
   async increment(deps: {}): globalThis.Promise<Result<number, CounterError>> {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
-      const next = __state.count + 1;
+      const next = __bynkIntAdd(__state.count, 1);
       __state.count = next;
       return Ok(next);
     })();

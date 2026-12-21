@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkWithin } from "../__bynk_runtime/settle.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 import * as bynk from "../bynk.js";
 
@@ -34,7 +35,7 @@ export class RatedPricing implements Pricing {
 
   async quote(id: string): globalThis.Promise<number> {
     const r = await this.deps.Rates.rate(id);
-    return r * 2;
+    return __bynkIntMul(r, 2);
   }
 }
 

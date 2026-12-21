@@ -10,6 +10,7 @@ import {
   __bynkShow,
 } from "../src/testing/expectation.ts";
 import { __bynkRng, __bynkRunProperty, __bynkShrinkInt, __bynkShrinkWithin } from "../src/testing/property.ts";
+import { __bynkIntAdd } from "../src/int.ts";
 
 const int = (name: string, lo: bigint, hi: bigint) => ({
   name,
@@ -203,4 +204,40 @@ test("a contract failure's lines after the first are kept in a property failure 
     },
   });
   assert.match(r.error!.message, /\n  contract violated: postcondition `bounded` of after \(n=3, result=6\)\n  failed: result < 5\n  reproduce:/);
+});
+
+const plusOne = async (v: any[]) => { __bynkIntAdd(Number(v[0]), 1); };
+const max = BigInt(Number.MAX_SAFE_INTEGER);
+
+test("a draw that overflows `Int` is set aside, replaced and reported (#5572)", async () => {
+  let ran = 0;
+  const r = await run({ gens: [int("n", 0n, max)], where: null, body: async (v: any[]) => { await plusOne(v); ran++; } });
+  assert.equal(r.pass, true);
+  assert.equal(r.ran, 100);
+  assert.equal(ran, 100);
+  assert.equal(r.note, "passed after 100 cases; 1 draw overflowed `Int` and was set aside, the first with n = 9007199254740991");
+});
+
+test("an overflow does not hide a false property (#5572)", async () => {
+  const r = await run({
+    gens: [int("n", 0n, max)],
+    where: null,
+    body: async (v: any[]) => { await plusOne(v); if (v[0] > 5n) throw fail("expect n <= 5"); },
+  });
+  assert.equal(r.pass, false);
+  assert.equal(r.counterexample, "n = 6");
+});
+
+test("a property whose every draw overflows fails, naming the overflow (#5572)", async () => {
+  const r = await run({ gens: [int("n", max, max)], where: null, body: plusOne });
+  assert.equal(r.pass, false);
+  assert.equal(r.ran, 0);
+  assert.match(r.error!.message, /ran no cases: [\d,]+ draws overflowed `Int` and were set aside, the first with n = 9007199254740991/);
+  assert.match(r.error!.message, /narrow the inputs with a refinement/);
+});
+
+test("any other fault still fails a property (#5572)", async () => {
+  const r = await run({ gens: [int("n", 0n, 9n)], where: null, body: async () => { throw new Error("Int division by zero"); } });
+  assert.equal(r.pass, false);
+  assert.match(r.error!.message, /division by zero/);
 });

@@ -467,7 +467,7 @@ const HANDLER_IF_BODY: &str = r#"const k: number = 1;
         const b = __r1.value;
         return HttpResult.Ok(b);
       } else {
-        const __r2 = find(a + 1);
+        const __r2 = find(__bynkIntAdd(a, 1));
         if (__r2.tag === "None") return HttpResult.NotFound;
         const c = __r2.value;
         return HttpResult.Ok(c);
@@ -481,4 +481,4 @@ const HANDLER_IF_BODY: &str = r#"const k: number = 1;
 // 1A.36b-1: two `;` fewer than it was pinned with. The module no longer imports two runtime
 // modules it does not use (`errors` and `boundary`), so every statement sits two
 // generated lines higher; each still maps to the same source position.
-const HANDLER_IF_MAPPINGS: &str = ";;;;;;AAEA;AACC;AAAA;AAAA;AAGD;AACC;AACC;AACA;AACC;AAAA;AAAA;AACA;AACC;AAAA;AAAA;AACA;AAAA;AAEA;AAAA;AAAA;AACA;AAAA;AAAA;AAGD;AAAA;AAAA;AACA;AAAA;AAAA;AAdH;AAAA";
+const HANDLER_IF_MAPPINGS: &str = ";;;;;;;AAEA;AACC;AAAA;AAAA;AAGD;AACC;AACC;AACA;AACC;AAAA;AAAA;AACA;AACC;AAAA;AAAA;AACA;AAAA;AAEA;AAAA;AAAA;AACA;AAAA;AAAA;AAGD;AAAA;AAAA;AACA;AAAA;AAAA;AAdH;AAAA";

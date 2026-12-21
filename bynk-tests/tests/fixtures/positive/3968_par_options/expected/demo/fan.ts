@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkSettlePool } from "../__bynk_runtime/settle.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 var __const_WIDTH: { v: number } | undefined;
 export function WIDTH(): number { return (__const_WIDTH ??= { v: 4 }).v; }
@@ -13,13 +14,13 @@ export function check(id: number): Result<number, string> {
 
 export const tenfold = {
   async call(ids: readonly number[], deps: {}): globalThis.Promise<readonly number[]> {
-    return (async (__xs: readonly number[]) => await __bynkSettlePool(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(id * 10))(__x)), ({ limit: 2 }).limit))(ids);
+    return (async (__xs: readonly number[]) => await __bynkSettlePool(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(__bynkIntMul(id, 10)))(__x)), ({ limit: 2 }).limit))(ids);
   },
 };
 
 export const tenfoldConst = {
   async call(ids: readonly number[], deps: {}): globalThis.Promise<readonly number[]> {
-    return (async (__xs: readonly number[]) => await __bynkSettlePool(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(id * 10))(__x)), ({ limit: WIDTH() }).limit))(ids);
+    return (async (__xs: readonly number[]) => await __bynkSettlePool(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(__bynkIntMul(id, 10)))(__x)), ({ limit: WIDTH() }).limit))(ids);
   },
 };
 

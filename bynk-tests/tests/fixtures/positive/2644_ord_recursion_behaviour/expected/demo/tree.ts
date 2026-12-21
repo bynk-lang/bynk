@@ -3,6 +3,7 @@
 
 import { Some, None } from "../__bynk_runtime/result.js";
 import { __bynkCmpInt, __bynkCmpRecord, __bynkCmpString } from "../__bynk_runtime/compare.js";
+import { __bynkIntAdd, __bynkIntSub } from "../__bynk_runtime/int.js";
 
 /**
  * #2660: recursion through a bounded generic. `countBelow` calls itself at the same
@@ -33,17 +34,17 @@ export function countBelow<T>(xs: readonly T[], x: T, n: number, __cmp_T: (a: T,
         }
       }
       throw new globalThis.Error("non-exhaustive match");
-    })(((__xs: readonly T[]) => __xs.length > 0 ? Some(__xs[0]) : None)((xs).slice(globalThis.Math.max(0, n - 1))));
-    return here + countBelow(xs, x, n - 1, __cmp_T);
+    })(((__xs: readonly T[]) => __xs.length > 0 ? Some(__xs[0]) : None)((xs).slice(globalThis.Math.max(0, __bynkIntSub(n, 1)))));
+    return __bynkIntAdd(here, countBelow(xs, x, __bynkIntSub(n, 1), __cmp_T));
   }
 }
 
 export function isBelowEven<T>(a: T, b: T, n: number, __cmp_T: (a: T, b: T) => number): boolean {
-  return (n <= 0 ? __cmp_T(a, b) < 0 : isBelowOdd(a, b, n - 1, __cmp_T));
+  return (n <= 0 ? __cmp_T(a, b) < 0 : isBelowOdd(a, b, __bynkIntSub(n, 1), __cmp_T));
 }
 
 export function isBelowOdd<T>(a: T, b: T, n: number, __cmp_T: (a: T, b: T) => number): boolean {
-  return (n <= 0 ? __cmp_T(a, b) < 0 : isBelowEven(a, b, n - 1, __cmp_T));
+  return (n <= 0 ? __cmp_T(a, b) < 0 : isBelowEven(a, b, __bynkIntSub(n, 1), __cmp_T));
 }
 
 export function countPairsBelow(xs: readonly Pair[], p: Pair): number {

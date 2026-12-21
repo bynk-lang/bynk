@@ -4,6 +4,7 @@
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
 import { __bynkPgRow } from "../../__bynk_runtime/time.js";
 import { __bynkSql, __bynkSqlLower } from "../../__bynk_runtime/sql.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { DecodeError } from "../../__bynk_runtime/errors.js";
 import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../../__bynk_runtime/boundary.js";
 
@@ -26,7 +27,7 @@ export function orders(low: number, high: number): Sql {
 }
 
 export function byName(name: string, min: number): Sql {
-  return __bynkSql(["select id, name from orders where name = ", " and qty >= ", " and qty <= ", ""], [{ kind: "text", value: name }, { kind: "int", value: min }, { kind: "int", value: min + 100 }]) as unknown as Sql;
+  return __bynkSql(["select id, name from orders where name = ", " and qty >= ", " and qty <= ", ""], [{ kind: "text", value: name }, { kind: "int", value: min }, { kind: "int", value: __bynkIntAdd(min, 100) }]) as unknown as Sql;
 }
 
 export function addOrder(name: string, qty: Option<number>): Sql {

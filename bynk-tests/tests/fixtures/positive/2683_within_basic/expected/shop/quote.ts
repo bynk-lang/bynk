@@ -3,6 +3,7 @@
 
 import { Ok, type Result } from "../__bynk_runtime/result.js";
 import { __bynkSettleAll, __bynkWithin } from "../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 import { TimedOut } from "../bynk.js";
 
@@ -81,7 +82,7 @@ export const nested = {
 
 export const both = {
   async call(id: number, deps: { Pricing: Pricing; Audit: Audit; __exec: { waitUntil(promise: globalThis.Promise<unknown>): void } }): globalThis.Promise<number> {
-    const [a, b] = await __bynkSettleAll([() => __bynkWithin(deps.Pricing.quote(id), 2000, deps.__exec), () => __bynkWithin(deps.Pricing.quote(id + 1), 2000, deps.__exec), () => deps.Audit.note(id)]);
+    const [a, b] = await __bynkSettleAll([() => __bynkWithin(deps.Pricing.quote(id), 2000, deps.__exec), () => __bynkWithin(deps.Pricing.quote(__bynkIntAdd(id, 1)), 2000, deps.__exec), () => deps.Audit.note(id)]);
     return id;
   },
 };

@@ -2,6 +2,7 @@
 // context demo.tree
 
 import type { Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export type Tree<A> =
     { readonly tag: "Leaf" }
@@ -84,7 +85,7 @@ export function depth<A>(t: Tree<A>): number {
       const r = t.right;
       const dl = depth(l);
       const dr = depth(r);
-      return 1 + (dl > dr ? dl : dr);
+      return __bynkIntAdd(1, (dl > dr ? dl : dr));
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -99,7 +100,7 @@ export function sum(t: Tree<number>): number {
       const l = t.left;
       const v = t.value;
       const r = t.right;
-      return sum(l) + v + sum(r);
+      return __bynkIntAdd(__bynkIntAdd(sum(l), v), sum(r));
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -112,7 +113,7 @@ export function chainLength<T>(l: Link<T>): number {
     }
     case "Some": {
       const n = l.next.value;
-      return 1 + chainLength(n);
+      return __bynkIntAdd(1, chainLength(n));
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -123,7 +124,7 @@ export function build(): Holder {
 }
 
 export function size<A>(r: Rose<A>): number {
-  return 1 + (r.children.trees).length;
+  return __bynkIntAdd(1, (r.children.trees).length);
 }
 
 export function litCount<A>(e: Expr<A>): number {

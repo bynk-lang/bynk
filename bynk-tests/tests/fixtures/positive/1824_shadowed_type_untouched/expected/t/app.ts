@@ -2,6 +2,7 @@
 // commons t.app
 
 import { Ok, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 import { Run, first } from "./model.js";
@@ -26,7 +27,7 @@ export const Repo = {
 };
 
 export function retag(r: Run): Run {
-  return { repo: first(r), n: r.n + 1 };
+  return { repo: first(r), n: __bynkIntAdd(r.n, 1) };
 }
 
 export function size(r: Run): number {

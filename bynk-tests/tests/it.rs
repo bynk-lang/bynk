@@ -563,6 +563,8 @@ mod system {
     mod inline_value_names;
     #[path = "int_binding_arithmetic_behaviour.rs"]
     mod int_binding_arithmetic_behaviour;
+    #[path = "int_overflow_listing.rs"]
+    mod int_overflow_listing;
     #[path = "integration_contracts_behaviour.rs"]
     mod integration_contracts_behaviour;
     #[path = "json_codec_behaviour.rs"]

@@ -2,6 +2,7 @@
 // commons test
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
+import { __bynkIntMul } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 export type Reps = number & { readonly __brand: "Reps" };
@@ -25,5 +26,5 @@ export function doubled(n: number): Result<number, ValidationError> {
   const __r0 = Reps.of(n);
   if (__r0.tag === "Err") return __r0;
   const r = __r0.value;
-  return Ok(r * 2);
+  return Ok(__bynkIntMul(r, 2));
 }

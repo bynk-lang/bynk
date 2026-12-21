@@ -2,12 +2,13 @@
 // commons inventory
 
 import { Some, None } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export function sum(xs: readonly number[]): number {
   return ((__xs: readonly number[], __acc: number, __f: (acc: number, x: number) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, 0, (acc: number, x: number) => acc + x);
+  })(xs, 0, (acc: number, x: number) => __bynkIntAdd(acc, x));
 }
 
 export function firstOrZero(xs: readonly number[]): number {
@@ -32,7 +33,7 @@ export function demo(): number {
   switch (__r0.tag) {
     case "Some": {
       const v = __r0.value;
-      return sum(ys) + v + m.size + (xs).length;
+      return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(sum(ys), v), m.size), (xs).length);
     }
     case "None": {
       return firstOrZero(ys);

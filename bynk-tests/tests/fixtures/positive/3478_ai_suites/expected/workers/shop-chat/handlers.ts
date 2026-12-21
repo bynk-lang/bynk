@@ -2,6 +2,7 @@
 // context shop.chat
 
 import { Ok, Err, Some, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
@@ -22,7 +23,7 @@ export function tokensOf(g: Generation): number {
   switch (usage.tag) {
     case "Some": {
       const u = usage.value;
-      return u.promptTokens + u.completionTokens;
+      return __bynkIntAdd(u.promptTokens, u.completionTokens);
     }
     case "None": {
       return 0;

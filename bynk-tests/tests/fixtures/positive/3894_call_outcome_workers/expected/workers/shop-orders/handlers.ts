@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import { __bynkWithin } from "../../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService, __callServiceOutcome } from "../../__bynk_runtime/boundary.js";
@@ -85,7 +86,7 @@ export class Basket {
       const o = await __callServiceOutcome(deps.env.SHOP_PAY, "authorise", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(total), __deserialise_Result_Receipt_PaymentError, "shop.orders", "86cab4b0fe626569", deps.env, "shop.pay");
       if (o.tag === "Handled" && o.result.tag === "Ok") {
         const __r0 = await (() => {
-          __state.paid = ((c: number) => c + total)(__state.paid);
+          __state.paid = ((c: number) => __bynkIntAdd(c, total))(__state.paid);
           return undefined;
         })();
         return true;

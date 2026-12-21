@@ -2,6 +2,7 @@
 // context shop.pay
 
 import { Ok, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 /**
  * #5274: a function's `requires` is claimed by name, as an agent's invariant is.
@@ -16,7 +17,7 @@ export function fakeCharge(reference: string, cents: number): Result<number, str
 }
 
 export function double(cents: number): number {
-  return charge(cents) * 2;
+  return __bynkIntMul(charge(cents), 2);
 }
 
 export const api = {

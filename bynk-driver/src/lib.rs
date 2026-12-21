@@ -28,6 +28,7 @@ pub mod doc_examples;
 pub mod eval;
 mod fast_strip;
 pub mod fix;
+pub mod int_overflow_cmd;
 pub mod mutate;
 pub mod npm_install;
 pub mod output;

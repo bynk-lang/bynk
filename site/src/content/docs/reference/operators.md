@@ -5,7 +5,7 @@ title: Operators & built-ins
 
 | Operator | Arity | Operands | Result | Notes |
 |---|---|---|---|---|
-| `+` `-` `*` `/` | binary | `Int` (or `Float`; or `Decimal` for `+` `-` `*`) | `Int` | arithmetic; no `%` (a `%` is the error `bynk.parse.no_remainder_operator`, which points at `Int.rem` and `Int.mod`, [below](#remainder)); `/` on `Int` truncates and on `Float` divides, but is not defined on `Decimal` ([below](#decimal-arithmetic)) |
+| `+` `-` `*` `/` | binary | `Int` (or `Float`; or `Decimal` for `+` `-` `*`) | `Int` | arithmetic; no `%` (a `%` is the error `bynk.parse.no_remainder_operator`, which points at `Int.rem` and `Int.mod`, [below](#remainder)); `/` on `Int` truncates and on `Float` divides, but is not defined on `Decimal` ([below](#decimal-arithmetic)); on `Int`, a result past ±(2^53 − 1) faults ([below](#int-overflow)) |
 | `-` | unary | `Int` (or `Decimal`) | `Int` | negation |
 | `==` `!=` | binary | same equality-supporting type (compared structurally) | `Bool` | non-associative |
 | `<` `<=` `>` `>=` | binary | two operands of the same [`Ord`](/reference/types/#ordering-your-own-types) type | `Bool` | comparison; IEEE on `Float` (`NaN < x` is `false`) |
@@ -49,6 +49,30 @@ When both operands are plain names or integer literals, the error offers a quick
 rewrites `n % 2` to `n.rem(2)`; check that you wanted the dividend's sign, and change
 it to `.mod` for a cyclic index. Any other operand, such as `(a + b) % size`, gets the
 explanation without a fix.
+
+## Int overflow {#int-overflow}
+
+An `Int` holds every whole number from −9007199254740991 to 9007199254740991
+(±(2^53 − 1)). A `+`, `-` or `*` whose result is outside that range faults:
+
+```text
+Int overflow: 9007199254740991 + 1 is past the safe Int range
+```
+
+The same holds for `Duration` and `Instant`, which are whole milliseconds, and
+for the running total of a `sum`. A fault ends the handler as any other does.
+
+Most programs never get near the limit. One that multiplies values it does not
+bound can. `bynk check --int-overflow`
+[lists those multiplications](/reference/tooling/bynk-cli/#finding-multiplications-that-can-overflow).
+Three ways to deal with one:
+
+- give an operand a refined type, such as `Int where InRange(0, 1000)`, so an
+  out-of-range value is refused where it enters;
+- in a hash or a checksum, take `.mod(m)` after each step rather than at the end,
+  with an `m` below 2^26 or so, so that the product of two remainders fits;
+- use `Decimal` when the number really is that large, or `Float` when an
+  approximate answer will do.
 
 ## Decimal arithmetic
 

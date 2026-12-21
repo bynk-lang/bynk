@@ -3,6 +3,7 @@
 
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
 import { __bynkPercentEncode, __bynkPercentDecode } from "../__bynk_runtime/url.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 /**
  * One `name=value` pair of a query string, decoded.
@@ -44,19 +45,19 @@ export const Url = {
 export function parse(s: string): Option<Url> {
   const schemeEnd = ((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(((__i: number) => __i < 0 ? None : Some(__i))(s.indexOf("://")), -1);
   const scheme = s.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, schemeEnd));
-  const rest = s.slice(globalThis.Math.max(0, schemeEnd + 3), globalThis.Math.max(0, s.length));
+  const rest = s.slice(globalThis.Math.max(0, __bynkIntAdd(schemeEnd, 3)), globalThis.Math.max(0, s.length));
   const hashAt = ((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(((__i: number) => __i < 0 ? None : Some(__i))(rest.indexOf("#")), rest.length);
   const beforeHash = rest.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, hashAt));
-  const fragment: Option<Option<string>> = (hashAt === rest.length ? Some(None) : ((__o: Option<string>, __f: (x: string) => Option<string>) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(__bynkPercentDecode(rest.slice(globalThis.Math.max(0, hashAt + 1), globalThis.Math.max(0, rest.length))), (f: string) => Some(f)));
+  const fragment: Option<Option<string>> = (hashAt === rest.length ? Some(None) : ((__o: Option<string>, __f: (x: string) => Option<string>) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(__bynkPercentDecode(rest.slice(globalThis.Math.max(0, __bynkIntAdd(hashAt, 1)), globalThis.Math.max(0, rest.length))), (f: string) => Some(f)));
   const queryAt = ((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(((__i: number) => __i < 0 ? None : Some(__i))(beforeHash.indexOf("?")), beforeHash.length);
   const beforeQuery = beforeHash.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, queryAt));
-  const query: Option<readonly QueryParam[]> = (queryAt === beforeHash.length ? Some(([] as readonly QueryParam[])) : decodeQuery(beforeHash.slice(globalThis.Math.max(0, queryAt + 1), globalThis.Math.max(0, beforeHash.length))));
+  const query: Option<readonly QueryParam[]> = (queryAt === beforeHash.length ? Some(([] as readonly QueryParam[])) : decodeQuery(beforeHash.slice(globalThis.Math.max(0, __bynkIntAdd(queryAt, 1)), globalThis.Math.max(0, beforeHash.length))));
   const pathAt = ((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(((__i: number) => __i < 0 ? None : Some(__i))(beforeQuery.indexOf("/")), beforeQuery.length);
   const authority = beforeQuery.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, pathAt));
   const path = beforeQuery.slice(globalThis.Math.max(0, pathAt), globalThis.Math.max(0, beforeQuery.length));
   const colonAt = ((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(((__i: number) => __i < 0 ? None : Some(__i))(authority.indexOf(":")), authority.length);
   const host = authority.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, colonAt));
-  const port: Option<Option<number>> = (colonAt === authority.length ? Some(None) : ((__o: Option<number>, __f: (x: number) => Option<number>) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(parsePort(authority.slice(globalThis.Math.max(0, colonAt + 1), globalThis.Math.max(0, authority.length))), (p: number) => Some(p)));
+  const port: Option<Option<number>> = (colonAt === authority.length ? Some(None) : ((__o: Option<number>, __f: (x: number) => Option<number>) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(parsePort(authority.slice(globalThis.Math.max(0, __bynkIntAdd(colonAt, 1)), globalThis.Math.max(0, authority.length))), (p: number) => Some(p)));
   return (schemeEnd < 0 || !isScheme(scheme) || !isHost(host) || !isPath(path) ? None : ((__o: Option<Option<string>>, __f: (x: Option<string>) => Option<Url>) => __o.tag === "Some" ? __f(__o.value) : None)(fragment, (f: Option<string>) => ((__o: Option<readonly QueryParam[]>, __f: (x: readonly QueryParam[]) => Option<Url>) => __o.tag === "Some" ? __f(__o.value) : None)(query, (q: readonly QueryParam[]) => ((__o: Option<Option<number>>, __f: (x: Option<number>) => Url) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(port, (p: Option<number>) => ({ scheme: scheme.toLowerCase(), host: host.toLowerCase(), port: p, path: path, query: q, fragment: f })))));
 }
 
@@ -129,7 +130,7 @@ export function decodeQuery(raw: string): Option<readonly QueryParam[]> {
 export function decodePair(pair: string): Option<QueryParam> {
   const eqAt = ((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(((__i: number) => __i < 0 ? None : Some(__i))(pair.indexOf("=")), pair.length);
   const name = __bynkPercentDecode(pair.slice(globalThis.Math.max(0, 0), globalThis.Math.max(0, eqAt)).replaceAll("+", () => " "));
-  const value = __bynkPercentDecode(pair.slice(globalThis.Math.max(0, eqAt + 1), globalThis.Math.max(0, pair.length)).replaceAll("+", () => " "));
+  const value = __bynkPercentDecode(pair.slice(globalThis.Math.max(0, __bynkIntAdd(eqAt, 1)), globalThis.Math.max(0, pair.length)).replaceAll("+", () => " "));
   return ((__o: Option<string>, __f: (x: string) => Option<QueryParam>) => __o.tag === "Some" ? __f(__o.value) : None)(name, (n: string) => ((__o: Option<string>, __f: (x: string) => QueryParam) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(value, (v: string) => ({ name: n, value: v })));
 }
 

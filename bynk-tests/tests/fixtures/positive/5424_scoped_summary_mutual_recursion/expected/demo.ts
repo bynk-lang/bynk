@@ -2,6 +2,7 @@
 // context demo
 
 import type { Result } from "./__bynk_runtime/result.js";
+import { __bynkIntSub } from "./__bynk_runtime/int.js";
 import { HttpResult } from "./__bynk_runtime/httpresult.js";
 
 import { TcpError, TlsConn } from "./bynk/cloudflare.js";
@@ -9,7 +10,7 @@ import { TcpError, TlsConn } from "./bynk/cloudflare.js";
 import * as bynk_cloudflare from "./bynk/cloudflare.js";
 
 export async function ping(n: number, f: () => globalThis.Promise<Result<string, TcpError>>): globalThis.Promise<Result<string, TcpError>> {
-  return (n > 0 ? pong(n - 1, f) : f());
+  return (n > 0 ? pong(__bynkIntSub(n, 1), f) : f());
 }
 
 export async function pong(n: number, f: () => globalThis.Promise<Result<string, TcpError>>): globalThis.Promise<Result<string, TcpError>> {

@@ -2,6 +2,7 @@
 // context shop.pricing
 
 import type { Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../../__bynk_runtime/int.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
 import * as bynk_cloudflare from "../../bynk/cloudflare.js";
@@ -21,6 +22,6 @@ export const rates = {
 export const price = {
   async call(n: number, deps: { Rates: Rates }): globalThis.Promise<number> {
     const __r0 = await deps.Rates.put("last", "x");
-    return n * 2;
+    return __bynkIntMul(n, 2);
   },
 };

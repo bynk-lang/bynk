@@ -2,6 +2,7 @@
 // context mirror
 
 import { Some, None, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
 import { Method, Redirect, Request } from "../../bynk.js";
@@ -89,7 +90,7 @@ export const both = {
               }
               return __r;
             })(b.body);
-            return (x).length + (y).length;
+            return __bynkIntAdd((x).length, (y).length);
           }
           case "Err": {
             return -1;
@@ -137,7 +138,7 @@ export const twice = {
           }
           return __r;
         })(r.body);
-        return (x).length + (y).length;
+        return __bynkIntAdd((x).length, (y).length);
       }
       case "Err": {
         return -1;

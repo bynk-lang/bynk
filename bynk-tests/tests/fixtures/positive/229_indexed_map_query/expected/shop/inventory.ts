@@ -2,6 +2,7 @@
 // context shop.inventory
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap, __wirePostings } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
@@ -137,7 +138,7 @@ export class Inventory {
 
   async qtyForOrder(oid: string, deps: {}): globalThis.Promise<number> {
     const __state = await this.loadState();
-    return __bynkThen(((() => __state.reservations.byIndex("orderId", String(oid))))(), (__q) => __q.reduce((__s: number, __x) => __s + ((r: Reservation) => r.qty)(__x), 0));
+    return __bynkThen(((() => __state.reservations.byIndex("orderId", String(oid))))(), (__q) => __q.reduce((__s: number, __x) => __bynkIntAdd(__s, ((r: Reservation) => r.qty)(__x)), 0));
   }
 
   async countById(rid: string, deps: {}): globalThis.Promise<number> {

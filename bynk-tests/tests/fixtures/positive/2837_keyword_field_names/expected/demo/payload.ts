@@ -2,6 +2,7 @@
 // commons demo.payload
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { DecodeError } from "../__bynk_runtime/errors.js";
 import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
@@ -114,7 +115,7 @@ export function selfFlag(e: Event): boolean {
 }
 
 export function rewrite(e: Event): Event {
-  return { ...e, type: "pull_request", from: e.from + 1 };
+  return { ...e, type: "pull_request", from: __bynkIntAdd(e.from, 1) };
 }
 
 export function __serialise_Account(value: Account): __JsonValue {

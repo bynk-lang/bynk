@@ -2,6 +2,7 @@
 // commons demo.lists
 
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 /**
  * #1889: `List.append` and `List.concat` build a list in order, so a fold
@@ -21,7 +22,7 @@ export function concatPairs(xs: readonly number[]): readonly number[] {
   return ((__xs: readonly number[], __acc: readonly number[], __f: (acc: readonly number[], x: number) => readonly number[]) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, none, (acc: readonly number[], x: number) => [...acc, ...[x, x + 1]]);
+  })(xs, none, (acc: readonly number[], x: number) => [...acc, ...[x, __bynkIntAdd(x, 1)]]);
 }
 
 export async function concatAllEff(xs: readonly number[]): globalThis.Promise<readonly number[]> {
@@ -29,7 +30,7 @@ export async function concatAllEff(xs: readonly number[]): globalThis.Promise<re
   return (async (__xs: readonly number[], __acc: readonly number[], __f: (acc: readonly number[], x: number) => globalThis.Promise<readonly number[]>) => {
     for (const __x of __xs) __acc = await __f(__acc, __x);
     return __acc;
-  })(xs, none, async (acc: readonly number[], x: number) => globalThis.Promise.resolve([...acc, ...[x * 10]]));
+  })(xs, none, async (acc: readonly number[], x: number) => globalThis.Promise.resolve([...acc, ...[__bynkIntMul(x, 10)]]));
 }
 
 export async function appendAllEff(xs: readonly number[]): globalThis.Promise<readonly number[]> {
@@ -37,7 +38,7 @@ export async function appendAllEff(xs: readonly number[]): globalThis.Promise<re
   return (async (__xs: readonly number[], __acc: readonly number[], __f: (acc: readonly number[], x: number) => globalThis.Promise<readonly number[]>) => {
     for (const __x of __xs) __acc = await __f(__acc, __x);
     return __acc;
-  })(xs, none, async (acc: readonly number[], x: number) => globalThis.Promise.resolve([...acc, x * 100]));
+  })(xs, none, async (acc: readonly number[], x: number) => globalThis.Promise.resolve([...acc, __bynkIntMul(x, 100)]));
 }
 
 export function appendToEmpty(): readonly number[] {
@@ -71,7 +72,7 @@ export function appendRows(xs: readonly number[]): readonly (readonly number[])[
   return ((__xs: readonly number[], __acc: readonly (readonly number[])[], __f: (acc: readonly (readonly number[])[], x: number) => readonly (readonly number[])[]) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, none, (acc: readonly (readonly number[])[], x: number) => [...acc, [x, x * x]]);
+  })(xs, none, (acc: readonly (readonly number[])[], x: number) => [...acc, [x, __bynkIntMul(x, x)]]);
 }
 
 export function concatRows(a: readonly (readonly number[])[], b: readonly (readonly number[])[]): readonly (readonly number[])[] {

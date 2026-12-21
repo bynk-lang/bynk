@@ -2,6 +2,7 @@
 // context a
 
 import { Ok, Err, Some } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
@@ -17,7 +18,7 @@ import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "./_
 
 export async function twice(e: globalThis.Promise<number>): globalThis.Promise<number> {
   const v = await e;
-  return v * 2;
+  return __bynkIntMul(v, 2);
 }
 
 export interface CounterState {
@@ -67,7 +68,7 @@ export class Counter {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       return (() => {
-        __state.n = ((x: number) => x + 1)(__state.n);
+        __state.n = ((x: number) => __bynkIntAdd(x, 1))(__state.n);
         return undefined;
       })();
     })();

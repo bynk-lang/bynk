@@ -2,6 +2,7 @@
 // commons demo.discard
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 /**
  * #5178 (ruling (a) of #4992): `bynk.option.error_discarded` warns where a `Result`'s error is
@@ -18,7 +19,7 @@ export function viaArm(raw: string): Option<number> {
   switch (__r0.tag) {
     case "Ok": {
       const v = __r0.value;
-      return Some(v + 1);
+      return Some(__bynkIntAdd(v, 1));
     }
     case "Err": {
       return None;
@@ -32,7 +33,7 @@ export function viaBracedArm(raw: string): Option<number> {
   switch (__r0.tag) {
     case "Ok": {
       const v = __r0.value;
-      return Some(v + 1);
+      return Some(__bynkIntAdd(v, 1));
     }
     case "Err": {
       return None;
@@ -46,7 +47,7 @@ export async function viaPureArm(raw: string): globalThis.Promise<Option<number>
   switch (__r0.tag) {
     case "Ok": {
       const v = __r0.value;
-      return Some(v + 1);
+      return Some(__bynkIntAdd(v, 1));
     }
     case "Err": {
       return None;
@@ -70,7 +71,7 @@ export function viaLetElse(raw: string): Option<number> {
   switch (__letElse1052.tag) {
     case "Ok": {
       const v = __letElse1052.value;
-      return Some(v + 1);
+      return Some(__bynkIntAdd(v, 1));
     }
     default: {
       return None;

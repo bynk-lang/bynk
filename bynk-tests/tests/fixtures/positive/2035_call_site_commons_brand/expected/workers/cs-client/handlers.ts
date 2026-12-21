@@ -2,6 +2,7 @@
 // context cs.client
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 
@@ -27,7 +28,7 @@ export const go = {
     const c = await __callService(deps.env.CS_STORE, "hold", __serialise_Holder(({ batch: { lines: [line], first: None, byKey: new globalThis.Map<string, Line>(), page: { items: ([] as readonly Line[]) }, pair: { left: line, right: None } }, extra: [] } as unknown as cs_store.Holder)), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "cs.client", "25ce1fa9bb0e1a70", deps.env, "cs.store");
     const byKey: ReadonlyMap<string, Line> = new globalThis.Map<string, Line>();
     const d = await __callService(deps.env.CS_STORE, "many", { ls: __serialise_List_Line([line]), first: __serialise_Option_Line(Some(line)), byKey: __serialise_Map_String_Line(byKey) }, (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "cs.client", "f2ae38d7318c126c", deps.env, "cs.store");
-    return a + b + c + d;
+    return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(a, b), c), d);
   },
 };
 

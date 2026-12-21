@@ -330,6 +330,14 @@ pub(in crate::emitter) fn build_value_bin_op(
             // an inline guard, so coverage never reports its fault branch.
             helper_call("__bynkIntDiv", children)
         }
+    } else if let Some(helper) = checked_int_helper(
+        op,
+        cx.commons()
+            .expr_types
+            .get(&lhs.id)
+            .and_then(|te| te.ty.base(tys.types())),
+    ) {
+        helper_call(helper, children)
     } else if let Some(helper) = matches!(op, BinOp::Eq | BinOp::NotEq)
         .then(|| cx.commons().expr_types.get(&lhs.id).map(|te| te.ty))
         .and_then(|operand| equality_helper(operand, tys.types(), cx))
@@ -370,6 +378,44 @@ pub(in crate::emitter) fn build_value_bin_op(
         };
         plain_binary(op, children)
     }
+}
+
+/// The runtime helper that adds two values of base `base` and faults past the `Int` range, or
+/// `None` when they add as the host does (or, for `Decimal`, through its own helper).
+pub(in crate::emitter) fn checked_add(base: Option<BaseType>) -> Option<&'static str> {
+    checked_int_helper(BinOp::Add, base)
+}
+
+/// The overflow-checked runtime helper for `+`, `-` or `*` whose left operand has base `lhs`, or
+/// `None` when the host operator is right. `Int`, `Duration` and `Instant` are all safe integers at
+/// run time, and the checker only mixes them with each other, so the left operand decides; `Float`
+/// follows the host, and `Decimal` has its own helpers. A missing type entry is checked, as `/`
+/// takes its `Int` form. Runtime helpers rather than inline guards, for the reason `__bynkIntDiv`
+/// is one: coverage never reports the fault branch.
+pub(in crate::emitter) fn checked_int_helper(
+    op: BinOp,
+    lhs: Option<BaseType>,
+) -> Option<&'static str> {
+    let helper = match op {
+        BinOp::Add => "__bynkIntAdd",
+        BinOp::Sub => "__bynkIntSub",
+        BinOp::Mul => "__bynkIntMul",
+        BinOp::Div
+        | BinOp::And
+        | BinOp::Or
+        | BinOp::Implies
+        | BinOp::Eq
+        | BinOp::NotEq
+        | BinOp::Lt
+        | BinOp::LtEq
+        | BinOp::Gt
+        | BinOp::GtEq => return None,
+    };
+    matches!(
+        lhs,
+        Some(BaseType::Int | BaseType::Duration | BaseType::Instant) | None
+    )
+    .then_some(helper)
 }
 
 /// The `TsBinaryOp` for a value operator (the short-circuit operators are

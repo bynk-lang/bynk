@@ -444,9 +444,18 @@ exactly. Every entry point enforces it:
 - **`round`/`floor`/`ceil`/`truncate`:** a runtime fault when the result is not a
   safe integer (a non-finite `Float`, or one past ±2^53).
 
-Overflow in `Int` `+`, `-` and `*` is not checked: past 2^53 the result is
-imprecise, as host arithmetic is is: arithmetic is host-defined and the boundaries are guarded. Such a value can still not leave through a boundary
-undetected.
+- **`Int` `+`, `-` and `*`:** a runtime fault when the result is outside the
+  range (`Int overflow: 9007199254740991 + 1 is past the safe Int range`), so no
+  `Int` is ever a rounded value.
+
+`Duration` and `Instant` are whole milliseconds in the same range, and their
+`+`, `-` and `*` fault in the same way. So does a `sum` over `Int` or `Duration`,
+or an `average` over `Duration`, when its running total leaves the range. An
+`average` over `Int` is a `Float`, and its total follows `Float` arithmetic.
+
+`bynk check --int-overflow` lists the multiplications whose operands' types do
+not keep the result in range
+([`bynk check`](/reference/tooling/bynk-cli/#finding-multiplications-that-can-overflow)).
 
 **The numeric kernel**. Conversion between the
 numeric types is explicit, via built-in value methods on the bare base
@@ -472,9 +481,7 @@ is `bynk.types.method_arity`; an unknown method on a numeric receiver is
   `a == b * a.div(b) + a.mod(b)`. For a positive `n`, `x.mod(n)` is in
   `0..n-1`.
 - `a.pow(n)` is an exact power. A negative `n` faults (there is no `Int`
-  result), and so does a result past ±(2^53 − 1). Unlike `*`, whose overflow
-  is unchecked, `pow` overflows too readily for an imprecise result to be
-  tolerable. `0.pow(0) == 1`.
+  result), and so does a result past ±(2^53 − 1), as `*` does. `0.pow(0) == 1`.
 
 **Bitwise operations**. On `Int`, as methods (no operator, so no
 grammar change): `a.and(b)`, `a.or(b)`, `a.xor(b)`, `a.andNot(mask)` (the bits

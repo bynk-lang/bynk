@@ -2,7 +2,7 @@
 // context ops.logs
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
-import { __bynkIntDiv } from "../../__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntSub } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
 import { TraceEvent } from "../../bynk/cloudflare.js";
@@ -12,7 +12,7 @@ export { type TraceEvent };
 
 export const ship = {
   async queue_ship_0(events: readonly TraceEvent[], deps: {}): globalThis.Promise<void> {
-    const n = (events).length - (events).length;
+    const n = __bynkIntSub((events).length, (events).length);
     const __r0 = __bynkIntDiv(1, n);
     return undefined;
   },
