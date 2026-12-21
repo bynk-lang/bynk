@@ -2131,3 +2131,5 @@ claude-l55-5524-sql-in-statement 52a8ef717bd4244e 1.0.0-rc.23
 claude-l55-5523-fmt-fix 758343b256ba49dc 1.0.0-rc.24
 claude-l53-5535-client-fn-status 768a8ae29fc31776 1.0.0-rc.25
 claude-l55-5432-dependabot-sync 929dc588af74cd4b 1.0.0-rc.26
+claude-l55-5540-sequence-effects b26ebad3463a76df 1.0.0-rc.27
+claude-l54-5481-nested-adapter-runtime e93adc04790921d9 1.0.0-rc.28
