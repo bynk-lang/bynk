@@ -1,0 +1,11 @@
+adapter weather {
+    binding "./station.binding.ts"
+
+    exports capability { Station }
+
+    capability Station {
+        fn name() -> Effect[String]
+    }
+
+    provides Station = LocalStation
+}

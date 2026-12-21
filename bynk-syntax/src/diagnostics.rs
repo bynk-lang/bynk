@@ -581,7 +581,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     Explain {
         code: "bynk.adapter.binding_import_unresolved",
         blurb: "A binding is one TypeScript module. It is copied into the output, and the files beside it are not, so a relative import of one of them would find nothing there. The build writes the adapter's interface module, `bynk.js`, the runtime and any `.wasm` module in `includes`; move anything else the binding needs into the binding itself. `includes` covers `.wasm` only. Paths are relative to the binding's place in the output, so a nested adapter reaches `bynk.js` as `../bynk.js` or higher.",
-        example: "adapter weather {\n    binding \"./station.binding.ts\"   // ✗ it imports \"./stations.js\", a file beside it\n}\n\n// ✓ the data is written in station.binding.ts itself\nadapter weather {\n    binding \"./station.binding.ts\"\n}",
+        example: "adapter weather {\n    binding \"./station.binding.ts\"   // ✗ it imports \"./stations.js\", a file beside it\n}\n\nadapter weather {\n    binding \"./station.binding.ts\"   // ✓ what it needs is written in the module\n}",
     },
     Explain {
         code: "bynk.adapter.consumes_context",
