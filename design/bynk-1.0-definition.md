@@ -75,6 +75,20 @@ keeps its **documented static and runtime semantics** across every 1.x release. 
 breaking change to that layer is a **2.0 event**, not a minor — and even then is
 expected to be rare and codemod-backed, not the daily hand-rewrite of today.
 
+**The soundness exception** (*maintainer, 21 December 2026*). A 1.x release may
+reject a program that an earlier 1.x release accepted only when the program breaks a
+guarantee the documentation already makes and the checker failed to enforce, such as a
+value of a refined type that does not meet its refinement. Three conditions apply:
+
+- the release notes and the Upgrading page name the guarantee, what is now rejected, the
+  diagnostic and the fix;
+- where possible, the program draws a warning for one minor release before it is
+  rejected, and where it is not possible the note says why;
+- code that is only unintended, unidiomatic or awkward to support keeps compiling.
+
+This is the one way a 1.x release may stop a Foundations program compiling for a reason
+other than a security fix or the platform carve-out below.
+
 **Stability does *not* freeze:**
 
 - **The coordination and advanced layers** (§2) — capabilities, events, sagas, the
@@ -165,6 +179,18 @@ Stable releases cannot meet that bar before 1.0, since a deployment that has to 
 a breaking increment needs one to exist. So the bar is met on a **release-candidate
 series** rather than on stable releases.
 
+*Amended 21 December 2026 (maintainer):* `agilearn-ltd/app` counts as one of the two
+external deployments, and 1.0.0 does not wait for a second. The app uses only the
+published `bynk` toolchain and its documentation, as any adopter would. The Bynk
+maintainer also works on it, so counting it is a deliberate exception to the "someone
+other than the Bynk maintainer" wording above. It shows that the published route works,
+and not that someone new to Bynk can follow it. The evidence 1.0.0 now needs is:
+
+- `agilearn-ltd/app`, `bynk-lang/github-hooks` and `bynk-lang/shop` are each upgraded
+  across a breaking change between candidates, using only the published notes and
+  codemods;
+- `agilearn-ltd/app` runs one state migration against its stored production data.
+
 1. **Cut `1.0.0-rc.1`** once the pre-1.0 programme
    ([#4093](https://github.com/bynk-lang/bynk/issues/4093)) and the three gates above
    are done. The candidate is the 1.0 definition as built; it is not a feature
@@ -174,7 +200,7 @@ series** rather than on stable releases.
    stored data, is the increment the bar asks for. The series is expected to contain
    both, so a breaking increment and a state migration between candidates are the
    evidence being collected and not something to avoid.
-3. **The limit is 8 weeks from `rc.1`.** At the 8-week limit the maintainer rules. If the first-party evidence is accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. The phase ends only when 1.0.0 is tagged. The decision and its record are on #3055.
+3. **The limit is 8 weeks from `rc.1`.** At the 8-week limit the maintainer rules. If the evidence named above is complete and accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. The phase ends only when 1.0.0 is tagged. The decision and its record are on #3055.
 4. **First-party runs start now, before `rc.1`.** A lane upgrades
    `bynk-lang/github-hooks` and `bynk-lang/shop` across a breaking increment and a
    state migration using **only** the published notes and codemods, and records what
@@ -183,13 +209,13 @@ series** rather than on stable releases.
    Cloudflare, which they plan to rewrite in Bynk, is real production evidence
    including a migration from TypeScript; it is maintained by the Bynk maintainer, so
    it counts with this first-party evidence and not as one of the two external
-   deployments. So does `agilearn-ltd/app`, the maintainer's production app: a Bynk API
-   and a SvelteKit front end that calls it through the client `bynk client` generates,
-   on Cloudflare Workers with Durable Object agents (EU jurisdiction) and D1
-   migrations, in production since 15 December 2026. It is the only first-party app
-   with a separate front end on Bynk's generated client, so it is a natural candidate
-   for the rc-to-rc breaking increment and state migration.
-   *Amended 16 December 2026 (maintainer): `agilearn-ltd/app` named.*
+   deployments.
+
+   `agilearn-ltd/app` was first named here as first-party evidence (16 December 2026)
+   and now counts as external, as amended above. It is a Bynk API and a SvelteKit front
+   end that calls it through the client `bynk client` generates, on Cloudflare Workers
+   with Durable Object agents (EU jurisdiction) and D1 migrations, in production since
+   15 December 2026.
 5. **Each deployment is recorded on #3055**: the Bynk versions it ran, what broke, and
    what the notes or codemods missed. Each gap found becomes its own issue.
 
@@ -245,7 +271,7 @@ reason 1.x keeps moving; they are not a reason to delay 1.0.
   holds*. That is a **validation** bar layered on top of this **definition** bar:
   this record says what 1.0 *is*; §7(5) says how you'd know it's real. §7(5)
   is tracked on [#3055](https://github.com/bynk-lang/bynk/issues/3055), and is met on
-  the release-candidate series described above.
+  the release-candidate series described above, with the evidence as amended there.
 
 ## Out of scope here
 
