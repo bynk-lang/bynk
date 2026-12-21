@@ -5185,6 +5185,10 @@ pub struct StrTag {
     pub indent: String,
     /// Whether the literal is raw (`r"""sql`).
     pub raw: bool,
+    /// What follows the literal in the source, up to the first character that is neither
+    /// whitespace nor a comma: the plain `, ` or `,\n    ` that separates it from the next
+    /// argument. A comment after the literal ends it early.
+    pub follow: String,
 }
 
 #[derive(Debug, Clone)]
