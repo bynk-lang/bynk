@@ -1,0 +1,10 @@
+suite app
+
+consumes acme.jsonld { Echo }
+consumes plain { Shout }
+
+// At the integration tier both adapters' real bindings run, so each `./runtime.js` has to resolve.
+case "a nested adapter's binding and a top-level one's both reach the runtime" as integration {
+	let r <- relay.call("hi")
+	expect r is Ok("HI")
+}

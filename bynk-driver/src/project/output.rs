@@ -508,7 +508,7 @@ pub(super) fn build_output(
             document: Document::Ts(bynk_ts::TsProgram {
                 stmts: vec![bynk_ts::TsStmt::verbatim(
                     bynk_ts::VerbatimOrigin::NotYetConverted,
-                    emitter::runtime_files::rewrite_runtime_imports(&b.content),
+                    emitter::runtime_files::rewrite_runtime_imports_at(&b.content, &b.output_path),
                     None,
                 )],
             }),
