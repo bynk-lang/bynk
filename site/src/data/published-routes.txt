@@ -1512,6 +1512,7 @@
 /reference/diagnostics/bynk.actor.unknown_context/
 /reference/diagnostics/bynk.actor.unknown_scheme/
 /reference/diagnostics/bynk.actor.unreachable_sum_arm/
+/reference/diagnostics/bynk.adapter.binding_import_unresolved/
 /reference/diagnostics/bynk.adapter.consumes_context/
 /reference/diagnostics/bynk.adapter.consumes_requires_selection/
 /reference/diagnostics/bynk.adapter.disallowed_item/
