@@ -16,9 +16,15 @@ the fix is to run `bynk fmt` (not only `--check`) once after upgrading, and to
 commit the result.
 
 The [releases](/reference/releases/) are the history of *every* increment;
-this page is only the ones that break something. An increment that is missing
-here broke nothing, or its author did not say so: please
+this page is only the ones that break something. A breaking change is added here
+when it merges, so the page is up to date even when its newest entry is several
+releases old. **If there is no entry between your two versions, there is nothing to
+change.** [`bynk upgrade-notes`](/reference/tooling/bynk-cli/#bynk-upgrade-notes) does that
+check for you. If something broke and it isn't here, please
 [open an issue](https://github.com/bynk-lang/bynk/issues/new?template=bug_report.yml).
+
+[Stability and compatibility](/reference/stability/) says what a 1.x release may and may
+not break.
 
 <!-- stamp:breaking-entries -->
 

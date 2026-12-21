@@ -20,7 +20,9 @@ the same build:
 | macOS Apple silicon   | `bynk-<tag>-aarch64-apple-darwin.tar.gz`        |
 | Windows x86_64        | `bynk-<tag>-x86_64-pc-windows-msvc.zip`         |
 
-`<tag>` is the release tag, such as `vX.Y.Z`. The Linux binaries are built on
+`<tag>` is the release tag: `vX.Y.Z`, or `vX.Y.Z-rc.N` for a release candidate, such as
+`v1.0.0-rc.22`. A candidate has the same archives at the same kind of URL. GitHub's "latest"
+release is always the last full release, so to install a candidate, name its tag. The Linux binaries are built on
 Ubuntu 24.04 and need a glibc at least that new. Each release also has a
 `SHA256SUMS` file covering every archive. Check the archive against it before
 you unpack it. On Linux, for example:
@@ -52,6 +54,33 @@ bynk --version
 Any directory on your `PATH` works; the example assumes `~/.local/bin` is on
 it. On Windows, move `bynk.exe` and `bynk-lsp.exe` into a folder
 and add that folder to `Path`.
+
+## Pin a version
+
+To have everyone on a project, and its CI, use the same Bynk, commit the release tag in a file
+named `BYNK_VERSION`:
+
+```text
+v1.0.0-rc.22
+```
+
+Then have the install step read it. In a GitHub Actions workflow on Linux, for example:
+
+```yaml
+- name: Install Bynk
+  run: |
+    tag=$(cat BYNK_VERSION)
+    curl -fsSL "https://github.com/bynk-lang/bynk/releases/download/$tag/install.sh" \
+      | BYNK_VERSION="$tag" sh
+    echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+```
+
+The installer checks the archive against the release's `SHA256SUMS` before it installs
+anything. To deploy from CI with the same file, see
+[Deploy from CI](/book/guides/projects-build-and-deployment/deploy-from-ci/).
+
+To move to another version, read [Upgrading](/reference/upgrading/) for what changed between
+the two, then change the tag in the file.
 
 ## Prerequisites for testing and deploying
 

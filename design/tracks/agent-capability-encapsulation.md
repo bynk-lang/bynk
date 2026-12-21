@@ -5,7 +5,10 @@
   Re-grounded on `main` at `2382110c`: the original soundness bug no longer
   reproduces, so the track is narrowed (§2, §6). Spine issue: #5543. Slices S0
   to S4 (§8) become sub-issues of it; none is built until its proposal is
-  `accepted`.
+  `accepted`. S0 (the ADR and its regression tests) and S3 (the Reference) are
+  done ahead of 1.0.0; S1, S2 and S4 wait until after it. One exception to the
+  rule, which §2 missed: a *provider* that calls an agent must list the agent
+  handler's capabilities (`bynk.provider.agent_call_undeclared_capability`).
 - **Realises / supersedes:** the cross-boundary half of the *"Inference of
   `given`"* question (`bynk-type-system.md` §2.6.4), answered by
   **encapsulation, not propagation**: an agent method owns and provisions its

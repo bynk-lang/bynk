@@ -898,6 +898,39 @@ on call put(token: Token, value: V) -> Effect[()]  «given Clock»
 derived from where the requirement arises (a store op, or a direct `Cap.op(...)`
 call), so it works for any capability, including your own.
 
+A handler that **calls** an agent does not declare the capabilities the agent's handler uses.
+They belong to the agent, and the platform or the host supplies them:
+
+```bynk
+context shop
+
+consumes bynk { Clock }
+
+agent Visits {
+	key id: String
+
+	store lastSeen: Cell[Int]
+
+	on call touch() -> Effect[Int] given Clock {
+		let now <- Clock.now()
+		lastSeen := now.toEpochMillis()
+		now.toEpochMillis()
+	}
+}
+
+service api from http {
+	on POST("/touch") () -> Effect[HttpResult[Int]] by Visitor {
+		let at <- Visits("main").touch()
+		Ok(at)
+	}
+}
+```
+
+`touch` needs `Clock`, and the route that calls it does not write `given Clock`. It is the same
+for an agent handler that calls another agent. A [provider](/reference/capabilities/#provider-composition-provides--given)
+is different: it is built with exactly the capabilities in its own `given`, so one that calls an
+agent lists what the agent's handler needs (`bynk.provider.agent_call_undeclared_capability`).
+
 An agent `on call` handler carries **no `by` clause** — `by` establishes the
 actor from an inbound request at a service edge, and an agent is reached across
 the agent boundary, not from an ingress. A `by` on an agent handler is rejected

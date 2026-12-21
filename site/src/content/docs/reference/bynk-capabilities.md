@@ -3414,13 +3414,35 @@ operation, is **stable** or **experimental**.
 - An **experimental** item carries no promise. To use one, list it under
   [`[unstable] allow`](/reference/tooling/manifest/#unstable) in `bynk.toml`.
 
-The experimental items today are `bynk.cloudflare`'s `Service`, `R2`,
-`RateLimit`, `EdgeCache`, `Queue` and `Analytics`, and `Kv`'s `getWith`,
-`putWith`, `getBytes`, `putBytes` and `listPage`; `bynk`'s `Fetch.sendWith`,
-`receiveBytes`, `sendBytes`, `receiveStream` and `sendStream`, and
-`Logger.log`; and the whole of `bynk.crypto`, which graduates once the
-first-party registry has signed with it in production. New platform
-capabilities may arrive experimental first, as `D1` did.
+[Stability and compatibility](/reference/stability/) has the whole promise, the language
+included.
+
+The experimental items today, each as `[unstable] allow` names it:
+
+<!-- experimental-items -->
+
+| Area | Items |
+|---|---|
+| Requests and routes | `bynk.http.ANY`, `bynk.http.rest`, `bynk.RequestHeaders.entries` |
+| Forwarding to an upstream | `bynk.Upstream`, `bynk.InboundRequest`, `bynk.Forwarded`, `bynk.PassThrough`, `bynk.UpstreamError`, `bynk.UpstreamRequest` |
+| Outbound HTTP | `bynk.Fetch.sendWith`, `bynk.Fetch.receiveBytes`, `bynk.Fetch.sendBytes`, `bynk.Fetch.receiveStream`, `bynk.Fetch.sendStream` |
+| Logs and traces | `bynk.Logger.log`, `bynk.tail` |
+| API keys | `bynk.actor.ApiKey` |
+| Language forms | `bynk.given.parameters`, `bynk.sql.typed` |
+| HTML | `bynk.html.typed`, `bynk.html.rewriter` |
+| Cryptography | `bynk.crypto` |
+| `Kv` operations | `bynk.cloudflare.Kv.getWith`, `bynk.cloudflare.Kv.putWith`, `bynk.cloudflare.Kv.getBytes`, `bynk.cloudflare.Kv.putBytes`, `bynk.cloudflare.Kv.listPage`, `bynk.cloudflare.Kv.getValue`, `bynk.cloudflare.Kv.putValue` |
+| Cloudflare storage and databases | `bynk.cloudflare.R2`, `bynk.cloudflare.Postgres`, `bynk.cloudflare.MySql`, `bynk.cloudflare.Vectorize` |
+| Cloudflare AI and media | `bynk.cloudflare.Ai`, `bynk.cloudflare.AiSearch`, `bynk.cloudflare.Images` |
+| Cloudflare messaging and analytics | `bynk.cloudflare.Queue`, `bynk.cloudflare.Email`, `bynk.cloudflare.Analytics`, `bynk.cloudflare.AnalyticsSql` |
+| Cloudflare networking | `bynk.cloudflare.Service`, `bynk.cloudflare.Tcp`, `bynk.cloudflare.MtlsCertificate`, `bynk.cloudflare.Container`, `bynk.cloudflare.EdgeCache`, `bynk.cloudflare.RateLimit`, `bynk.cloudflare.RequestCf` |
+| Cloudflare Worker settings | `bynk.cloudflare.Version`, `bynk.cloudflare.StoredSecret` |
+| The toolchain's own test support | `bynk.testing` |
+
+<!-- /experimental-items -->
+
+An entry covers everything under it, and the types that only that item uses. New platform
+capabilities usually arrive experimental.
 
 ### Outbound TCP: `Tcp`
 

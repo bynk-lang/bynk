@@ -1007,7 +1007,7 @@ warning of the previous section applies; `[dev] vectorize = "allow"` silences it
 ## `[unstable]`
 
 Opts in to **experimental** standard-library items. Every first-party item is
-stable or experimental. A stable one is under the 1.0 compatibility promise; an
+stable or experimental. A stable one is under the [1.0 compatibility promise](/reference/stability/); an
 experimental one carries no promise, may change or disappear in any release,
 and can't be used until it is listed here.
 
