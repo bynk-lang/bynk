@@ -236,6 +236,24 @@ test("a property whose every draw overflows fails, naming the overflow (#5572)",
   assert.match(r.error!.message, /narrow the inputs with a refinement/);
 });
 
+test("a `where` that overflows sets its draw aside too, while drawing and while shrinking (#5572)", async () => {
+  const where = (v: any[]) => { __bynkIntAdd(Number(v[0]), 1); return true; };
+  const passed = await run({ gens: [int("n", 0n, max)], where, body: async () => {} });
+  assert.equal(passed.pass, true);
+  assert.equal(passed.ran, 100);
+  assert.equal(passed.note, "passed after 100 cases; 1 draw overflowed `Int` and was set aside, the first with n = 9007199254740991");
+  const low = (v: any[]) => { if (v[0] < 3n) __bynkIntAdd(Number.MAX_SAFE_INTEGER, 1); return true; };
+  const failed = await run({ gens: [int("n", 0n, 9n)], where: low, body: async () => { throw fail("expect false"); } });
+  assert.equal(failed.pass, false);
+  assert.equal(failed.counterexample, "n = 3");
+});
+
+test("a `where` that faults for another reason fails the property (#5572)", async () => {
+  const r = await run({ gens: [int("n", 0n, 9n)], where: () => { throw new Error("Int division by zero"); }, body: async () => {} });
+  assert.equal(r.pass, false);
+  assert.match(r.error!.message, /division by zero/);
+});
+
 test("any other fault still fails a property (#5572)", async () => {
   const r = await run({ gens: [int("n", 0n, 9n)], where: null, body: async () => { throw new Error("Int division by zero"); } });
   assert.equal(r.pass, false);

@@ -450,7 +450,9 @@ export function __bynkOverflowNote(count: number, noun: string, first: string): 
 }
 // A trial tuple fails the property: it passes the `where` filter and its body throws a failure.
 async function __bynkFails(where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, trial: any[]): Promise<boolean> {
-  if (where && !where(trial)) return false;
+  let accepted = false;
+  try { accepted = !where || where(trial); } catch { /* a `where` that faults accepts nothing */ }
+  if (!accepted) return false;
   try { await body(trial); return false; } catch (e) { return __bynkIsFailure(e); }
 }
 // #5226: shrinks `vals` toward a local minimum within `budget` body runs, and says whether the
@@ -514,13 +516,15 @@ export async function __bynkRunProperty(spec: { seed: number, cases: number, gen
     const bi = attempts;
     attempts++;
     const vals = spec.gens.map((g) => (bi < g.boundaries.length ? g.boundaries[bi] : g.gen(rng)));
-    if (spec.where && !spec.where(vals)) continue;
-    ran++;
+    const before = ran;
     try {
+      // The `where` (a contract's `requires`) can fault as the body can.
+      if (spec.where && !spec.where(vals)) continue;
+      ran++;
       await spec.body(vals);
     } catch (e) {
       if (__bynkIsOverflow(e)) {
-        ran--;
+        ran = before;
         if (overflowed++ === 0) overflow = spec.gens.map((g, i) => `${g.name} = ${g.show(vals[i])}`).join(", ");
         continue;
       }
