@@ -365,7 +365,7 @@ fn a_candidate_and_then_the_release_are_cut_by_the_real_path() {
     // finds the stamp's own row, so nothing is written twice.
     fs::write(
         root.join("design/pending/after-cut.md"),
-        "---\nlevel: minor\nchangelog: Something after the cut\n---\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Something after the cut\n---\n",
     )
     .unwrap();
     let plan = xtask::stamp::plan(&root).expect("plan");

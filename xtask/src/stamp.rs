@@ -195,8 +195,11 @@ pub struct Stamped {
     pub raises: Vec<crate::Raise>,
     /// The increment's breaking-change note (#3178), if it declared one; the
     /// stamp writes it, under this increment's version, into the Book's
-    /// `reference/upgrading.md`.
+    /// `reference/upgrading.md`, with the reason the promise allowed it.
     pub breaking: Option<String>,
+    /// The declared bump level and the tiers of the promise, for the ledger.
+    pub level: Level,
+    pub surface: Vec<crate::surface::Surface>,
 }
 
 /// A pending file whose slug and content the ledger already holds (#4319).
@@ -293,6 +296,7 @@ pub fn plan(root: &Path) -> Result<Plan, Vec<String>> {
             continue;
         }
         version = version.next(&p.level);
+        let breaking = p.upgrading_note();
         let pr = order.get(file.as_str()).and_then(|m| m.pr);
         increments.push(Stamped {
             hash,
@@ -304,7 +308,9 @@ pub fn plan(root: &Path) -> Result<Plan, Vec<String>> {
             closes_rule: p.closes_rule,
             probes: p.probes,
             raises: p.raises,
-            breaking: p.breaking,
+            breaking,
+            level: p.level,
+            surface: p.surface,
         });
     }
 
@@ -663,7 +669,14 @@ pub fn apply(
 fn stamped_ledger_line(inc: &Stamped, adrs: std::ops::Range<u32>) -> String {
     let slug = inc.file.strip_suffix(".md").unwrap_or(&inc.file);
     let numbers: Vec<u32> = adrs.collect();
-    crate::stamped::line(slug, &inc.hash, &inc.version.to_string(), &numbers)
+    crate::stamped::line(
+        slug,
+        &inc.hash,
+        &inc.version.to_string(),
+        &numbers,
+        &inc.level,
+        &inc.surface,
+    )
 }
 
 /// Delete the pending files the ledger says were already stamped, saying which and why (#4319).
@@ -918,6 +931,8 @@ mod tests {
             probes: vec![],
             raises,
             breaking: None,
+            level: Level::Patch,
+            surface: vec![crate::surface::Surface::Internal],
         }
     }
 

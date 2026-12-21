@@ -24,6 +24,7 @@ your branch (e.g. the branch name):
 ```markdown
 ---
 level: minor
+surface: tooling
 changelog: A test case drives an http handler at the unit tier by address
 ---
 
@@ -41,7 +42,8 @@ summary: How a case addresses a handler and names its principal
 ### Frontmatter (required)
 
 - **`level`** — `minor` (a language increment) or `patch` (non-language). The
-  stamp turns this into the next `X.Y.Z`.
+  stamp turns this into the next `X.Y.Z`. `major` is refused until there is a 2.0
+  development line.
 - **`changelog`** — the changelog row, on one line, **without** a version number
   (the stamp prepends it). It lands verbatim in the table on the Book's
   `reference/releases/unreleased.md` (cut into a release's page when the
@@ -58,6 +60,31 @@ summary: How a case addresses a handler and names its principal
   unexamined — but the site's link-checker does resolve the last two, so a
   mistyped `/book/no-such-page/` or `#no-such-anchor` still passes the stamp and
   then fails the docs build on `main`. Check those by hand.
+
+- **`surface`** — the part of the 1.0 promise the change touches, as one or more
+  of these, comma-separated (ADR `declared-surface`):
+
+  | Value | Covers | In 1.x |
+  |---|---|---|
+  | `foundations` | the Foundations layer, as [`bynk-1.0-definition.md`](../bynk-1.0-definition.md) lists it | source keeps compiling with its documented meaning |
+  | `stable-core` | stable built-in types, kernel methods and `bynk.*` commons | as `foundations` |
+  | `stable-platform` | stable capabilities and platform adapters, such as `bynk.cloudflare` | additions only, except when the platform itself changes |
+  | `state` | how an *existing* stored class is encoded (a new class is not `state`) | changes only with a generated re-encoding step |
+  | `wire` | the published cross-context wire format | follows its own version |
+  | `experimental` | anything behind `[unstable] allow`, or a gated language feature | no promise |
+  | `tooling` | the CLI, the language server, the formatter, the editor protocol, `bynk.toml` | not frozen, but a change is noted |
+  | `internal` | emitted TypeScript, compiler internals, CI, docs | no promise beyond documented behaviour |
+
+  A bug fix takes the tier of what it fixes: a wrong result from a `List` method
+  is `stable-core`, and a crash in `bynk fmt` is `tooling`. When a change touches
+  several, list them all.
+
+  From 1.0.0 the tier decides whether the change may be `breaking:`. A break to
+  `foundations` or `stable-core` is refused unless it has `soundness:`, a break to
+  `stable-platform` unless it has `carve_out:`, and a break to `wire` unless the
+  version in `reference/wire-format.md` moves in the same pull request. During the
+  candidate series these three may still break. The rest may always break, except
+  `state`, which never may.
 
 ### Frontmatter (optional)
 
@@ -143,6 +170,17 @@ summary: How a case addresses a handler and names its principal
   with a version number and must not contain a relative Markdown link. Pending
   files without it stamp exactly as before.
 
+- **`soundness`** — for a `breaking:` change to `foundations` or `stable-core`
+  only: the documented guarantee that the refused program breaks and the checker
+  failed to enforce, on one line. The 1.0 definition's soundness exception sets
+  the conditions. Where the program did not draw a warning in the minor release
+  before, say why here.
+- **`carve_out`** — for a `breaking:` change to `stable-platform` only: what the
+  platform withdrew or changed, on one line. The stamp quotes either reason after
+  the `breaking:` note on the Upgrading page.
+- **`reencodes`** — required with `surface: state`, and only then: the classes
+  whose generated re-encoding step ships in this change (`Cart, shop.Order`).
+
 No other keys are permitted — a typo like `levl:` is rejected rather than
 silently ignored.
 
@@ -169,7 +207,9 @@ prose is reviewed **here**, in the feature PR, exactly as an ADR is today.
 `README.md` is skipped). It runs in CI so a malformed file fails the PR that adds
 it — via the main test job on a code-touching PR, and via the `drift` job on a
 `design/pending/`-only PR. The validator lives in the unpublished `xtask` crate
-(`xtask/src/lib.rs`).
+(`xtask/src/lib.rs`, and `xtask/src/surface.rs` for the promise's rules). CI also
+runs it with `--base <rev>`, which adds the one rule that needs a diff: a `wire`
+break moves the wire-format version.
 
 ## The stamp
 
@@ -185,7 +225,7 @@ the Book's upgrading page.
 ## The ledger: a stamped file is never stamped twice
 
 `design/stamped.txt` records each file the stamp has consumed: its slug, a hash of its
-bytes, the version it got and any ADR numbers. Only the stamp writes it, so no pull request
+bytes, the version it got, any ADR numbers, and the `level` and `surface` it declared. Only the stamp writes it, so no pull request
 touches it and it cannot conflict. A pending file whose slug **and** hash are on it is
 *already stamped*:
 

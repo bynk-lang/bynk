@@ -53,3 +53,66 @@ fn the_stamped_ledger_is_well_formed() {
         );
     }
 }
+
+/// Track slice S2: the wire rule compares two revisions, so it runs over a real repository. It asks
+/// only about the change's own pending files, and only once the promise is in force.
+#[test]
+fn a_wire_break_needs_a_new_wire_version_from_1_0_0() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wire-rule");
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    let version = |v: &str| {
+        write(
+            "Cargo.toml",
+            &format!("[workspace.package]\nversion = \"{v}\"\n"),
+        );
+    };
+    let page = |v: u32| {
+        write(
+            xtask::surface::WIRE_FORMAT_PAGE,
+            &format!("---\ntitle: Wire format (version {v})\n---\n"),
+        );
+    };
+    let broken =
+        "---\nlevel: minor\nsurface: wire\nchangelog: x\nbreaking: a header is renamed\n---\n";
+    version("1.1.0");
+    page(1);
+    write("design/pending/README.md", "The format.\n");
+    write("design/pending/merged-before.md", broken);
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+
+    let check = || xtask::surface::check_wire_against(&root, "HEAD");
+    assert_eq!(check(), Ok(()), "another change's break is not this one's");
+    write("design/pending/mine.md", broken);
+    let errors = check().unwrap_err();
+    assert!(
+        errors.len() == 1 && errors[0].starts_with("mine.md:"),
+        "{errors:?}"
+    );
+    page(2);
+    assert_eq!(check(), Ok(()));
+    page(1);
+    version("1.0.0-rc.27");
+    assert_eq!(check(), Ok(()), "a candidate may still break it");
+    version("1.1.0");
+    assert!(
+        xtask::surface::check_wire_against(&root, "no-such-rev").is_err(),
+        "an unreadable base is never a pass"
+    );
+}

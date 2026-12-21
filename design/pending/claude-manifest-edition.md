@@ -1,5 +1,6 @@
 ---
 level: minor
+surface: tooling
 changelog: `bynk.toml` takes an optional `edition` in `[project]` and `[package]`, and `bynk new` writes it. `"2027"` is the only edition, so the key changes nothing yet; it is reserved so that every 1.x toolchain can read a manifest that declares it
 ---
 
