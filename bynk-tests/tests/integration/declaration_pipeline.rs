@@ -7,7 +7,7 @@ mod emit_pipeline;
 use emit_pipeline::emit_bundle;
 
 /// Review of #1358, finding 2: the printer-side test
-/// (`bynk-ts::printer::tests::prints_a_generic_documented_interface_method`)
+/// (`bynk-ts::printer::tests::decl::prints_a_generic_documented_interface_method`)
 /// proves `TsTypeMember::Method.doc` renders correctly, but not that
 /// `emit_capability`'s own `doc: op.documentation.clone()` wiring
 /// actually threads a real op's doc comment there — the one piece of
