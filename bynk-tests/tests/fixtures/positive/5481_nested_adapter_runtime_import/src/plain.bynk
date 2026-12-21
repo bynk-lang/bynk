@@ -1,0 +1,13 @@
+adapter plain
+
+// A top-level adapter keeps working: its `./runtime.js` is the output root's.
+
+binding "./plain.binding.ts"
+
+exports capability { Shout }
+
+capability Shout {
+	fn shout(s: String) -> Effect[Result[String, String]]
+}
+
+provides Shout = LoudShout

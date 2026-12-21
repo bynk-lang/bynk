@@ -171,6 +171,7 @@ pub use project::{
 };
 pub use runtime_files::{
     RUNTIME_DIR, closure_files, emit_all_runtime_modules, rewrite_runtime_imports,
+    rewrite_runtime_imports_at,
 };
 pub use runtime_header::runtime_import_for;
 use runtime_header::{header_single, write_header};

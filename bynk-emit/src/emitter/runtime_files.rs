@@ -10,10 +10,13 @@
 //! and a user file mirrors its source path, so no user path can collide with it.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use bynk_ts::TsDecl;
 
+use crate::emit_model::ImportExt;
+
+use super::runtime_header::runtime_import_for;
 use super::runtime_modules::{RUNTIME_EXPORTS, RUNTIME_MODULES, RUNTIME_TYPE_ONLY};
 
 /// The directory (at the root of the output) the runtime modules are emitted to.
@@ -145,6 +148,18 @@ fn import_statements(lines: &[&str]) -> Vec<(usize, usize, String)> {
 /// handled. A statement that is not a braced named import of runtime exports (a
 /// namespace import, a typo'd name) is left as written, for `tsc` to report.
 pub fn rewrite_runtime_imports(source: &str) -> String {
+    rewrite_runtime_imports_at(source, Path::new(""))
+}
+
+/// [`rewrite_runtime_imports`] for a binding emitted at `output_path` (relative to the output
+/// root). A binding writes the runtime as `./runtime.js`, meaning "the runtime, from here": for a
+/// binding in a nested directory (an adapter named `acme.jsonld` emits to
+/// `acme/jsonld/jsonld.binding.ts`) that is `../../runtime.js`, the same specifier the adapter's
+/// interface module beside it gets, so the per-module imports reach `__bynk_runtime` from there.
+/// A specifier that already climbs (`../../runtime.js`) is kept as written.
+pub fn rewrite_runtime_imports_at(source: &str, output_path: &Path) -> String {
+    let home = runtime_import_for(output_path, ImportExt::Js);
+    let home = home.strip_suffix("runtime.js").unwrap_or("./");
     let crlf = source.contains("\r\n");
     let nl = if crlf { "\r\n" } else { "\n" };
     let lines: Vec<&str> = source
@@ -155,7 +170,7 @@ pub fn rewrite_runtime_imports(source: &str) -> String {
     let mut i = 0;
     for (first, last, text) in import_statements(&lines) {
         out.extend(lines[i..first].iter().map(|l| l.to_string()));
-        match rewrite_import_statement(&text) {
+        match rewrite_import_statement(&text, home) {
             Some(rewritten) => {
                 let indent = &lines[first][..lines[first].len() - lines[first].trim_start().len()];
                 out.extend(rewritten.into_iter().map(|l| format!("{indent}{l}")));
@@ -168,7 +183,7 @@ pub fn rewrite_runtime_imports(source: &str) -> String {
     out.join(nl)
 }
 
-fn rewrite_import_statement(stmt: &str) -> Option<Vec<String>> {
+fn rewrite_import_statement(stmt: &str, home: &str) -> Option<Vec<String>> {
     let rest = stmt.strip_prefix("import")?.trim_start();
     let (type_only, rest) = match rest.strip_prefix("type ") {
         Some(r) => (true, r.trim_start()),
@@ -180,7 +195,15 @@ fn rewrite_import_statement(stmt: &str) -> Option<Vec<String>> {
     let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
     let rest = &rest[1..];
     let (spec, tail) = rest.split_once(quote)?;
-    split_specifier(spec)?;
+    let (prefix, ext) = split_specifier(spec)?;
+    // `./runtime.js` is the runtime from the binding's own directory.
+    let homed;
+    let spec = if prefix == "./" {
+        homed = format!("{home}runtime.{ext}");
+        homed.as_str()
+    } else {
+        spec
+    };
     // Whatever follows the specifier may be `;`, nothing, or a comment.
     let tail = tail.trim();
     let comment = tail.strip_prefix(';').unwrap_or(tail).trim();
@@ -610,6 +633,32 @@ mod tests {
             "siblings are spelled for the target extension"
         );
         assert!(closure_files(&BTreeSet::new()).is_empty());
+    }
+
+    /// #5481: a binding's `./runtime.js` is the runtime from the binding's own directory, so a
+    /// binding emitted two directories down reaches `__bynk_runtime` two levels up, as the
+    /// adapter's interface module beside it does. A specifier that already climbs is kept.
+    #[test]
+    fn a_nested_binding_reaches_the_runtime_from_its_own_directory() {
+        let src = "import { Ok, type Result } from \"./runtime.js\";\n";
+        let at = |path: &str| rewrite_runtime_imports_at(src, Path::new(path));
+        assert_eq!(
+            at("plain.binding.ts"),
+            "import { Ok, type Result } from \"./__bynk_runtime/result.js\";\n"
+        );
+        assert_eq!(
+            at("acme/jsonld.binding.ts"),
+            "import { Ok, type Result } from \"../__bynk_runtime/result.js\";\n"
+        );
+        assert_eq!(
+            at("acme/jsonld/jsonld.binding.ts"),
+            "import { Ok, type Result } from \"../../__bynk_runtime/result.js\";\n"
+        );
+        let climbing = "import { Ok } from \"../../runtime.js\";\n";
+        assert_eq!(
+            rewrite_runtime_imports_at(climbing, Path::new("acme/jsonld/jsonld.binding.ts")),
+            "import { Ok } from \"../../__bynk_runtime/result.js\";\n"
+        );
     }
 
     #[test]

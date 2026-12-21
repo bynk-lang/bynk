@@ -1,0 +1,15 @@
+adapter acme.jsonld
+
+// A dotted adapter's binding is emitted two directories down. Its `./runtime.js` is the runtime
+// from where it sits, so the compiler reaches `__bynk_runtime` from there, as it does for the
+// adapter's own interface module beside it.
+
+binding "./jsonld.binding.ts"
+
+exports capability { Echo }
+
+capability Echo {
+	fn echo(s: String) -> Effect[Result[String, String]]
+}
+
+provides Echo = PlainEcho

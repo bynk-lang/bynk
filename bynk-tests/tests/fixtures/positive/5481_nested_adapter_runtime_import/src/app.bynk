@@ -1,0 +1,14 @@
+context app
+
+consumes acme.jsonld { Echo }
+consumes plain { Shout }
+
+service relay {
+	on call(s: String) -> Effect[Result[String, String]] by Caller given Echo, Shout {
+		let e <- Echo.echo(s)
+		match e {
+			Ok(v) => Shout.shout(v),
+			Err(m) => Err(m),
+		}
+	}
+}
