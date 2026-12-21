@@ -26,7 +26,7 @@ BIN_DIR="/usr/local/bin"
 # it in features/bynk.lock: don't edit them by hand. TypeScript follows its manifest
 # within bynk_emit::TYPESCRIPT_MAJOR_TESTED; a new major is raised there, deliberately.
 WRANGLER_SPEC="wrangler@4.173.1"
-TYPESCRIPT_SPEC="typescript@7.0.2"
+TYPESCRIPT_SPEC="typescript@7.1.2"
 
 die() {
     echo "bynk feature: error: $*" >&2
