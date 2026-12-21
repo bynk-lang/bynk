@@ -1,2 +1,0 @@
-bynk.tcp.connection_constructed
-there is no socket behind one written out

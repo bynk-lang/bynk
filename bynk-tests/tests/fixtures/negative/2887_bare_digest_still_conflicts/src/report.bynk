@@ -1,3 +1,0 @@
-commons report
-
-type Digest = { total: Int }
