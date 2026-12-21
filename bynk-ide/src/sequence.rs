@@ -296,6 +296,13 @@ pub enum AltKind {
     /// lifeline calls are the block's messages, and [`AltBlock::helper`] names it. As
     /// [`AltKind::Collapsed`] it is a helper the walk did not enter, past [`MAX_HELPER_DEPTH`].
     Call,
+    /// #5540: a `par { … }` statement — UML `par`. One branch per binding, labelled by the
+    /// binding's text, holding that binding's messages: the branches run concurrently.
+    Par,
+    /// #5540: an `a.race(b)` call — one branch per operand, labelled by the operand's text. The
+    /// first to succeed wins; the others still run to completion (handed to `waitUntil`, not
+    /// cancelled).
+    Race,
 }
 
 /// #4768: the helper function a [`AltKind::Call`] (or capped [`AltKind::Collapsed`]) block is
@@ -753,9 +760,29 @@ impl<'a> Builder<'a> {
                 }
             }
             Statement::Par(p) => {
-                for inner in &p.statements {
-                    self.walk_stmt(inner, current_block, depth);
+                if depth >= MAX_BLOCK_DEPTH {
+                    for inner in &p.statements {
+                        self.walk_stmt(inner, current_block, depth);
+                    }
+                    return;
                 }
+                let id = self.open_block(AltKind::Par, p.span, current_block, depth);
+                let mut branches = Vec::new();
+                for (i, inner) in p.statements.iter().enumerate() {
+                    let start = self.messages.len();
+                    let ctx = Some(BlockCtx {
+                        id,
+                        branch: i as u32,
+                    });
+                    self.walk_stmt(inner, ctx, depth + 1);
+                    branches.push(Branch {
+                        label: statement_label(inner),
+                        message_ids: (start..self.messages.len()).collect(),
+                        reply: None,
+                        span: statement_span(inner, p.span),
+                    });
+                }
+                self.blocks[id as usize].branches = branches;
             }
         }
     }
@@ -838,13 +865,91 @@ impl<'a> Builder<'a> {
                 let lifeline = arrow.is_some_and(|a| self.classify_call(inner, a, current_block));
                 // #4768: a call to a project helper function is walked into, its lifeline calls
                 // drawn in a frame; as a tail it is the handler's own effect.
-                if !lifeline && (arrow.is_some() || ret) {
-                    self.walk_helper(inner, current_block, depth);
+                let walked = !lifeline && (arrow.is_some() || ret) && {
+                    self.walk_helper(inner, current_block, depth)
+                };
+                // #5540: an `Effect` method (`.race(…)`, `.within(…)`, `.map(…)`) runs the effect
+                // it is called on, and `.race` the effect it is given: their calls are the
+                // handler's own.
+                if !lifeline && !walked && (arrow.is_some() || ret) {
+                    self.walk_effect_method(inner, current_block, depth, arrow);
                 }
                 self.maybe_reply(inner, current_block, ret);
             }
             _ => self.maybe_reply(inner, current_block, ret),
         }
+    }
+
+    /// #5540: a method call that is not itself a lifeline call or a helper, such as
+    /// `Prices.get(…).race(other)` or `Couriers.estimate(sku).within(budget)`. The receiver is an
+    /// effect the method runs, so it is walked as the call is (under the same arrow); `race`
+    /// runs its argument too. Another method's arguments are values, not effects the method runs,
+    /// and are not walked.
+    fn walk_effect_method(
+        &mut self,
+        expr: &Expr,
+        current_block: Option<BlockCtx>,
+        depth: u32,
+        arrow: Option<Arrow>,
+    ) {
+        let ExprKind::MethodCall {
+            receiver,
+            method,
+            args,
+            ..
+        } = &expr.kind
+        else {
+            return;
+        };
+        if method.name != "race" || depth >= MAX_BLOCK_DEPTH {
+            self.walk_value(receiver, current_block, depth, arrow, false);
+            if method.name == "race" {
+                for arg in args {
+                    self.walk_value(arg, current_block, depth, arrow, false);
+                }
+            }
+            return;
+        }
+        let id = self.open_block(AltKind::Race, expr.span, current_block, depth);
+        let mut branches = Vec::new();
+        for (i, operand) in std::iter::once(&**receiver).chain(args.iter()).enumerate() {
+            let start = self.messages.len();
+            let ctx = Some(BlockCtx {
+                id,
+                branch: i as u32,
+            });
+            self.walk_value(operand, ctx, depth + 1, arrow, false);
+            branches.push(Branch {
+                label: bynk_fmt::expr_to_string(operand),
+                message_ids: (start..self.messages.len()).collect(),
+                reply: None,
+                span: operand.span,
+            });
+        }
+        self.blocks[id as usize].branches = branches;
+    }
+
+    /// Open an empty block of `kind` under `current_block`; the caller fills in its branches.
+    fn open_block(
+        &mut self,
+        kind: AltKind,
+        span: Span,
+        current_block: Option<BlockCtx>,
+        depth: u32,
+    ) -> u32 {
+        let id = self.blocks.len() as u32;
+        self.blocks.push(AltBlock {
+            id,
+            kind,
+            branches: Vec::new(),
+            span,
+            parent: current_block.map(|c| c.id),
+            parent_branch: current_block.map(|c| c.branch),
+            depth,
+            file: None,
+            helper: None,
+        });
+        id
     }
 
     /// A value tail in return position is the handler's reply to the actor.
@@ -1782,6 +1887,32 @@ fn op_call_label(method: &str, args: &[Expr]) -> String {
 fn call_label(method: &str, args: &[Expr]) -> String {
     let rendered: Vec<String> = args.iter().map(bynk_fmt::expr_to_string).collect();
     format!("{method}({})", rendered.join(", "))
+}
+
+/// The text a `par` branch is labelled with: the binding as written.
+fn statement_label(stmt: &Statement) -> String {
+    match stmt {
+        Statement::EffectLet(l) => format!(
+            "let {} <- {}",
+            l.name.name,
+            bynk_fmt::expr_to_string(&l.value)
+        ),
+        Statement::Let(l) => format!(
+            "let {} = {}",
+            l.name.name,
+            bynk_fmt::expr_to_string(&l.value)
+        ),
+        Statement::Do(d) => format!("do {}", bynk_fmt::expr_to_string(&d.value)),
+        _ => String::new(),
+    }
+}
+
+fn statement_span(stmt: &Statement, fallback: Span) -> Span {
+    match stmt {
+        Statement::EffectLet(l) | Statement::Let(l) => l.span,
+        Statement::Do(d) => d.span,
+        _ => fallback,
+    }
 }
 
 #[cfg(test)]
@@ -4018,5 +4149,157 @@ service shadowedpath {
         assert_eq!(helper_of("dotted").as_deref(), Some("top"));
         // A parameter named like the path's first segment is the parameter.
         assert_eq!(helper_of("shadowedpath"), None);
+    }
+
+    // ---- #5540: calls made through an `Effect` method, and `par`.
+
+    const CONCURRENCY_TOML: &str =
+        "[project]\nname = \"concurrency\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n";
+
+    const CONCURRENCY_SRC: &str = r#"context shop.product
+
+consumes bynk
+
+capability Stock {
+  fn level(sku: Int) -> Effect[Int]
+}
+
+capability Prices {
+  fn get(region: String, sku: Int) -> Effect[Int]
+}
+
+capability Couriers {
+  fn estimate(sku: Int) -> Effect[Int]
+}
+
+provides Stock = FixedStock {
+  fn level(sku: Int) -> Effect[Int] { sku }
+}
+
+provides Prices = FixedPrices {
+  fn get(region: String, sku: Int) -> Effect[Int] { sku }
+}
+
+provides Couriers = FixedCouriers {
+  fn estimate(sku: Int) -> Effect[Int] { sku }
+}
+
+const EstimateBudget: Duration = 2.seconds
+
+fn fastestPrice(sku: Int) -> Effect[Int] given Prices {
+  Prices.get("east", sku).race(Prices.get("west", sku))
+}
+
+fn deliveryNote(sku: Int) -> Effect[String] given Couriers {
+  let r <- Couriers.estimate(sku).within(EstimateBudget)
+  Effect.pure("estimated")
+}
+
+service page {
+  on call(sku: Int) -> Effect[String] by Caller given Stock, Prices, Couriers {
+    par {
+      let stock <- Stock.level(sku)
+      let price <- fastestPrice(sku)
+      let delivery <- deliveryNote(sku)
+    }
+    Effect.pure("done")
+  }
+}
+"#;
+
+    fn concurrency_model(test: &str) -> SequenceModel {
+        let root = setup_project(
+            test,
+            &[
+                ("bynk.toml", CONCURRENCY_TOML),
+                ("src/shop/product.bynk", CONCURRENCY_SRC),
+            ],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag
+            .sequence_info
+            .get("shop.product")
+            .cloned()
+            .expect("sequence_info entry for shop.product");
+        let ctx = parse_context(CONCURRENCY_SRC);
+        let svc = find_service(&ctx, "page");
+        sequence_model(
+            &svc.handlers[0],
+            HandlerOwner::Service("page"),
+            &svc.default_given,
+            svc.default_by.as_ref(),
+            Some(&info),
+        )
+    }
+
+    /// The calls inside `.race(…)` and `.within(…)` are the handler's: both capabilities are
+    /// lifelines, and each helper is a frame holding its calls.
+    #[test]
+    fn calls_through_an_effect_method_are_drawn() {
+        let model = concurrency_model("concurrency-calls");
+        let names: Vec<&str> = model.participants.iter().map(|p| p.name.as_str()).collect();
+        for want in ["Stock", "Prices", "Couriers"] {
+            assert!(names.contains(&want), "{want} in {names:?}");
+        }
+        assert_eq!(
+            lifeline_calls(&model),
+            [
+                ("Stock".to_string(), "level(sku)".to_string()),
+                ("Prices".to_string(), "get(\"east\", sku)".to_string()),
+                ("Prices".to_string(), "get(\"west\", sku)".to_string()),
+                ("Couriers".to_string(), "estimate(sku)".to_string()),
+            ],
+            "{names:?}"
+        );
+        let frames: Vec<&str> = model
+            .blocks
+            .iter()
+            .filter(|b| b.kind == AltKind::Call)
+            .filter_map(|b| b.helper.as_ref().map(|h| h.name.as_str()))
+            .collect();
+        assert_eq!(frames, ["fastestPrice", "deliveryNote"]);
+    }
+
+    #[test]
+    fn par_and_race_are_drawn_as_blocks_with_a_branch_each() {
+        let model = concurrency_model("concurrency-blocks");
+        let labels = |kind: AltKind| -> Vec<Vec<String>> {
+            model
+                .blocks
+                .iter()
+                .filter(|b| b.kind == kind)
+                .map(|b| b.branches.iter().map(|br| br.label.clone()).collect())
+                .collect()
+        };
+        assert_eq!(
+            labels(AltKind::Par),
+            [[
+                "let stock <- Stock.level(sku)".to_string(),
+                "let price <- fastestPrice(sku)".to_string(),
+                "let delivery <- deliveryNote(sku)".to_string(),
+            ]]
+        );
+        assert_eq!(
+            labels(AltKind::Race),
+            [[
+                "Prices.get(\"east\", sku)".to_string(),
+                "Prices.get(\"west\", sku)".to_string()
+            ]]
+        );
+        let race = model
+            .blocks
+            .iter()
+            .find(|b| b.kind == AltKind::Race)
+            .unwrap();
+        for branch in &race.branches {
+            assert_eq!(branch.message_ids.len(), 2, "call and return: {branch:?}");
+        }
+        // The race sits inside the `fastestPrice` call frame, which sits in a `par` branch.
+        let call = &model.blocks[race.parent.unwrap() as usize];
+        assert_eq!(call.kind, AltKind::Call);
+        assert_eq!(
+            model.blocks[call.parent.unwrap() as usize].kind,
+            AltKind::Par
+        );
     }
 }
