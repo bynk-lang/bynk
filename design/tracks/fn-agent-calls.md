@@ -27,7 +27,7 @@
 - **Related tracks:**
   [`agent-capability-encapsulation.md`](agent-capability-encapsulation.md)
   (Draft; an agent method provisions its own capabilities),
-  [`capability-parameters.md`](capability-parameters.md) (Settled; a commons
+  the capability-parameters track ([`retired-tracks.md`](../archive/retired-tracks.md); a commons
   function binds a capability its caller names).
 - **Code on `main`:** cited by symbol, never by line, as of `fb3a7e24`. The
   book's reference pages are cited from `site/src/content/docs/reference/`.

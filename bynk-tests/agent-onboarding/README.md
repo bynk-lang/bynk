@@ -1,7 +1,7 @@
 # Agent-onboarding benchmark
 
 The benchmark for the agent-onboarding track
-([`design/tracks/agent-onboarding.md`](../../design/tracks/agent-onboarding.md) §9,
+(now retired; see [`retired-tracks.md`](../../design/archive/retired-tracks.md),
 issue #4990). It answers one question: can an agent with no knowledge of Bynk, given
 only a released `bynk`, finish a typical task without wrong guesses and dead ends?
 

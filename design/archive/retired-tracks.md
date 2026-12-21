@@ -2739,3 +2739,238 @@ imposed; entries keep the order they were retired in.
   recorded expression types, so `r.` on a `BatchOutcome` is read lexically from its binding.
 
   This track's doc, `design/tracks/queue-batch-handler.md`, is removed.
+
+- **`api-keys.md`** — an `ApiKey` actor scheme whose minting, verification and revocation the compiler
+  generates ([#3939](https://github.com/bynk-lang/bynk/issues/3939)). Settled 26 November 2026; slices 0
+  to 5 shipped on 26 to 29 November 2026. **Slice 0**: the ADRs
+  ([#4548](https://github.com/bynk-lang/bynk/pull/4548)). **Slice 1**: the scheme, `mint` and the
+  generated key store ([#4567](https://github.com/bynk-lang/bynk/pull/4567)), then the `system` tier's
+  key principals and the deploy pepper ([#4595](https://github.com/bynk-lang/bynk/pull/4595)). **Slice
+  2**: `list`, `revoke` and `key: identity` ([#4638](https://github.com/bynk-lang/bynk/pull/4638)).
+  **Slice 3**: expiry, last use and pepper rotation
+  ([#4646](https://github.com/bynk-lang/bynk/pull/4646)). **Slice 4**: an `ApiKey` actor in an HTTP
+  actor sum ([#4692](https://github.com/bynk-lang/bynk/pull/4692)). **Slice 5**: OpenAPI, the client's
+  `apiKeys` option and the guide ([#4698](https://github.com/bynk-lang/bynk/pull/4698)). Live checks K1
+  and K2 passed on the Scratch account. The decisions are in ADRs
+  [1082](../decisions/1082-api-key-format-opaque-handle.md), [1102](../decisions/1102-api-key-mint.md),
+  [1127](../decisions/1127-api-key-test-and-deploy.md),
+  [1128](../decisions/1128-api-key-list-and-revoke.md),
+  [1152](../decisions/1152-api-key-expiry-and-rotation.md), [1154](../decisions/1154-api-key-sums.md).
+
+  **Named follow-ons and limits.** Scopes on a key (this track's slice 6), which belong to envelope
+  refinement ([#918](https://github.com/bynk-lang/bynk/issues/918), S8). API keys on a WebSocket
+  upgrade, refused until the upgrade has a liveness check. An atomic key roll; `mint` then `revoke`
+  covers it today.
+
+  This track's doc, `design/tracks/api-keys.md`, is removed.
+
+- **`capability-parameters.md`** — a commons function uses a capability its caller binds, `given Store:
+  Kv` ([#3959](https://github.com/bynk-lang/bynk/issues/3959)). Settled 26 November 2026; all five
+  slices shipped on 26 and 27 November 2026. **Slice 0**: decisions D1 and D2
+  ([#4546](https://github.com/bynk-lang/bynk/pull/4546)). **Slice 1**: declare, bind and call
+  ([#4563](https://github.com/bynk-lang/bynk/pull/4563)). **Slice 2**: forwarding and generics
+  ([#4574](https://github.com/bynk-lang/bynk/pull/4574)). **Slice 3**: tests in commons and context
+  suites ([#4594](https://github.com/bynk-lang/bynk/pull/4594)). **Slice 4**: tooling and the book
+  ([#4625](https://github.com/bynk-lang/bynk/pull/4625)). The surface is additive and experimental. The
+  decisions are in ADRs [1079](../decisions/1079-capability-parameters-and-binding.md),
+  [1080](../decisions/1080-commons-capability-kinds-and-shared-capabilities.md),
+  [1091](../decisions/1091-capability-parameters-emission-and-checks.md),
+  [1100](../decisions/1100-capability-parameters-forwarding.md),
+  [1116](../decisions/1116-capability-parameters-tests.md),
+  [1130](../decisions/1130-capability-parameters-tooling.md).
+
+  **Named follow-ons and limits.** None is scheduled. The doc ruled out structural bounds, a commons
+  that declares its own capability contract, capability parameters on context functions, and inferring a
+  binding.
+
+  This track's doc, `design/tracks/capability-parameters.md`, is removed.
+
+- **`agent-context-moves.md`** — `bynk deploy --move-agent` moves a context that hosts agents between
+  Workers and keeps its state ([#3565](https://github.com/bynk-lang/bynk/issues/3565)). Settled 27
+  November 2026; shipped by 29 November 2026. **Slice 0**: the live check S1 to S15, except S9
+  ([#4611](https://github.com/bynk-lang/bynk/pull/4611)). **Slice 1**: the ledger and facts shapes
+  ([#4603](https://github.com/bynk-lang/bynk/pull/4603)). **Slice 2**: the emitter's phase variants
+  ([#4617](https://github.com/bynk-lang/bynk/pull/4617)). **Slice 3**: planning
+  ([#4629](https://github.com/bynk-lang/bynk/pull/4629)). **Slice 4**: apply, resume and cancel
+  ([#4649](https://github.com/bynk-lang/bynk/pull/4649),
+  [#4650](https://github.com/bynk-lang/bynk/pull/4650),
+  [#4664](https://github.com/bynk-lang/bynk/pull/4664)). **Slice 5**: revert refuses across a move
+  ([#4666](https://github.com/bynk-lang/bynk/pull/4666)). **Slice 6**: the docs and the ADR
+  ([#4676](https://github.com/bynk-lang/bynk/pull/4676)). Later fixes followed the live runs, the last
+  being [#4711](https://github.com/bynk-lang/bynk/pull/4711) and
+  [#4715](https://github.com/bynk-lang/bynk/pull/4715). The final live run kept the agent's state
+  through every move, an interrupted run and a cancel. The decisions are in ADR
+  [1149](../decisions/1149-agent-context-moves.md).
+
+  **Named follow-ons and limits.** Still refused: a group renamed in place, a Worker that is both source
+  and receiver in one run, a context that carries its own class tombstones, and a move that would carry
+  a route or custom domain (S9 was not run).
+
+  This track's doc, `design/tracks/agent-context-moves.md`, is removed.
+
+- **`typed-html.md`** — `template` declarations and `html"…"` fragments, checked at compile time and
+  escaped by context ([#3927](https://github.com/bynk-lang/bynk/issues/3927)). Settled 27 November 2026;
+  every slice shipped by 30 November 2026. **Slice 1**: the checker's groundwork
+  ([#4638](https://github.com/bynk-lang/bynk/pull/4638)) and templates
+  ([#4641](https://github.com/bynk-lang/bynk/pull/4641)). **Slice 2**: `Href` and URL contexts
+  ([#4688](https://github.com/bynk-lang/bynk/pull/4688)). **Slice 3**: fragments and `Html.unsafe`
+  ([#4699](https://github.com/bynk-lang/bynk/pull/4699),
+  [#4705](https://github.com/bynk-lang/bynk/pull/4705)). **Slice 4**: `Page` and `PageError`
+  ([#4735](https://github.com/bynk-lang/bynk/pull/4735),
+  [#4738](https://github.com/bynk-lang/bynk/pull/4738)). **Slice 5**: grammars, formatter and editor
+  ([#4716](https://github.com/bynk-lang/bynk/pull/4716),
+  [#4718](https://github.com/bynk-lang/bynk/pull/4718),
+  [#4721](https://github.com/bynk-lang/bynk/pull/4721),
+  [#4722](https://github.com/bynk-lang/bynk/pull/4722),
+  [#4724](https://github.com/bynk-lang/bynk/pull/4724),
+  [#4728](https://github.com/bynk-lang/bynk/pull/4728)). **Slice 6**: the book
+  ([#4729](https://github.com/bynk-lang/bynk/pull/4729),
+  [#4736](https://github.com/bynk-lang/bynk/pull/4736),
+  [#4739](https://github.com/bynk-lang/bynk/pull/4739)). **Slice 7**: JSON data blocks
+  ([#4741](https://github.com/bynk-lang/bynk/pull/4741)). **Slice 8**: `csp: computed`
+  ([#4742](https://github.com/bynk-lang/bynk/pull/4742),
+  [#4743](https://github.com/bynk-lang/bynk/pull/4743)). A closing audit added a real-browser test
+  ([#4749](https://github.com/bynk-lang/bynk/pull/4749)). The surface is additive and experimental
+  behind one gate. The decisions are in ADRs [1121](../decisions/1121-html-is-not-a-string.md),
+  [1136](../decisions/1136-typed-html-templates-first-cut.md),
+  [1155](../decisions/1155-typed-html-urls.md), [1158](../decisions/1158-typed-html-fragments.md),
+  [1161](../decisions/1161-typed-html-editor-grammar.md),
+  [1162](../decisions/1162-html-fragment-holes-are-formatted.md),
+  [1163](../decisions/1163-template-placeholders-in-the-index.md),
+  [1164](../decisions/1164-template-quote-attribute-quick-fix.md),
+  [1165](../decisions/1165-template-completion-and-fragment-hole-notes.md),
+  [1169](../decisions/1169-typed-html-page.md),
+  [1171](../decisions/1171-typed-html-json-data-blocks.md),
+  [1172](../decisions/1172-typed-html-computed-csp.md).
+
+  **Named follow-ons and limits.** Streaming HTML; `srcset`; placeholders in SVG, MathML and `style`;
+  script placeholders other than JSON data; templates in package dependencies; and rich-text messages.
+  Each is refused today, so it can be admitted later. `HtmlRewriter` was built separately under
+  [#3519](https://github.com/bynk-lang/bynk/issues/3519), in `bynk.html.rewriter`.
+
+  This track's doc, `design/tracks/typed-html.md`, is removed.
+
+- **`durable-event-delivery.md`** — one compiler-owned queue and dead-letter queue per subscribing
+  service, in place of the publisher's fan-out Durable Object
+  ([#3898](https://github.com/bynk-lang/bynk/issues/3898)). Settled 26 November 2026; slices 0 to 8
+  shipped by 2 December 2026. **Slice 0**: the ADRs
+  ([#4608](https://github.com/bynk-lang/bynk/pull/4608)). **Slice 1**: edge-key rotation keeps the
+  previous key ([#4526](https://github.com/bynk-lang/bynk/issues/4526)). **Slice 2**: reserved queue
+  names ([#4615](https://github.com/bynk-lang/bynk/pull/4615)). **Slice 3**: size warnings, the
+  subscriber's queue entry and provisioning ([#4628](https://github.com/bynk-lang/bynk/pull/4628),
+  [#4658](https://github.com/bynk-lang/bynk/pull/4658),
+  [#4674](https://github.com/bynk-lang/bynk/pull/4674)). **Slice 4**: the cut-over to queues
+  ([#4703](https://github.com/bynk-lang/bynk/pull/4703),
+  [#4710](https://github.com/bynk-lang/bynk/pull/4710)). **Slice 5**: the agent outbox
+  ([#4727](https://github.com/bynk-lang/bynk/pull/4727),
+  [#4734](https://github.com/bynk-lang/bynk/pull/4734),
+  [#4755](https://github.com/bynk-lang/bynk/pull/4755)). **Slice 6**: filtering at the publisher
+  ([#4790](https://github.com/bynk-lang/bynk/pull/4790)). **Slice 7**: subscriber delivery settings, and
+  `bundle` retries ([#4793](https://github.com/bynk-lang/bynk/pull/4793)). **Slice 8**: the legacy route
+  is removed ([#4885](https://github.com/bynk-lang/bynk/pull/4885)). The live cost check L9 is recorded
+  in [#5075](https://github.com/bynk-lang/bynk/pull/5075). The decisions are in ADRs
+  [1108](../decisions/1108-event-delivery-queue-per-subscriber.md),
+  [1110](../decisions/1110-event-ordering-best-effort.md),
+  [1111](../decisions/1111-event-queues-reserved-signed-deduplicated.md),
+  [1159](../decisions/1159-event-publisher-queue-bindings.md),
+  [1160](../decisions/1160-events-are-sent-to-the-subscribers-queues.md),
+  [1167](../decisions/1167-the-agent-outbox-row-is-versioned-and-keyed-by-emission-time.md),
+  [1174](../decisions/1174-an-agents-emissions-are-written-in-its-commit.md),
+  [1196](../decisions/1196-outbox-agents-take-no-events-callback-on-workers.md),
+  [1216](../decisions/1216-the-legacy-event-route-is-removed.md).
+
+  **Named follow-ons and limits.** Opt-in ordering through an envelope `sequence`, and replay and
+  backfill from an event log: both are on [#3545](https://github.com/bynk-lang/bynk/issues/3545).
+  Deduplicating repeat webhook deliveries is envelope refinement's S7
+  ([#918](https://github.com/bynk-lang/bynk/issues/918)). Agent alarms
+  ([#3934](https://github.com/bynk-lang/bynk/issues/3934)) must share each Durable Object's single alarm
+  with the outbox.
+
+  This track's doc, `design/tracks/durable-event-delivery.md`, is removed.
+
+- **`collection-length-refinements.md`** — `MinLength`, `MaxLength`, `Length` and `NonEmpty` on `List`,
+  `Map`, `Set` and `Bytes` ([#3806](https://github.com/bynk-lang/bynk/issues/3806)). Settled 2 December
+  2026; shipped on 2 and 3 December 2026. **Slice 0**: the ADRs
+  ([#4854](https://github.com/bynk-lang/bynk/pull/4854)). **Slice 1**: the surface and the gate
+  ([#4876](https://github.com/bynk-lang/bynk/pull/4876)). **Slice 2**: the type-level semantics
+  ([#4912](https://github.com/bynk-lang/bynk/pull/4912)) and the runtime
+  ([#4931](https://github.com/bynk-lang/bynk/pull/4931)). **Slice 3**: the contract surfaces
+  ([#4936](https://github.com/bynk-lang/bynk/pull/4936)). **Slice 4**: stored state
+  ([#4943](https://github.com/bynk-lang/bynk/pull/4943)). The gate lifted in
+  [#4950](https://github.com/bynk-lang/bynk/pull/4950), and the grammar followed in
+  [#4951](https://github.com/bynk-lang/bynk/pull/4951). **Slice 5**: `Bytes`
+  ([#4955](https://github.com/bynk-lang/bynk/pull/4955)). **Slice 6**: the editor
+  ([#4961](https://github.com/bynk-lang/bynk/pull/4961)). The decisions are in ADRs
+  [1201](../decisions/1201-collection-length-predicates.md),
+  [1202](../decisions/1202-collection-bounds-on-the-wire.md).
+
+  **Named follow-ons and limits.** By design, a list literal is not counted against its bound at compile
+  time; an over-bound collection in a record literal or an emitted event faults at run time. Not added:
+  element predicates (`All(…)`), a default limit on boundary collections, a byte bound for a collection,
+  and an alias with no predicate.
+
+  This track's doc, `design/tracks/collection-length-refinements.md`, is removed.
+
+- **`agent-onboarding.md`** — the toolchain teaches an AI agent that knows no Bynk
+  ([#4990](https://github.com/bynk-lang/bynk/issues/4990)). Settled 3 December 2026; closed by the
+  maintainer on 12 December 2026 after the second benchmark set. **S0**: the benchmark, its harness and
+  a baseline ([#4998](https://github.com/bynk-lang/bynk/pull/4998),
+  [#4999](https://github.com/bynk-lang/bynk/pull/4999)). **S1**: Book search that answers task questions
+  ([#5001](https://github.com/bynk-lang/bynk/pull/5001)). **S2**: five diagnostic hints that name forms
+  that compile ([#5002](https://github.com/bynk-lang/bynk/pull/5002)). **S3**: CI applies every negative
+  fixture's fixes and requires that they compile ([#5305](https://github.com/bynk-lang/bynk/pull/5305)).
+  **S4**: recipes and the alias table ([#5347](https://github.com/bynk-lang/bynk/pull/5347),
+  [#5376](https://github.com/bynk-lang/bynk/pull/5376)). The search tiers are in ADR
+  [1221](../decisions/1221-search-tiers-and-release-notes-excluded-by-default.md). The benchmark, in
+  `bynk-tests/agent-onboarding/`, and the check on fixes outlive the track.
+
+  **Named follow-ons and limits.** S5 to S8 were not built: a generated `AGENTS.md`, capability cards,
+  "Coming from TypeScript" pairs and `bynk new --template`. The maintainer's closing decision was that
+  any further gap gets its own issue. Six of the 16 benchmark runs were blocked by safeguards and not
+  re-run, so three of the six tasks have no median.
+
+  This track's doc, `design/tracks/agent-onboarding.md`, is removed.
+
+- **`first-party-registry.md`** — the hosted registry that every organisation not routed elsewhere
+  resolves on, written in Bynk; packaging's slice 4b
+  ([#2308](https://github.com/bynk-lang/bynk/issues/2308)). Settled 22 October 2026
+  ([#2309](https://github.com/bynk-lang/bynk/pull/2309)); all 22 sub-issues are closed. **Language and
+  library prerequisites**: raw request bodies ([#2320](https://github.com/bynk-lang/bynk/issues/2320)),
+  wasm behind an adapter ([#2321](https://github.com/bynk-lang/bynk/issues/2321)), raw caching
+  ([#2335](https://github.com/bynk-lang/bynk/issues/2335)), external HTTP contracts
+  ([#2341](https://github.com/bynk-lang/bynk/issues/2341)), `Oidc` claims
+  ([#2380](https://github.com/bynk-lang/bynk/issues/2380)), `RawCreated`
+  ([#2403](https://github.com/bynk-lang/bynk/issues/2403)) and `EdgeCache`
+  ([#2414](https://github.com/bynk-lang/bynk/issues/2414)). **Protocol**: the conformance suite
+  ([#2311](https://github.com/bynk-lang/bynk/issues/2311)), key delegation and revocation
+  ([#2316](https://github.com/bynk-lang/bynk/issues/2316)) and withdrawn versions
+  ([#2330](https://github.com/bynk-lang/bynk/issues/2330)). **Service**: the read path
+  ([#2334](https://github.com/bynk-lang/bynk/issues/2334)), publishing
+  ([#2336](https://github.com/bynk-lang/bynk/issues/2336)), accounts and organisations
+  ([#2363](https://github.com/bynk-lang/bynk/issues/2363),
+  [#2378](https://github.com/bynk-lang/bynk/issues/2378),
+  [#2383](https://github.com/bynk-lang/bynk/issues/2383)), trusted publishing
+  ([#2381](https://github.com/bynk-lang/bynk/issues/2381)), abuse limits, export and deploys
+  ([#2390](https://github.com/bynk-lang/bynk/issues/2390),
+  [#2391](https://github.com/bynk-lang/bynk/issues/2391),
+  [#2392](https://github.com/bynk-lang/bynk/issues/2392)) and operator takedowns
+  ([#2397](https://github.com/bynk-lang/bynk/issues/2397)). **Extraction** to `bynk-lang/registry`
+  ([#2415](https://github.com/bynk-lang/bynk/issues/2415)). **Go-live**
+  ([#2413](https://github.com/bynk-lang/bynk/issues/2413),
+  [#5323](https://github.com/bynk-lang/bynk/issues/5323)): `FIRST_PARTY` holds
+  `https://registry.bynk-lang.dev/` and its root key from `v1.0.0-rc.1`. The decisions are in ADRs
+  [0579](../decisions/0579-registry-conformance-suite.md),
+  [0580](../decisions/0580-idempotent-publish-retry.md),
+  [0582](../decisions/0582-registry-key-delegation-and-revocation.md),
+  [0586](../decisions/0586-raw-http-request-bodies.md),
+  [0590](../decisions/0590-caching-raw-responses.md),
+  [0591](../decisions/0591-first-party-registry-architecture.md),
+  [0593](../decisions/0593-withdrawn-versions.md), [0595](../decisions/0595-http-external-contract.md),
+  [0597](../decisions/0597-registry-service-r2.md), [0599](../decisions/0599-registry-service-r3.md),
+  [0610](../decisions/0610-raw-created.md), [1213](../decisions/1213-first-party-registry-go-live.md).
+
+  **Named follow-ons and limits.** A web front end was a non-goal for launch. It and its browser sign-in
+  are now tracked in `bynk-lang/registry` (its issues 35, 36 and 55). Also left out: download counts,
+  semver checks at publish, mirrors run by Bynk, and sign-in providers beyond GitHub.
+
+  This track's doc, `design/tracks/first-party-registry.md`, is removed.

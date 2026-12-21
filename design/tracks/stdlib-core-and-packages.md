@@ -14,7 +14,7 @@
     sharpens into a boundary.
 - **Governing records:** ADR 0034, 0048, 0116, 0463, 0465, 0468, 0925 (prelude types);
   [`packaging.md`](packaging.md) D2, D9, D10 and slices 5 and 7;
-  [`first-party-registry.md`](first-party-registry.md) R6.2.
+  the first-party registry track's R6.2 ([`retired-tracks.md`](../archive/retired-tracks.md)).
 
 ## 1. The theme
 
