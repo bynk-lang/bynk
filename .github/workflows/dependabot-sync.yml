@@ -16,8 +16,15 @@ name: Dependabot sync
 #     `mysql2` is copied to `FIRST_PARTY_NPM` in `bynk-std` and to the blessed fixtures that print
 #     it. A bump of another pin in that manifest passes the gate, and `sync` then has nothing to
 #     change, so it is left as it is.
-# `tree-sitter-cli` (`tree-sitter-bynk/package.json`) is not covered: its bump regenerates the
-# vendored parser, which runs the package. That one stays a by-hand bump.
+# NOT COVERED, and left as by-hand bumps:
+#   - `tree-sitter-cli` (`tree-sitter-bynk/package.json`, with its lock). Its bump changes the
+#     generated parser, so regenerate `tree-sitter-bynk/src/` with the pinned CLI and commit the
+#     `src/` change (including the vendored `src/tree_sitter/array.h`) with the bump. Regenerating
+#     runs the package at a version the branch chose, which this workflow does not do. The corpus job's
+#     `git diff --exit-code -- src/` guard in `ci.yml` goes red until it is done.
+#   - The first-party npm pins other than `mysql2` (`postgres`, `postal-mime`, `html-rewriter-wasm`,
+#     `@electric-sql/pglite`): their versions are also written in other tests and docs, so a bump
+#     of one is made by hand, with `FIRST_PARTY_NPM` in `bynk-std`.
 #
 # WHEN IT RUNS. On `main`, on a schedule (hourly) and by hand. There is no pull request trigger, so
 # nothing here runs in the context of a pull request, and every run has the repository's Actions
