@@ -1,9 +1,11 @@
 # Agent capability encapsulation — the boundary rule, `fn` reach and the Workers wire
 
-- **Status:** Draft (settling), 21 December 2026. Re-grounded on `main` at
-  `2382110c`: the original soundness bug no longer reproduces, so the track is
-  narrowed (§2, §6). It awaits the maintainer's rulings on Q1 to Q8 (§9). No
-  spine issue yet; the coordinator files it. No slice is authorised.
+- **Status:** Settled (21 December 2026). The maintainer accepted every
+  recommendation as written: Q1 to Q8 (§9; the ruling is recorded on #5542).
+  Re-grounded on `main` at `2382110c`: the original soundness bug no longer
+  reproduces, so the track is narrowed (§2, §6). Spine issue: #5543. Slices S0
+  to S4 (§8) become sub-issues of it; none is built until its proposal is
+  `accepted`.
 - **Realises / supersedes:** the cross-boundary half of the *"Inference of
   `given`"* question (`bynk-type-system.md` §2.6.4), answered by
   **encapsulation, not propagation**: an agent method owns and provisions its
@@ -236,35 +238,35 @@ remark that the boundary fix awaits this track.
 
 ## 9. Decisions: the questions and their recommendations
 
-**Q1. Is the track still needed?** Yes, narrowed to the rule, `fn` reach and
+**Q1. Is the track still needed?** *(Ruled: accepted as recommended.)* Yes, narrowed to the rule, `fn` reach and
 the wire (§1.1). The `tsc` bug that justified it is closed by the emit-level
 widening (§2.1). *Before 1.0: yes (the rule).*
 
-**Q2. Which bundle model?** B0 (§4). B1a is deferred and, when it comes, is an
+**Q2. Which bundle model?** *(Ruled: accepted as recommended.)* B0 (§4). B1a is deferred and, when it comes, is an
 optional fallback so it cannot break a host. The earlier draft's recommendation
 of B1a rested on a `tsc` failure that is no longer there. *Before 1.0: B0 as
 the rule, yes; B1a, no.*
 
-**Q3. How does a `fn` that calls an agent get the agent's capabilities?**
+**Q3. How does a `fn` that calls an agent get the agent's capabilities?** *(Ruled: accepted as recommended.)*
 Through the same widening, summarised per function (§6). It is the only change
 #5534 needs from this track. *Before 1.0: yes.*
 
-**Q4. Is the source-level rule recorded?** Yes, one ADR (§8): a caller never
+**Q4. Is the source-level rule recorded?** *(Ruled: accepted as recommended.)* Yes, one ADR (§8): a caller never
 names an agent's capabilities, and the requirement ledger never counts them
 against it. *Before 1.0: yes.*
 
-**Q5. Does the caller's `deps` still go to the Durable Object?** No. The object
+**Q5. Does the caller's `deps` still go to the Durable Object?** *(Ruled: accepted as recommended.)* No. The object
 rebuilds providers, `env` and its fan-out from its own `env`, so the strip
 becomes unnecessary. *Before 1.0: no, internal.*
 
-**Q6. Do `__exec` and the events callback stay per-call on the bundle?** Yes
+**Q6. Do `__exec` and the events callback stay per-call on the bundle?** *(Ruled: accepted as recommended.)* Yes
 (§5). *Before 1.0: no.*
 
-**Q7. Does test mocking change?** No, under B0. (Under B1a it would: a test
+**Q7. Does test mocking change?** *(Ruled: accepted as recommended.)* No, under B0. (Under B1a it would: a test
 mocking an agent's `Clock` would have to configure the holder.) *Before 1.0:
 no.*
 
-**Q8. When does this doc go?** When S1 to S3 land, the rule moves to the book
+**Q8. When does this doc go?** *(Ruled: accepted as recommended.)* When S1 to S3 land, the rule moves to the book
 and the ADR and the doc is removed. *Before 1.0: no.*
 
 ## 10. Docs delta

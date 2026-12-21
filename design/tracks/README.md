@@ -80,7 +80,7 @@ each track's spine issue; this table is deliberately just the map.
 
 | Track doc | Spine issue | Phase | Theme |
 |---|---|---|---|
-| [`agent-capability-encapsulation.md`](agent-capability-encapsulation.md) | Not yet opened | Draft (settling, 21 December 2026): re-grounded on `main`, narrowed; awaiting rulings on Q1 to Q8 | Agent capability encapsulation: the boundary rule, `fn` reach (unblocks #5534 S1 and S3) and the Workers wire; the original `tsc` bug no longer reproduces |
+| [`agent-capability-encapsulation.md`](agent-capability-encapsulation.md) | [#5543](https://github.com/bynk-lang/bynk/issues/5543) | Settled (21 December 2026): the maintainer accepted Q1 to Q8 as recommended; nothing is built | Agent capability encapsulation: the boundary rule, `fn` reach (unblocks #5534 S1 and S3) and the Workers wire; the original `tsc` bug no longer reproduces |
 | [`agent-context-moves.md`](agent-context-moves.md) | [#3565](https://github.com/bynk-lang/bynk/issues/3565) | Settled (27 November 2026): D1 is an explicit `--move-agent` flag, D12 refuses route and custom-domain moves (S9 not run), and the rest is accepted as recommended; slice 0 (the live check) done and folded in; slice 1 is #4603, slice 2 next | Agent-context moves: `bynk deploy` moves a context that hosts agents to another Worker script with its state, in three phases over the `exports` map (`expecting-transfer`, `transferred`, live), resumable from the ledger; revert refuses across a move
 | [`agent-onboarding.md`](agent-onboarding.md) | [#4990](https://github.com/bynk-lang/bynk/issues/4990) | Settling (under review); the maintainer's 3 December 2026 rulings are in, and the search tiers, alias table, `AGENTS.md` text and recipe front matter are proposed for review | Agent onboarding: the toolchain teaches an AI agent that knows no Bynk. Task-shaped Book search (recipes in the bundle, tiers, release notes off by default, aliases, titles first), hints that compile, a generated `AGENTS.md` from `bynk new` and `bynk ai setup`, opt-in MCP configuration, and a hand-run benchmark |
 | [`api-keys.md`](api-keys.md) | [#3939](https://github.com/bynk-lang/bynk/issues/3939) | Settled (26 November 2026); slice 0 (the ADRs) is next | API keys: an `ApiKey` actor scheme whose minting, verification and revocation the compiler generates; opaque prefixed keys stored only as peppered HMACs in generated agents, found by a random handle, and checked in constant time with one identical `401` |
@@ -225,10 +225,7 @@ phase, this retirement also closes
 [`../bynk-compiler-trajectory.md`](../bynk-compiler-trajectory.md) itself**,
 per that document's own §1 endpoint and this track's own §12. Full closing
 summary in `../archive/retired-tracks.md`.
-`agent-capability-encapsulation.md` is a committed Draft that appears in
-neither this table nor `retired-tracks.md`; it predates this row's addition
-and needs a spine issue or a retirement — tracked separately, not by this
-table. `idempotency-capability.md`'s settling PR (#922) was marked ready for
+`idempotency-capability.md`'s settling PR (#922) was marked ready for
 review and merged 55 seconds later with no review (`reviews: []`) — the
 step-2 carve-out above applied to it for a time, since the "ready for
 review" assertion that §3's questions were closed had never actually been
