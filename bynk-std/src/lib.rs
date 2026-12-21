@@ -169,7 +169,7 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // more than a month old when H5 was cut.
     FirstPartyNpm {
         package: "mysql2",
-        version: "3.26.6",
+        version: "3.27.0",
         runtime_module: "mysql",
         reached_by: Reach::CapabilityInstance("MySql"),
     },
