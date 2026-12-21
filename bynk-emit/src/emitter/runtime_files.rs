@@ -199,7 +199,7 @@ fn rewrite_import_statement(stmt: &str, home: &str) -> Option<Vec<String>> {
     // `./runtime.js` is the runtime from the binding's own directory.
     let homed;
     let spec = if prefix == "./" {
-        homed = format!("{home}runtime.{ext}");
+        homed = [home, "runtime.", ext].concat();
         homed.as_str()
     } else {
         spec
