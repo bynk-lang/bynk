@@ -23,7 +23,7 @@
   (Postgres typed reads and `transaction`),
   [ADR 1031](../decisions/1031-analytics-sql-literal-dataset.md) (the
   `{dataset}` placeholder).
-- **Prior art in this repository:** [`typed-html.md`](typed-html.md) (#3927).
+- **Prior art in this repository:** `typed-html.md` (#3927), now in [`retired-tracks.md`](../archive/retired-tracks.md).
   `html"…"` is the model for the prefix, and §14 of that doc is the model for
   the 1.0 position.
 - **Code on `main`:** cited by symbol, never by line, as of `03c56128`. The
