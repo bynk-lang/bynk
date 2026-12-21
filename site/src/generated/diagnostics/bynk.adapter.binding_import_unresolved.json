@@ -1,0 +1,12 @@
+{
+  "blurb": "A binding is one TypeScript module. It is copied into the output, and the files beside it are not, so a relative import of one of them would find nothing there. The build writes the adapter's interface module, `bynk.js`, the runtime and any `.wasm` module in `includes`; move anything else the binding needs into the binding itself. `includes` covers `.wasm` only. Paths are relative to the binding's place in the output, so a nested adapter reaches `bynk.js` as `../bynk.js` or higher.",
+  "category": "Adapters",
+  "categoryAnchor": "adapters",
+  "code": "bynk.adapter.binding_import_unresolved",
+  "constructs": [
+    "binding_decl"
+  ],
+  "example": "adapter weather {\n    binding \"./station.binding.ts\"   // ✗ it imports \"./stations.js\", a file beside it\n}\n\n// ✓ the data is written in station.binding.ts itself\nadapter weather {\n    binding \"./station.binding.ts\"\n}",
+  "severity": "error",
+  "summary": "An adapter's binding module has a relative import that names no module the build writes, such as a sibling file, which is not copied to the output."
+}

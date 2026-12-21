@@ -118,6 +118,10 @@
   ],
   "binding_decl": [
     {
+      "code": "bynk.adapter.binding_import_unresolved",
+      "summary": "An adapter's binding module has a relative import that names no module the build writes, such as a sibling file, which is not copied to the output."
+    },
+    {
       "code": "bynk.adapter.duplicate_binding",
       "summary": "An `adapter` declared more than one `binding` clause."
     },

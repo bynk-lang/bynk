@@ -1,0 +1,11 @@
+adapter tokens {
+  binding "./tokens.binding.ts"
+
+  exports capability { Mint }
+
+  capability Mint {
+    fn mint(subject: String) -> Effect[String]
+  }
+
+  provides Mint = PrefixMint
+}
