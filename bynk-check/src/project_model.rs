@@ -2432,6 +2432,58 @@ fn resolve_binding_includes(
     out
 }
 
+/// #5481: an adapter's binding is one module. Report each relative import in a binding
+/// that names no module the build writes. Toolchain bindings are not checked.
+fn check_binding_imports(
+    parsed: &[ParsedFile],
+    bindings: &HashMap<String, AdapterBinding>,
+    errors: &mut ErrorSink,
+) {
+    let mut emitted: std::collections::HashSet<PathBuf> = ["bynk", "bynk-cloudflare"]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+    for pf in parsed {
+        emitted.insert(pf.source_path().with_extension(""));
+        emitted.insert(bynk_project::paths::commons_dir_for(
+            &pf.unit().name().joined(),
+        ));
+    }
+    for binding in bindings.values() {
+        emitted.insert(binding.output_path.with_extension(""));
+        emitted.extend(binding.includes.iter().map(|i| i.output_path.clone()));
+    }
+    for pf in parsed {
+        let Some(a) = pf.adapter() else { continue };
+        let Some(b) = &a.binding else { continue };
+        // Unread bindings are `no_binding`, already reported.
+        let Some(read) = bindings.get(&a.name.joined()) else {
+            continue;
+        };
+        for import in crate::binding_imports::relative_imports(&read.content) {
+            if crate::binding_imports::resolves(&import.specifier, &read.output_path, &emitted) {
+                continue;
+            }
+            errors.push_for(
+                Some(&pf.identity_path()),
+                CompileError::new(
+                    "bynk.adapter.binding_import_unresolved",
+                    b.module_span,
+                    format!(
+                        "adapter `{}`'s binding `{}` imports `{}` on line {}, and the build writes no module there",
+                        a.name.joined(),
+                        b.module,
+                        import.specifier,
+                        import.line
+                    ),
+                )
+                .with_note("a binding is one module and its sibling files are not emitted: move what it needs into the binding")
+                .with_note("`includes` covers `.wasm` modules only"),
+            );
+        }
+    }
+}
+
 /// Phase 3: group the parsed units by qualified name (production units, unit
 /// tests, and integration suites tracked separately), run the per-directory
 /// and path/name consistency checks, enforce the reserved `bynk` namespace and
@@ -2642,6 +2694,8 @@ pub fn phase_group(
             }
         }
     }
+
+    check_binding_imports(parsed, &adapter_bindings, errors);
 
     // v0.17: collect adapter npm dependencies for `package.json`, rejecting
     // unpinned ranges ([DECISION L] stub — fold + pin-check only, no allow-list).

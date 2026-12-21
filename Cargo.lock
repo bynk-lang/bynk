@@ -256,6 +256,7 @@ dependencies = [
  "bynk-syntax",
  "html5ever",
  "markup5ever_rcdom",
+ "oxc",
  "proptest",
  "regress",
  "rusqlite",

@@ -80,6 +80,7 @@ bynk.actor.unknown_actor
 bynk.actor.unknown_context
 bynk.actor.unknown_scheme
 bynk.actor.unreachable_sum_arm
+bynk.adapter.binding_import_unresolved
 bynk.adapter.consumes_context
 bynk.adapter.consumes_requires_selection
 bynk.adapter.disallowed_item
