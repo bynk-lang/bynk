@@ -785,6 +785,31 @@ pub(crate) fn check_statement_fields(ty: TyId, fields: &[FieldInit], ctx: &mut C
             };
             super::sql_tag_hint::statement_field(backend, v, ctx);
         }
+        if let Some(v) = f.value.as_ref()
+            && ctx
+                .expr_types
+                .get(&v.id)
+                .is_some_and(|te| super::sql_literal::is_sql(te.ty, ctx))
+        {
+            // A `Sql` is not a statement's text, and the field's own type check has already said so
+            // in its own words; one error, which says where a `Sql` goes.
+            ctx.errors
+                .retain(|e| !(e.category == "bynk.types.field_value_mismatch" && e.span == v.span));
+            let op = batch_operation(&statement);
+            ctx.errors.push(
+                CompileError::new(
+                    "bynk.types.sql_not_literal",
+                    v.span,
+                    format!("a `Sql` cannot be a `{statement}`'s `sql`"),
+                )
+                .with_note(format!(
+                    "a `Sql` already carries its parameters, so it is a whole statement: pass the \
+                     `Sql` values to `{op}` directly, as a `List[Sql]`, instead of wrapping them in \
+                     `{statement}` records"
+                )),
+            );
+            continue;
+        }
         if !literal {
             let span = f.value.as_ref().map_or(f.name.span, |v| v.span);
             let what = format!("a `{statement}`'s `sql`");
@@ -796,6 +821,15 @@ pub(crate) fn check_statement_fields(ty: TyId, fields: &[FieldInit], ctx: &mut C
                 sql_not_literal(span, &what)
             });
         }
+    }
+}
+
+/// The operation that runs a list of statements: `D1.batch`, or `transaction` on the other two.
+pub(crate) fn batch_operation(statement: &str) -> &'static str {
+    if statement == PG_STATEMENT || statement == MYSQL_STATEMENT {
+        "transaction"
+    } else {
+        "batch"
     }
 }
 

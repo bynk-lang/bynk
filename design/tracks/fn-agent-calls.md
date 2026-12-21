@@ -134,18 +134,17 @@ one deliberate sibling diagnostic. It is open to a decision either way.
 capabilities, and a call across the agent boundary forwards nothing, mirroring
 the cross-context boundary (ADR 0008, ADR 0092).
 
-**Today the rule is not in force, and it bites here.** A handler that calls an
+**Source-level, the rule holds for a handler today.** A handler that calls an
 agent method declaring `given Clock` needs no `given Clock` itself: the source
-checks clean. The emitted TypeScript still forwards the handler's `deps`:
+checks clean, and the emitter widens the handler's emitted `deps` type with the
+callee's capabilities (`effective_given`; the encapsulation track's §2.1), so
+`const r = await __makeSignInLink(id).redeem(deps);` type-checks.
 
-```ts
-const r = await __makeSignInLink(id).redeem(deps);   // method wants { Clock }
-```
-
-That is the soundness gap the encapsulation track exists to close. For a `fn`
-it is a hard failure, not a gap: a `fn` that has no `given Clock` has no `Clock`
-in its hidden `deps`, so the forwarded argument would not type-check. A `fn`
-agent call whose callee needs `Clock` would pass source checks and fail `tsc`.
+That widening is applied to handlers and not to a `given` function, whose
+`deps` is typed exactly as the capabilities it names. A `fn` agent call whose
+callee needs `Clock` would pass source checks and fail `tsc`, so this track
+needs the encapsulation track's S1, which gives a `given` function the same
+widening.
 
 Consequences for this track:
 
@@ -154,9 +153,8 @@ Consequences for this track:
   `fn`'s `given` merely because `SignInLink.redeem` uses it would be exactly
   the leak the encapsulation track removes.
 - **This track is sequenced after encapsulation slice 1** (the deps split and
-  the bundle composition root, B1 there). Until it lands, a `fn` agent call is
-  either unsound (forwards a `deps` that is the wrong shape) or must be refused
-  at emit. Slice order in §7 reflects that.
+  the `given`-function widening there). Until it lands, a `fn` agent call
+  would fail `tsc` or must be refused at emit. Slice order in §7 reflects that.
 - The `__exec` execution context is the one item the encapsulation track says
   must cross the boundary (gated on `~>`); it already reaches a `fn` through
   ADR 0693's hidden parameter, so a `fn` that calls an agent passes it exactly
@@ -405,9 +403,8 @@ slice 0, not assumed.
 
 The change is additive (a `fn` that compiled keeps compiling) and experimental
 until the app has used it. It does not touch the compiler's wire formats or the
-agent state shape. It reads the encapsulation track's deps split, so it must
-not ship before that: shipping first would put the unsound forwarding into a
-new place.
+agent state shape. It reads the encapsulation track's `given`-function widening, so
+it must not ship before that.
 
 ## 7. Slices
 
@@ -429,8 +426,8 @@ caller; if that track's ADR has landed, this is a one-line amendment.
 
 ## 8. Risks
 
-- **Sequencing.** A `fn` agent call before encapsulation slice 1 is either a
-  `tsc` failure or an unsound forward. S1 and S3 are gated on it.
+- **Sequencing.** A `fn` agent call before encapsulation slice 1 is a `tsc`
+  failure. S1 and S3 are gated on it.
 - **Chain loss.** A `fn` that builds its factory without the calling
   instance's `env` loses the `ReentrantAgentCall` chain (§5.5.1).
 - **Hidden fan-out.** A `fn` that calls several agents makes a handler's
