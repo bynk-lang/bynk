@@ -300,7 +300,8 @@ pub enum AltKind {
     /// binding's text, holding that binding's messages: the branches run concurrently.
     Par,
     /// #5540: an `a.race(b)` call — one branch per operand, labelled by the operand's text. The
-    /// first to finish wins and the rest are cancelled.
+    /// first to succeed wins; the others still run to completion (handed to `waitUntil`, not
+    /// cancelled).
     Race,
 }
 
