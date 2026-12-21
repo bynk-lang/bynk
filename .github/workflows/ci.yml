@@ -1514,7 +1514,8 @@ jobs:
       && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.all == 'true')
       && contains(fromJSON(needs.changes.outputs.test_os), 'ubuntu-latest')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 33 to 39 minutes in mid-December 2026, and over 40 on the 21st, which cancelled it (#5555).
+    timeout-minutes: 60
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2484,7 +2485,7 @@ jobs:
             case "$r" in
               success|skipped) ;;
               *)
-                echo "::error::An upstream job reported '$r'. Only success and skipped pass. A leg GitHub never gave a runner reports 'abandoned' or 'cancelled'; re-run the failed jobs."
+                echo "::error::An upstream job reported '$r'. Only success and skipped pass. A leg GitHub never gave a runner reports 'abandoned' or 'cancelled'; on main ci-rerun.yml re-runs it, elsewhere re-run the failed jobs."
                 exit 1
                 ;;
             esac
@@ -2630,9 +2631,27 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read # the run's jobs
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      # A nightly whose only fault is a leg GitHub never gave a runner is re-run by ci-rerun.yml (#5555),
+      # so it opens no issue until the last attempt. Anything but a clear `yes` reports.
+      - name: Is a re-run coming?
+        id: rerun
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          RUN_EVENT: ${{ github.event_name }}
+        run: echo "due=$(bash scripts/ci/rerun-unallocated.sh check || echo no)" >> "$GITHUB_OUTPUT"
       - name: Open or update the tracking issue
+        if: steps.rerun.outputs.due != 'yes'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
