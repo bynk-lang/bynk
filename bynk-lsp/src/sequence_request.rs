@@ -314,6 +314,8 @@ fn alt_kind_str(k: AltKind) -> &'static str {
         AltKind::Break => "Break",
         AltKind::Loop => "Loop",
         AltKind::Call => "Call",
+        AltKind::Par => "Par",
+        AltKind::Race => "Race",
     }
 }
 

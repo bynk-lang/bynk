@@ -773,3 +773,123 @@ fn a_call_inside_a_helper_crosses_the_wire_in_a_frame_with_its_own_file() {
     assert_eq!(inner["range"]["start"]["line"], helper_line);
     assert_eq!(inner["block"], 0);
 }
+
+const CONCURRENCY_TOML: &str =
+    "[project]\nname = \"concurrency\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n";
+
+const CONCURRENCY_SRC: &str = r#"context shop.product
+
+consumes bynk
+
+capability Stock {
+  fn level(sku: Int) -> Effect[Int]
+}
+
+capability Prices {
+  fn get(region: String, sku: Int) -> Effect[Int]
+}
+
+capability Couriers {
+  fn estimate(sku: Int) -> Effect[Int]
+}
+
+provides Stock = FixedStock {
+  fn level(sku: Int) -> Effect[Int] { sku }
+}
+
+provides Prices = FixedPrices {
+  fn get(region: String, sku: Int) -> Effect[Int] { sku }
+}
+
+provides Couriers = FixedCouriers {
+  fn estimate(sku: Int) -> Effect[Int] { sku }
+}
+
+const EstimateBudget: Duration = 2.seconds
+
+fn fastestPrice(sku: Int) -> Effect[Int] given Prices {
+  Prices.get("east", sku).race(Prices.get("west", sku))
+}
+
+fn deliveryNote(sku: Int) -> Effect[String] given Couriers {
+  let r <- Couriers.estimate(sku).within(EstimateBudget)
+  Effect.pure("estimated")
+}
+
+service page {
+  on call(sku: Int) -> Effect[String] by Caller given Stock, Prices, Couriers {
+    par {
+      let stock <- Stock.level(sku)
+      let price <- fastestPrice(sku)
+      let delivery <- deliveryNote(sku)
+    }
+    Effect.pure("done")
+  }
+}
+"#;
+
+/// #5540: a `par` statement and a `.race(…)` cross the wire as blocks of kind `Par` and `Race`,
+/// one branch per binding or operand labelled by its text, and the calls in the operands of an
+/// effect method are lifeline calls.
+#[test]
+fn par_and_race_cross_the_wire_as_blocks_with_a_branch_each() {
+    let root = scratch(
+        "concurrency",
+        &[
+            ("bynk.toml", CONCURRENCY_TOML),
+            ("src/shop/product.bynk", CONCURRENCY_SRC),
+        ],
+    );
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag
+        .sequence_info
+        .get("shop.product")
+        .expect("sequence_info");
+    let offset = CONCURRENCY_SRC.find("par {").expect("fixture shape");
+
+    let model = bynk_lsp::sequence_request::sequence_model_at(CONCURRENCY_SRC, offset, Some(info))
+        .expect("the handler encloses this offset");
+    let wire = bynk_lsp::sequence_request::to_wire(&model, CONCURRENCY_SRC, |_| None);
+    let json = serde_json::to_value(&wire).expect("serializes");
+
+    let participants: Vec<&str> = json["participants"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    for want in ["Stock", "Prices", "Couriers"] {
+        assert!(participants.contains(&want), "{want} in {participants:?}");
+    }
+
+    let blocks = json["blocks"].as_array().unwrap();
+    let labels = |kind: &str| -> Vec<Vec<&str>> {
+        blocks
+            .iter()
+            .filter(|b| b["kind"] == kind)
+            .map(|b| {
+                b["branches"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|br| br["label"].as_str().unwrap())
+                    .collect()
+            })
+            .collect()
+    };
+    assert_eq!(
+        labels("Par"),
+        [[
+            "let stock <- Stock.level(sku)",
+            "let price <- fastestPrice(sku)",
+            "let delivery <- deliveryNote(sku)",
+        ]]
+    );
+    assert_eq!(
+        labels("Race"),
+        [["Prices.get(\"east\", sku)", "Prices.get(\"west\", sku)"]]
+    );
+    assert_eq!(labels("Call").len(), 2, "one frame per helper");
+}
