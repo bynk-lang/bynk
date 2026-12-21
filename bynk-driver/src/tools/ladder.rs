@@ -526,10 +526,11 @@ mod tests {
             let (via_launcher, via_native) = (run(&launcher, &scratch.0), run(&native, &scratch.0));
             assert_eq!(via_launcher, via_native, "{source}");
         }
-        assert_eq!(
-            run(&native, &scratch.0).0,
-            Some(1),
-            "a type error is exit status 1"
+        // A type error is a failing status. Which one is the compiler's to choose (TypeScript 7.0
+        // answered 1 and 7.1 answers 2), and the twins agreeing on it is asserted above.
+        assert!(
+            run(&native, &scratch.0).0.is_some_and(|code| code != 0),
+            "a type error is a failing exit status"
         );
     }
 }
