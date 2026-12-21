@@ -2127,3 +2127,7 @@ claude-l54-5499-sql-s4 3b089763ebdeed68 1.0.0-rc.19
 claude-d7-5498-sql-s3 5d87c1ed58fffd1d 1.0.0-rc.20
 claude-d7-5503-sql-s8 410d7f0c69f6e5cb 1.0.0-rc.21
 claude-l55-5501-sql-s6-pg cae44ae814dd648f 1.0.0-rc.22
+claude-l55-5524-sql-in-statement 52a8ef717bd4244e 1.0.0-rc.23
+claude-l55-5523-fmt-fix 758343b256ba49dc 1.0.0-rc.24
+claude-l53-5535-client-fn-status 768a8ae29fc31776 1.0.0-rc.25
+claude-l55-5432-dependabot-sync 929dc588af74cd4b 1.0.0-rc.26
