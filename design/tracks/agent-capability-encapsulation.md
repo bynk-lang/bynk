@@ -1,182 +1,296 @@
-# Agent capability encapsulation — the deps-split and a per-agent composition root
+# Agent capability encapsulation — the boundary rule, `fn` reach and the Workers wire
 
-- **Status:** Draft (settling). Direction not yet merged; no slice authorised. Promoted
-  from the v0.99 proposal's **[DECISION B]/[DECISION G]** after the implementation spike
-  (below) showed the deps-split pulls in a composition root — the exact condition
-  [DECISION G] named as the trigger to promote it to a track.
-- **Realises / supersedes:** the cross-boundary half of the *"Inference of `given`"* question
-  (`bynk-type-system.md` §2.6.4), answered by **encapsulation, not propagation**: an agent
-  method owns and provisions its own capabilities; a call across the agent boundary forwards
-  nothing. Mirrors the cross-context service boundary (ADR **0008** local instantiation, ADR
-  **0092** caller-value boundary). The originating soundness bug is reproduced below.
-- **Posture:** Feature track per [ADR 0076](../decisions/0076-feature-track-posture.md). It
-  qualifies on two axes: the **surface is not yet settled** (how an agent obtains its
-  capabilities in a *library*-shaped bundle is an open architectural call — see §3), and it is
-  a **soundness boundary** (the bug is emitted TypeScript `tsc` rejects; a wrong shape is
-  unsound by construction). It is narrower than the storage/actor tracks — likely two slices —
-  but the load-bearing call (the bundle composition root) is hard to reverse, which is why it
-  is settled here rather than cut straight as a proposal.
-- **What already landed (v0.99, slice 0):** the **discoverability** half of the v0.99 proposal
-  shipped independently — the requirement-provenance ledger and the materializable ghost
-  `given` inlay hint (proposal [DECISION C]/[D]/[E]), plus the **[DECISION H]** rule rejecting
-  `by` on an agent `on call` handler (`bynk.actor.by_on_agent`). Those touch the checker and
-  LSP, **not** the composition root, so they were severable from this track and are done. This
-  track is the remaining **correctness** half.
+- **Status:** Draft (settling), 21 December 2026. Re-grounded on `main` at
+  `2382110c`: the original soundness bug no longer reproduces, so the track is
+  narrowed (§2, §6). It awaits the maintainer's rulings on Q1 to Q8 (§9). No
+  spine issue yet; the coordinator files it. No slice is authorised.
+- **Realises / supersedes:** the cross-boundary half of the *"Inference of
+  `given`"* question (`bynk-type-system.md` §2.6.4), answered by
+  **encapsulation, not propagation**: an agent method owns and provisions its
+  own capabilities, and a caller names none of them in its `given`. Mirrors the
+  cross-context service boundary (ADR
+  [0008](../decisions/0008-cross-context-capabilities-local.md) local
+  instantiation, ADR [0092](../decisions/0092-cross-context-caller-value.md)
+  caller-value boundary).
+- **Posture:** Feature track per
+  [ADR 0076](../decisions/0076-feature-track-posture.md), run per
+  [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It
+  qualifies on one axis: it fixes a rule that another track leans on (§6).
+- **Governing records:**
+  [ADR 0127](../decisions/0127-capability-requirement-provenance.md)
+  (requirement provenance, the ghost `given`, and `by` refused on an agent
+  handler), [ADR 0726](../decisions/0726-given-on-context-functions.md) (`given`
+  on context functions), [ADR 0693](../decisions/0693-exec-context-in-functions.md)
+  (the hidden execution-context parameter),
+  [ADR 0781](../decisions/0781-serialise-agent-handlers.md) (agent calls and
+  re-entrancy), [ADR 0008](../decisions/0008-cross-context-capabilities-local.md)
+  and [ADR 0092](../decisions/0092-cross-context-caller-value.md).
+- **Consumer:** [`fn-agent-calls.md`](fn-agent-calls.md) (#5534, Settled). Its
+  S1 and S3 are sequenced after this track's S1 (§8).
+- **Code on `main`:** cited by symbol, never by line, as of `2382110c`. The
+  book's reference pages are cited from `site/src/content/docs/reference/`.
 
-## 1. The bug, reproduced
+## 1. The theme
 
-A storage `Cache`/`Log` op reads the clock for TTL eviction / timestamping, so the agent
-handler that runs it must declare `given Clock`. In the bundle emitter that requirement leaks
-across the agent boundary. Minimal repro (compiled `--target bundle`):
+### 1.1 What this track settles
 
-```bynk
-context commerce
-capability Clock { fn now() -> Effect[Int] }
-provides Clock = SystemClock { fn now() -> Effect[Int] { 0 } }
+An agent method declares the capabilities it uses (`on call put(..) given
+Clock`). A caller that calls it names none of them. The track originally
+existed because that combination emitted TypeScript `tsc` rejected. It no
+longer does (§2.1). What is left is:
 
-agent Sessions {
-  key id: String
-  store live: Cache[String, Int] @ttl(5.minutes)
-  on call put(token: String, userId: Int) -> Effect[()] given Clock {
-    let _ <- live.put(token, userId)
-    Effect.pure(())
-  }
-}
+1. **The rule, stated and recorded.** Which side owns an agent's capabilities,
+   per target, and what the emitted `deps` of a caller may carry (Q1, Q2).
+2. **The `fn` gap.** A `fn` that calls an agent (#5534) has an exact `deps`
+   type, so the rule's emit-level mechanism does not reach it (Q3).
+3. **The Workers wire.** The caller's `deps` still ride the request to a
+   Durable Object that ignores them (Q5).
+4. **The original B1 call** (a bundle composition root), re-weighed against
+   1.0 stability (Q2).
 
-service api from http {
-  on POST("/put") by v: Visitor (body: PutReq) -> Effect[HttpResult[String]] {
-    let _ <- Sessions(body.token).put(body.token, body.userId)
-    Ok("ok")
-  }
-}
-type PutReq = { token: String, userId: Int }
-```
+### 1.2 Recommendations in one place
 
-Emitted TS (elided): the agent method takes the requirement, the caller forwards its own deps:
+| # | Question | Recommendation | Rule before 1.0? |
+|---|---|---|---|
+| Q1 | Is the track still needed? | Yes, narrowed: the rule, `fn` reach and the wire. Retitled accordingly. | Yes: the rule |
+| Q2 | Bundle model (B1) | **B0**: keep the emit-level widening; the host supplies the capability union through the caller's `deps`; the source never names it. Defer the module-level holder (B1a) as an additive, optional fallback after 1.0. | Yes: B0 as the rule; B1a no |
+| Q3 | Reach of a `fn` that calls an agent | Extend the same widening to `given` functions, with a per-function summary resolved to a fixed point over the call graph. | Yes: it unblocks #5534 S1/S3 |
+| Q4 | Record the source rule | One ADR: a caller never names an agent's capabilities; the ledger never counts them against the caller. | Yes |
+| Q5 | Workers wire | Stop sending the caller's `deps` to the Durable Object; it rebuilds everything from its own `env`. | No (internal route) |
+| Q6 | `__exec` and the events callback on the bundle | They stay the must-cross items, threaded per call, as today. | No |
+| Q7 | Test mocking | Unchanged under B0. `stub Cap.op` and `stubAgents` keep working. | No |
+| Q8 | Retire this doc | When S1 to S3 land, move the rule into the book and the ADR, and remove the doc. | No |
+
+## 2. What is true today
+
+### 2.1 The earlier draft's repro no longer fails
+
+The earlier draft's repro (a `Cache` agent method needing `Clock`, called from
+an HTTP handler that declares no `given`) was re-run on `main` for both
+targets. The handler line gains `by v: Visitor`, which an HTTP route now
+requires; nothing else changed. The source checks clean. On `--target bundle`
+the emitted caller is:
 
 ```ts
-async put(token: string, userId: number, deps: { Clock: Clock }): Promise<void> { … deps.Clock.now() … }
-//                                        ^^^^^^^^^^^^^^^^^^^^^ agent requires Clock
-async http_POST_put(body: PutReq, deps: {}): Promise<HttpResult<string>> {
+async http_POST_put(body: PutReq, deps: { Clock: Clock }): Promise<HttpResult<string>> {
   const __r0 = await __makeSessions(body.token).put(body.token, body.userId, deps);
-//                                                                            ^^^^ caller forwards {}
-}
 ```
 
-`tsc --strict` rejects it:
+and `tsc --noEmit -p .` on the output exits 0. The mechanism is in the emitter:
+`LowerCtx::record_agent_call` folds the callee method's `given` capabilities
+into the handler's requirement set, and `effective_given` (in
+`emit/service.rs`) widens the handler's `deps` *type* with them. Its own
+comment says why that is safe: "compose always instantiates the full capability
+union into the runtime deps value, so this widening only brings the deps type in
+line with the value". The same widening applies to agent handlers
+(`emit/agent_dispatch.rs`) and websocket bodies (`emit/websocket.rs`).
 
-```
-commerce.ts(75,80): error TS2345: Argument of type '{}' is not assignable to parameter of
-  type '{ Clock: Clock; }'. Property 'Clock' is missing in type '{}' but required in type '{ Clock: Clock; }'.
-```
+So the original bug is closed by **emit-level propagation**, not by
+encapsulation. The source is capability-free at the call; the emitted type is
+not.
 
-The caller-forwarding is one localized site — `bynk-emit/src/emitter/lower.rs:1083` pushes
-`"deps"` onto every agent method call (both targets).
+### 2.2 The earlier draft's two "spike findings", re-checked
 
-## 2. Spike findings — correcting the proposal's two false premises
+1. *"Neither target self-provisions an agent's capabilities."* **Out of date for
+   Workers.** The generated Durable Object rebuilds its `given` providers inside
+   the `/_bynk/agent/<method>` branch (`const __givenDeps = { Clock: new
+   SystemClock() }`, spread over the wire `deps`), and rebuilds `env` and its
+   events fan-out from its own `this.__env` (#3132, #4554, #4799). The runtime
+   strips `env` and every `__`-prefixed key from the caller's `deps` before they
+   go on the wire (`stripRebuiltDeps`, `WIRE_SAFE_DEPS_KEYS` in
+   `runtime/src/agent.ts`). What still goes is the rest of the caller's `deps`,
+   serialised as JSON and then overridden by the rebuilt providers.
+2. *"The bundle has no composition root."* **Partly out of date.** A bundle has
+   `composeApp` (`emitter/compose/bundle.rs`) that builds every context's
+   providers, and the agent registry has `__resetAgents`. But handlers are still
+   plain module-level functions taking `deps` per call
+   (`api.http_POST_put(body, deps)`), and an agent factory
+   (`__makeSessions(key, env?)`) takes no capabilities. There is still no site
+   where an agent could obtain a capability other than through the caller's
+   `deps`, which is why B1 stays an open call (§4).
 
-The v0.99 proposal's spike asserted the change was "feasible, bounded, not structural." The
-implementation spike against `main` overturns the two claims it rested on:
+### 2.3 What `fn` gets, and does not
 
-1. **"The workers target already provisions per-agent providers (reference implementation)."**
-   *It does not.* `lower.rs:1083` forwards the caller's `deps` for **both** targets, and the
-   workers Durable-Object dispatch (`emit.rs`, the `fetch` handler) unpacks `{ args, deps }`
-   straight from the request and calls `method(...args, deps)`. **Neither target
-   self-provisions an agent's capabilities today** — both thread the caller's deps. There is no
-   reference implementation to mirror; this track must *build* the self-provisioning model.
+A `given` function's `deps` is typed "exactly the capabilities it names"
+(ADR 0726 C), emitted in `BodyMode::GivenFn`. `effective_given` is applied to
+service handlers, agent handlers and websocket bodies, **not** to `given`
+functions. A `fn` that called `Sessions(id).put(..)` would forward its `deps`,
+typed with only what it names, to a method wanting `{ Clock }`: the `tsc`
+failure the old draft described, now confined to the one body kind the
+widening does not cover. This is the gap the track closes for #5534.
 
-2. **"The bundle can give an agent its own capabilities" (implied by `compose → __makeAgent →
-   new Agent(state, caps)`).** *Not cleanly.* The bundle is a **library**: capability
-   implementations are host-injected through the per-call `deps` parameter, and the bundle
-   runtime carries **no concrete firstparty implementations** (`Clock`/`Random`/`Fetch`/
-   `Logger`/`Secrets`/`Kv` are all supplied by the host; `makeTestDeps` emits `undefined as
-   unknown as Cap` for an un-mocked firstparty cap). For an agent to *own* a capability, the
-   host's implementation must reach the agent at a site that is **not** the calling handler's
-   narrowed deps — i.e. a **module-level composition root** the bundle does not have today
-   (agents are constructed lazily inside handler bodies; there is no global init).
+### 2.4 What already landed from the earlier draft
 
-So the deps-split is not "stop pushing `deps`": it is "introduce the place an agent's
-capabilities are composed, distinct from any caller." That is structural, and is the call to
-settle below.
+The discoverability half (ADR 0127: the requirement ledger, the ghost `given`,
+and `by` on an agent handler refused as `bynk.actor.by_on_agent`) is on `main`
+and unchanged. The taxonomy of §5 is still the right split.
 
-## 3. The open architectural call — how an agent obtains its capabilities in a library bundle
+### 2.5 Test mocking today
 
-The workers target has a natural answer (the agent is a real execution unit — a Durable Object
-with `env` and platform access — so it composes its own providers at construction, mirroring
-the existing provider-body `this.deps` lowering). The **bundle/test** target is the open one,
-because there is no execution unit and no platform: capabilities are values the host owns.
+A `case` calls a handler with the harness's `deps` (`__makeTestDeps`), which
+carries every stubbed and unstubbed capability, so a widened handler receives
+the capability its agent method uses from the same record. Agent calls are
+stubbed by class (`stub Agent.method(..)`, `__stubAgents`), not through `deps`.
+Nothing about mocking depends on where an agent obtains a capability.
 
-**[DECISION B1 — open] Where the bundle composes an agent's capabilities.** Candidates:
+## 3. Goals and non-goals
 
-- **B1a — module-level capability holder, configured by `compose`.** Emit a module-level object
-  the host populates once (via `compose`/an init the host calls before agents are used); the
-  agent factory `__make<Agent>(key)` reads the agent's `given` subset from it and injects via
-  constructor. Faithful to "caller forwards nothing." **Cost:** the bundle gains a *required
-  init step* — a public-shape change (today the library threads deps per call with no global
-  state); and it changes **agent-capability test mocking** (a test mocking an agent's `Clock`
-  must configure the holder, not pass it through the caller — `makeTestDeps` semantics shift).
-- **B1b — agent factory self-resolves from declared providers.** `__make<Agent>(key)` builds
-  caps from the emitted `*Provider` constants for each `given` cap. **Cost:** works only for
-  capabilities with a `provides`; firstparty platform caps (no provider) have no bundle
-  implementation, so this is incomplete exactly for the `Cache → Clock` case that motivates the
-  track. Rejected unless paired with a firstparty-impl story.
-- **B1c — thread the composition-root deps (not the handler's) to the agent.** Keep passing caps
-  to the agent, but source them from the full composed set in scope at the boundary, widened
-  past the calling handler's `given`. **Cost:** bends "caller forwards nothing" in
-  implementation (the caller stays capability-free *in source*, which may be enough); needs the
-  handler to carry the full caps in a scope its `given` does not name.
+**Goals.** One recorded rule for the boundary. A `fn` can call an agent whose
+method needs capabilities, with no `given` for them in the `fn`. No change to a
+program that compiles today. No public-shape change to the library bundle
+before 1.0.
 
-*Recommendation: settle B1a*, with an ADR recording the bundle init contract and the
-test-mocking migration. It is the only candidate that is both complete (covers firstparty caps)
-and faithful (the caller is capability-free in source **and** in emit). B1c is the fallback if
-the required-init public-shape change proves unacceptable.
+**Non-goals.** A new surface for naming agent capabilities. Static re-entrancy
+analysis (ADR 0781). Reaching another context's agents. Cross-context
+capability rules, which ADR 0008 and 0092 already settle.
 
-## 4. The deps-split taxonomy (unchanged from the proposal — the normative split)
+## 4. The open call: where the bundle composes an agent's capabilities
 
-What is **agent-owned** (composed at the agent, never forwarded) vs what **must cross**:
+The earlier draft's candidates, re-weighed against what is now on `main`.
 
-1. **Agent-owned** — capabilities (`given`, read via `this.deps`) and `env` (DO-namespace
-   bindings; sourced at the agent's own construction).
-2. **Execution context** — `__exec` (`waitUntil`). On workers the agent is its own DO →
-   agent-local, nothing crosses. On **bundle/test** there is one shared request context →
-   `__exec` is the **one must-cross item**, threaded as a small `exec`/`RuntimeContext` argument
-   distinct from both `this.deps` and the payload, gated on the agent body using `~>`
-   (`block_uses_send`). This target-dependent asymmetry is the spot the implementation must
-   encode explicitly.
-3. **Service-boundary-only** — `identity`/`who` (now enforced absent by **[DECISION H]**, landed
-   in v0.99 slice 0: `by` on an agent handler is `bynk.actor.by_on_agent`) and `surface`
-   (agents invoke agents via the factory, not the surface). Neither crosses.
+- **B0 (new): keep what exists.** The host supplies the capability union in the
+  caller's `deps`; the emitter widens each caller's `deps` *type* with the
+  capabilities of the agent methods it calls; the source names none. Costs
+  nothing now, is the shipped behaviour, and keeps `__makeTestDeps` as is. Its
+  boundary is source-level only: the caller's emitted `deps` and a host's
+  composition still name capabilities the caller's `given` does not.
+- **B1a: a module-level capability holder** the host populates once. Faithful
+  to "the caller forwards nothing", but a required init step and a change to
+  mocking. Because a bundle's handlers take `deps` per call, one holder per
+  process cannot serve two different `deps` in one run, which tests do, so it
+  needs a per-case reset beside `__resetAgents`.
+- **B1b: the factory resolves providers.** Works only for capabilities with a
+  `provides`, so it fails for the first-party case that motivated the track.
+  Rejected.
+- **B1c: thread the composed deps.** In effect what B0 already does.
 
-Request payload crosses as the method's explicit parameters — unchanged.
+**Recommendation: B0 now.** The motivation that favoured B1a is gone, and B1a
+is a public-shape change for a rule the source already satisfies. B1a stays
+available later *without breaking a host* if the holder is optional and falls
+back to the caller's `deps`; that is why it need not be ruled before 1.0.
 
-## 5. Slice decomposition
+## 5. The deps-split taxonomy (normative, unchanged)
 
-- **Slice 1 — the bundle composition root + deps-split.** Settle [DECISION B1]; emit the
-  composition site; constructor-inject `this.deps`; drop the method's capability `deps` param;
-  point the body at `this.deps`; stop forwarding at `lower.rs:1083`; thread `__exec` separately,
-  gated on `~>`. Land behind an end-to-end `tsc_verify`-style case proving the §1 repro
-  type-checks. Update `makeTestDeps`/agent-cap mocking per [DECISION B1].
-- **Slice 2 — workers parity.** The agent DO composes its own providers at construction
-  (`this.deps`, `env`, agent-local `__exec`); the DO dispatch stops unpacking caller `deps`.
-  Behavioural test on `workerd`/the test runner.
+1. **Agent-owned:** capabilities (`given`) and `env` (Durable Object namespace
+   bindings). On Workers the object rebuilds them from its own `env` (§2.2).
+2. **Execution context:** `__exec`. On Workers the agent is its own object, so
+   nothing crosses. On the bundle there is one request context, so `__exec` and
+   the events callback (`__eventsDispatch`) are the must-cross items, threaded
+   per call and gated on `~>` / `Events`, as in `emit/service.rs` today.
+3. **Service-boundary-only:** `identity`/`who` and `surface`. Neither crosses
+   (`by` on an agent handler is `bynk.actor.by_on_agent`, ADR 0127).
 
-## 6. Front-loaded ADRs
+The request payload crosses as the method's explicit parameters.
 
-- **The agent capability boundary** — an agent owns its capabilities; a call across the agent
-  boundary forwards nothing; the deps-split taxonomy (§4) as the normative split; the
-  [DECISION H] `by`-on-agent rule recorded as a *rule*. (Last landed ADR is 0126; this and the
-  in-browser/websocket reservations push the number — confirm at authoring time.)
-- **The bundle agent-composition contract** ([DECISION B1]) — where a library bundle composes an
-  agent's capabilities, the required-init public-shape change, and the agent-cap test-mocking
-  migration.
+## 6. How it meets fn-agent-calls (#5534)
 
-## 7. Done when
+The settled `fn-agent-calls.md` rules that a `fn` that calls an agent declares
+`given A` and **none of the agent's capabilities** (its Q3). Under B0 that is
+met in source and needs one emit change:
 
-- An agent method owns its capabilities; a capability-free service/cron/queue handler can call
-  it and the **bundle** output type-checks (the §1 repro is green under `tsc --strict`); no
-  forwarded-deps leak.
-- Workers parity: the agent DO self-composes; the dispatch forwards no caller deps.
-- The deps-split taxonomy holds by construction; `__exec` is the only must-cross item on bundle
-  and crosses only under `~>`.
-- ADRs written; spec/book capability chapter gains the boundary rule (contrasted with the
-  cross-context boundary it mirrors). **On retire:** remove this doc.
+- Give a `given` function the same widening a handler has: its `deps` type
+  gains the capabilities of the agent methods its body calls, and its callers
+  (handlers or other functions) gain the function's widened set. Compose
+  already builds the full union at run time, so this is a type change, not a
+  runtime one.
+- The widened set needs a **summary per function** (its declared `given` plus
+  its callees' agent-method capabilities), resolved to a fixed point so mutual
+  recursion needs no ordering. ADR 0693's execution-context parameter already
+  works this way for `~>`.
+- The ghost-given ledger must not count an agent method's capabilities as the
+  caller's uncovered requirement, in a `fn` as in a handler. It does not in a
+  handler today; S0 confirms the same for `fn`.
+- On Workers a `fn`'s `deps` also needs `env` to address the agent
+  (`__makeSessions(key, deps.env)`), which a handler's `deps` already has.
+
+`fn-agent-calls.md` sequenced its S1 and S3 after "encapsulation slice 1 (the
+deps split and the bundle composition root)". With Q2 = B0 the gating item is
+**S1 of this track** (§8): small, with no public-shape effect. If B1a is chosen
+instead, the gating item is the larger earlier slice.
+
+## 7. The 1.0 position
+
+B0 and the `given`-function widening are additive: a program that compiles
+keeps compiling, and no wire format or library shape changes. The Workers wire
+change (Q5) alters an internal route that already tolerates a missing `deps`
+(`deps ?? {}`), so a rolling deploy with mixed versions is safe either way.
+What must be fixed before 1.0 is the **rule**: the book and an ADR state that
+an agent's capabilities are supplied to it, not named by its callers.
+
+## 8. Slices
+
+| # | Slice | Unblocks |
+|---|---|---|
+| S0 | The ADR (below) and probes: keep the §2.1 repro as a `tsc_verify`-style regression on both targets; confirm the ledger does not count agent-method capabilities against a `fn` caller | rulings |
+| S1 | Widen a `given` function's `deps` with its callees' agent-method capabilities; per-function summary to a fixed point; callers widen from it | **#5534 S1 and S3** |
+| S2 | Workers: stop sending the caller's `deps` to the Durable Object; keep `stripRebuiltDeps` as the guard until nothing is sent | none |
+| S3 | Reference and book: the boundary rule, contrasted with the cross-context boundary | none |
+| S4 | *After 1.0, optional:* the capability holder (B1a) as a fallback to the caller's `deps` | none |
+
+**ADR to land up front.** *An agent owns its capabilities; a caller never names
+them.* It records the rule and the §5 taxonomy, B0 as the bundle model with B1a
+reserved, and that the ledger never counts them against a caller. It is a new
+ADR (the next free number is 1265 at the time of writing; confirm at
+authoring), and it amends nothing already accepted. It supersedes ADR 0127's
+remark that the boundary fix awaits this track.
+
+## 9. Decisions: the questions and their recommendations
+
+**Q1. Is the track still needed?** Yes, narrowed to the rule, `fn` reach and
+the wire (§1.1). The `tsc` bug that justified it is closed by the emit-level
+widening (§2.1). *Before 1.0: yes (the rule).*
+
+**Q2. Which bundle model?** B0 (§4). B1a is deferred and, when it comes, is an
+optional fallback so it cannot break a host. The earlier draft's recommendation
+of B1a rested on a `tsc` failure that is no longer there. *Before 1.0: B0 as
+the rule, yes; B1a, no.*
+
+**Q3. How does a `fn` that calls an agent get the agent's capabilities?**
+Through the same widening, summarised per function (§6). It is the only change
+#5534 needs from this track. *Before 1.0: yes.*
+
+**Q4. Is the source-level rule recorded?** Yes, one ADR (§8): a caller never
+names an agent's capabilities, and the requirement ledger never counts them
+against it. *Before 1.0: yes.*
+
+**Q5. Does the caller's `deps` still go to the Durable Object?** No. The object
+rebuilds providers, `env` and its fan-out from its own `env`, so the strip
+becomes unnecessary. *Before 1.0: no, internal.*
+
+**Q6. Do `__exec` and the events callback stay per-call on the bundle?** Yes
+(§5). *Before 1.0: no.*
+
+**Q7. Does test mocking change?** No, under B0. (Under B1a it would: a test
+mocking an agent's `Clock` would have to configure the holder.) *Before 1.0:
+no.*
+
+**Q8. When does this doc go?** When S1 to S3 land, the rule moves to the book
+and the ADR and the doc is removed. *Before 1.0: no.*
+
+## 10. Docs delta
+
+Reader-facing, current version only, saying "experimental" once where a page
+needs it:
+
+- `reference/agents.md`, *Capabilities a handler needs*: a paragraph saying a
+  caller does not declare the capabilities an agent method uses; the host or
+  platform supplies them.
+- `reference/bynk-capabilities.md`: the boundary rule beside the cross-context
+  rule, with the contrast.
+- The guide that will carry "Calling an agent from a function" (#5534 S6) links
+  to it.
+
+## 11. Findings (probes, 21 December 2026)
+
+Scratch project, one context `commerce` with the earlier draft's repro and
+`by v: Visitor` on the route (the only change):
+
+- `bynk compile --target bundle`: emits `deps: { Clock: Clock }` on the handler;
+  `tsc --noEmit -p .` on the output exits 0.
+- `bynk compile --target workers`: the handler's `deps` is `{ Clock: Clock; env:
+  { SESSIONS: DurableObjectNamespace } }`; the Durable Object's
+  `/_bynk/agent/put` branch builds `__givenDeps = { Clock: new SystemClock() }`
+  and spreads it over the (stripped) wire `deps`.
+- A `fn` cannot yet call the agent (`bynk.resolve.unknown_function`), so §2.3
+  is read from code (the callers of `effective_given`); S0 verifies it once
+  #5534's S1 can compile the shape.
