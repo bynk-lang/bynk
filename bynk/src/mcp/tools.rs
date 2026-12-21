@@ -26,7 +26,7 @@ pub enum Outcome {
 }
 
 /// Sent to the client at `initialize`, as a hint on when to reach for the tools.
-pub const INSTRUCTIONS: &str = "Bynk is a young, pre-1.0 language, so remembered syntax is \
+pub const INSTRUCTIONS: &str = "Bynk is a young language, so remembered syntax is \
 unreliable. These tools answer from the installed toolchain: call bynk_check (or \
 bynk_get_diagnostics) after editing .bynk files, bynk_explain_diagnostic on any bynk.* code, \
 and bynk_describe_symbol, bynk_get_documentation, bynk_get_architecture and \
@@ -41,7 +41,7 @@ fn tool(name: &str, title: &str, description: &str, properties: Value, required:
         "name": name,
         "title": title,
         "description": format!(
-            "Bynk is a young, pre-1.0 language: do not rely on remembered syntax. {description}"
+            "Bynk is a young language: do not rely on remembered syntax. {description}"
         ),
         "inputSchema": { "type": "object", "properties": properties, "required": required },
         "annotations": {

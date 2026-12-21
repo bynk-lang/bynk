@@ -602,7 +602,7 @@ fn the_site_prebuild_reads_a_candidates_version() {
     let expected = helper(&["banner", env!("CARGO_PKG_VERSION")]).1;
     let text = fs::read_to_string(&out).unwrap();
     assert!(
-        text.contains(&format!("pre-1.0 (currently v{expected}).")),
+        text.contains(&format!("stable from 1.0 (currently v{expected}).")),
         "llms-full.txt does not carry `currently v{expected}`"
     );
 }

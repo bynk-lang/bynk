@@ -1,7 +1,7 @@
 ---
 title: Install
 ---
-Bynk is not yet in a package registry, but every
+Every
 [GitHub Release](https://github.com/bynk-lang/bynk/releases) ships prebuilt
 binaries. Download one (below), or [build from source](#build-from-source) with
 a recent Rust toolchain, or, in a container, use the

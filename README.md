@@ -9,8 +9,9 @@ the types that flow between them — is part of the language, not a convention
 layered on top. Bynk compiles to **typed TypeScript** and targets **Cloudflare
 Workers**.
 
-> ⚠️ Bynk is **pre-1.0 and under active development.** The language evolves in
-> small, spec-first increments. The [Bynk Book](https://bynk-lang.org/book/) documents *what compiles
+> Bynk is **stable from 1.0**: a program that compiles on one 1.x release keeps
+> compiling on the next ([what that covers](https://bynk-lang.org/reference/stability/)).
+> The language grows in small, spec-first increments. The [Bynk Book](https://bynk-lang.org/book/) documents *what compiles
 > today*; planned features are marked as planned.
 
 ## The idea in one example
@@ -93,8 +94,8 @@ cargo install --path bynk
 cargo install --path bynk-lsp   # optional: the language server
 ```
 
-Before 1.0, a release is cut when a track of work retires ([release
-discipline](design/bynk-release-discipline.md)).
+A release is cut from `main` when it holds something worth shipping, and at
+least every two weeks.
 
 `bynk --help` lists the commands (`doctor`, `dev`, `deploy`, `new`, `check`,
 `compile`, `fmt`, `test`, `explain`, `mcp`, and more).
@@ -199,10 +200,9 @@ there — that repository's nightly gate is what reports it.
 
 ## Status
 
-Bynk is pre-1.0, at the release-candidate stage.
-[Stability and compatibility](https://bynk-lang.org/reference/stability/) says what 1.0
-promises not to break. Two designed features, sagas and event replay, are **deferred, not
-missing**: they are additions planned for after 1.0. See
+Bynk is at 1.x. [Stability and compatibility](https://bynk-lang.org/reference/stability/)
+says what a 1.x release promises not to break. Two designed features, sagas and event replay, are **deferred, not
+missing**: they are planned as additions. See
 [Versioning & roadmap](https://bynk-lang.org/project/versioning-and-roadmap/).
 
 ## Licence

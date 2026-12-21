@@ -3,9 +3,10 @@
 These are the maintainers' notes for reviewing a pull request here. This is
 the Bynk language: the compiler and its crates, the standard library, the
 language server and tooling, the tree-sitter grammar, and the docs site
-(`site/`), with the design records in `design/`. Bynk is pre-1.0 and designed
-deliberately, so a change is judged against the decisions already recorded
-as well as on its own.
+(`site/`), with the design records in `design/`. Bynk is designed
+deliberately and keeps a compatibility promise across 1.x
+(`site/src/content/docs/reference/stability.md`), so a change is judged against that
+promise and the decisions already recorded as well as on its own.
 
 Skip what CI already enforces: formatting, clippy, strict rustdoc, the test
 suite on every platform, the compiled doc examples, the docs build and its

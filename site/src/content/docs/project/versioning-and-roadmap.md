@@ -1,12 +1,12 @@
 ---
 title: Versioning & roadmap
 ---
-Bynk is pre-1.0 and is built **spec-first**, in small increments. This page
+Bynk is built **spec-first**, in small increments. This page
 explains the method and what it means for the docs and for you.
 
 ## The spec-first, incremental method
 
-Each language increment (`v0.X`) starts as a written specification, is then
+Each language increment starts as a written specification, is then
 implemented behind a growing fixture suite, and only then is considered done.
 Increments are deliberately small: a slice of grammar, a refinement to the type
 checker, a new emission detail. This is why the version number moves in fine
@@ -123,8 +123,6 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
   `a.race(b)` takes whichever of two effects succeeds first and hands the other
   to `waitUntil` to finish, so it suits idempotent reads.
   Cancelling the work an effect gives up on is a non-goal of this track.
-- **Distribution.** Publishing the compiler, grammar, and extension through
-  their registries as the project approaches a public 1.0.
 
 The larger capabilities that are designed but intentionally held back are listed
 next.
@@ -134,8 +132,8 @@ next.
 Some capabilities are designed but intentionally **deferred, not missing** — they
 are scheduled for later increments, none yet shipped:
 
-- **Sagas** — coordinating multi-step workflows across contexts. These come
-  after 1.0, as an additive minor; Cloudflare Workflows is
+- **Sagas** — coordinating multi-step workflows across contexts. These will
+  arrive as an additive minor release; Cloudflare Workflows is
   a candidate substrate.
 - **Event replay** — re-delivering past events to a subscriber that joins late or
   recovers, with ordering across concurrent publishes.
@@ -150,11 +148,10 @@ feature before them.
 
 ## Compatibility
 
-While Bynk is pre-1.0, increments may change behaviour. The
-[releases](/reference/releases/) record what changed in each increment, one
-page per release, and [Upgrading](/reference/upgrading/) notes breaking changes.
-From 1.0.0, [Stability and compatibility](/reference/stability/) says what stays the
-same across 1.x and what may still change. The book tracks a single current
+[Stability and compatibility](/reference/stability/) says what stays the same across
+1.x and what may still change. The [releases](/reference/releases/) record what changed
+in each increment, one page per release, and [Upgrading](/reference/upgrading/) notes
+the breaking changes. The book tracks a single current
 version.
 
 ## See also

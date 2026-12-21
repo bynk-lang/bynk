@@ -12,13 +12,8 @@ upgrade to the newest release first.
 | The last 1.x release, once 2.0 is out | Yes, for six months after 2.0.0 is released |
 | Any other release | No |
 
-From 1.0.0, a program that compiles on one 1.x release keeps compiling on later
-ones, with a few announced exceptions, so upgrading within 1.x is meant to be
+A program that compiles on one 1.x release keeps compiling on later ones, with a few announced exceptions, so upgrading within 1.x is meant to be
 safe. See [Stability and compatibility](https://bynk-lang.org/reference/stability/).
-
-Until 1.0.0 is released, the newest release may be a release candidate, and an
-upgrade may need changes, which [Upgrading](https://bynk-lang.org/reference/upgrading/)
-lists.
 
 ## Reporting a vulnerability
 
