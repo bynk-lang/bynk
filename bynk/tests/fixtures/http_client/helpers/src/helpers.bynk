@@ -1,0 +1,39 @@
+context helpers
+
+// A helper that answers 404 and 409.
+fn claimable(name: String, taken: Bool) -> HttpResult[String] {
+  if name == "" {
+    HttpResult.NotFound
+  } else if taken {
+    HttpResult.Conflict("taken")
+  } else {
+    Ok(name)
+  }
+}
+
+// A helper that reaches another: 410 on its own, 404 and 409 through `claimable`.
+fn outer(name: String) -> HttpResult[String] {
+  if name == "gone" {
+    HttpResult.Gone
+  } else {
+    claimable(name, false)
+  }
+}
+
+service api from http {
+  on POST("/claim/:name") (name: String) -> Effect[HttpResult[String]] by v: Visitor {
+    claimable(name, true)
+  }
+
+  on POST("/nested/:name") (name: String) -> Effect[HttpResult[String]] by v: Visitor {
+    outer(name)
+  }
+
+  on POST("/shared/:name") (name: String) -> Effect[HttpResult[String]] by v: Visitor {
+    claimable(name, false)
+  }
+
+  on GET("/plain/:name") (name: String) -> Effect[HttpResult[String]] by v: Visitor {
+    Ok(name)
+  }
+}

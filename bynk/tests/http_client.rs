@@ -931,3 +931,91 @@ service api from http {
         "a Bearer member is not an ApiKey"
     );
 }
+
+/// The union of one route's replies, from the `What <route> answers` doc comment on.
+fn replies_of_route<'a>(module: &'a str, route: &str) -> &'a str {
+    let at = module
+        .find(&format!("What `{route}` answers"))
+        .unwrap_or_else(|| panic!("no reply type for {route}"));
+    let rest = &module[at..];
+    let end = rest.find(";\n").expect("the union ends");
+    &rest[..end]
+}
+
+/// A status a handler reaches only through a `fn` that answers an `HttpResult` is one of
+/// the route's replies: in its response union, and in the `replies` table the client reads
+/// a response through, so a caller never sees it as `Unexpected`.
+#[test]
+fn a_status_reached_through_a_helper_fn_is_a_reply_of_the_route() {
+    let text = module(&fixture("helpers"), &[]);
+    let kinds = |route: &str| {
+        let union = replies_of_route(&text, route);
+        ["NotFound", "Conflict", "Gone"]
+            .into_iter()
+            .filter(|k| union.contains(&format!("kind: \"{k}\"")))
+            .collect::<Vec<_>>()
+    };
+    // One call to a helper.
+    assert_eq!(kinds("POST /claim/:name"), ["NotFound", "Conflict"]);
+    // A helper that calls a helper: its own 410, and the inner one's 404 and 409.
+    assert_eq!(
+        kinds("POST /nested/:name"),
+        ["NotFound", "Conflict", "Gone"]
+    );
+    // The same helper from a second route.
+    assert_eq!(kinds("POST /shared/:name"), ["NotFound", "Conflict"]);
+    // A route that calls none has none of them.
+    assert!(kinds("GET /plain/:name").is_empty());
+    // The table the client reads a response through lists them too.
+    for status in ["404", "409", "410"] {
+        assert!(
+            text.contains(&format!("{status}: [")),
+            "the replies table lists {status}:\n{text}"
+        );
+    }
+}
+
+/// A call the generator cannot read the body of (a method) keeps its route, with the
+/// statuses the walk can see, and warns that the set may be incomplete.
+#[test]
+fn a_route_calling_an_unreadable_http_result_fn_is_kept_with_a_warning() {
+    let dir = scratch("unreadable");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::copy(fixture("one").join("bynk.toml"), dir.join("bynk.toml")).unwrap();
+    std::fs::write(
+        dir.join("src/one.bynk"),
+        "context one\n\ntype Id = String\n\nfn Id.check(self) -> HttpResult[String] {\n  HttpResult.NotFound\n}\n\n\
+         service api from http {\n  on GET(\"/a/:name\") (name: Id) -> Effect[HttpResult[String]] by v: Visitor {\n    name.check()\n  }\n\n  \
+         on GET(\"/b/:name\") (name: String) -> Effect[HttpResult[String]] by v: Visitor {\n    Ok(name)\n  }\n}\n",
+    )
+    .unwrap();
+    let (ok, stdout, stderr) = client(&[dir.to_str().unwrap()]);
+    assert!(ok, "{stderr}");
+    assert!(
+        stderr.contains("`GET /a/:name` of `api`: it calls `name.check`")
+            && stderr.contains("may be incomplete")
+            && !stderr.contains("skipped"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("getA") && stdout.contains("getB"));
+    assert!(!stderr.contains("/b/:name"), "{stderr}");
+}
+
+/// `HttpResult`'s own methods (`withCookie`, `clearCookie`, `withHeader`, `retryAfter`, `at`)
+/// answer their receiver's status; none is an unreadable call. A route that uses one
+/// beside a helper `fn` is kept with the status of both and no warning.
+#[test]
+fn the_methods_of_an_http_result_keep_their_receivers_status() {
+    let (ok, stdout, stderr) = client(&[fixture("kernel").to_str().unwrap()]);
+    assert!(ok, "{stderr}");
+    assert!(!stderr.contains("warning"), "{stderr}");
+    let kinds = |route: &str, kind: &str| {
+        replies_of_route(&stdout, route).contains(&format!("kind: \"{kind}\""))
+    };
+    assert!(kinds("POST /cookie/:name", "Unauthorized"));
+    assert!(kinds("POST /cookie/:name", "NotFound") && kinds("POST /cookie/:name", "Conflict"));
+    assert!(kinds("POST /clear", "Unauthorized"));
+    assert!(kinds("POST /header", "Forbidden"));
+    assert!(kinds("POST /retry", "TooManyRequests"));
+    assert!(kinds("POST /at", "Created"));
+}

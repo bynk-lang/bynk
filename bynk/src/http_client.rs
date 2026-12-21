@@ -70,6 +70,9 @@ pub struct Client {
     /// `(file name, text)`: one file, or the four of a directory layout.
     pub files: Vec<(String, String)>,
     pub skipped: Vec<String>,
+    /// Routes kept although a call in their handler answers an `HttpResult` the generator
+    /// cannot read, so the replies listed may be incomplete.
+    pub incomplete: Vec<String>,
 }
 
 /// What `bynk client` was asked, from its flags. A flag left out falls back to
@@ -120,6 +123,9 @@ pub fn run(root: &Path, req: Request) -> ExitCode {
     };
     for s in &client.skipped {
         emsg!("bynk: warning: skipped {s}");
+    }
+    for s in &client.incomplete {
+        emsg!("bynk: warning: {s}");
     }
     match (out, req.check) {
         (None, _) => {
@@ -340,9 +346,10 @@ pub fn generate(
     let context_count = real_context_count(&analysis.boundary_info, &analysis.unit_sources);
     let mut services = Vec::new();
     let mut skipped = Vec::new();
+    let mut incomplete = Vec::new();
     for sel in &selected {
         let ws = ws_of(sel, &mut skipped);
-        let routes = routes_of(analysis, sel, context_count, &mut skipped);
+        let routes = routes_of(analysis, sel, context_count, &mut skipped, &mut incomplete);
         if routes.is_empty() && ws.is_none() {
             continue;
         }
@@ -371,6 +378,7 @@ pub fn generate(
     Ok(Client {
         files: emitted.files,
         skipped,
+        incomplete,
     })
 }
 
@@ -412,6 +420,7 @@ fn routes_of(
     sel: &Selected,
     context_count: usize,
     skipped: &mut Vec<String>,
+    incomplete: &mut Vec<String>,
 ) -> Vec<RouteInput> {
     let expr_types = unit_expr_types(analysis, sel.unit);
     let mut routes = Vec::new();
@@ -445,7 +454,18 @@ fn routes_of(
             continue;
         }
         match route_of(sel, h, &model, *method, path) {
-            Ok(r) => routes.push(r),
+            Ok(r) => {
+                if let Some(call) = model.unresolved_calls.first() {
+                    incomplete.push(format!(
+                        "`{} {path}` of `{}`: it calls `{call}`, which answers an `HttpResult` the \
+                         generator cannot read, so the replies listed for it may be incomplete (a \
+                         status it sends that is not listed reaches the caller as `Unexpected`)",
+                        method.as_str(),
+                        sel.service.name.name
+                    ));
+                }
+                routes.push(r);
+            }
             Err(why) => skipped.push(format!(
                 "`{} {path}` of `{}`: {why}",
                 method.as_str(),

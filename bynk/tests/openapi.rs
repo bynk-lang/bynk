@@ -1323,3 +1323,61 @@ service api from http {
     assert!(op.get("requestBody").is_none());
     assert!(!doc.to_string().contains("RequestCf"), "{doc}");
 }
+
+/// A status a handler reaches only through a helper `fn` is documented on its route, as
+/// it is in the generated client.
+#[test]
+fn a_status_reached_through_a_helper_fn_is_documented() {
+    let dir = manifest_dir().join("tests/fixtures/http_client/helpers");
+    let d = doc(&dir, &[]);
+    let statuses = |path: &str| -> BTreeSet<String> {
+        d["paths"][path]["post"]["responses"]
+            .as_object()
+            .unwrap_or_else(|| panic!("no responses for {path}"))
+            .keys()
+            .cloned()
+            .collect()
+    };
+    for path in ["/claim/{name}", "/shared/{name}"] {
+        let s = statuses(path);
+        assert!(s.contains("404") && s.contains("409"), "{path}: {s:?}");
+    }
+    let nested = statuses("/nested/{name}");
+    assert!(
+        ["404", "409", "410"].iter().all(|c| nested.contains(*c)),
+        "{nested:?}"
+    );
+}
+
+/// `HttpResult`'s own methods keep their receiver's status, and a call whose body cannot be
+/// read keeps its route and warns that the responses may be incomplete.
+#[test]
+fn http_result_methods_are_documented_and_an_unreadable_call_warns() {
+    let dir = manifest_dir().join("tests/fixtures/http_client/kernel");
+    let d = doc(&dir, &[]);
+    let post = |p: &str| d["paths"][p]["post"]["responses"].clone();
+    assert!(post("/cookie/{name}")["401"].is_object());
+    assert!(post("/cookie/{name}")["409"].is_object());
+    assert!(post("/clear")["401"].is_object());
+    assert!(post("/header")["403"].is_object());
+    assert!(post("/retry")["429"].is_object());
+
+    let scratch = scratch("unreadable");
+    write(
+        &scratch.join("bynk.toml"),
+        "[project]\nname = \"u\"\nversion = \"0.1.0\"\n",
+    );
+    write(
+        &scratch.join("src/u.bynk"),
+        "context u\n\ntype Id = String\n\nfn Id.check(self) -> HttpResult[String] {\n  HttpResult.NotFound\n}\n\n\
+         service api from http {\n  on GET(\"/a/:name\") (name: Id) -> Effect[HttpResult[String]] by v: Visitor {\n    name.check()\n  }\n}\n",
+    );
+    let (ok, stdout, stderr) = openapi(&[scratch.to_str().unwrap()]);
+    assert!(ok, "{stderr}");
+    assert!(stdout.contains("/a/{name}"));
+    assert!(
+        stderr.contains("`GET /a/:name` of `api`: it calls `name.check`")
+            && stderr.contains("may be incomplete"),
+        "{stderr}"
+    );
+}

@@ -155,6 +155,7 @@ pub fn run(
         }
     };
     left_out::warn(&analysis, service);
+    warn_incomplete(&analysis, service);
     let format = format.unwrap_or_else(|| match out.and_then(|p| p.extension()) {
         Some(e) if e == "yaml" || e == "yml" => OpenapiFormatArg::Yaml,
         _ => OpenapiFormatArg::Json,
@@ -345,6 +346,48 @@ pub(crate) fn select_services<'a>(
         .into_iter()
         .filter(|s| want.is_empty() || want.iter().any(|n| matches(s, n)))
         .collect())
+}
+
+/// Names each documented route that calls something answering an `HttpResult` the generator
+/// cannot read, so the statuses listed for it may be incomplete.
+fn warn_incomplete(analysis: &ProjectDiagnostics, service: Option<&str>) {
+    let want: Vec<&str> = service.into_iter().collect();
+    let Ok(selected) = select_services(analysis, &want, |p| matches!(p, ServiceProtocol::Http))
+    else {
+        return;
+    };
+    let context_count = real_context_count(&analysis.boundary_info, &analysis.unit_sources);
+    for sel in &selected {
+        let expr_types = unit_expr_types(analysis, sel.unit);
+        for h in &sel.service.handlers {
+            if left_out::not_described(h) {
+                continue;
+            }
+            let Some(m) = wire_contract_for_service(
+                sel.unit,
+                "",
+                &sel.service.name.name,
+                h,
+                sel.info,
+                &expr_types,
+                &analysis.ty_intern,
+                context_count,
+            ) else {
+                continue;
+            };
+            if let (Some(call), BoundaryKind::Http { method, path }) =
+                (m.unresolved_calls.first(), &m.kind)
+            {
+                emsg!(
+                    "bynk: warning: `{} {path}` of `{}`: it calls `{call}`, which answers an \
+                     `HttpResult` the generator cannot read, so the responses listed for it may be \
+                     incomplete",
+                    method.as_str(),
+                    sel.service.name.name
+                );
+            }
+        }
+    }
 }
 
 /// Build the OpenAPI document for `analysis`' `from http` services — every
