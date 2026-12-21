@@ -439,3 +439,60 @@ fn a_backend_statement_without_the_opt_in_is_silent() {
         assert!(hints(&dir).is_empty(), "{base}");
     }
 }
+
+/// The context file after `bynk fmt`, written back to the project.
+fn formatted(dir: &Path) -> String {
+    let text = bynk_fmt::format_source(&ledger(dir), &bynk_fmt::FormatOptions::default())
+        .expect("the source formats");
+    std::fs::write(dir.join("src/shop/ledger.bynk"), &text).unwrap();
+    text
+}
+
+#[test]
+fn a_statement_laid_out_by_the_formatter_is_fixed() {
+    for (base, statement, rewritten) in [
+        (
+            "D1",
+            "    let low = 1\n    let note = \"a note that is long enough to push the call over the line\"\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1 AND note = ?2\n      \"\"\", [Integer(low), Text(note)])",
+            "SELECT id FROM entries WHERE qty > \\(low) AND note = \\(note)",
+        ),
+        (
+            "Postgres",
+            "    let low = 1\n    let note = \"a note that is long enough to push the call over the line\"\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > $1 AND note = $2\n      \"\"\", [PgInteger(low), PgText(note)])",
+            "SELECT id FROM entries WHERE qty > \\(low) AND note = \\(note)",
+        ),
+        (
+            "MySql",
+            "    let low = 1\n    let note = \"a note that is long enough to push the call over the line\"\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ? AND note = ?\n      \"\"\", [MySqlInteger(low), MySqlText(note)])",
+            "SELECT id FROM entries WHERE qty > \\(low) AND note = \\(note)",
+        ),
+    ] {
+        let dir = project_on(base, &handler(statement), true);
+        let laid_out = formatted(&dir);
+        assert!(
+            laid_out.contains("\"\"\",\n"),
+            "{base}: the formatter puts the params on their own line\n{laid_out}"
+        );
+        let text = fixed(&dir).unwrap_or_else(|| panic!("{base}: the formatted call is rewritten"));
+        assert!(text.contains(rewritten), "{base}: {text}");
+        assert!(
+            !text.contains("[Pg") && !text.contains("[My") && !text.contains("[Integer"),
+            "{base}: {text}"
+        );
+        std::fs::write(dir.join("src/shop/ledger.bynk"), &text).unwrap();
+        assert!(hints(&dir).is_empty(), "{base}: {:?}", hints(&dir));
+        assert_eq!(diagnostics(&dir), Vec::<String>::new(), "{base}");
+    }
+}
+
+#[test]
+fn a_comment_between_the_text_and_the_params_is_not_rewritten() {
+    let dir = project(
+        &handler(
+            "    let low = 1\n    let rows <- Ledger.all(\"\"\"sql\n      SELECT id FROM entries WHERE qty > ?1\n      \"\"\", // the bound\n      [Integer(low)])",
+        ),
+        true,
+    );
+    assert_eq!(fixed(&dir), None);
+    assert_eq!(hints(&dir).len(), 1);
+}

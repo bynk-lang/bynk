@@ -449,10 +449,12 @@ fn rewrite(
     out.push_str("\"\"\"");
     let mut edits = vec![(o.lit.span, out)];
     if let Some(params) = params {
-        // `, [..]` goes. Only the plain `text, [..]` spelling is read, since a comment in a longer
-        // gap would go with it.
-        if params.span.start != o.lit.span.end + 2 {
-            return Err("the arguments are not written `text, [params]` on one line");
+        // `, [..]` goes. Only a gap of one comma and whitespace is read (`text, [..]`, or the two
+        // on separate lines as `bynk fmt` lays out a long call), since a comment in a longer gap
+        // would go with it.
+        let follow = &o.tag.follow;
+        if !follow.starts_with(',') || params.span.start != o.lit.span.end + follow.len() {
+            return Err("the arguments are not written `text, [params]`, with only whitespace between");
         }
         edits.push((
             Span::new_in(o.lit.span.file, o.lit.span.end, params.span.end),

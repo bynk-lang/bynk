@@ -1243,11 +1243,18 @@ pub fn string_tag(source: &str, tok: Token) -> Option<crate::ast::StrTag> {
         .next()
         .unwrap_or_default()
         .to_string();
+    let follow: String = source
+        .get(tok.span.end..)
+        .unwrap_or_default()
+        .chars()
+        .take_while(|c| c.is_whitespace() || *c == ',')
+        .collect();
     Some(crate::ast::StrTag {
         name: source[tag.clone()].to_string(),
         span: Span::new_in(tok.span.file, tag.start, tag.end),
         indent,
         raw: open.raw,
+        follow,
     })
 }
 
