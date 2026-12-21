@@ -439,3 +439,70 @@ fn a_backend_statement_without_the_opt_in_is_silent() {
         assert!(hints(&dir).is_empty(), "{base}");
     }
 }
+
+#[test]
+fn a_sql_in_a_statement_record_draws_one_error_that_names_the_batch() {
+    for (base, record, call) in [
+        ("D1", "SqlStatement", "batch"),
+        ("Postgres", "PgStatement", "transaction"),
+        ("MySql", "MySqlStatement", "transaction"),
+    ] {
+        let body = handler(&format!(
+            "    let q = sql\"\"\"\n      SELECT id FROM entries\n      \"\"\"\n    let done <- Ledger.{call}([{record} {{ sql: q, params: [] }}])"
+        ));
+        let dir = project_on(base, &body, true);
+        let all = diagnostics(&dir);
+        assert_eq!(all.len(), 1, "{base}: {all:?}");
+        assert!(
+            all[0].starts_with("bynk.types.sql_not_literal"),
+            "{base}: {all:?}"
+        );
+        assert!(
+            all[0].contains(&format!("a `Sql` cannot be a `{record}`'s `sql`")),
+            "{base}: {all:?}"
+        );
+        let overlay =
+            bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::Project(dir.clone()));
+        let note = bynk_ide::diagnose_project_with(
+            &bynk_ide::AnalysisRoots::Project(dir.clone()),
+            &overlay,
+            &bynk_ide::SchemaLock::Off,
+        )
+        .files
+        .into_iter()
+        .flat_map(|f| f.diagnostics)
+        .flat_map(|d| d.error.notes)
+        .collect::<Vec<_>>()
+        .join("\n");
+        assert!(
+            note.contains(&format!("`{call}` directly, as a `List[Sql]`")),
+            "{base}: {note}"
+        );
+    }
+}
+
+#[test]
+fn the_hint_on_a_statement_record_names_the_batch_only_where_the_literal_is_allowed() {
+    for (base, record, call) in [
+        ("D1", "SqlStatement", "batch"),
+        ("Postgres", "PgStatement", "transaction"),
+        ("MySql", "MySqlStatement", "transaction"),
+    ] {
+        let body = handler(&format!(
+            "    let done <- Ledger.{call}([{record} {{ sql: \"\"\"sql\n      SELECT id FROM entries\n      \"\"\", params: [] }}])"
+        ));
+        let dir = project_on(base, &body, true);
+        let found = hints(&dir);
+        assert_eq!(found.len(), 1, "{base}: {found:?}");
+        let notes = found[0].notes.join("\n");
+        assert!(
+            notes.contains(&format!(
+                "a list of them goes to `{call}` directly, as a `List[Sql]`"
+            )),
+            "{base}: {notes}"
+        );
+        // Without the opt-in the hint is silent, so nothing points at the `sql` literal.
+        let closed = project_on(base, &body, false);
+        assert!(hints(&closed).is_empty(), "{base}");
+    }
+}

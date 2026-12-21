@@ -2808,7 +2808,9 @@ A `D1` statement binds at most 100 parameters, D1's limit (`bynk.sql.too_many_pa
 read's tail starts at `FROM`, the compiler writing the column list, which binds nothing, so the
 tail's holes are numbered from the first. The checker has to read the tail to hold it to that rule,
 so it is a literal written in the call, a constant, or a call of a function whose body is a single
-`sql` literal; any other `Sql` is `bynk.types.sql_not_literal`.
+`sql` literal; any other `Sql` is `bynk.types.sql_not_literal`. A `Sql` is a whole statement, so it is
+never the `sql` of a `SqlStatement`, `PgStatement` or `MySqlStatement`: the error says to pass the
+`Sql` values to `batch` or `transaction` directly, as a `List[Sql]`.
 
 **Checking.** A statement the checker can read is checked as a string literal is: a `D1` one against
 the migrations ([SQL checked against the migrations](#sql-checked-against-the-migrations)), a

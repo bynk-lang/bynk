@@ -180,8 +180,11 @@ fn raise(backend: Backend, operand: &Expr, params: Option<&Expr>, field: bool, c
         None if field => {
             err = err.with_note(format!(
                 "write `sql\"\"\"…\"\"\"` and each {form} as a hole, `\\(value)`: the values are bound \
-                 and never spliced into the text. `--fix` leaves a `{}` as it is",
-                statement_record(backend)
+                 and never spliced into the text. `--fix` leaves a `{record}` as it is. A `sql` \
+                 literal is a whole statement, so a list of them goes to `{op}` directly, as a \
+                 `List[Sql]`, in place of the `{record}` records",
+                record = statement_record(backend),
+                op = super::d1::batch_operation(statement_record(backend))
             ));
         }
         None => match rewrite(&o, backend, params) {
