@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-bynk",
-  "version": "1.0.0-rc.27",
+  "version": "1.0.0-rc.27.dev",
   "description": "Tree-sitter grammar for the Bynk language.",
   "main": "bindings/node",
   "types": "bindings/node",
