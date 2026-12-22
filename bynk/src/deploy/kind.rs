@@ -13,7 +13,7 @@
 //! them, so `bynk.deploy.lock` is written byte for byte as before (the ruling on Decision C).
 //!
 //! A kind takes what it needs through the contexts here and reaches into nothing else
-//! (Decision B, and `design/tracks/back-half-paydown.md` §12): not `DeployOptions`, not
+//! (Decision B, and the retired back-half paydown track): not `DeployOptions`, not
 //! `plan::run`'s locals, not the CLI's flags. It does not write the ledger: provisioning and
 //! pruning return what they would record or forget as [`Commit`]s, and the apply's one
 //! [`LedgerWriter`] (`apply.rs`, 1D.2a) writes each before the kind's next account call, so a

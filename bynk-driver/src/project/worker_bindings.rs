@@ -126,7 +126,9 @@ fn resolved(path: &std::path::Path) -> std::path::PathBuf {
                 normal.pop();
             }
             std::path::Component::CurDir => {}
-            other => normal.push(other),
+            other @ (std::path::Component::Prefix(_)
+            | std::path::Component::RootDir
+            | std::path::Component::Normal(_)) => normal.push(other),
         }
     }
     let mut rest = Vec::new();

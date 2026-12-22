@@ -52,7 +52,15 @@ fn routes_left_out(selected: &[Selected]) -> Vec<String> {
 pub(super) fn not_described(h: &bynk_syntax::ast::Handler) -> bool {
     match lower_handler_kind_ir(&h.kind) {
         IrHandlerKind::Http { method, path } => left_out_because(method.as_str(), &path).is_some(),
-        _ => true,
+        IrHandlerKind::Call
+        | IrHandlerKind::Cron { .. }
+        | IrHandlerKind::Message
+        | IrHandlerKind::Open
+        | IrHandlerKind::Close
+        | IrHandlerKind::Event
+        | IrHandlerKind::Rejected
+        | IrHandlerKind::Batch
+        | IrHandlerKind::Trace => true,
     }
 }
 

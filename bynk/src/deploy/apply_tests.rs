@@ -86,69 +86,59 @@ fn account(root: PathBuf) -> crate::cloudflare::fake::Recording {
             names.sort();
             names
         };
-        Ok(match *op {
-            Op::KvCreate { title } => format!("kv-{title}"),
-            Op::D1Create { name, .. } => {
-                format!("0d1d0000-0000-4000-8000-0000000000{:02}", name.len())
+        Ok(if let Op::KvCreate { title } = *op {
+            format!("kv-{title}")
+        } else if let Op::D1Create { name, .. } = *op {
+            format!("0d1d0000-0000-4000-8000-0000000000{:02}", name.len())
+        } else if let Op::Vectorize(VectorizeOp::List) = *op {
+            let names: Vec<String> = listed("index.")
+                .iter()
+                .map(|f| format!("{{\"name\":\"{}\"}}", &f["index.".len()..]))
+                .collect();
+            format!("[{}]\n", names.join(","))
+        } else if let Op::Vectorize(VectorizeOp::Get { name }) = *op {
+            std::fs::read_to_string(at(format!("index.{name}"))).unwrap_or_default()
+        } else if let Op::Vectorize(VectorizeOp::CreateMetadataIndex { name, property, ty }) = *op {
+            std::fs::write(
+                at(format!("meta.{name}.{property}")),
+                format!("{{\"propertyName\":\"{property}\",\"indexType\":\"{ty}\"}}"),
+            )
+            .unwrap();
+            String::new()
+        } else if let Op::Vectorize(VectorizeOp::Create {
+            name,
+            dimensions,
+            metric,
+        }) = *op
+        {
+            std::fs::write(
+                at(format!("index.{name}")),
+                format!("{{\"config\":{{\"dimensions\":{dimensions},\"metric\":\"{metric}\"}}}}"),
+            )
+            .unwrap();
+            String::new()
+        } else if let Op::Vectorize(VectorizeOp::ListMetadataIndex { name }) = *op {
+            let metas: Vec<String> = listed(&format!("meta.{name}."))
+                .iter()
+                .map(|f| std::fs::read_to_string(at(f.clone())).unwrap())
+                .collect();
+            format!("[{}]\n", metas.join(","))
+        } else if let Op::Vectorize(VectorizeOp::Delete { name }) = *op {
+            let _ = std::fs::remove_file(at(format!("index.{name}")));
+            String::new()
+        } else if let Op::QueueInfo { name } = *op {
+            if !at(format!("queue.{name}")).exists() {
+                return Ok("absent".into());
             }
-            Op::Vectorize(VectorizeOp::List) => {
-                let names: Vec<String> = listed("index.")
-                    .iter()
-                    .map(|f| format!("{{\"name\":\"{}\"}}", &f["index.".len()..]))
-                    .collect();
-                format!("[{}]\n", names.join(","))
-            }
-            Op::Vectorize(VectorizeOp::Get { name }) => {
-                std::fs::read_to_string(at(format!("index.{name}"))).unwrap_or_default()
-            }
-            Op::Vectorize(VectorizeOp::CreateMetadataIndex { name, property, ty }) => {
-                std::fs::write(
-                    at(format!("meta.{name}.{property}")),
-                    format!("{{\"propertyName\":\"{property}\",\"indexType\":\"{ty}\"}}"),
-                )
-                .unwrap();
-                String::new()
-            }
-            Op::Vectorize(VectorizeOp::Create {
-                name,
-                dimensions,
-                metric,
-            }) => {
-                std::fs::write(
-                    at(format!("index.{name}")),
-                    format!(
-                        "{{\"config\":{{\"dimensions\":{dimensions},\"metric\":\"{metric}\"}}}}"
-                    ),
-                )
-                .unwrap();
-                String::new()
-            }
-            Op::Vectorize(VectorizeOp::ListMetadataIndex { name }) => {
-                let metas: Vec<String> = listed(&format!("meta.{name}."))
-                    .iter()
-                    .map(|f| std::fs::read_to_string(at(f.clone())).unwrap())
-                    .collect();
-                format!("[{}]\n", metas.join(","))
-            }
-            Op::Vectorize(VectorizeOp::Delete { name }) => {
-                let _ = std::fs::remove_file(at(format!("index.{name}")));
-                String::new()
-            }
-            Op::QueueInfo { name } => {
-                if !at(format!("queue.{name}")).exists() {
-                    return Ok("absent".into());
-                }
-                String::new()
-            }
-            Op::QueueCreate { name } => {
-                std::fs::write(at(format!("queue.{name}")), "").unwrap();
-                String::new()
-            }
-            Op::QueueDelete { name } => {
-                let _ = std::fs::remove_file(at(format!("queue.{name}")));
-                String::new()
-            }
-            _ => String::new(),
+            String::new()
+        } else if let Op::QueueCreate { name } = *op {
+            std::fs::write(at(format!("queue.{name}")), "").unwrap();
+            String::new()
+        } else if let Op::QueueDelete { name } = *op {
+            let _ = std::fs::remove_file(at(format!("queue.{name}")));
+            String::new()
+        } else {
+            String::new()
         })
     })
 }

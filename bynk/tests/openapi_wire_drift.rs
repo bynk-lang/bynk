@@ -115,7 +115,11 @@ fn models(dir: &Path) -> Vec<(&'static str, WireContractModel)> {
 fn schemas(response: &Value, media: &str) -> Vec<Value> {
     match &response["content"][media]["schema"] {
         Value::Null => Vec::new(),
-        s => match s["oneOf"].as_array() {
+        s @ (Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_)) => match s["oneOf"].as_array() {
             Some(alts) => alts.clone(),
             None => vec![s.clone()],
         },

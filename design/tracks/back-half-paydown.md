@@ -387,7 +387,7 @@ out carries its unit tests with it.
 | Deploy: apply consumes `Plan` | no | yes (**met by 1D.2b**) | yes |
 | Deploy: Cloudflare client layers | 2, untyped | one module: one operation trait and one REST client, typed errors (**met by 1D.3c**: `cloudflare_client_sites` reads 0) | 1 |
 | `bynk-emit` dev-dependency on `bynk-driver` | yes | no (**met by 1B.2b**) | no |
-| Crates denying wildcard arms | 2 (bynk-ts, bynk-model) | bynk-ts, bynk-model, bynk-emit (**met by 1A.37b**) | + bynk-driver, bynk |
+| Crates denying wildcard arms | 2 (bynk-ts, bynk-model) | bynk-ts, bynk-model, bynk-emit (**met by 1A.37b**) | + bynk-driver, bynk (**met at track exit**) |
 | Back-half files ≥ 3,000 lines (production) | 8 (read by `module_lines`) | 8 | 0 (Q5) (**met in Phase 2**: none is over 2,000) |
 | Files newly crossing 2,000 production lines | — | 0, by ratchet (**2.0**) | 0, by ratchet (Q5) |
 | bynk-emit unit tests per 1k production lines | 7.1 (5.0 on 3.4's measure) | — | per 3.4's floor (5.5; reads 5.8: **met by 3.4**) |

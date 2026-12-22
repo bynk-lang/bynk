@@ -122,17 +122,20 @@ fn changed_files(root: &Path, rev: &str) -> Result<BTreeSet<String>, String> {
 
 /// The replacements a token kind takes, as `(source text, replacement text)`.
 fn replacement(kind: &TokenKind) -> Option<(&'static str, &'static str)> {
-    Some(match kind {
-        TokenKind::Lt => ("<", "<="),
-        TokenKind::LtEq => ("<=", "<"),
-        TokenKind::Gt => (">", ">="),
-        TokenKind::GtEq => (">=", ">"),
-        TokenKind::EqEq => ("==", "!="),
-        TokenKind::BangEq => ("!=", "=="),
-        TokenKind::AmpAmp => ("&&", "||"),
-        TokenKind::PipePipe => ("||", "&&"),
-        _ => return None,
-    })
+    const FLIPS: [(TokenKind, &str, &str); 8] = [
+        (TokenKind::Lt, "<", "<="),
+        (TokenKind::LtEq, "<=", "<"),
+        (TokenKind::Gt, ">", ">="),
+        (TokenKind::GtEq, ">=", ">"),
+        (TokenKind::EqEq, "==", "!="),
+        (TokenKind::BangEq, "!=", "=="),
+        (TokenKind::AmpAmp, "&&", "||"),
+        (TokenKind::PipePipe, "||", "&&"),
+    ];
+    FLIPS
+        .iter()
+        .find(|(from, _, _)| from == kind)
+        .map(|&(_, from, to)| (from, to))
 }
 
 /// What one lexical piece of a SQL string is, for [`sql_mutations`].
@@ -308,7 +311,7 @@ fn scan_sql(lit: &str) -> Vec<(usize, usize, String, String)> {
                     out.push((t.1, t.2, from.to_string(), to.to_string()));
                 }
             }
-            _ => {}
+            SqlTok::Open | SqlTok::Close => {}
         }
     }
     // WHERE clauses: split the conjuncts at depth zero and drop one at a time.
@@ -347,7 +350,7 @@ fn scan_sql(lit: &str) -> Vec<(usize, usize, String, String)> {
                     "AND" => ands.push((n.1, n.2)),
                     _ => {}
                 },
-                _ => {}
+                SqlTok::Word | SqlTok::Cmp => {}
             }
         }
         if has_or || ands.is_empty() {
@@ -535,12 +538,12 @@ pub fn build_model(
             .extend(uses.iter().map(|u| u.target.joined()));
         for item in items {
             if let bynk_syntax::ast::CommonsItem::Const(c) = item {
-                let init = match &c.init.kind {
-                    bynk_syntax::ast::ExprKind::StrLit(..) => {
-                        Ok((c.init.span.start, c.init.span.end))
-                    }
-                    bynk_syntax::ast::ExprKind::Ident(id) => Err(id.name.clone()),
-                    _ => continue,
+                let init = if let bynk_syntax::ast::ExprKind::StrLit(..) = &c.init.kind {
+                    Ok((c.init.span.start, c.init.span.end))
+                } else if let bynk_syntax::ast::ExprKind::Ident(id) = &c.init.kind {
+                    Err(id.name.clone())
+                } else {
+                    continue;
                 };
                 consts.push((name.clone(), c.name.name.clone(), key.clone(), init));
             }
@@ -600,7 +603,7 @@ pub fn build_model(
         let items = match &unit {
             SourceUnit::Commons(c) => &c.items,
             SourceUnit::Context(c) => &c.items,
-            _ => continue,
+            SourceUnit::Suite(_) | SourceUnit::Adapter(_) => continue,
         };
         let canon_key = canon(key);
         let path = display(root, key);
@@ -661,14 +664,15 @@ pub fn build_model(
                 let mut depth = 0usize;
                 let mut close = None;
                 for (j, t) in sig.iter().enumerate().skip(i + 1) {
-                    match t.kind {
-                        TokenKind::LParen | TokenKind::LBracket => depth += 1,
-                        TokenKind::RParen | TokenKind::RBracket => depth = depth.saturating_sub(1),
-                        TokenKind::LBrace | TokenKind::FatArrow if depth == 0 => {
-                            close = Some(j);
-                            break;
-                        }
-                        _ => {}
+                    if let TokenKind::LParen | TokenKind::LBracket = t.kind {
+                        depth += 1
+                    } else if let TokenKind::RParen | TokenKind::RBracket = t.kind {
+                        depth = depth.saturating_sub(1)
+                    } else if let TokenKind::LBrace | TokenKind::FatArrow = t.kind
+                        && depth == 0
+                    {
+                        close = Some(j);
+                        break;
                     }
                 }
                 let Some(j) = close else { continue };
@@ -816,10 +820,45 @@ fn polarity_at(e: &Expr, start: usize, end: usize, at: Polarity) -> Polarity {
                         Polarity::Unknown
                     }
                 }
-                _ => Polarity::Unknown,
+                BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div => Polarity::Unknown,
             }
         }
-        _ => Polarity::Unknown,
+        ExprKind::IntLit { .. }
+        | ExprKind::FloatLit { .. }
+        | ExprKind::DecimalLit { .. }
+        | ExprKind::DurationLit { .. }
+        | ExprKind::StrLit(..)
+        | ExprKind::InterpStr(_)
+        | ExprKind::HtmlLit(_)
+        | ExprKind::SqlLit(_)
+        | ExprKind::BoolLit(_)
+        | ExprKind::Ident(_)
+        | ExprKind::Call { .. }
+        | ExprKind::Lambda(_)
+        | ExprKind::UnaryOp(..)
+        | ExprKind::Block(_)
+        | ExprKind::If { .. }
+        | ExprKind::Ok(_)
+        | ExprKind::Err(_)
+        | ExprKind::Question(_)
+        | ExprKind::RecordConstruction { .. }
+        | ExprKind::FieldAccess { .. }
+        | ExprKind::MethodCall { .. }
+        | ExprKind::Match { .. }
+        | ExprKind::Is { .. }
+        | ExprKind::Some(_)
+        | ExprKind::None
+        | ExprKind::UnitLit
+        | ExprKind::AnonRecord { .. }
+        | ExprKind::RecordSpread { .. }
+        | ExprKind::EffectPure(_)
+        | ExprKind::Expect(_)
+        | ExprKind::Val { .. }
+        | ExprKind::Wire(_)
+        | ExprKind::ListLit(..)
+        | ExprKind::Observation(_)
+        | ExprKind::Faults(_)
+        | ExprKind::Trace { .. } => Polarity::Unknown,
     }
 }
 
@@ -868,7 +907,16 @@ fn item_clauses(item: &CommonsItem) -> Vec<(ClauseKind, &str, &Expr)> {
                     .map(|c| (ClauseKind::Transition, c.name.name.as_str(), &c.predicate)),
             );
         }
-        _ => {}
+        CommonsItem::Type(_)
+        | CommonsItem::Capability(_)
+        | CommonsItem::Provider(_)
+        | CommonsItem::Service(_)
+        | CommonsItem::Actor(_)
+        | CommonsItem::Messages(_)
+        | CommonsItem::Event(_)
+        | CommonsItem::Asset(_)
+        | CommonsItem::Embed(_)
+        | CommonsItem::Const(_) => {}
     }
     out
 }
@@ -1082,7 +1130,7 @@ fn human_report(t: &Tally, results: &[(Site, Status, Vec<String>)], colour: bool
         let label = match status {
             Status::Survived => "SURVIVED",
             Status::NoSuite => "NO SUITE",
-            _ => continue,
+            Status::Killed | Status::Timeout | Status::Invalid => continue,
         };
         out.push_str(&format!(
             "  {} {}:{}:{}  {}  `{}` → `{}`\n",

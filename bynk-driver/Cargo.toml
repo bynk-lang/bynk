@@ -43,3 +43,6 @@ clap.workspace = true
 # No new crate in the shipped binary: `bynk` already builds `libc` on Unix.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[lints]
+workspace = true

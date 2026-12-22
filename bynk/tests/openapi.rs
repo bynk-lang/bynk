@@ -140,7 +140,7 @@ fn check_refs(root: &Value, v: &Value) {
             }
         }
         Value::Array(a) => a.iter().for_each(|x| check_refs(root, x)),
-        _ => {}
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
     }
 }
 

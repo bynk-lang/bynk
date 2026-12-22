@@ -324,7 +324,10 @@ impl TailEvent {
                     fault.message = None;
                     fault.frames.retain(|f| is_frame(f));
                 }
-                _ => {}
+                TailEvent::TailStarted { .. }
+                | TailEvent::TailEnded { .. }
+                | TailEvent::Request { .. }
+                | TailEvent::Invocation { .. } => {}
             }
         }
         Some(self)
@@ -618,7 +621,9 @@ fn message_text(value: &serde_json::Value) -> String {
             items.iter().map(message_text).collect::<Vec<_>>().join(" ")
         }
         serde_json::Value::Object(_) => serde_json::to_string(value).unwrap_or_default(),
-        other => other.as_str().unwrap_or(&other.to_string()).to_string(),
+        other @ (serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)) => other.as_str().unwrap_or(&other.to_string()).to_string(),
     }
 }
 
@@ -1987,7 +1992,12 @@ mod tests {
                     frames,
                     ..
                 } => Some((name, message, frames)),
-                _ => None,
+                TailEvent::TailStarted { .. }
+                | TailEvent::TailEnded { .. }
+                | TailEvent::Log { .. }
+                | TailEvent::Request { .. }
+                | TailEvent::TailInfo { .. }
+                | TailEvent::Invocation { .. } => None,
             })
             .collect();
         let _ = std::fs::remove_dir_all(&dir);

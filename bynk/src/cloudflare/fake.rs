@@ -61,7 +61,11 @@ impl Recording {
     fn call(&self, op: Op<'_>) -> Result<String, WranglerError> {
         self.rest(op).map_err(|e| match e {
             CloudflareError::Wrangler(e) => e,
-            other => panic!("a wrangler operation answered with a non-wrangler failure: {other}"),
+            other @ (CloudflareError::Rest(_)
+            | CloudflareError::Credentials(_)
+            | CloudflareError::Other(_)) => {
+                panic!("a wrangler operation answered with a non-wrangler failure: {other}")
+            }
         })
     }
 }
@@ -285,7 +289,11 @@ impl CloudflareApi for Recording {
                     },
                     signalled: None,
                 }),
-                _ => Err(e),
+                Failure::Missing
+                | Failure::Start(_)
+                | Failure::Wait(_)
+                | Failure::Io(_)
+                | Failure::Pipe(_) => Err(e),
             },
         }
     }
@@ -407,10 +415,12 @@ mod tests {
     #[test]
     fn the_version_calls_log_their_wrangler_arguments_and_read_their_answers() {
         let api = Recording::new(|op: &Op<'_>| -> Result<String, WranglerError> {
-            Ok(match op {
-                Op::VersionsUpload { .. } => UPLOADED.to_string(),
-                Op::DeploymentsStatus { .. } => SPLIT.to_string(),
-                _ => String::new(),
+            Ok(if let Op::VersionsUpload { .. } = op {
+                UPLOADED.to_string()
+            } else if let Op::DeploymentsStatus { .. } = op {
+                SPLIT.to_string()
+            } else {
+                String::new()
             })
         });
         let args = ["--tag".to_string(), "bynk-b1".to_string()];

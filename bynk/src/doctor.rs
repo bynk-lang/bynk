@@ -383,7 +383,9 @@ pub fn wrangler_upgrade_remedy(probe: &Probe, manager: PackageManager) -> String
                 manager.dev_install(bynk_driver::tools::pins::WRANGLER_SPEC)
             )
         }
-        _ => manager.global_install(bynk_driver::tools::pins::WRANGLER_SPEC),
+        Provenance::Path(_) | Provenance::Runner(_) | Provenance::Missing => {
+            manager.global_install(bynk_driver::tools::pins::WRANGLER_SPEC)
+        }
     }
 }
 
@@ -584,7 +586,7 @@ fn detect_docker(tb: &dyn Toolbox) -> Row {
     );
     let path = match &probe.provenance {
         Provenance::Path(path) | Provenance::ProjectLocal(path) => Some(path.clone()),
-        _ => None,
+        Provenance::Runner(_) | Provenance::Missing => None,
     };
     let warn = |detail: String| Row {
         label: "docker".into(),

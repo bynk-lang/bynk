@@ -59,7 +59,9 @@ pub(crate) fn deployment(value: &Value) -> Result<Deployment, CloudflareError> {
     let trigger = match &value["annotations"]["workers/triggered_by"] {
         Value::Null => None,
         Value::String(s) => Some(s.clone()),
-        _ => return Err(unreadable("`workers/triggered_by` is not text")),
+        Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            return Err(unreadable("`workers/triggered_by` is not text"));
+        }
     };
     let listed = value["versions"]
         .as_array()
@@ -138,7 +140,9 @@ pub(crate) fn version_list(json: &str) -> Result<Vec<VersionInfo>, CloudflareErr
     let note = |v: &Value, key: &str| match &v["annotations"][key] {
         Value::Null => Ok(None),
         Value::String(s) => Ok(Some(s.clone())),
-        _ => Err(unreadable(&format!("`{key}` is not text"))),
+        Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            Err(unreadable(&format!("`{key}` is not text")))
+        }
     };
     value
         .as_array()

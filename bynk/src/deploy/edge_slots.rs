@@ -240,7 +240,7 @@ impl CalleeWrite {
     pub(crate) fn retiring(&self) -> Option<(Slot, u64)> {
         self.ops.iter().find_map(|op| match op {
             SlotOp::PutUntil(slot, at) => Some((*slot, *at)),
-            _ => None,
+            SlotOp::PutKey(_) | SlotOp::DeleteKey(_) | SlotOp::DeleteUntil(_) => None,
         })
     }
 
@@ -251,7 +251,7 @@ impl CalleeWrite {
             .filter_map(|op| match op {
                 SlotOp::PutKey(slot) => Some((names.key(*slot), value.to_string())),
                 SlotOp::PutUntil(slot, at) => Some((names.until(*slot), at.to_string())),
-                _ => None,
+                SlotOp::DeleteKey(_) | SlotOp::DeleteUntil(_) => None,
             })
             .collect()
     }
@@ -264,7 +264,7 @@ impl CalleeWrite {
             .filter_map(|op| match op {
                 SlotOp::DeleteKey(slot) => Some(names.key(*slot)),
                 SlotOp::DeleteUntil(slot) => Some(names.until(*slot)),
-                _ => None,
+                SlotOp::PutKey(_) | SlotOp::PutUntil(..) => None,
             })
             .collect()
     }
@@ -631,7 +631,7 @@ pub(crate) fn decide_edge_keys(
                 );
                 return Err(ExitCode::FAILURE);
             }
-            _ => {}
+            EdgeKey::Keep | EdgeKey::Set { .. } => {}
         }
         if matches!(decision, EdgeKey::Keep) {
             collect_expired(

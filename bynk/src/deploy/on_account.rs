@@ -257,9 +257,10 @@ mod tests {
             kind: KindId,
             _: Option<&str>,
         ) -> Result<BTreeSet<String>, CloudflareError> {
-            match kind {
-                KindId::D1 => Err("Cloudflare answered 403".into()),
-                _ => Ok(BTreeSet::from(["shop-docs".to_string()])),
+            if let KindId::D1 = kind {
+                Err("Cloudflare answered 403".into())
+            } else {
+                Ok(BTreeSet::from(["shop-docs".to_string()]))
             }
         }
     }

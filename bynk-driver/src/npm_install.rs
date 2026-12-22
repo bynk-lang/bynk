@@ -148,7 +148,7 @@ impl PackageManager {
     pub fn runner(self, tb: &dyn Toolbox) -> Option<PackageManager> {
         let found = |m: PackageManager| match m {
             PackageManager::Npm => tb.npx_available(),
-            other => other
+            other @ (PackageManager::Pnpm | PackageManager::Bun | PackageManager::Yarn) => other
                 .runner_program()
                 .is_some_and(|program| tb.on_path(program).is_some()),
         };

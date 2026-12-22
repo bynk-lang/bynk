@@ -203,7 +203,7 @@ impl MovePusher for Fake {
                     }
                 }
             }
-            _ => {}
+            Phase::Receive | Phase::Commit | Phase::GoLive | Phase::Cancel => {}
         }
         if act == Act::LandThenInterrupt {
             PhasePush::Interrupted
