@@ -349,8 +349,8 @@ every channel:
   both it and `release.yml` use.
 - Merging an increment does not move the version (ADR `versions-are-assigned-at-releases`).
   Between candidates `main` reads the last one with a `.dev` suffix, `1.0.0-rc.27.dev`.
-- **To cut a release**, in a PR of its own with no `design/pending/` file, once the stamp has
-  consumed the pending files it should ship:
+- **To cut a release**, in a PR of its own once the stamp has consumed every `design/pending/`
+  file (CI and the merge queue refuse the cut while one remains, because everything merged ships):
   1. `cargo xtask release-version` names the next candidate. The release that ends the series
      (`1.0.0`) is a decision, so it is named by hand.
   2. `scripts/bump-version.sh <ver>` sets it in the manifests, the Book's banners and the crate
@@ -361,6 +361,8 @@ every channel:
   Nothing else merges between that PR and the tag, which goes on its merge commit.
 - **After the tag**, a second PR runs `scripts/bump-version.sh` with what
   `cargo xtask release-version --dev` prints: `1.0.0-rc.27.dev`, or `1.1.0-dev` after `1.0.0`.
+  Merge it once the tagged commit's own CI run on `main` has started. A run still waiting is
+  cancelled by the next merge, and the release then repeats the Windows and macOS suites itself.
   Until it merges the stamp refuses to run, so that nothing is recorded against a release that
   does not hold it.
 - A development version can't be released: `release.yml` refuses one as a tag and as a manifest

@@ -1137,7 +1137,8 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           cargo run --locked --profile test -p xtask -- greenfield-status --check-growth --base "$BASE_SHA"
           # #5568: a `breaking:` change to the wire format moves its version. The other rules on a
-          # pending file's `surface:` need no base, so `tests/pending_files.rs` runs them.
+          # pending file's `surface:` need no base, so `tests/pending_files.rs` runs them. It also
+          # refuses a change that cuts a release while pending files remain.
           cargo run --locked --profile test -p xtask -- check-pending --base "$BASE_SHA"
           # A released snapshot of the compatibility corpus is never changed (bynk-tests/compat).
           cargo run --locked --profile test -p xtask -- compat check --base "$BASE_SHA"
