@@ -60,7 +60,13 @@ Int overflow: 9007199254740991 + 1 is past the safe Int range
 ```
 
 The same holds for `Duration` and `Instant`, which are whole milliseconds, and
-for the running total of a `sum`. A fault ends the handler as any other does.
+for the running total of a `sum`. A fault ends the handler as any other does: an agent
+handler stores nothing, an HTTP route answers `500`, a cron run is recorded as failed,
+and a queue message is retried. The log names it `BynkIntOverflow`, with the operation
+and its operands.
+
+An agent never stores an `Int`, `Duration` or `Instant` outside the range, because storing
+one faults too.
 
 Most programs never get near the limit. One that multiplies values it does not
 bound can. `bynk check --int-overflow`
