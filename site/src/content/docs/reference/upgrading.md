@@ -28,6 +28,10 @@ not break.
 
 <!-- stamp:breaking-entries -->
 
+## Unreleased
+
+`+`, `-` and `*` on `Int`, `Duration` and `Instant`, and `sum`, now fault with `Int overflow: … is past the safe Int range` when the result is past ±(2^53 − 1), where they silently gave a rounded number. No diagnostic reports this, because it depends on the values: run `bynk check --int-overflow` once after upgrading, which lists every multiplication whose operands' types allow it, your dependencies' included. For each entry that real data could reach, give an operand a bounded type (`Int where InRange(0, 1000)`), take `.mod(m)` after each step of a hash, or use `Decimal` for a number that is really that large. Sums are not listed, so check by eye any total of very many very large values. Most programs need no change. `bynk test` sets aside a generated input that overflows and says so on the test's line, so a contract that holds needs no edit (#5578)
+
 ## v0.935.0
 
 The experimental `HtmlRewriter` is now a built-in type and `Rule` is gone, so a program that wrote either out by hand, or held a rewriter in a record field or sum payload, no longer compiles; `bynk.html.rewriter_construction` is retired and `HtmlRewriter.empty().on(…)` is unchanged.

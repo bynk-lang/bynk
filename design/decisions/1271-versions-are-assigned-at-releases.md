@@ -1,12 +1,6 @@
----
-level: minor
-surface: tooling
-changelog: Only a release has a version now. A `bynk` built from `main` reports a development version such as `1.0.0-rc.27.dev`, [`bynk upgrade-notes`](/reference/tooling/bynk-cli/#bynk-upgrade-notes) on one includes the Unreleased entries, and a package's minimum `toolchain` treats it as the release it leads to
----
+# 1271 — Versions are assigned at releases, not at merges
 
-## ADR: versions-are-assigned-at-releases
-title: Versions are assigned at releases, not at merges
-summary: The stamp no longer moves the version; `main` reads a development version, and `cargo xtask release-version` picks the next release's number
+- **Status:** Accepted (#5586)
 
 **Context.** Every merged increment moved the workspace version (ADR 0206), so
 most version numbers were never released, and a number said nothing about what a

@@ -2131,3 +2131,20 @@ claude-l55-5524-sql-in-statement 52a8ef717bd4244e 1.0.0-rc.23
 claude-l55-5523-fmt-fix 758343b256ba49dc 1.0.0-rc.24
 claude-l53-5535-client-fn-status 768a8ae29fc31776 1.0.0-rc.25
 claude-l55-5432-dependabot-sync 929dc588af74cd4b 1.0.0-rc.26
+claude-l55-5540-sequence-effects 06568818ec878c86 #5558 level=patch surface=tooling
+claude-l54-5481-nested-adapter-runtime 614859ea76c1f04f #5559 level=patch surface=internal
+back-half-paydown-printer-tests 1f114af0fe61966b #5571 level=patch surface=internal
+claude-1-0-stability-promise 3f049d8a0dd8f5e6 #5570 adr:1265 level=patch surface=internal
+claude-l54-5481-binding-imports 40060b77c7c6eedf #5561 level=patch surface=tooling
+claude-manifest-edition 676560a017f8062b #5567 adr:1266 level=minor surface=tooling
+claude-l56-5555-rerun-unallocated a234a77350c510cb #5566 level=patch surface=internal
+back-half-paydown-phase-3 6de173389635a979 #5580 level=patch surface=internal
+record-and-file-test-output fb0d48c7bded4941 #5574 level=patch surface=tooling
+claude-project-thread-6p3dub-int-overflow 0dccdbd4d328d319 #5578 adr:1267 level=minor surface=foundations,stable-core
+claude-declared-surface 027e51e81055bcb5 #5582 adr:1268 level=patch surface=internal
+claude-l56-5546-history-note-seed 6c41ec982414862e #5581 level=patch surface=tooling
+claude-compat-corpus af3ecbcd594e49e4 #5583 adr:1269 level=patch surface=internal
+claude-project-thread-cexcsi-sweep-accounts 2008b780bb5785b7 #5585 adr:1270 level=patch surface=tooling
+claude-versions-at-releases 6d167c232460352c #5586 adr:1271 level=minor surface=tooling
+back-half-paydown-wildcard-arms 60b3f85744454695 #5584 level=patch surface=internal
+claude-l56-refuse-unlisted-cut 6e7b8d140438ca40 #5589 level=patch surface=internal

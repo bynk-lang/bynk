@@ -1,12 +1,6 @@
----
-level: patch
-surface: internal
-changelog: The Reference gains [Stability and compatibility](/reference/stability/), which says what 1.x promises not to break, and a release page whose increments break nothing now says there is nothing to change
----
+# 1265 — A handler that calls an agent does not name the agent's capabilities
 
-## ADR: agent-capabilities-are-not-named-by-callers
-title: A handler that calls an agent does not name the agent's capabilities
-summary: An agent handler's `given` belongs to the agent; a calling handler neither declares it nor is charged for it, and a provider lists it because it is built with only its own `given`
+- **Status:** Accepted (#5570)
 
 **Context.** An agent handler declares the capabilities it uses (`on call touch() given Clock`).
 The agent-capability-encapsulation track (#5543) settled, on 21 December 2026 (Q2, Q4), that a
