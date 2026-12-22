@@ -305,6 +305,8 @@ when a change merges, so you cannot name the next one in advance.
   strict semver. A range such as `>=0.925` is refused by the manifest check and
   by a registry. An index line whose `toolchain` is not a version is never chosen,
   and the error names the value.
+- **A build from `main` counts as the release it leads to.** `1.1.0-dev` meets a minimum
+  of `1.1.0`.
 - **Only a minimum.** A toolchain that is too *new* is not covered. From 1.0, a
   package's source keeps compiling on newer toolchains, so a minimum is enough.
 - **Older toolchains.** A `bynk` released before this key refuses it as an unknown

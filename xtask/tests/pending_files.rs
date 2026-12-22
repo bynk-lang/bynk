@@ -40,11 +40,17 @@ fn the_stamped_ledger_is_well_formed() {
             e.slug,
             e.hash
         );
+        let as_pr = |s: &str| {
+            s.strip_prefix('#')
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+        };
         assert!(
-            xtask::stamp::Version::parse(&e.version).is_some(),
-            "{}: bad version {:?}",
+            as_pr(&e.stamped_as)
+                || e.stamped_as == "-"
+                || xtask::stamp::Version::parse(&e.stamped_as).is_some(),
+            "{}: neither a pull request nor a version: {:?}",
             e.slug,
-            e.version
+            e.stamped_as
         );
         assert!(
             seen.insert((e.slug.clone(), e.hash.clone())),

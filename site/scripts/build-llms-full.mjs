@@ -240,13 +240,21 @@ function readInclude(rel, where) {
   return fs.readFileSync(abs, "utf8").replace(/\n$/, "");
 }
 
-/** The version the Book's banners show: MAJOR.MINOR, plus ", release candidate" while the
- *  workspace version is a candidate (`1.0.0-rc.1`, #5346) — what `scripts/bump-version.sh` writes
+/** The version the Book documents: the workspace's, or, while that is a development version
+ *  (`1.1.0-dev`, `1.0.0-rc.27.dev`), the newest on the Releases page. */
+function documentedVersion() {
+  const workspace = /\nversion\s*=\s*"([^"]+)"/.exec(fs.readFileSync(CARGO_TOML, "utf8"))?.[1];
+  if (!workspace?.endsWith("dev")) return workspace;
+  const index = path.join(DOCS, "reference/releases/index.md");
+  return /^\| \[v([^\]]+)\]/m.exec(fs.readFileSync(index, "utf8"))?.[1];
+}
+
+/** The version the Book's banners show: MAJOR.MINOR, plus ", release candidate" while
+ *  that is a candidate (`1.0.0-rc.1`, #5346) — what `scripts/bump-version.sh` writes
  *  into the banners (`scripts/ci/release-version.sh banner`). */
 function majorMinor() {
-  const toml = fs.readFileSync(CARGO_TOML, "utf8");
-  const m = /\nversion\s*=\s*"(\d+)\.(\d+)\.\d+(-rc\.[1-9]\d*)?"/.exec(toml);
-  if (!m) throw new Error("could not read workspace version from Cargo.toml");
+  const m = /^(\d+)\.(\d+)\.\d+(-rc\.[1-9]\d*)?$/.exec(documentedVersion() ?? "");
+  if (!m) throw new Error("could not read the documented version");
   return m[3] ? `${m[1]}.${m[2]}, release candidate` : `${m[1]}.${m[2]}`;
 }
 

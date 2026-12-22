@@ -1,0 +1,28 @@
+suite library
+
+case "write Book" {
+	do Book(BookId.unsafe("the book")).stock(5)
+	let r <- Book(BookId.unsafe("the book")).lend("a reader", 2)
+	expect r == Ok(3)
+}
+
+case "read Book" {
+	let n <- Book(BookId.unsafe("the book")).left()
+	expect n == 3
+	let loan <- Book(BookId.unsafe("the book")).held("a reader")
+	expect loan == Some(Loan { member: "a reader", copies: 2 })
+	let last <- Book(BookId.unsafe("the book")).lastLentTo()
+	expect last == Some("a reader")
+}
+
+case "write Member" {
+	let n <- Member("the member").borrow(3)
+	expect n == 3
+}
+
+case "read Member" {
+	let n <- Member("the member").count()
+	expect n == 3
+	let reader <- Member("a reader").count()
+	expect reader == 2
+}

@@ -1,0 +1,18 @@
+suite events
+
+case "write Activity" {
+	do Activity("team").add(Event { id: "e1", kind: "login", who: "ann" })
+	do Activity("team").add(Event { id: "e2", kind: "edit", who: "bo" })
+	let n <- Activity("team").countSince(Instant.fromEpochMillis(0))
+	expect n == 2
+}
+
+case "read Activity" {
+	let newest <- Activity("team").recent(1)
+	expect newest == [Event { id: "e2", kind: "edit", who: "bo" }]
+	let all <- Activity("team").since(Instant.fromEpochMillis(0))
+	expect all == [
+		Event { id: "e1", kind: "login", who: "ann" },
+		Event { id: "e2", kind: "edit", who: "bo" },
+	]
+}

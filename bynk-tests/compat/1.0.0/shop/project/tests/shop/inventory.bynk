@@ -1,0 +1,230 @@
+suite shop.inventory
+
+consumes bynk { Clock }
+
+case "stock starts at zero and restocking adds to it" {
+	let before <- Inventory(skuFrom("TST-0001")).level()
+	expect before == 0
+	let after <- Inventory(skuFrom("TST-0001")).restock(10)
+	expect after == 10
+}
+
+case "a reservation holds stock for its order, a release puts it back" {
+	let _ <- Inventory(skuFrom("TST-0002")).restock(10)
+	let held <- Inventory(skuFrom("TST-0002")).reserve(orderIdFrom("o1"), 3)
+	expect held is Ok(_)
+	let mid <- Inventory(skuFrom("TST-0002")).level()
+	expect mid == 7
+	let holding <- Inventory(skuFrom("TST-0002")).held()
+	expect holding == 3
+	let back <- Inventory(skuFrom("TST-0002")).release(orderIdFrom("o1"))
+	expect back == 10
+	let after <- Inventory(skuFrom("TST-0002")).held()
+	expect after == 0
+}
+
+case "reserving more than is available is refused and takes nothing" {
+	let _ <- Inventory(skuFrom("TST-0003")).restock(2)
+	let held <- Inventory(skuFrom("TST-0003")).reserve(orderIdFrom("o1"), 3)
+	expect held is Err(_)
+	let left <- Inventory(skuFrom("TST-0003")).level()
+	expect left == 2
+	let holding <- Inventory(skuFrom("TST-0003")).held()
+	expect holding == 0
+}
+
+case "each sku has its own stock" {
+	let _ <- Inventory(skuFrom("AAA-0001")).restock(5)
+	let other <- Inventory(skuFrom("BBB-0001")).level()
+	expect other == 0
+}
+
+case "reserving for the same order twice holds once" {
+	let _ <- Inventory(skuFrom("TST-0004")).restock(10)
+	let _ <- Inventory(skuFrom("TST-0004")).reserve(orderIdFrom("o1"), 3)
+	let again <- Inventory(skuFrom("TST-0004")).reserve(orderIdFrom("o1"), 3)
+	expect again is Ok(_)
+	let left <- Inventory(skuFrom("TST-0004")).level()
+	expect left == 7
+}
+
+case "a committed hold is sold: releasing it afterwards returns nothing" {
+	let _ <- Inventory(skuFrom("TST-0005")).restock(10)
+	let _ <- Inventory(skuFrom("TST-0005")).reserve(orderIdFrom("o1"), 3)
+	let sold <- Inventory(skuFrom("TST-0005")).commit(orderIdFrom("o1"))
+	expect sold is Ok(_)
+	let after <- Inventory(skuFrom("TST-0005")).release(orderIdFrom("o1"))
+	expect after == 7
+	let holding <- Inventory(skuFrom("TST-0005")).held()
+	expect holding == 0
+}
+
+case "a hold that is gone cannot be committed" {
+	let _ <- Inventory(skuFrom("TST-0006")).restock(10)
+	let _ <- Inventory(skuFrom("TST-0006")).reserve(orderIdFrom("o1"), 3)
+	let _ <- Inventory(skuFrom("TST-0006")).release(orderIdFrom("o1"))
+	let sold <- Inventory(skuFrom("TST-0006")).commit(orderIdFrom("o1"))
+	expect sold is Err(_)
+	let never <- Inventory(skuFrom("TST-0006")).commit(orderIdFrom("o2"))
+	expect never is Err(_)
+}
+
+case "a release is idempotent" {
+	let _ <- Inventory(skuFrom("TST-0007")).restock(10)
+	let _ <- Inventory(skuFrom("TST-0007")).reserve(orderIdFrom("o1"), 3)
+	let first <- Inventory(skuFrom("TST-0007")).release(orderIdFrom("o1"))
+	expect first == 10
+	let second <- Inventory(skuFrom("TST-0007")).release(orderIdFrom("o1"))
+	expect second == 10
+}
+
+case "releaseStale returns the holds made before the cutoff, and only those" {
+	let _ <- Inventory(skuFrom("TST-0008")).restock(10)
+	advance Clock by 1.second
+	let _ <- Inventory(skuFrom("TST-0008")).reserve(orderIdFrom("old"), 2)
+	advance Clock by 4.seconds
+	let _ <- Inventory(skuFrom("TST-0008")).reserve(orderIdFrom("new"), 3)
+	let units <- Inventory(skuFrom("TST-0008")).releaseStale(Instant.fromEpochMillis(3000))
+	expect units == 2
+	let left <- Inventory(skuFrom("TST-0008")).level()
+	expect left == 7
+	let holding <- Inventory(skuFrom("TST-0008")).held()
+	expect holding == 3
+	let sold <- Inventory(skuFrom("TST-0008")).commit(orderIdFrom("new"))
+	expect sold is Ok(_)
+	let gone <- Inventory(skuFrom("TST-0008")).commit(orderIdFrom("old"))
+	expect gone is Err(_)
+}
+
+case "restocking registers the sku in the catalogue, once" {
+	let _ <- restock.call(skuFrom("TST-0009"), 5) by Caller("shop.orders")
+	let _ <- restock.call(skuFrom("TST-0009"), 5) by Caller("shop.orders")
+	let _ <- restock.call(skuFrom("TST-0010"), 1) by Caller("shop.orders")
+	let skus <- Catalogue("all").all()
+	expect skus.count() == 2
+	expect skus.any((s) => s == skuFrom("TST-0009"))
+}
+
+case "the sweeper releases a hold older than fifteen minutes" {
+	// The hold is made at the epoch; the run is scheduled sixteen minutes on.
+	let _ <- restock.call(skuFrom("TST-0011"), 10) by Caller("shop.orders")
+	let _ <- reserve.call(skuFrom("TST-0011"), orderIdFrom("o1"), 4) by Caller("shop.orders")
+	let r <- sweeper.schedule("*/5 * * * *", Instant.fromEpochMillis(960000))
+	expect r is Ok(_)
+	let left <- level.call(skuFrom("TST-0011")) by Caller("shop.orders")
+	expect left == 10
+	expect Logger.info called once with msg == "released 4 units from stale holds"
+}
+
+case "the sweeper leaves a fresh hold, and a sold one, alone" {
+	let _ <- restock.call(skuFrom("TST-0012"), 10) by Caller("shop.orders")
+	let _ <- reserve.call(skuFrom("TST-0012"), orderIdFrom("fresh"), 2) by Caller("shop.orders")
+	let _ <- reserve.call(skuFrom("TST-0012"), orderIdFrom("sold"), 3) by Caller("shop.orders")
+	let _ <- commit.call(skuFrom("TST-0012"), orderIdFrom("sold")) by Caller("shop.orders")
+	// Fourteen minutes on: "fresh" is not yet stale, "sold" holds nothing.
+	let r <- sweeper.schedule("*/5 * * * *", Instant.fromEpochMillis(840000))
+	expect r is Ok(_)
+	let left <- level.call(skuFrom("TST-0012")) by Caller("shop.orders")
+	expect left == 5
+	expect Logger.info never called
+}
+
+case "a delivery from the queue is stocked, and the sweeper can find it" {
+	let r <- deliveries.message(Delivery { id: "d1", sku: skuFrom("TST-0013"), qty: 6 })
+	expect r is Ack
+	let left <- Inventory(skuFrom("TST-0013")).level()
+	expect left == 6
+	let skus <- Catalogue("all").all()
+	expect skus.any((s) => s == skuFrom("TST-0013"))
+}
+
+case "a delivery that arrives twice is stocked once" {
+	let d = Delivery {
+		id: "d2",
+		sku: skuFrom("TST-0014"),
+		qty: 6,
+	}
+	let _ <- deliveries.message(d)
+	let _ <- deliveries.message(d)
+	let left <- Inventory(skuFrom("TST-0014")).level()
+	expect left == 6
+}
+
+case "the last unit can be reserved and sold, leaving none" {
+	let _ <- Inventory(skuFrom("TST-0016")).restock(3)
+	let held <- Inventory(skuFrom("TST-0016")).reserve(orderIdFrom("o1"), 3)
+	expect held is Ok(_)
+	let sold <- Inventory(skuFrom("TST-0016")).commit(orderIdFrom("o1"))
+	expect sold is Ok(_)
+	let left <- Inventory(skuFrom("TST-0016")).level()
+	expect left == 0
+}
+
+case "a hold made at the cutoff itself is not yet stale" {
+	let _ <- Inventory(skuFrom("TST-0017")).restock(10)
+	advance Clock by 3.seconds
+	let _ <- Inventory(skuFrom("TST-0017")).reserve(orderIdFrom("o1"), 2)
+	let units <- Inventory(skuFrom("TST-0017")).releaseStale(Instant.fromEpochMillis(3000))
+	expect units == 0
+}
+
+// The invariant refuses a commit that would leave stock negative. No handler
+// can reach one, since `reserve` guards for it, so the case starts from a
+// record that is already wrong, as a bad migration or a hand edit could leave.
+
+case "a record with negative stock cannot be committed onwards" {
+	seed Inventory(skuFrom("TST-0015")) raw "{\"available\":-5}"
+	expect Inventory(skuFrom("TST-0015")).restock(1) violates available_non_negative
+}
+
+// Claims over every run of the inventory's handlers. A history step carries
+// the agent's `Cell` fields, not its `Map` of holds, so the claims are about
+// `available`: which handlers may move it, and which way.
+
+property "only a reservation takes stock out of what is available" {
+	for all run: History[Inventory] {
+		expect run.all((s) => s.new.available < s.old.available implies s.call is Reserve(_, _))
+	}
+}
+
+property "only a restock, a delivery or a release puts stock back" {
+	for all run: History[Inventory] {
+		expect run.all((s) => s.new.available > s.old.available
+			implies (s.call is Restock(_)
+				|| s.call is Receive(_, _)
+				|| s.call is Release(_)
+				|| s.call is ReleaseStale(_)))
+	}
+}
+
+property "committing a hold sells it without touching what is available" {
+	for all run: History[Inventory] {
+		expect run.all((s) => s.call is Commit(_) implies s.new.available == s.old.available)
+	}
+}
+
+// A claim across steps: what is available never exceeds what restocks and
+// deliveries have brought in, up to and including the step. `run.upTo(s)` is
+// the run before `s`, so `s` is added to it. A delivery counts once, the first
+// time its id arrives, since `receive` ignores a repeat.
+
+property "stock is never made from nothing" {
+	for all run: History[Inventory] {
+		expect run.all((s) => {
+			let through = run.upTo(s).append(s)
+			let stocked = through.fold(0, (n, p) => n + match p.call {
+				Restock(q) => q,
+				Receive(d, q) => if run.upTo(p).any((e) => match e.call {
+					Receive(seen, _) => seen == d,
+					_ => false,
+				}) {
+					0
+				} else {
+					q
+				},
+				_ => 0,
+			})
+			s.new.available <= stocked
+		})
+	}
+}

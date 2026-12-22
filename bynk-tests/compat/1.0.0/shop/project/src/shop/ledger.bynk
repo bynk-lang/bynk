@@ -1,0 +1,189 @@
+context shop.ledger
+
+uses shop.values
+consumes shop.orders
+consumes bynk { Claim, Idempotency, EventEnvelope, Logger }
+consumes bynk.cloudflare { D1, SqlError, SqlRun, SqlValue }
+
+type StaffId = String where NonEmpty
+
+actor Staff { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = StaffId }
+
+actor Admin = Staff where claims.getBool("admin") == Some(true)
+
+type Totals = {
+	orders: Int,
+	units: Int,
+	cents: Int,
+}
+
+---
+The books as the first build stored them, one `Cell` per total. Declared only
+for the `migrate` step below.
+---
+type BooksV1 = {
+	orders: Int,
+	units: Int,
+	cents: Int,
+}
+
+---
+The books: how many orders are standing, and for how much. One instance, since
+the totals are one number each.
+
+The first build kept each total in a `Cell` of its own. They are read and
+changed together, so they are now one `Totals`, and the `migrate` step carries
+a record stored under version 1 forward the first time the instance loads it.
+Without the step, `bynk check` refuses the change: three stored fields removed.
+
+Events are delivered at least once, so each handler claims its event id with
+`Idempotency` before it counts the event, and a repeat delivery is ignored. The
+claim lasts seven days and is released if the handler fails, so a retry is
+still counted. An event carries the unit price, so the amount an order adds to
+the books is `qty * cents`.
+---
+agent Books {
+	key id: String
+
+	store totals: Cell[Totals]
+
+	migrate from 1 (old: BooksV1) {
+		totals := Totals {
+			orders: old.orders,
+			units: old.units,
+			cents: old.cents,
+		}
+	}
+
+	on call placed(qty: Int, amount: Int) -> Effect[()] {
+		let _ <- totals.update((t) => Totals {
+			orders: t.orders + 1,
+			units: t.units + qty,
+			cents: t.cents + amount,
+		})
+	}
+
+	on call cancelled(qty: Int, amount: Int) -> Effect[()] {
+		let _ <- totals.update((t) => Totals {
+			orders: t.orders - 1,
+			units: t.units - qty,
+			cents: t.cents - amount,
+		})
+	}
+
+	on call totals() -> Effect[Totals] {
+		totals
+	}
+}
+
+---
+The ledger's read model: one row per order, in a D1 database, so the books can
+be asked questions an agent cannot answer, such as what one sku has sold. The
+schema is in `migrations/shop-ledger-sales/`. The agent keeps the totals; the
+table keeps the detail.
+---
+capability Sales = D1
+
+---
+What one sku has sold, among the orders still standing.
+---
+type SkuSales = {
+	sku: String,
+	orders: Int,
+	units: Int,
+	cents: Int,
+}
+
+---
+Record a placed order. Events arrive at least once and in no promised order,
+so each write is safe to repeat and safe to arrive second. An order already
+there keeps its status, since a cancellation may have been recorded first,
+and gains the customer, which only this event carries.
+---
+fn recordSale(e: OrderPlaced) -> Effect[Result[SqlRun, SqlError]] given Sales {
+	Sales.run(
+		"""sql
+		INSERT INTO sales (order_id, sku, qty, cents, customer, status)
+		VALUES (?1, ?2, ?3, ?4, ?5, 'placed')
+		ON CONFLICT (order_id) DO UPDATE SET customer = excluded.customer
+		""",
+		[
+			Text(orderRef(e.orderId)),
+			Text(skuRef(e.sku)),
+			Integer(e.qty),
+			Integer(e.qty * e.cents),
+			Text(e.customer),
+		]
+	)
+}
+
+---
+Record a cancelled order: the row becomes `cancelled`, or is written as
+`cancelled` if the order's own event has not arrived yet.
+---
+fn recordCancellation(e: OrderCancelled) -> Effect[Result[SqlRun, SqlError]] given Sales {
+	Sales.run(
+		"""sql
+		INSERT INTO sales (order_id, sku, qty, cents, customer, status)
+		VALUES (?1, ?2, ?3, ?4, '', 'cancelled')
+		ON CONFLICT (order_id) DO UPDATE SET status = 'cancelled'
+		""",
+		[Text(orderRef(e.orderId)), Text(skuRef(e.sku)), Integer(e.qty), Integer(e.qty * e.cents)]
+	)
+}
+
+---
+Each subscriber counts the event in the totals and records it in the read
+model. A row is idempotent of itself (`ON CONFLICT … DO UPDATE` to the same
+values), so it would be safe to write again. A statement that
+fails is logged rather than retried: an event handler returns `Effect[()]`, and
+a `SqlError` is a value, not a fault, so it has no way to ask the queue for a
+retry (see the README's "What Bynk can't do for this yet").
+---
+service OnPlaced from Events(OrderPlaced) {
+	on event(e: OrderPlaced, env: EventEnvelope) -> Effect[()] given Idempotency, Logger, Sales {
+		let Claim.Claimed <- Idempotency.claim(env.eventId, 7.days) else { () }
+		let _ <- Books("main").placed(e.qty, e.qty * e.cents)
+		let r <- recordSale(e)
+		do if r is Err(_) { Logger.error("sale \(orderRef(e.orderId)) was not recorded") }
+	}
+}
+
+service OnCancelled from Events(OrderCancelled) {
+	on event(e: OrderCancelled, env: EventEnvelope) -> Effect[()] given Idempotency, Logger, Sales {
+		let Claim.Claimed <- Idempotency.claim(env.eventId, 7.days) else { () }
+		let _ <- Books("main").cancelled(e.qty, e.qty * e.cents)
+		let r <- recordCancellation(e)
+		do if r is Err(_) {
+			Logger.error("cancellation of \(orderRef(e.orderId)) was not recorded")
+		}
+	}
+}
+
+service api from http {
+	on GET("/totals") () -> Effect[HttpResult[Totals]] by a: Admin {
+		let t <- Books("main").totals()
+		Ok(t)
+	}
+
+	on GET("/sales/:sku") (sku: Sku) -> Effect[HttpResult[SkuSales]] by a: Admin given Sales {
+		let row <- Sales.firstAs[SkuSales](
+			"""sql
+			FROM (
+				SELECT ?1 AS sku,
+					count(*) AS orders,
+					coalesce(sum(qty), 0) AS units,
+					coalesce(sum(cents), 0) AS cents
+				FROM sales
+				WHERE sku = ?1 AND status = 'placed'
+			)
+			""",
+			[Text(skuRef(sku))]
+		)
+		match row {
+			Ok(Some(s)) => Ok(s),
+			Ok(None) => ServerError("the sales query returned no row"),
+			Err(_) => ServerError("the sales query failed"),
+		}
+	}
+}

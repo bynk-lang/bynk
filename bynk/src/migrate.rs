@@ -418,6 +418,9 @@ pub struct SweepOptions {
     /// `<deployed Worker name>=<https://its host>`, for a Worker that does
     /// not serve on `workers.dev`.
     pub urls: Vec<String>,
+    /// `<environment>=<account id>`, for an environment whose account the
+    /// ledger does not record (#5575).
+    pub accounts: Vec<String>,
 }
 
 /// Run `bynk migrate sweep` on the project at `root`.
@@ -460,6 +463,7 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
         &layout,
         opts.context.as_deref(),
         &opts.environments,
+        &sweep::Accounts::new(crate::deploy::recorded_accounts(root)?, &opts.accounts)?,
     )?;
     for class in &selection.never_deployed {
         eprintln!("{class}: its Worker is recorded in no environment; nothing to sweep");
@@ -469,18 +473,24 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
     }
     let rest = crate::cloudflare::rest::for_purpose("sweep", SWEEP_TOKEN_NEEDS)?;
     let agent = rest.agent().clone();
+    let in_use = rest.account().to_string();
     // #2276: the listing's age is measured from when it is taken.
     let listed_at = std::time::SystemTime::now();
-    let plans = sweep::prepare(&selection, &rest, &urls)?;
+    let plans = sweep::prepare(
+        &selection,
+        |account| rest.on_account(account),
+        &in_use,
+        &urls,
+    )?;
     let instances: usize = plans
         .values()
         .flat_map(|p| p.classes.iter().map(|(_, ids)| ids.len()))
         .sum();
-    for (script, plan) in &plans {
+    for ((script, environment), plan) in &plans {
         for (target, ids) in &plan.classes {
             eprintln!(
-                "{script} ({}): {}  {} instances with stored data",
-                target.environment,
+                "{script} ({environment}, account {}): {}  {} instances with stored data",
+                plan.account,
                 target.agent,
                 ids.len()
             );
@@ -505,12 +515,20 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
         },
     );
     let scratch = std::env::temp_dir().join(format!("bynk-migrate-{}", std::process::id()));
-    let api = crate::cloudflare::Account::new(crate::cloudflare::Wrangler::new(
-        &probe.provenance,
-        &scratch,
-    ));
-    let secrets = live::WranglerSecrets {
-        api: &api,
+    // The key goes to the account the Worker is on, whichever the run's own is.
+    let apis: BTreeMap<&str, crate::cloudflare::Account<'_>> = plans
+        .values()
+        .map(|plan| {
+            let wrangler = crate::cloudflare::Wrangler::new(&probe.provenance, &scratch)
+                .on_account(&plan.account);
+            (
+                plan.account.as_str(),
+                crate::cloudflare::Account::new(wrangler),
+            )
+        })
+        .collect();
+    let secrets = |account: &str| live::WranglerSecrets {
+        api: &apis[account],
         scratch: scratch.clone(),
     };
     let results = {
@@ -518,7 +536,7 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
         let _deferred = crate::stop::defer();
         sweep::execute(
             &plans,
-            &secrets,
+            secrets,
             &live::Https(agent),
             opts.batch,
             &sweep::Timing::LIVE,
@@ -527,11 +545,13 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
             &mut std::io::stdout(),
         )
     };
-    let _ = std::fs::remove_dir_all(&secrets.scratch);
-    let unsettled = sweep::unsettled(&plans, listed_at, sweep::SETTLING_MARGIN);
-    let raises = sweep::floor_raises(&lock, &selection, &results, &unsettled);
-    // The classes whose floor would have risen had every Worker settled: only
-    // their held floor is the margin's doing (#2279 review).
+    let _ = std::fs::remove_dir_all(&scratch);
+    // An unknown account is the reason to give first: waiting does not settle it.
+    let mut held = sweep::unsettled(&plans, listed_at, sweep::SETTLING_MARGIN);
+    held.extend(sweep::unplaced(&selection, &in_use));
+    let raises = sweep::floor_raises(&lock, &selection, &results, &held);
+    // The classes whose floor would have risen had no Worker been held: only
+    // their held floor is the hold's doing (#2279 review).
     let would_rise: Vec<String> =
         sweep::floor_raises(&lock, &selection, &results, &BTreeMap::new())
             .into_iter()
@@ -559,7 +579,7 @@ fn sweep_run(root: &Path, opts: &SweepOptions) -> Result<bool, String> {
             class,
             &selection,
             &results,
-            &unsettled,
+            &held,
             would_rise.contains(class),
         ) {
             println!("floor: {class} unchanged ({why})");

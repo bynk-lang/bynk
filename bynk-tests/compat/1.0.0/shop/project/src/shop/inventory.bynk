@@ -1,0 +1,259 @@
+context shop.inventory
+
+uses shop.values
+consumes bynk { Clock, Logger }
+exports transparent { StockError, HoldError }
+
+---
+Why a reservation was refused.
+---
+type StockError = enum { Insufficient }
+
+---
+Why a hold could not be committed: there is none for the order, because it
+was never made or the sweeper has already released it.
+---
+type HoldError = enum { NoHold }
+
+---
+Stock set aside for one order while its payment is taken, and when.
+---
+type Hold = {
+	order: OrderId,
+	qty: Int,
+	at: Instant,
+}
+
+---
+A hold the sweeper has found too old, with the order it was made for.
+---
+type Stale = {
+	order: OrderId,
+	qty: Int,
+}
+
+---
+How long a hold may stand before the sweeper releases it. Placing an order
+takes a second or two, so a hold this old belongs to a request that died
+between `reserve` and `commit` or `release`.
+---
+fn holdFor() -> Duration {
+	15.minutes
+}
+
+---
+The stock of one product. Each `sku` keys its own `Inventory` instance (a
+Cloudflare Durable Object), so products never contend with each other.
+
+`available` is what can still be sold. A reservation moves units out of it
+into `holds`, keyed by order id (as text: see `skuRef`) and stamped with the time, until the order
+commits them (sold) or releases them (back to `available`). The stamp is what
+lets the sweeper find a hold whose request never came back. `received` is the
+warehouse's deliveries, by their own ids, for 30 days.
+
+The invariant is the contract: whatever the handlers do, stock never goes
+negative. `reserve` guards for it, and the invariant makes a future handler
+that forgets to fail at the commit point instead of persisting a negative
+balance.
+---
+agent Inventory {
+	key sku: Sku
+
+	store available: Cell[Int]
+	store holds: Map[String, Hold]
+	store received: Log[String] @retain(30.days)
+
+	invariant available_non_negative:
+		available >= 0
+
+	on call restock(qty: Quantity) -> Effect[Int] {
+		let _ <- available.update((v) => v + qty)
+		available
+	}
+
+	on call reserve(order: OrderId, qty: Quantity) -> Effect[Result[(), StockError]] given Clock {
+		let already <- holds.contains(orderRef(order))
+		if already {
+			Ok(())
+		} else {
+			if available < qty {
+				Err(Insufficient)
+			} else {
+				let now <- Clock.now()
+				let _ <- available.update((v) => v - qty)
+				let _ <- holds.put(orderRef(order), Hold { order: order, qty: qty, at: now })
+				Ok(())
+			}
+		}
+	}
+
+	---
+	Stock a delivery once, however many times it arrives.
+	---
+	on call receive(delivery: String, qty: Quantity) -> Effect[Int] given Clock {
+		let seen <- received.since(Instant.fromEpochMillis(0)).any((id) => id == delivery)
+		if seen {
+			available
+		} else {
+			let _ <- received.append(delivery)
+			let _ <- available.update((v) => v + qty)
+			available
+		}
+	}
+
+	on call commit(order: OrderId) -> Effect[Result[(), HoldError]] {
+		let held <- holds.get(orderRef(order))
+		match held {
+			None => Err(NoHold),
+			Some(_) => {
+				let _ <- holds.remove(orderRef(order))
+				Ok(())
+			},
+		}
+	}
+
+	on call release(order: OrderId) -> Effect[Int] {
+		let held <- holds.get(orderRef(order))
+		match held {
+			None => available,
+			Some(h) => {
+				let _ <- holds.remove(orderRef(order))
+				let _ <- available.update((v) => v + h.qty)
+				available
+			},
+		}
+	}
+
+	---
+	Release every hold made before `cutoff`, in one commit, and return the
+	units that came back.
+	---
+	on call releaseStale(cutoff: Instant) -> Effect[Int] {
+		let stale <- holds.entries.filter((e) => e.value.at < cutoff).map((e) => Stale {
+			order: e.value.order,
+			qty: e.value.qty,
+		}).collect()
+		let units = stale.fold(0, (n, h) => n + h.qty)
+		let _ <- stale.foldEff((), (done, h) => holds.remove(orderRef(h.order)))
+		let _ <- available.update((v) => v + units)
+		units
+	}
+
+	on call level() -> Effect[Int] {
+		available
+	}
+
+	on call held() -> Effect[Int] {
+		holds.values.fold(0, (n, h) => n + h.qty)
+	}
+}
+
+---
+Every sku that has ever been stocked, so the sweeper knows which `Inventory`
+instances to visit: Durable Objects cannot be listed.
+---
+agent Catalogue {
+	key id: String
+
+	store skus: Map[String, Sku]
+
+	on call add(sku: Sku) -> Effect[()] {
+		let _ <- skus.put(skuRef(sku), sku)
+	}
+
+	on call all() -> Effect[List[Sku]] {
+		skus.values.collect()
+	}
+}
+
+---
+The calls other contexts can make. `by c: Caller` is the calling context's
+name, stamped by the compiler at the call site and carried over the Service
+Binding, signed with the key the two contexts share, so a handler can tell who
+is asking and nobody else can claim to be a context.
+---
+service restock {
+	on call(sku: Sku, qty: Quantity) -> Effect[Int] by c: Caller {
+		let _ <- Catalogue("all").add(sku)
+		Inventory(sku).restock(qty)
+	}
+}
+
+service reserve {
+	on call(sku: Sku, order: OrderId, qty: Quantity)
+		-> Effect[Result[(), StockError]]
+		by c: Caller
+	{
+		Inventory(sku).reserve(order, qty)
+	}
+}
+
+service commit {
+	on call(sku: Sku, order: OrderId) -> Effect[Result[(), HoldError]] by c: Caller {
+		Inventory(sku).commit(order)
+	}
+}
+
+service release {
+	on call(sku: Sku, order: OrderId) -> Effect[Int] by c: Caller {
+		Inventory(sku).release(order)
+	}
+}
+
+service level {
+	on call(sku: Sku) -> Effect[Int] by c: Caller {
+		Inventory(sku).level()
+	}
+}
+
+---
+Every five minutes, release the holds older than `holdFor`. A Worker that dies
+between reserving stock and settling the payment leaves its hold behind; this
+is what gives those units back. The cutoff is measured from the scheduled
+time, not the clock, so a late run releases the same holds an on-time one
+would have.
+---
+service sweeper from cron {
+	on schedule("*/5 * * * *") (at: Instant) -> Effect[Result[(), String]] given Logger {
+		let cutoff = at - holdFor()
+		let skus <- Catalogue("all").all()
+		let units <- skus.foldEff(0, (n, sku) => {
+			let u <- Inventory(sku).releaseStale(cutoff)
+			n + u
+		})
+		do if units > 0 { Logger.info("released \(units) units from stale holds") }
+		Ok(())
+	}
+}
+
+---
+A delivery from the warehouse: its own id, and so many units of one sku.
+---
+type Delivery = {
+	id: String,
+	sku: Sku,
+	qty: Quantity,
+}
+
+---
+The warehouse's system announces each delivery on a Cloudflare Queue. The queue
+delivers at least once and retries a message that fails, so the inventory
+counts a delivery by its id and never stocks it twice. A delivery that still
+fails after the retries goes to `stock-deliveries-dlq` rather than being
+deleted: units that arrived at the warehouse must not vanish from the stock
+unseen. The producer is the warehouse's own Worker, so nothing in this
+repository sends to the queue. `by Producer` admits any Worker on the account
+with a producer binding to the queue, which is acceptable here because the
+warehouse's Worker is the only one with such a binding.
+---
+service deliveries from queue("stock-deliveries") {
+	delivery {
+		deadLetter: "stock-deliveries-dlq",
+	}
+
+	on message(d: Delivery) -> Effect[QueueResult] by Producer {
+		let _ <- Catalogue("all").add(d.sku)
+		let _ <- Inventory(d.sku).receive(d.id, d.qty)
+		Ack
+	}
+}

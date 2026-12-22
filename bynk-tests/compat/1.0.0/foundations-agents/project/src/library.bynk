@@ -1,0 +1,87 @@
+---
+A lending library: a member borrows a book, and the two agents behind it agree.
+---
+context library
+
+type MemberId = String where NonEmpty
+
+type BookId = opaque String where NonEmpty
+
+type Copies = Int where Positive
+
+type Loan = {
+	member: MemberId,
+	copies: Copies,
+}
+
+type LoanError = enum { NoneLeft, TooMany }
+
+---
+One book, and who holds copies of it.
+---
+agent Book {
+	key id: BookId
+
+	store free: Cell[Int]
+	store lastTo: Cell[Option[MemberId]]
+	store loans: Map[String, Loan]
+
+	on call stock(copies: Copies) -> Effect[Int] {
+		let _ <- free.update((n) => n + copies)
+		free
+	}
+
+	// The write comes before the refusal it may meet: the call to the member either
+	// returns, and both agents have moved, or it faults, and this one has not.
+	on call lend(member: MemberId, copies: Copies) -> Effect[Result[Int, LoanError]] {
+		if free < copies {
+			Err(NoneLeft)
+		} else {
+			lastTo := Some(member)
+			let _ <- free.update((n) => n - copies)
+			let _ <- loans.put(member, Loan { member: member, copies: copies })
+			let _ <- Member(member).borrow(copies)
+			Ok(free)
+		}
+	}
+
+	on call left() -> Effect[Int] {
+		free
+	}
+
+	on call lastLentTo() -> Effect[Option[MemberId]] {
+		lastTo
+	}
+
+	on call held(member: MemberId) -> Effect[Option[Loan]] {
+		loans.get(member)
+	}
+}
+
+---
+One member, who may hold at most three books at a time.
+---
+agent Member {
+	key id: MemberId
+
+	store holding: Cell[Int] = 0
+
+	invariant at_most_three:
+		holding <= 3
+
+	on call borrow(copies: Copies) -> Effect[Int] {
+		let _ <- holding.update((n) => n + copies)
+		holding
+	}
+
+	on call count() -> Effect[Int] {
+		holding
+	}
+}
+
+service lend {
+	on call(book: BookId, member: MemberId, copies: Copies) -> Effect[Result[Int, LoanError]] by Caller {
+		let r <- Book(book).lend(member, copies)
+		r
+	}
+}

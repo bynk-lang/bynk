@@ -1,0 +1,12 @@
+{
+  "ratelimit.Limiter": {
+    "client": {
+      "state": {
+        "windowStart": 100000,
+        "count": 2,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

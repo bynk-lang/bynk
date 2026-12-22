@@ -155,6 +155,14 @@ pub(crate) fn deployed_environments(
         .collect())
 }
 
+/// #5575: the Cloudflare account each Worker `bynk.deploy.lock` at `project_root` records was
+/// last pushed to, by environment and Worker directory, where a push recorded one.
+pub(crate) fn recorded_accounts(
+    project_root: &Path,
+) -> Result<BTreeMap<(String, String), String>, String> {
+    Ok(read_lock(&project_root.join(LOCK_FILE))?.recorded_accounts())
+}
+
 /// I2 (#1971): for `bynk dev`, the names of the edge keys each built Worker
 /// holds, and (I3) its foreign callers' secrets (a Worker with none is absent), read from the build's own
 /// configurations as `bynk deploy` reads them. An edge between contexts whose

@@ -1,0 +1,85 @@
+commons shop.values
+
+---
+What a sku looks like, shared by `SkuCode` and `Sku` so the two cannot drift.
+---
+const SkuPattern: String = "[A-Z]{3}-[0-9]{4}"
+
+---
+The text of a stock-keeping unit: three capital letters for the product
+family, a hyphen, and four digits, as in `WDG-0001`. A request with any other
+sku is a `400` before a handler runs.
+
+```bynk test
+expect SkuCode.of("WDG-0001") is Ok(_)
+expect SkuCode.of("widget") is Err(_)
+expect SkuCode.of("WDG-1") is Err(_)
+```
+---
+type SkuCode = String where Matches(SkuPattern) @example("WDG-0001")
+
+---
+A product's stock-keeping unit. Opaque, so a sku can't be passed where an
+order id is expected, or the other way round, although both are strings.
+---
+type Sku = opaque String where Matches(SkuPattern) @example("WDG-0001")
+
+---
+The id the customer chooses for an order, from the URL. Opaque for the same
+reason as `Sku`.
+---
+type OrderId = opaque String where NonEmpty
+
+---
+How many units of one sku an order or a restock moves. Zero and negative
+quantities are refused at the boundary, before any handler runs.
+---
+type Quantity = Int where InRange(1, 1000)
+
+---
+A price in cents. At least one cent, and at most 100,000.00.
+---
+type Cents = Int where InRange(1, 10000000)
+
+---
+The order id as plain text, for the payment processor, which knows nothing of
+the shop's types, and as a map key (see `skuRef`). Only this commons can read
+an `OrderId`'s string.
+---
+fn orderRef(id: OrderId) -> String {
+	id.raw
+}
+
+---
+The sku as plain text, for a map key. The shop keys its maps by text and keeps
+the opaque value inside the entry.
+---
+fn skuRef(s: Sku) -> String {
+	s.raw
+}
+
+---
+Non-empty text: what an `OrderId` is made of.
+---
+type Label = String where NonEmpty
+
+---
+A sku from text already known to be a sku code, so no `Result` is needed. A
+literal is checked when it is compiled: `skuFrom("widget")` is refused. The
+commons may use `.unsafe` here because `SkuCode` has already established the
+predicate.
+
+```bynk test
+expect skuRef(skuFrom("WDG-0001")) == "WDG-0001"
+```
+---
+fn skuFrom(text: SkuCode) -> Sku {
+	Sku.unsafe(text)
+}
+
+---
+An order id from non-empty text, as `skuFrom`.
+---
+fn orderIdFrom(text: Label) -> OrderId {
+	OrderId.unsafe(text)
+}

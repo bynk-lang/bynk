@@ -1,0 +1,17 @@
+suite shop.orders
+
+case "write Order" {
+	let line = OrderLine { sku: skuFrom("WDG-0001"), qty: 2, cents: 2500 }
+	let opened <- Order(orderIdFrom("an order")).open("ann", line)
+	expect opened is Ok(_)
+	do Order(orderIdFrom("an order")).confirm()
+}
+
+case "read Order" {
+	let v <- Order(orderIdFrom("an order")).view()
+	expect v == Snapshot {
+		status: Placed,
+		owner: "ann",
+		line: Some(OrderLine { sku: skuFrom("WDG-0001"), qty: 2, cents: 2500 }),
+	}
+}

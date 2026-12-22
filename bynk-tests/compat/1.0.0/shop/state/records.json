@@ -1,0 +1,111 @@
+{
+  "shop.inventory.Catalogue": {
+    "catalogue": {
+      "c/skus": {
+        "size": 2,
+        "seq": 2
+      },
+      "m/skus/WDG-0001": {
+        "i": 0,
+        "v": "WDG-0001"
+      },
+      "m/skus/WDG-0002": {
+        "i": 1,
+        "v": "WDG-0002"
+      },
+      "state": {
+        "__v": 2,
+        "__layout": 2
+      }
+    }
+  },
+  "shop.inventory.Inventory": {
+    "WDG-0001": {
+      "c/holds": {
+        "size": 1,
+        "seq": 1,
+        "skew": 0
+      },
+      "c/received": {
+        "size": 1,
+        "seq": 1,
+        "skew": 0
+      },
+      "l/received/0000000000000000-0000000000": {
+        "t": 0,
+        "v": "d1"
+      },
+      "m/holds/o1": {
+        "i": 0,
+        "v": {
+          "order": "o1",
+          "qty": 3,
+          "at": 0
+        }
+      },
+      "state": {
+        "available": 7,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "shop.ledger.Books": {
+    "books": {
+      "state": {
+        "totals": {
+          "orders": 1,
+          "units": 3,
+          "cents": 7500
+        },
+        "__v": 2,
+        "__layout": 2
+      }
+    }
+  },
+  "shop.orders.Order": {
+    "an order": {
+      "state": {
+        "status": {
+          "kind": "Placed"
+        },
+        "owner": "ann",
+        "line": {
+          "kind": "Some",
+          "value": {
+            "sku": "WDG-0001",
+            "qty": 2,
+            "cents": 2500
+          }
+        },
+        "__v": 2,
+        "__layout": 2
+      }
+    }
+  },
+  "shop.payments.Payment": {
+    "a payment": {
+      "c/notices": {
+        "size": 1,
+        "seq": 1,
+        "skew": 0
+      },
+      "l/notices/0000000000000000-0000000000": {
+        "t": 0,
+        "v": {
+          "id": "n1",
+          "event": "payment.captured"
+        }
+      },
+      "state": {
+        "status": {
+          "kind": "Captured"
+        },
+        "order": "o1",
+        "cents": 2500,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

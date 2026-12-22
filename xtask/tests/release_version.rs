@@ -129,6 +129,33 @@ fn the_helper_accepts_a_release_and_a_candidate_and_nothing_else() {
     assert!(!helper(&["bogus"]).0);
 }
 
+/// A development version is for `bump-version.sh` alone: nothing that releases takes one, and a tag
+/// that names one is refused even though the manifest agrees with it.
+#[test]
+fn the_helper_never_lets_a_development_version_be_released() {
+    for dev in ["1.1.0-dev", "1.0.0-rc.27.dev"] {
+        assert!(helper(&["valid-or-dev", dev]).0, "{dev}");
+        assert!(!helper(&["valid", dev]).0, "{dev}");
+        assert!(!helper(&["check-tag", &format!("v{dev}"), dev]).0, "{dev}");
+        for command in ["banner", "page-stem", "npm-tag-args", "prerelease-flag"] {
+            assert!(!helper(&[command, dev]).0, "{command} {dev}");
+        }
+    }
+    for release in ["1.0.0", "1.0.0-rc.27"] {
+        assert!(helper(&["valid-or-dev", release]).0, "{release}");
+    }
+    for bad in [
+        "1.1-dev",
+        "1.0.0-dev.1",
+        "1.0.0-rc.dev",
+        "1.0.0-rc.0.dev",
+        "dev",
+        "",
+    ] {
+        assert!(!helper(&["valid-or-dev", bad]).0, "{bad:?}");
+    }
+}
+
 #[test]
 fn the_helper_derives_the_pre_release_facts_the_workflow_needs() {
     assert_eq!(out(&["major-minor", "1.0.0-rc.3"]), "1.0");
@@ -442,7 +469,7 @@ fn bump_tree() -> Scratch {
     s.write("site/public/llms.txt", "(currently v0.936).\n");
     s.write(
         &format!("{docs}/reference/releases/unreleased.md"),
-        "---\ntitle: Unreleased\n---\n\n| Version | Highlights |\n|---|---|\n| **v0.936.0** | An increment. |\n",
+        "---\ntitle: Unreleased\n---\n\n| Change | Highlights |\n|---|---|\n| **v0.936.0** | An increment. |\n",
     );
     s.write(
         "bynk-syntax/README.md",
@@ -518,14 +545,32 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
             .contains("bynk-syntax = \"1.0.0-rc.1\"")
     );
 
-    // The cut's own row: `release-page --apply` needs the newest Unreleased row to be the
-    // workspace version, and only the stamp wrote rows (#5346). Added once, newest on top.
+    // Unreleased is the stamp's: a bump is not an increment.
     let unreleased = s.read(&format!("{docs}/reference/releases/unreleased.md"));
+    assert!(!unreleased.contains("1.0.0-rc.1"), "{unreleased}");
+
+    // The development version after it moves the manifests and nothing a reader sees.
+    let shown = |s: &Scratch| {
+        [
+            format!("{docs}/book/index.md"),
+            format!("{docs}/reference/releases/index.md"),
+            "site/public/llms.txt".to_string(),
+            "bynk-syntax/README.md".to_string(),
+        ]
+        .map(|rel| s.read(&rel))
+    };
+    let released = shown(&s);
+    let o = bump(&s, "1.0.0-rc.1.dev");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(
-        unreleased
-            .contains("|---|---|\n| **v1.0.0-rc.1** | Release cut: 1.0.0-rc.1 |\n| **v0.936.0** |"),
-        "{unreleased}"
+        s.read("Cargo.toml")
+            .contains("{ path = \"bynk-syntax\", version = \"1.0.0-rc.1.dev\" }")
     );
+    assert!(
+        s.read("tree-sitter-bynk/package.json")
+            .contains("\"version\": \"1.0.0-rc.1.dev\"")
+    );
+    assert_eq!(shown(&s), released);
 
     // The next candidate rewrites the candidate banners instead of stacking another suffix.
     let o = bump(&s, "1.0.0-rc.2");
@@ -560,11 +605,20 @@ fn bump_version_takes_a_candidate_and_keeps_the_banners_at_major_minor() {
 fn bump_version_refuses_what_is_not_a_release_or_a_candidate() {
     let s = bump_tree();
     let before = s.read("Cargo.toml");
-    for bad in ["1.0.0-rc1", "1.0.0-rc.0", "1.0.0-beta.1", "1.0", "v1.0.0"] {
+    for bad in [
+        "1.0.0-rc1",
+        "1.0.0-rc.0",
+        "1.0.0-beta.1",
+        "1.0",
+        "v1.0.0",
+        "1.0-dev",
+        "1.0.0-dev.1",
+        "1.0.0-rc.0.dev",
+    ] {
         let o = bump(&s, bad);
         assert!(!o.status.success(), "{bad} should be refused");
         assert!(
-            String::from_utf8_lossy(&o.stderr).contains("not an X.Y.Z"),
+            String::from_utf8_lossy(&o.stderr).contains("is not X.Y.Z"),
             "{bad}"
         );
         assert_eq!(s.read("Cargo.toml"), before, "{bad} must change nothing");
@@ -599,7 +653,18 @@ fn the_site_prebuild_reads_a_candidates_version() {
         String::from_utf8_lossy(&o.stdout),
         String::from_utf8_lossy(&o.stderr)
     );
-    let expected = helper(&["banner", env!("CARGO_PKG_VERSION")]).1;
+    // Between releases the workspace carries a development version, and the Book names the newest
+    // release on the Releases page.
+    let workspace = env!("CARGO_PKG_VERSION");
+    let index = read("site/src/content/docs/reference/releases/index.md");
+    let newest = index
+        .lines()
+        .find_map(|l| l.strip_prefix("| [v")?.split(']').next());
+    let documented = match workspace.ends_with("dev") {
+        true => newest.expect("the Releases page lists a release"),
+        false => workspace,
+    };
+    let expected = helper(&["banner", documented]).1;
     let text = fs::read_to_string(&out).unwrap();
     assert!(
         text.contains(&format!("stable from 1.0 (currently v{expected}).")),

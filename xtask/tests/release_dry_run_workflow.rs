@@ -115,15 +115,16 @@ fn the_allowlist_gate_runs_after_the_cut_and_before_the_validation() {
         code.find(needle)
             .unwrap_or_else(|| panic!("no step runs `{needle}`"))
     };
-    let (stamp, cut, check, validate) = (
+    let (stamp, version, cut, check, validate) = (
         at("stamp --apply"),
+        at("scripts/bump-version.sh"),
         at("release-page --apply"),
         at("release-diff --base"),
         at("cargo test --package xtask"),
     );
     assert!(
-        stamp < cut && cut < check && check < validate,
-        "order: stamp, cut, allowlist, validate"
+        stamp < version && version < cut && cut < check && check < validate,
+        "order: stamp, version, cut, allowlist, validate"
     );
     // The allowlist check is its own step, so a refusal fails the job there and names the paths.
     let step = &code[code[..check].rfind("- name:").unwrap()..check];

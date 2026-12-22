@@ -1,0 +1,12 @@
+suite shop.ledger
+
+case "write Books" {
+	do Books("books").placed(3, 7500)
+	do Books("books").placed(1, 100)
+	do Books("books").cancelled(1, 100)
+}
+
+case "read Books" {
+	let t <- Books("books").totals()
+	expect t == Totals { orders: 1, units: 3, cents: 7500 }
+}

@@ -5167,3 +5167,27 @@ fn the_callee_gate_is_held_to_the_candidates_expects_of_a_split_caller() {
         ("shop-web", "bbbb", "aaaa")
     );
 }
+
+/// #5575: a push records the account `CLOUDFLARE_ACCOUNT_ID` names, a revert keeps it, and a push
+/// that leaves the account to wrangler's login clears it rather than keep a stale one.
+#[test]
+fn a_push_records_the_account_it_went_to() {
+    // No build there: the contracts are unread, which the account does not depend on.
+    let dir = std::env::temp_dir().join("bynk-5575-no-build");
+    let mut lock = DeployLock::default();
+    let push = |lock: &mut DeployLock| {
+        super::run::record_pushed_contracts(
+            lock,
+            "production",
+            ("shop", dir.as_path()),
+            (&[], "shop"),
+        )
+    };
+    let key = ("production".to_string(), "shop".to_string());
+    crate::cloudflare::rest::seam::with_account("ppp", || push(&mut lock));
+    assert_eq!(lock.recorded_accounts()[&key], "ppp");
+    lock.record_reverted("production", "shop", BTreeMap::new());
+    assert_eq!(lock.recorded_accounts()[&key], "ppp");
+    push(&mut lock);
+    assert!(lock.recorded_accounts().is_empty());
+}

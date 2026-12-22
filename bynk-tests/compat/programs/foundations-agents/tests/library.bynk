@@ -1,0 +1,47 @@
+suite library
+
+fn book(id: String) -> BookId {
+	BookId.unsafe(id)
+}
+
+case "a new book has no copies" {
+	let n <- Book(book("b")).left()
+	expect n == 0
+}
+
+case "a loan moves the book and the member" {
+	do Book(book("b")).stock(5)
+	let r <- lend.call(book("b"), "ann", 2)
+	expect r == Ok(3)
+	let n <- Member("ann").count()
+	expect n == 2
+	let loan <- Book(book("b")).held("ann")
+	expect loan == Some(Loan { member: "ann", copies: 2 })
+}
+
+case "a refusal is a value, and moves nothing" {
+	do Book(book("b")).stock(1)
+	let r <- lend.call(book("b"), "ann", 2)
+	expect r == Err(NoneLeft)
+	let n <- Book(book("b")).left()
+	expect n == 1
+}
+
+case "a handler that faults keeps none of its writes" {
+	do Book(book("b")).stock(5)
+	expect Book(book("b")).lend("ann", 4) faults
+	let n <- Book(book("b")).left()
+	expect n == 5
+	let loan <- Book(book("b")).held("ann")
+	expect loan is None
+	let last <- Book(book("b")).lastLentTo()
+	expect last is None
+	let held <- Member("ann").count()
+	expect held == 0
+}
+
+case "each key is its own instance" {
+	do Book(book("a")).stock(1)
+	let n <- Book(book("b")).left()
+	expect n == 0
+}

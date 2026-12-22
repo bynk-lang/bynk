@@ -1,0 +1,118 @@
+# What the next snapshot takes (`cargo xtask compat snapshot`). See README.md.
+
+[[project]]
+name = "event-log"
+from = "examples/event-log"
+
+[[project]]
+name = "feature-flags"
+from = "examples/feature-flags"
+
+[[project]]
+name = "greeter-i18n"
+from = "examples/greeter-i18n"
+
+[[project]]
+name = "hello-world"
+from = "examples/hello-world"
+
+[[project]]
+name = "link-shortener"
+from = "examples/link-shortener"
+
+[[project]]
+name = "markdown"
+from = "examples/markdown"
+
+[[project]]
+name = "orders"
+from = "examples/orders"
+
+[[project]]
+name = "rate-limiter"
+from = "examples/rate-limiter"
+
+[[project]]
+name = "semver"
+from = "examples/semver"
+
+[[project]]
+name = "sessions"
+from = "examples/sessions"
+
+[[project]]
+name = "storefront"
+from = "examples/storefront"
+
+[[project]]
+name = "todo"
+from = "examples/todo"
+
+[[project]]
+name = "uptime-monitor"
+from = "examples/uptime-monitor"
+
+[[project]]
+name = "webhook-relay"
+from = "examples/webhook-relay"
+
+[[project]]
+name = "shop"
+repo = "bynk-lang/shop"
+
+# One program for each Foundations construct `design/bynk-1.0-definition.md` lists.
+
+[[project]]
+name = "foundations-agents"
+from = "bynk-tests/compat/programs/foundations-agents"
+covers = "the service/agent split, `Cell` and `Map` storage, `:=` and `.update`, atomic handlers, handlers returning `Result`, and calls from one agent to another"
+
+[[project]]
+name = "foundations-stored-values"
+from = "bynk-tests/tests/fixtures/positive/1649_agent_state_round_trip"
+covers = "the stored form of each kind of value"
+
+[[project]]
+name = "foundations-contexts"
+from = "bynk-tests/tests/fixtures/positive/2087_consumed_opaque_qualified_key"
+covers = "bounded contexts, and opaque and transparent value types"
+
+[[project]]
+name = "foundations-agent-across-contexts"
+from = "bynk-tests/tests/fixtures/positive/1960_agent_calls_consumed_service"
+covers = "an agent that calls a consumed context"
+
+[[project]]
+name = "foundations-actor-bearer"
+from = "bynk-tests/tests/fixtures/positive/3937_bearer_claims"
+covers = "`Bearer` authentication and its claims"
+
+[[project]]
+name = "foundations-actor-oidc"
+from = "bynk-tests/tests/fixtures/positive/2150_oidc_route_in_process"
+covers = "`Oidc` authentication"
+
+[[project]]
+name = "foundations-actor-signature"
+from = "bynk-tests/tests/fixtures/positive/2132_signature_route_in_process"
+covers = "`Signature` authentication"
+
+[[project]]
+name = "foundations-actor-cookie"
+from = "bynk-tests/tests/fixtures/positive/3938_signed_cookie_sessions"
+covers = "`SignedCookie` authentication"
+
+[[project]]
+name = "foundations-actor-refinement"
+from = "bynk-tests/tests/fixtures/positive/2019_test_refinement_actor_principal"
+covers = "authorisation refinements over an identity's claims"
+
+[[project]]
+name = "foundations-actor-sum"
+from = "bynk-tests/tests/fixtures/positive/2020_test_actor_sum_principal"
+covers = "a handler open to more than one actor"
+
+[[project]]
+name = "foundations-actor-caller"
+from = "bynk-tests/tests/fixtures/positive/3890_caller_refinement"
+covers = "`Caller` and its admission refinements"

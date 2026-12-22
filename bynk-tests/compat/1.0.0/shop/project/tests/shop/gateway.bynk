@@ -1,0 +1,70 @@
+suite shop.gateway
+
+consumes bynk { Fetch, FetchError, Response }
+
+// The adapter on its own, with `Fetch` stubbed at its seam: what the binding
+// makes of each answer the processor can give. The payments suite stubs
+// `Gateway` itself, one seam up, and never reaches this code. The request the
+// binding sends is checked in TypeScript, in `tests/bindings/gateway.test.cjs`;
+// here, only whether it is sent.
+
+// An answer from the processor's API, as `Fetch` hands it to the binding.
+fn answer(status: Int, body: String) -> Response {
+	Response {
+		status: status,
+		headers: Map.empty(),
+		body: body,
+	}
+}
+
+case "with no API key the gateway is unavailable" {
+	let r <- Gateway.authorise("o1", 2500)
+	expect r is Err(GatewayError.Unavailable)
+	expect Fetch.send never called
+}
+
+case "an authorisation the processor reports is its id" {
+	env {
+		PAYMENTS_API_KEY = "sk_test"
+	}
+	stub Fetch.send(_) returns Ok(answer(201, "{\"id\":\"auth_123\",\"status\":\"authorised\"}"))
+	let r <- Gateway.authorise("o1", 2500)
+	expect r is Ok("auth_123")
+	expect Fetch.send called once
+}
+
+case "a 402 is a declined card" {
+	env {
+		PAYMENTS_API_KEY = "sk_test"
+	}
+	stub Fetch.send(_) returns Ok(answer(402, ""))
+	let r <- Gateway.authorise("o1", 2500)
+	expect r is Err(GatewayError.Declined)
+}
+
+case "a server error is unavailable, not declined" {
+	env {
+		PAYMENTS_API_KEY = "sk_test"
+	}
+	stub Fetch.send(_) returns Ok(answer(500, ""))
+	let r <- Gateway.authorise("o1", 2500)
+	expect r is Err(GatewayError.Unavailable)
+}
+
+case "a network failure is unavailable" {
+	env {
+		PAYMENTS_API_KEY = "sk_test"
+	}
+	stub Fetch.send(_) returns Err(FetchError.Network)
+	let r <- Gateway.authorise("o1", 2500)
+	expect r is Err(GatewayError.Unavailable)
+}
+
+case "a success the binding cannot read is unavailable" {
+	env {
+		PAYMENTS_API_KEY = "sk_test"
+	}
+	stub Fetch.send(_) returns Ok(answer(200, "<html>"))
+	let r <- Gateway.authorise("o1", 2500)
+	expect r is Err(GatewayError.Unavailable)
+}

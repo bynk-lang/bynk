@@ -8,11 +8,13 @@ written against **v1.0, release candidate**, the development line on `main`, whi
 ahead of the latest release. An install gives you the latest release: the
 first row of the table below.
 
-Each increment gets a version when it merges. A **release** gathers the
-increments merged since the one before it, and is published as a tagged
-build. A release is cut when `main` holds something worth shipping, and at least
-every two weeks. [Stability and compatibility](/reference/stability/) says what a 1.x
-release may change, and [Upgrading](/reference/upgrading/) lists every breaking change.
+An increment is known by its pull request until it is released. A **release** gathers the
+increments merged since the one before it, gives them a version, and is published as a tagged
+build. (Until v1.0.0-rc.26 each increment had a version of its own, so older pages list those.)
+Between releases a build of `main` has a development version, such as `1.1.0-dev`. A release
+is cut when `main` holds something worth shipping, and at least every two weeks.
+[Stability and compatibility](/reference/stability/) says what a 1.x release may change, and
+[Upgrading](/reference/upgrading/) lists every breaking change.
 
 The increments merged since the latest release are under
 [Unreleased](/reference/releases/unreleased/).

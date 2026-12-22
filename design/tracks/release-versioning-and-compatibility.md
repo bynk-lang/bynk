@@ -107,8 +107,10 @@ Every reader of `CARGO_PKG_VERSION` must accept `1.N.0-dev`. Known readers:
 | `bynk/src/book.rs` | names the Book version in output and the MCP tool | prints as is |
 | `bynk/src/deploy/move_apply.rs` | records the `bynk` version in the deploy ledger | prints as is |
 | `bynk/src/build_id.rs` | hashes it into the build id | none |
-| `scripts/ci/release-version.sh`, `xtask/tests/docs_consistency/doc_version.rs` | parse versions; banners keep `MAJOR.MINOR` | accept `-dev`; a `-dev` banner reads "v1.1, in development" |
-| `vscode-bynk` `bynkServerMinVersion` and its too-old prompt | compares a server's version | treat a `-dev` server as its release, or warn once |
+| `scripts/ci/release-version.sh`, `xtask/tests/docs_consistency/doc_version.rs` | parse versions; banners keep `MAJOR.MINOR` | accept `-dev`; the banners stay on the last release, because the site deploys from `main` (S1) |
+| `bynk/src/registry/select.rs` | skips a registry version whose minimum `toolchain` is newer | as `packages.rs` |
+| `bynk/src/upgrade_notes.rs` | prints the Upgrading entries up to the running version | adds the Unreleased entries, which a `-dev` build has |
+| `vscode-bynk` `bynkServerMinVersion` and its too-old prompt | compares a server's version | none: it compares `MAJOR.MINOR.PATCH` and ignores a suffix |
 
 Slice S1 searches for any other reader before it changes the stamp.
 
@@ -175,8 +177,8 @@ release run reads the lines and says so.
 A new directory, `bynk-tests/compat/` (§9 Q4), with one subdirectory per release
 that added to it, starting with `1.0.0/`:
 
-- **Source.** The examples in `examples/`, the first-party applications
-  `bynk-lang/github-hooks` and `bynk-lang/shop` as vendored copies, and a chosen sample of the
+- **Source.** The examples in `examples/`, the first-party application `bynk-lang/shop` as a
+  vendored copy (`bynk-lang/github-hooks` needs `[unstable]`, so rule 5 of D3.2 leaves it out), and a chosen sample of the
   positive fixtures that exercise each Foundations construct the 1.0 definition lists. Each is a
   whole project with its `bynk.toml` and lock, and with any registry package it depends on
   vendored into the same directory by the generation step, so the corpus never needs the network.
@@ -269,7 +271,7 @@ release procedure calls by hand.
 | S1 | Stamp without bumping; `-dev` versions on `main`; every `CARGO_PKG_VERSION` reader accepts them; the number-picking command | S0 |
 | S2 (#5568, done) | `surface:` in pending files, the `check-pending` rules, `level: major` refused, the PR template and proposal template updated | S0 |
 | S3 (#5565, done) | The edition key in `[project]` and `[package]`, written by `bynk new`, documented in the manifest reference | S0 |
-| S4 | The compatibility corpus: the generation step, the 1.0.0 snapshot (taken from the last candidate and re-taken at 1.0.0 if anything moved), the immutability check, the CI job | S0; snapshot at 1.0.0 |
+| S4 (#5573, done but for the final snapshot) | The compatibility corpus: the generation step, the 1.0.0 snapshot (taken from the last candidate and re-taken at 1.0.0 if anything moved), the immutability check, the CI job | S0; snapshot at 1.0.0 |
 | S5 | Docs: release discipline Parts 1 and 4 rewritten for directions 1 to 3, `design/README.md`'s "Versioning & release", CONTRIBUTING's "pre-1.0" wording, and the three-tracks-in-build rule in `tracks/README.md` | S1, S2 |
 
 S0 does not ship on its own: each ADR lands with the slice that needs it (D1 with S1, D2 with S2,

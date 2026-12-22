@@ -136,9 +136,9 @@ fn a_passing_property_says_which_handlers_it_never_reached() {
     assert!(out.contains("✓ the count only grows"), "{out}");
     assert!(
         out.contains(
-            "    passed after 60 runs; no generated `Rewind` step changed the agent's state"
+            "    passed after 60 runs; no generated `Rewind` step changed the agent's state (seed 0x5f3a)"
         ),
-        "the note must name `Rewind` alone, got:\n{out}"
+        "the note must name `Rewind` alone and the run's seed, got:\n{out}"
     );
 
     let json = run("history_reach", "0x5f3a", &["--format", "json"]);

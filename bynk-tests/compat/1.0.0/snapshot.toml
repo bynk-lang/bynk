@@ -1,0 +1,116 @@
+# Written by `cargo xtask compat snapshot 1.0.0`. Frozen once v1.0.0 is tagged: see ../README.md.
+
+[[project]]
+name = "event-log"
+origin = "examples/event-log"
+
+[[project]]
+name = "feature-flags"
+origin = "examples/feature-flags"
+
+[[project]]
+name = "greeter-i18n"
+origin = "examples/greeter-i18n"
+
+[[project]]
+name = "hello-world"
+origin = "examples/hello-world"
+
+[[project]]
+name = "link-shortener"
+origin = "examples/link-shortener"
+
+[[project]]
+name = "markdown"
+origin = "examples/markdown"
+
+[[project]]
+name = "orders"
+origin = "examples/orders"
+
+[[project]]
+name = "rate-limiter"
+origin = "examples/rate-limiter"
+
+[[project]]
+name = "semver"
+origin = "examples/semver"
+
+[[project]]
+name = "sessions"
+origin = "examples/sessions"
+
+[[project]]
+name = "storefront"
+origin = "examples/storefront"
+
+[[project]]
+name = "todo"
+origin = "examples/todo"
+
+[[project]]
+name = "uptime-monitor"
+origin = "examples/uptime-monitor"
+
+[[project]]
+name = "webhook-relay"
+origin = "examples/webhook-relay"
+
+[[project]]
+name = "shop"
+origin = "https://github.com/bynk-lang/shop/tree/f30df4e51f70b394a67ffdf2d4ab97ad1d012862"
+
+[[project]]
+name = "foundations-agents"
+origin = "bynk-tests/compat/programs/foundations-agents"
+covers = "the service/agent split, `Cell` and `Map` storage, `:=` and `.update`, atomic handlers, handlers returning `Result`, and calls from one agent to another"
+
+[[project]]
+name = "foundations-stored-values"
+origin = "bynk-tests/tests/fixtures/positive/1649_agent_state_round_trip"
+covers = "the stored form of each kind of value"
+
+[[project]]
+name = "foundations-contexts"
+origin = "bynk-tests/tests/fixtures/positive/2087_consumed_opaque_qualified_key"
+covers = "bounded contexts, and opaque and transparent value types"
+
+[[project]]
+name = "foundations-agent-across-contexts"
+origin = "bynk-tests/tests/fixtures/positive/1960_agent_calls_consumed_service"
+covers = "an agent that calls a consumed context"
+
+[[project]]
+name = "foundations-actor-bearer"
+origin = "bynk-tests/tests/fixtures/positive/3937_bearer_claims"
+covers = "`Bearer` authentication and its claims"
+
+[[project]]
+name = "foundations-actor-oidc"
+origin = "bynk-tests/tests/fixtures/positive/2150_oidc_route_in_process"
+covers = "`Oidc` authentication"
+
+[[project]]
+name = "foundations-actor-signature"
+origin = "bynk-tests/tests/fixtures/positive/2132_signature_route_in_process"
+covers = "`Signature` authentication"
+
+[[project]]
+name = "foundations-actor-cookie"
+origin = "bynk-tests/tests/fixtures/positive/3938_signed_cookie_sessions"
+covers = "`SignedCookie` authentication"
+
+[[project]]
+name = "foundations-actor-refinement"
+origin = "bynk-tests/tests/fixtures/positive/2019_test_refinement_actor_principal"
+covers = "authorisation refinements over an identity's claims"
+
+[[project]]
+name = "foundations-actor-sum"
+origin = "bynk-tests/tests/fixtures/positive/2020_test_actor_sum_principal"
+covers = "a handler open to more than one actor"
+
+[[project]]
+name = "foundations-actor-caller"
+origin = "bynk-tests/tests/fixtures/positive/3890_caller_refinement"
+covers = "`Caller` and its admission refinements"

@@ -276,6 +276,24 @@ pub const TOOLCHAIN_TOO_OLD: &str = "bynk.package.toolchain_too_old";
 /// This toolchain's version: the workspace version, which every crate shares.
 pub const TOOLCHAIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The version a development build is released as, which is what a `toolchain` minimum is compared
+/// with: `1.1.0-dev` has what 1.1.0 will have, though semver orders it before, and
+/// `1.0.0-rc.27.dev` leads to `1.0.0-rc.28`. Any other version is itself.
+pub fn released_as(mut running: semver::Version) -> semver::Version {
+    let pre = running.pre.as_str();
+    if pre == "dev" {
+        running.pre = semver::Prerelease::EMPTY;
+    } else if let Some(n) = pre
+        .strip_prefix("rc.")
+        .and_then(|p| p.strip_suffix(".dev"))
+        .and_then(|n| n.parse::<u64>().ok())
+        && let Ok(next) = semver::Prerelease::new(&format!("rc.{}", n + 1))
+    {
+        running.pre = next;
+    }
+    running
+}
+
 /// The problem, if a package's stated minimum `toolchain` is newer than `running`.
 /// `dependency` is `Some((name, version))` for a dependency and `None` for the
 /// root package, whose own key is checked too. An unparseable minimum is not
@@ -286,7 +304,7 @@ fn toolchain_problem(
     min: &str,
 ) -> Option<GraphProblem> {
     let min_v = semver::Version::parse(min).ok()?;
-    let running_v = semver::Version::parse(running).ok()?;
+    let running_v = released_as(semver::Version::parse(running).ok()?);
     if min_v <= running_v {
         return None;
     }
@@ -956,6 +974,27 @@ fn real(p: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_development_build_is_compared_as_the_version_it_leads_to() {
+        let refused = |running, min| toolchain_problem(running, None, min).is_some();
+        for (running, min) in [
+            ("1.1.0-dev", "1.1.0"),
+            ("1.1.0-dev", "1.0.7"),
+            ("1.0.0-rc.27.dev", "1.0.0-rc.28"),
+            ("1.0.0-rc.27.dev", "1.0.0-rc.27"),
+        ] {
+            assert!(!refused(running, min), "{running} meets {min}");
+        }
+        for (running, min) in [
+            ("1.1.0-dev", "1.1.1"),
+            ("1.0.0-rc.27.dev", "1.0.0-rc.29"),
+            ("1.0.0-rc.27.dev", "1.0.0"),
+            ("1.0.0-rc.27", "1.0.0-rc.28"),
+        ] {
+            assert!(refused(running, min), "{running} does not meet {min}");
+        }
+    }
 
     #[test]
     fn encoding_round_trips_and_is_injective() {

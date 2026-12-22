@@ -3,7 +3,8 @@
 //! v0.26/…) because `bump-version.sh` never touched `docs/`. This pins each
 //! banner to the crate's major.minor (patches are non-language, so the banners
 //! track `MAJOR.MINOR`; a release candidate's say `1.0, release candidate`). `bump-version.sh` now rewrites them; this test fails
-//! CI if a future bump skips a page.
+//! CI if a future bump skips a page. Between releases the workspace carries a development version,
+//! and the banners keep naming the last release.
 //!
 //! Only the "current version" banners are checked — *not* the historical
 //! "introduced in vX" feature markers in `spec/*` and the roadmap, which are
@@ -34,8 +35,20 @@ pub fn banner_for(version: &str) -> String {
     }
 }
 
-fn major_minor() -> String {
-    banner_for(env!("CARGO_PKG_VERSION"))
+/// The version the banners name: the workspace's, or the newest one on the Releases page while the
+/// workspace carries a development version.
+fn documented_version() -> String {
+    let workspace = env!("CARGO_PKG_VERSION");
+    if !workspace.ends_with("dev") {
+        return workspace.to_string();
+    }
+    let index = fs::read_to_string(docs_src().join("reference/releases/index.md")).unwrap();
+    let newest = index.lines().find_map(|l| l.strip_prefix("| [v"));
+    newest
+        .and_then(|row| row.split_once(']'))
+        .expect("the Releases page lists a release")
+        .0
+        .to_string()
 }
 
 /// Whether `text` carries `phrase` as a banner for `version`. A bare `MAJOR.MINOR` phrase is a
@@ -79,7 +92,8 @@ fn a_release_candidates_banner_says_so_and_keeps_major_minor() {
 
 #[test]
 fn current_version_banners_agree_with_the_release() {
-    let mm = major_minor();
+    let version = documented_version();
+    let mm = banner_for(&version);
     // (page — relative to the content root, so surface-prefixed; the banner
     // phrase that must carry the current version)
     let banners = [
@@ -103,14 +117,13 @@ fn current_version_banners_agree_with_the_release() {
     for (page, phrase) in &banners {
         let text = fs::read_to_string(docs_src().join(page))
             .unwrap_or_else(|e| panic!("read {page}: {e}"));
-        if !banner_reads(&text, phrase, env!("CARGO_PKG_VERSION")) {
+        if !banner_reads(&text, phrase, &version) {
             stale.push(format!("  {page} — expected `{phrase}`"));
         }
     }
     assert!(
         stale.is_empty(),
-        "doc version banner(s) out of date with v{mm} — run `scripts/bump-version.sh {}`:\n{}",
-        env!("CARGO_PKG_VERSION"),
+        "doc version banner(s) out of date with v{mm} — run `scripts/bump-version.sh {version}`:\n{}",
         stale.join("\n")
     );
 }

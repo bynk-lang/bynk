@@ -436,6 +436,21 @@ stands, and wakes every stored instance so the old steps can go.
    `--env`, or one where any instance failed to wake, migrates what it can and
    leaves the floor alone.
 
+   **Environments on different Cloudflare accounts.** `bynk deploy` records the
+   account in `bynk.deploy.lock` when `CLOUDFLARE_ACCOUNT_ID` is set, and the sweep
+   uses the recorded account for each environment. To raise a floor, use a token that
+   reaches every one of those accounts. A user API token can include several. If you
+   only have a token per account, sweep each environment with `--env`: everything
+   migrates, but the floor stays where it is.
+
+   If the ledger doesn't record an environment's account, the sweep leaves the floor
+   alone and says so. Name the account yourself, or deploy again with
+   `CLOUDFLARE_ACCOUNT_ID` set and commit the ledger:
+
+   ```text
+   $ bynk migrate sweep --account default=<account id> --account staging=<account id>
+   ```
+
    The floor also waits until **30 minutes after a deploy**. Cloudflare's listing
    can take about 10 minutes to show a newly stored instance. An instance the
    previous build stored just before a deploy might be missing from a sweep run
