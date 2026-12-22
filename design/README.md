@@ -23,8 +23,8 @@ the canonical, reader-facing spec and reference.
   a stability commitment, not a feature count; events/sagas are post-1.0
   additive. Governs what "1.0" means and what it defers.
 - [`bynk-release-discipline.md`](bynk-release-discipline.md) — the **release
-  discipline** (#540 §7(4)): daily increments batch into releases, cut at each
-  track retirement before 1.0 and as named **monthly milestones** from 1.0,
+  discipline** (#540 §7(4)): increments batch into releases, cut at each
+  track retirement before 1.0 and at least every two weeks from 1.0,
   with cumulative migration notes (and post-1.0 codemods), and
   **doc-truth drift guards** keep the README/about pages honest. The mechanism
   that keeps the 1.0 promise legible and verifiable.
@@ -90,16 +90,17 @@ the canonical, reader-facing spec and reference.
 
 ## Versioning & release
 
-> **Cadence:** daily increments each cut a version; they batch into releases,
-> tagged at each **track retirement** before 1.0 and as named **monthly
-> milestones** from 1.0, with cumulative migration notes (and, post-1.0,
-> codemods) — the upgrade path an outside user follows. See
+> **Cadence:** increments batch into releases, tagged at each **track
+> retirement** before 1.0, and from 1.0 whenever `main` is green and holds
+> something worth shipping, **at least every two weeks**, with a cumulative
+> migration note (and, post-1.0, codemods). See
 > [`bynk-release-discipline.md`](bynk-release-discipline.md) (#540 §7(4)).
 
-The repo carries a **single version** while everything lives together. The
-sites that must agree — the Cargo workspace (`[workspace.package]` plus the
-in-workspace dependency requirements), `vscode-bynk`'s `version`, and
-`tree-sitter-bynk` — are all set by one command:
+The repo carries a **single version** while everything lives together, and it moves
+only at a release. Between releases `main` reads a development version, such as
+`1.1.0-dev`. The sites that must agree, the Cargo workspace (`[workspace.package]`
+plus the in-workspace dependency requirements) and `tree-sitter-bynk`, are set by
+one command:
 
 ```sh
 scripts/bump-version.sh X.Y.Z
@@ -127,8 +128,10 @@ than the last release.
 
 Per release:
 
-1. The **implementing PR** runs the bump script and lands the version bump
-   with the increment (alongside the spec/changelog deltas).
+1. A **release PR** sets the number `cargo xtask release-version` gives, with the
+   bump script, and cuts the Book's release page. An implementing PR never sets a
+   version. The steps, and the PR that moves `main` on afterwards, are in
+   [Part 4](bynk-release-discipline.md#versioning-and-publication).
 2. To ship a version, **tag `vX.Y.Z`** — the release workflow then does the
    whole release from that one tag: `verify` (tag/version match + the commit
    being on `main`) → the test suite on all three host OSes →
@@ -136,8 +139,7 @@ Per release:
    crates.io and the grammar to npm (both via OIDC Trusted Publishing, both
    re-run-safe — a version already on a registry is skipped, so a partial
    publish can be retried by re-running the run).
-3. A release tag is cut when a track retires (before 1.0) or at each monthly
-   milestone (from 1.0), not every increment; see
+3. A release tag is cut on the cadence above, not for every increment; see
    [`bynk-release-discipline.md`](bynk-release-discipline.md). Once the release is published, the workflow moves the extension's
    `bynkServerVersion` to it, so the pin on `main` always names a release that
    exists. A manual `workflow_dispatch` against the tag re-runs just the
