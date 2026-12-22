@@ -1,0 +1,132 @@
+suite shop.ledger
+
+consumes shop.orders { OrderPlaced, OrderCancelled }
+consumes bynk { EventEnvelope }
+consumes bynk.cloudflare { SqlError }
+
+// The subscribers, given events as the queue would deliver them. Each case
+// has its own in-memory D1 database, with migrations/shop-ledger-sales
+// applied.
+
+fn placed(order: Label, qty: Quantity, cents: Cents) -> OrderPlaced {
+	OrderPlaced {
+		orderId: orderIdFrom(order),
+		sku: skuFrom("WDG-0001"),
+		qty: qty,
+		cents: cents,
+		customer: "alice",
+	}
+}
+
+fn envelope(id: String) -> EventEnvelope {
+	EventEnvelope {
+		eventId: id,
+		publisherId: "shop.orders",
+		emittedAt: Instant.fromEpochMillis(0),
+		schemaVersion: 2,
+	}
+}
+
+case "an event delivered twice is counted once" {
+	let e = placed("o1", 3, 2500)
+	let _ <- OnPlaced.event(e, envelope("evt_1"))
+	let _ <- OnPlaced.event(e, envelope("evt_1"))
+	let t <- Books("main").totals()
+	expect t == Totals { orders: 1, units: 3, cents: 7500 }
+	expect Sales.run called once
+	expect Logger.error never called
+}
+
+case "a cancelled order leaves the books and the sku's sales" {
+	let _ <- OnPlaced.event(placed("o1", 3, 2500), envelope("evt_1"))
+	let _ <- OnPlaced.event(placed("o2", 1, 2500), envelope("evt_2"))
+	let _ <- OnCancelled.event(
+		OrderCancelled {
+			orderId: orderIdFrom("o1"),
+			sku: skuFrom("WDG-0001"),
+			qty: 3,
+			cents: 2500,
+		},
+		envelope("evt_3")
+	)
+	expect Logger.error never called
+	let t <- Books("main").totals()
+	expect t matches snapshot "after one of two orders is cancelled"
+	let s <- api.GET("/sales/:sku", skuFrom("WDG-0001")) by Admin("root")
+	expect s is Ok(sales)
+	expect sales == SkuSales { sku: "WDG-0001", orders: 1, units: 1, cents: 2500 }
+}
+
+case "a cancellation that arrives before its order still leaves the order cancelled" {
+	let _ <- OnCancelled.event(
+		OrderCancelled {
+			orderId: orderIdFrom("o1"),
+			sku: skuFrom("WDG-0001"),
+			qty: 3,
+			cents: 2500,
+		},
+		envelope("evt_2")
+	)
+	let _ <- OnPlaced.event(placed("o1", 3, 2500), envelope("evt_1"))
+	let t <- Books("main").totals()
+	expect t == Totals { orders: 0, units: 0, cents: 0 }
+	let s <- api.GET("/sales/:sku", skuFrom("WDG-0001")) by Admin("root")
+	expect s is Ok(sales)
+	expect sales.orders == 0
+}
+
+case "a sku that has sold nothing has no sales" {
+	let s <- api.GET("/sales/:sku", skuFrom("TST-0001")) by Admin("root")
+	expect s is Ok(sales)
+	expect sales == SkuSales { sku: "TST-0001", orders: 0, units: 0, cents: 0 }
+}
+
+// The books as the first build stored them, one `Cell` per total: the
+// `migrate from 1` step carries them into one `Totals`.
+
+case "books stored as three cells load as one total, and count on from it" {
+	seed Books("main") at 1 {
+		orders: 2,
+		units: 5,
+		cents: 9000,
+	}
+	let before <- Books("main").totals()
+	expect before == Totals { orders: 2, units: 5, cents: 9000 }
+	let _ <- OnPlaced.event(placed("o9", 1, 1000), envelope("evt_9"))
+	let after <- Books("main").totals()
+	expect after == Totals { orders: 3, units: 6, cents: 10000 }
+}
+
+case "books from a newer build fault on load rather than be guessed at" {
+	seed Books("main") raw "{\"__v\":99,\"totals\":{\"orders\":1,\"units\":1,\"cents\":1}}"
+	expect Books("main").totals() faults
+}
+
+// The read model failing under the subscriber: the case stubs the one `D1`
+// operation, and the books count the order all the same.
+
+case "a sale that cannot be recorded is logged, and the books still count it" {
+	stub Sales.run(_, _) returns Err(Failed("disk I/O error"))
+	let _ <- OnPlaced.event(placed("o1", 3, 2500), envelope("evt_1"))
+	expect Logger.error called once with msg == "sale o1 was not recorded"
+	let t <- Books("main").totals()
+	expect t.orders == 1
+}
+
+case "a cancellation that cannot be recorded is logged, and the books still count it" {
+	stub Sales.run(_, _) returns Err(Failed("disk I/O error"))
+	let _ <- OnPlaced.event(placed("o1", 3, 2500), envelope("evt_1"))
+	let _ <- OnCancelled.event(
+		OrderCancelled {
+			orderId: orderIdFrom("o1"),
+			sku: skuFrom("WDG-0001"),
+			qty: 3,
+			cents: 2500,
+		},
+		envelope("evt_2")
+	)
+	expect Logger.error called 2 times
+	expect Logger.error called with msg == "cancellation of o1 was not recorded"
+	let t <- Books("main").totals()
+	expect t == Totals { orders: 0, units: 0, cents: 0 }
+}

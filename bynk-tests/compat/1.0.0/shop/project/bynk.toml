@@ -1,0 +1,10 @@
+# Bynk project manifest. A multi-context shop.
+[project]
+name = "shop"
+version = "0.1.0"
+
+# What `bynk test --mutate` leaves alone. Nothing: every survivor is either a
+# gap in the tests or an equivalent mutant worth seeing in the report, and
+# at present none survives.
+[test.mutate]
+exclude = []

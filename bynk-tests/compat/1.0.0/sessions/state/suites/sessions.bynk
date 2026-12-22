@@ -1,0 +1,21 @@
+suite sessions
+
+consumes bynk { Clock }
+
+case "write Sessions" {
+	do Sessions("shard").login("t1", "ann")
+	do Sessions("shard").login("t2", "bo")
+	let n <- Sessions("shard").active()
+	expect n == 2
+}
+
+case "read Sessions" {
+	let who <- Sessions("shard").whoami("t1")
+	expect who == Some("ann")
+	let n <- Sessions("shard").active()
+	expect n == 2
+	// The stored expiry still ends them.
+	advance Clock by 31.minutes
+	let later <- Sessions("shard").whoami("t1")
+	expect later is None
+}

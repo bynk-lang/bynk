@@ -1,0 +1,184 @@
+{
+  "demo.state.Board": {
+    "board": {
+      "c/lights": {
+        "size": 1,
+        "seq": 1
+      },
+      "m/lights/a": {
+        "i": 0,
+        "v": {
+          "kind": "Green"
+        }
+      },
+      "state": {
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Figure": {
+    "figure": {
+      "state": {
+        "shape": {
+          "kind": "Circle",
+          "r": 4
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Gate": {
+    "gate": {
+      "state": {
+        "light": {
+          "kind": "Green"
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.History": {
+    "history": {
+      "c/l": {
+        "size": 2,
+        "seq": 2,
+        "skew": 0
+      },
+      "l/l/0000000000000000-0000000000": {
+        "t": 0,
+        "v": {
+          "kind": "Circle",
+          "r": 1
+        }
+      },
+      "l/l/0000000000000000-0000000001": {
+        "t": 0,
+        "v": {
+          "kind": "Square",
+          "side": 2
+        }
+      },
+      "state": {
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Lamp": {
+    "lamp": {
+      "state": {
+        "light": {
+          "kind": "Green"
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Lights": {
+    "lights": {
+      "state": {
+        "seq": [
+          {
+            "kind": "Green"
+          },
+          {
+            "kind": "Red"
+          },
+          {
+            "kind": "Green"
+          }
+        ],
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Memo": {
+    "memo": {
+      "c/c": {
+        "size": 1,
+        "seq": 1
+      },
+      "m/c/a": {
+        "v": {
+          "kind": "Some",
+          "value": 5
+        },
+        "exp": 300000,
+        "i": 0
+      },
+      "state": {
+        "__v": 1,
+        "__layout": 2
+      },
+      "x/c/0000000000300000/a": 1
+    }
+  },
+  "demo.state.Note": {
+    "note": {
+      "state": {
+        "rec": {
+          "label": "a",
+          "n": {
+            "kind": "Some",
+            "value": 1
+          }
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Outcome": {
+    "outcome": {
+      "state": {
+        "r": {
+          "kind": "Ok",
+          "value": 7
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Panel": {
+    "panel": {
+      "state": {
+        "level": 9,
+        "light": {
+          "kind": "Red"
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Reading": {
+    "reading": {
+      "state": {
+        "n": {
+          "kind": "Some",
+          "value": 3
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "demo.state.Store": {
+    "store": {
+      "state": {
+        "blob": {
+          "label": "set",
+          "data": "aGk="
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

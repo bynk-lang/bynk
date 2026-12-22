@@ -1,0 +1,112 @@
+suite demo.state
+
+case "write Lamp" {
+	do Lamp("lamp").set(Green)
+}
+
+case "read Lamp" {
+	let v <- Lamp("lamp").get()
+	expect v == Green
+}
+
+case "write Reading" {
+	do Reading("reading").set(3)
+}
+
+case "read Reading" {
+	let v <- Reading("reading").get()
+	expect v == Some(3)
+}
+
+case "write Figure" {
+	do Figure("figure").set(Circle(4))
+}
+
+case "read Figure" {
+	let v <- Figure("figure").get()
+	expect v == Circle(4)
+}
+
+case "write Note" {
+	do Note("note").set(Labelled { label: "a", n: Some(1) })
+}
+
+case "read Note" {
+	let v <- Note("note").get()
+	expect v == Labelled { label: "a", n: Some(1) }
+}
+
+case "write Lights" {
+	do Lights("lights").set([Green, Red, Green])
+}
+
+case "read Lights" {
+	let v <- Lights("lights").get()
+	expect v == [Green, Red, Green]
+}
+
+case "write Board" {
+	do Board("board").set("a", Green)
+}
+
+case "read Board" {
+	let v <- Board("board").get("a")
+	expect v == Some(Green)
+}
+
+case "write Memo" {
+	do Memo("memo").set("a", 5)
+}
+
+case "read Memo" {
+	let v <- Memo("memo").get("a")
+	expect v == Some(Some(5))
+}
+
+case "write Panel" {
+	do Panel("panel").setLevel(9)
+}
+
+case "read Panel" {
+	let v <- Panel("panel").getLevel()
+	expect v == 9
+}
+
+case "write Gate" {
+	do Gate("gate").set(Green)
+}
+
+case "read Gate" {
+	let v <- Gate("gate").get()
+	expect v == Green
+}
+
+case "write Outcome" {
+	do Outcome("outcome").set(7)
+}
+
+case "read Outcome" {
+	let v <- Outcome("outcome").get()
+	let want: Result[Int, String] = Ok(7)
+	expect v == want
+}
+
+case "write Store" {
+	do Store("store").set("hi")
+}
+
+case "read Store" {
+	let v <- Store("store").get()
+	expect v.label == "set"
+	expect v.data == Bytes.fromUtf8("hi")
+}
+
+case "write History" {
+	do History("history").add(Circle(1))
+	do History("history").add(Square(2))
+}
+
+case "read History" {
+	let n <- History("history").count()
+	expect n == 2
+}

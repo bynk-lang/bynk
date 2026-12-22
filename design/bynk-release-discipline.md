@@ -358,6 +358,9 @@ every channel:
   nothing pending, leaves the row and the version as they are; then `release-page --apply`
   cuts it and the tag goes on that merge. After the cut the next increment stamps `rc.N+1` as
   before (or `1.0.1`/`1.1.0` after `1.0.0`). The same holds for `1.0.0` after `rc.N`.
+- Before the PR that cuts `1.0.0`, the compatibility corpus is taken again with
+  `cargo xtask compat snapshot 1.0.0` (`bynk-tests/compat/README.md`), so what is frozen is what
+  ships. The tag freezes it.
 - Each candidate has its own release page, `v1-0-0-rc-1.md`; the release keeps `v1-0-0.md`.
 - The Book's banners keep `MAJOR.MINOR` and, while the version is a candidate, read
   "v1.0, release candidate".

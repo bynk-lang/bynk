@@ -1,0 +1,26 @@
+suite orders
+
+case "write Book" {
+	let _ <- Book("web").addOrder("o1", "ann")
+	let _ <- Book("web").addOrder("o/2%", "bo")
+	do Book("web").addLine(Line { id: "l1", orderId: "o1", sku: "tea", qty: 3 })
+	do Book("web").addLine(Line { id: "l2", orderId: "o/2%", sku: "cup", qty: 1 })
+	do Book("web").addLine(Line { id: "l3", orderId: "gone", sku: "jug", qty: 2 })
+	let n <- Book("web").matchedLines()
+	expect n == 2
+}
+
+// `unitsFor` and `linesFor` go through the stored index.
+case "read Book" {
+	let units <- Book("web").unitsFor("o1")
+	expect units == 3
+	let lines <- Book("web").linesFor("o/2%")
+	expect lines == [Line { id: "l2", orderId: "o/2%", sku: "cup", qty: 1 }]
+	let sales <- Book("web").sales()
+	expect sales == [
+		Sale { customer: "ann", sku: "tea", qty: 3 },
+		Sale { customer: "bo", sku: "cup", qty: 1 },
+	]
+	let orphans <- Book("web").orphans()
+	expect orphans == 1
+}

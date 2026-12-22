@@ -1,0 +1,9 @@
+{
+  "a cancelled order leaves the books and the sku's sales": {
+    "after one of two orders is cancelled": {
+      "cents": 2500,
+      "orders": 1,
+      "units": 1
+    }
+  }
+}

@@ -1,0 +1,68 @@
+suite shop.ledger as system {
+	uses shop.values
+
+	case "an order event reaches the read model through the ledger's queue" {
+		let e = OrderPlaced {
+			orderId: orderIdFrom("o1"),
+			sku: skuFrom("WDG-0001"),
+			qty: 3,
+			cents: 2500,
+			customer: "alice",
+		}
+		let _ <- OnPlaced.event(e)
+		let db = D1.peek(shop.ledger.Sales)
+		let rows <- db.all(
+			"SELECT order_id, qty, cents, status FROM sales WHERE sku = ?1",
+			[Text("WDG-0001")]
+		)
+		expect rows is Ok(text)
+		expect text == "[{\"order_id\":\"o1\",\"qty\":3,\"cents\":7500,\"status\":\"placed\"}]"
+	}
+
+	case "the sales report reads the rows the read model holds" {
+		let seed = D1.seed(shop.ledger.Sales)
+		let s <- seed.batch(
+			[
+				SqlStatement {
+					sql: "INSERT INTO sales (order_id, sku, qty, cents, customer, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+					params: [
+						Text("o1"),
+						Text("WDG-0001"),
+						Integer(2),
+						Integer(5000),
+						Text("alice"),
+						Text("placed"),
+					],
+				},
+				SqlStatement {
+					sql: "INSERT INTO sales (order_id, sku, qty, cents, customer, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+					params: [
+						Text("o2"),
+						Text("WDG-0001"),
+						Integer(1),
+						Integer(2500),
+						Text("bob"),
+						Text("cancelled"),
+					],
+				},
+				SqlStatement {
+					sql: "INSERT INTO sales (order_id, sku, qty, cents, customer, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+					params: [
+						Text("o3"),
+						Text("TST-0001"),
+						Integer(9),
+						Integer(900),
+						Text("bob"),
+						Text("placed"),
+					],
+				},
+			]
+		)
+		expect s is Ok(_)
+		let r <- api.GET("/sales/:sku", skuFrom("WDG-0001")) by Admin("root")
+		expect r is Ok(sales)
+		expect sales.orders == 1
+		expect sales.units == 2
+		expect sales.cents == 5000
+	}
+}

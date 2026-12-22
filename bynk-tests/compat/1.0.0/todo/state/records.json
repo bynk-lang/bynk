@@ -1,0 +1,31 @@
+{
+  "todos.Todos": {
+    "ann": {
+      "c/items": {
+        "size": 2,
+        "seq": 2
+      },
+      "m/items/1": {
+        "i": 0,
+        "v": {
+          "seq": 1,
+          "title": "tea",
+          "done": true
+        }
+      },
+      "m/items/2": {
+        "i": 1,
+        "v": {
+          "seq": 2,
+          "title": "cake",
+          "done": false
+        }
+      },
+      "state": {
+        "lastSeq": 2,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+suite todos
+
+case "write Todos" {
+	let _ <- Todos("ann").add("tea")
+	let _ <- Todos("ann").add("cake")
+	let done <- Todos("ann").complete("1")
+	expect done is Ok(_)
+}
+
+case "read Todos" {
+	let all <- Todos("ann").all()
+	expect all.map((t) => t.title) == ["tea", "cake"]
+	let left <- Todos("ann").pending()
+	expect left.map((t) => t.title) == ["cake"]
+	// The stored counter goes on from where it was.
+	let next <- Todos("ann").add("jam")
+	expect next.id == "3"
+}

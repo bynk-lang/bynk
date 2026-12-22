@@ -411,6 +411,8 @@ mod system {
     mod collection_rename_workerd;
     #[path = "commons_type_in_capability_behaviour.rs"]
     mod commons_type_in_capability_behaviour;
+    #[path = "compat_corpus.rs"]
+    mod compat_corpus;
     #[path = "compatibility_flags_cli.rs"]
     mod compatibility_flags_cli;
     #[path = "compile_esm.rs"]
