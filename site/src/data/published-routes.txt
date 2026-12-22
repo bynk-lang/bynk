@@ -2794,6 +2794,7 @@
 /reference/releases/v1-0-0-rc-2/
 /reference/releases/v1-0-0-rc-22/
 /reference/releases/v1-0-0-rc-26/
+/reference/releases/v1-0-0-rc-27/
 /reference/releases/v1-0-0-rc-6/
 /reference/spec/
 /reference/spec/appendix-planned/
