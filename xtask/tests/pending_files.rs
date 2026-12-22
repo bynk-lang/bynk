@@ -122,3 +122,57 @@ fn a_wire_break_needs_a_new_wire_version_from_1_0_0() {
         "an unreadable base is never a pass"
     );
 }
+
+/// A release ships everything merged, so the change that cuts it may leave no pending file. A
+/// change that merges after the cut, or that moves `main` on, is not a cut.
+#[test]
+fn a_change_that_cuts_a_release_leaves_no_pending_file() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cut-rule");
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("design/pending")).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    let version = |v: &str| {
+        let text = format!("[workspace.package]\nversion = \"{v}\"\n");
+        std::fs::write(root.join("Cargo.toml"), text).unwrap();
+    };
+    let late = root.join("design/pending/late.md");
+    std::fs::write(root.join("design/pending/README.md"), "The format.\n").unwrap();
+    std::fs::write(&late, "merged after the last stamp\n").unwrap();
+    version("1.0.0-rc.27.dev");
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+
+    let check = |base: &str| xtask::release_pages::check_cut_against(&root, base);
+    assert_eq!(check("HEAD"), Ok(()), "a development version is no release");
+    for cut in ["1.0.0-rc.28", "1.0.0"] {
+        version(cut);
+        let errors = check("HEAD").unwrap_err();
+        assert!(
+            errors[0].contains(&format!("cuts v{cut}")) && errors[0].contains("late.md"),
+            "{errors:?}"
+        );
+    }
+    assert!(
+        check("no-such-rev").is_err(),
+        "an unreadable base is never a pass"
+    );
+    std::fs::remove_file(&late).unwrap();
+    assert_eq!(check("HEAD"), Ok(()));
+
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "cut"]);
+    std::fs::write(&late, "merged after the cut\n").unwrap();
+    assert_eq!(check("HEAD"), Ok(()), "the version did not move");
+    version("1.1.0-dev");
+    assert_eq!(check("HEAD"), Ok(()), "moving main on is no release");
+}

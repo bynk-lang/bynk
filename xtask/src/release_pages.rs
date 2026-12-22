@@ -11,7 +11,7 @@
 //! (#4805, S0.4 of the CI/CD redesign, #4889); `site/scripts/check-release-cut.mjs` checks all three.
 
 use crate::release_notes::{UPGRADING_PAGE, has_unreleased, name_unreleased, parse_entries};
-use crate::stamp::{Version, insert_after_table_separator};
+use crate::stamp::{Version, insert_after_table_separator, parse_workspace_version};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -270,6 +270,52 @@ pub fn with_candidate_links(release: &str, version: Version, candidates: &[Versi
         Some(at) => format!("{}{line}{}", &release[..at], &release[at..]),
         None => release.to_string(),
     }
+}
+
+/// Refuse a change that cuts a release while increments are still pending: a change since `base` that
+/// sets the workspace version to a release. What a pending file describes would ship without a
+/// changelog row or an upgrade note, and without counting towards the release's number. The merge
+/// queue runs this too, so it catches an increment that merged after the cut's pull request was
+/// opened. A change that merges after the cut leaves the version alone and is not refused.
+pub fn check_cut_against(root: &Path, base: &str) -> Result<(), Vec<String>> {
+    let cargo = fs::read_to_string(root.join("Cargo.toml"))
+        .map_err(|e| vec![format!("cannot read Cargo.toml: {e}")])?;
+    let version =
+        parse_workspace_version(&cargo).ok_or("Cargo.toml has no [workspace.package] version");
+    let version = version.map_err(|e| vec![e.to_string()])?;
+    if version.dev {
+        return Ok(());
+    }
+    let out = Command::new("git")
+        .args(["show", &format!("{base}:Cargo.toml")])
+        .current_dir(root)
+        .output()
+        .map_err(|e| vec![format!("cannot run git: {e}")])?;
+    if !out.status.success() {
+        return Err(vec![format!(
+            "cannot read Cargo.toml at {base}: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        )]);
+    }
+    if parse_workspace_version(&String::from_utf8_lossy(&out.stdout)) == Some(version) {
+        return Ok(());
+    }
+    let mut pending: Vec<String> = fs::read_dir(root.join("design/pending"))
+        .and_then(|dir| {
+            dir.map(|e| Ok(e?.file_name().to_string_lossy().into_owned()))
+                .collect()
+        })
+        .map_err(|e: io::Error| vec![format!("cannot read design/pending: {e}")])?;
+    pending.retain(|name| name.ends_with(".md") && name != "README.md");
+    if pending.is_empty() {
+        return Ok(());
+    }
+    pending.sort();
+    Err(vec![format!(
+        "this change cuts v{version}, and these increments are not stamped, so the release would \
+         ship them unlisted: {}. Let the stamp consume them, then cut the release again from `main`.",
+        pending.join(", ")
+    )])
 }
 
 /// Cut the release for `version` in the tree at `root`: the release page, the emptied Unreleased
