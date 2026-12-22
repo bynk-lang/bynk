@@ -1735,7 +1735,9 @@ mod tests {
             }
             match tail {
                 Tail::Fails => Err(crate::cloudflare::fake::failed(op, "", "")),
-                Tail::Ok | Tail::Script(_) => Ok(String::new()),
+                Tail::Ok => Ok(String::new()),
+                #[cfg(unix)]
+                Tail::Script(_) => Ok(String::new()),
             }
         });
         let seen = root.join("seen.log");
