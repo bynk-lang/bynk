@@ -403,13 +403,16 @@ mod tests {
         )
     }
 
-    fn categories(call: &str, consumer: &str) -> Vec<&'static str> {
+    fn compared(call: &str, consumer: &str) -> crate::testkit::Analysed {
         let consumer = format!("{}{TYPES}", consumer);
         analyse(&[
             ("shop/orders.bynk", &producer(call)),
             ("shop/fulfil.bynk", &consumer),
         ])
-        .categories()
+    }
+
+    fn categories(call: &str, consumer: &str) -> Vec<&'static str> {
+        compared(call, consumer).categories()
     }
 
     /// #4306: a pure position (a transition predicate, a `migrate` step, an invariant) has no
@@ -485,12 +488,14 @@ mod tests {
     #[test]
     fn a_batch_checks_its_element_type() {
         assert!(categories("OrderEvents.sendValueBatch([o])", CONSUMER).is_empty());
-        assert_eq!(
-            categories(
-                "OrderEvents.sendValueBatch([Refund { id: o.id }])",
-                CONSUMER
-            ),
-            ["bynk.queue.message_type_mismatch"]
+        let a = compared(
+            "OrderEvents.sendValueBatch([Refund { id: o.id }])",
+            CONSUMER,
+        );
+        assert_eq!(a.categories(), ["bynk.queue.message_type_mismatch"]);
+        a.assert_says(
+            "bynk.queue.message_type_mismatch",
+            "`sendValueBatch` sends `Refund` to queue `order-events`, but its consumer in `shop.fulfil` takes `Order`",
         );
     }
 
@@ -535,13 +540,14 @@ mod tests {
                 .categories()
                 .is_empty()
         );
-        assert_eq!(
-            analyse(&[(
-                "shop/orders.bynk",
-                &source("OrderEvents.sendValue(Refund { id: o.id })")
-            )])
-            .categories(),
-            ["bynk.queue.message_type_mismatch"]
+        let a = analyse(&[(
+            "shop/orders.bynk",
+            &source("OrderEvents.sendValue(Refund { id: o.id })"),
+        )]);
+        assert_eq!(a.categories(), ["bynk.queue.message_type_mismatch"]);
+        a.assert_says(
+            "bynk.queue.message_type_mismatch",
+            "`sendValue` sends `Refund` to queue `order-events`, but its consumer in `shop.orders` takes `Order`",
         );
     }
 

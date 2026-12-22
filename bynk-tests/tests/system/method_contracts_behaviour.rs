@@ -53,19 +53,19 @@ fn a_methods_contracts_are_enforced_as_a_free_functions_are() {
     for (case, message) in [
         (
             "a precondition breach on a method fails",
-            "precondition `by_is_positive` of Money.refund (self={\"cents\":100}, by=0)",
+            "precondition `by_is_positive` of Money.refund (self={ cents: 100 }, by=0)",
         ),
         (
             "a postcondition breach on a method fails",
-            "postcondition `never_negative` of Money.shrink (self={\"cents\":100}, by=500, result=-400)",
+            "postcondition `never_negative` of Money.shrink (self={ cents: 100 }, by=500, result=-400)",
         ),
         (
             "a precondition naming self fails when breached",
-            "precondition `limit_covers_balance` of Money.cap (self={\"cents\":100}, limit=50)",
+            "precondition `limit_covers_balance` of Money.cap (self={ cents: 100 }, limit=50)",
         ),
         (
             "a tail-call loop re-checks the precondition on each iteration",
-            "precondition `n_non_negative` of Money.countdown (self={\"cents\":1}, n=-1)",
+            "precondition `n_non_negative` of Money.countdown (self={ cents: 1 }, n=-1)",
         ),
         (
             "a static method precondition breach fails",
@@ -77,19 +77,19 @@ fn a_methods_contracts_are_enforced_as_a_free_functions_are() {
         ),
         (
             "a generic-type method precondition breach fails",
-            "precondition `flag_set` of Box.pick (self={\"value\":7}, flag=false)",
+            "precondition `flag_set` of Box.pick (self={ value: 7 }, flag=false)",
         ),
         (
             "an ordered generic method precondition breach fails",
-            "precondition `distinct` of Box.larger (self={\"value\":7}, a=3, b=3)",
+            "precondition `distinct` of Box.larger (self={ value: 7 }, a=3, b=3)",
         ),
         (
             "a method declared in a context fails on a breach",
-            "precondition `k_fits` of Qty.take (self={\"n\":5}, k=9)",
+            "precondition `k_fits` of Qty.take (self={ n: 5 }, k=9)",
         ),
         (
             "an effectful method postcondition breach fails",
-            "postcondition `stays_positive` of Money.later (self={\"cents\":100}, by=500, result=-400)",
+            "postcondition `stays_positive` of Money.later (self={ cents: 100 }, by=500, result=-400)",
         ),
     ] {
         assert!(

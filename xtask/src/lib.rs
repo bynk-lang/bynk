@@ -43,6 +43,7 @@ pub mod surface;
 pub mod sync;
 pub mod tiers;
 pub mod tools;
+pub mod unit_test_floors;
 
 /// The bump level an increment declares. The stamp turns this into the next
 /// `X.Y.Z` in merge order; the format never carries a concrete number.

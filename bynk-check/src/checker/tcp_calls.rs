@@ -877,7 +877,7 @@ mod tests {
             "{STARTTLS}{}",
             handler("Smtp", "(c: TcpConn) => c.readLine()")
         ))
-        .assert_reports("bynk.tcp.starttls_unused");
+        .assert_says("bynk.tcp.starttls_unused", "never calls `startTls()`");
         check(&format!(
             "{PLAIN}{}",
             handler(
@@ -885,7 +885,7 @@ mod tests {
                 "(c: TcpConn) => {\n      let up <- c.startTls()\n      Effect.pure(\"x\")\n    }"
             )
         ))
-        .assert_reports("bynk.tcp.starttls_unsupported");
+        .assert_says("bynk.tcp.starttls_unsupported", "plaintext throughout");
     }
 
     #[test]
@@ -927,8 +927,10 @@ mod tests {
         )
         .assert_reports("bynk.types.stream_at_boundary");
         // A record literal has no socket behind it.
-        check("fn forge(s: Stream[Bytes]) -> TlsConn {\n  TlsConn { held: s }\n}\n")
-            .assert_reports("bynk.tcp.connection_constructed");
+        check("fn forge(s: Stream[Bytes]) -> TlsConn {\n  TlsConn { held: s }\n}\n").assert_says(
+            "bynk.tcp.connection_constructed",
+            "there is no socket behind one written out",
+        );
     }
 
     #[test]
@@ -968,7 +970,7 @@ mod tests {
         check(&format!(
             "{TLS}agent Session {{\n  key id: String\n\n  store hits: Cell[Int]\n\n  on call touch() -> Effect[()] given Cache {{\n    Effect.pure(())\n  }}\n}}\n"
         ))
-        .assert_reports("bynk.tcp.in_agent");
+        .assert_says("bynk.tcp.in_agent", "reaches `Tcp` instance");
     }
 
     #[test]
@@ -988,7 +990,7 @@ mod tests {
                 "(c: TlsConn) => {\n      let jobs = [c.readLine()].map(bg)\n      Effect.pure(\"done\")\n    }"
             )
         ))
-        .assert_reports("bynk.tcp.scoped_effect_passed");
+        .assert_says("bynk.tcp.scoped_effect_passed", "after the scope ends");
     }
 
     #[test]
