@@ -2764,8 +2764,13 @@ style of the note a [`property`](#properties) gives when its `where` rejected dr
 
 ```text
   ✓ the count only grows
-    passed after 60 runs; no generated `Rewind` step changed the agent's state
+    passed after 60 runs; no generated `Rewind` step changed the agent's state (seed 0x5f3a)
 ```
+
+The calls are drawn at random, so a handler that rarely changes the state can be named in one run
+and not in the next, with nothing changed in the project. `bynk test --seed 0x5f3a` draws the same
+calls again and gives the same note. A handler named in every run is one the generated calls
+rarely or never bring to a change, so cover it with a `case`.
 
 Two or more handlers are named together (`` `Commit` or `Release` ``). A handler that cannot
 write state (a query) is never named, and a failing property prints no such line: the failure is
