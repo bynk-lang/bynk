@@ -1,5 +1,6 @@
 ---
 level: minor
+surface: foundations, stable-core
 changelog: `+`, `-` and `*` on `Int`, `Duration` and `Instant` [fault](/reference/operators/#int-overflow) when the result is past ±(2^53 − 1), and so does a `sum` whose total is, where the result was rounded to a wrong number; `bynk check --int-overflow` lists the multiplications that can get there, and a generated test sets an overflowing draw aside
 breaking: `+`, `-` and `*` on `Int`, `Duration` and `Instant`, and `sum`, now fault with `Int overflow: … is past the safe Int range` when the result is past ±(2^53 − 1), where they silently gave a rounded number. No diagnostic reports this, because it depends on the values: run `bynk check --int-overflow` once after upgrading, which lists every multiplication whose operands' types allow it, your dependencies' included. For each entry that real data could reach, give an operand a bounded type (`Int where InRange(0, 1000)`), take `.mod(m)` after each step of a hash, or use `Decimal` for a number that is really that large. Sums are not listed, so check by eye any total of very many very large values. Most programs need no change. `bynk test` sets aside a generated input that overflows and says so on the test's line, so a contract that holds needs no edit
 ---

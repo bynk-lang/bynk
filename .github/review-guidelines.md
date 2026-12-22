@@ -44,7 +44,10 @@ what could be wrong, not on describing the change.
 
 - **One pending file.** A non-trivial code change carries exactly one
   `design/pending/<slug>.md`, with a `level` (`minor` for a language increment,
-  `patch` otherwise) and a one-line Markdown `changelog`. Flag one that's
+  `patch` otherwise), a `surface` (the part of the 1.0 promise it touches) and a
+  one-line Markdown `changelog`. Flag a `surface` that leaves out a part the diff
+  changes, above all `foundations`, `stable-core`, `stable-platform` or `state`:
+  the check trusts what the author wrote. Flag one that's
   missing, a second one, or one added to a pure docs or infrastructure change.
   See `design/pending/README.md` only if you need to confirm the rules.
 - **No numbers.** The pull request never picks a version or an ADR number: the

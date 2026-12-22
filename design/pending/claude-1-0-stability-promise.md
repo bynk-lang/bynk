@@ -1,5 +1,6 @@
 ---
 level: patch
+surface: internal
 changelog: The Reference gains [Stability and compatibility](/reference/stability/), which says what 1.x promises not to break, and a release page whose increments break nothing now says there is nothing to change
 ---
 

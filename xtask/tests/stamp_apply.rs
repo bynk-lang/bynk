@@ -55,7 +55,7 @@ fn stamp_one_increment_with_an_adr() {
     let root = fixture("one");
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: minor\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\nsummary: How the thing works\n\n**Decision.** Add it.\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\nsummary: How the thing works\n\n**Decision.** Add it.\n",
     )
     .unwrap();
 
@@ -118,12 +118,12 @@ fn stamp_two_increments_get_sequential_versions() {
     let root = fixture("two");
     fs::write(
         root.join("design/pending/a-first.md"),
-        "---\nlevel: minor\nchangelog: First\n---\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: First\n---\n",
     )
     .unwrap();
     fs::write(
         root.join("design/pending/b-second.md"),
-        "---\nlevel: patch\nchangelog: Second\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Second\n---\n",
     )
     .unwrap();
 
@@ -167,12 +167,12 @@ fn two_adrs_across_two_increments_number_sequentially() {
     let root = fixture("twoadr");
     fs::write(
         root.join("design/pending/a-first.md"),
-        "---\nlevel: minor\nchangelog: First\n---\n\n## ADR: alpha\ntitle: Alpha\n\nBody a.\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: First\n---\n\n## ADR: alpha\ntitle: Alpha\n\nBody a.\n",
     )
     .unwrap();
     fs::write(
         root.join("design/pending/b-second.md"),
-        "---\nlevel: patch\nchangelog: Second\n---\n\n## ADR: beta\ntitle: Beta\n\nBody b.\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Second\n---\n\n## ADR: beta\ntitle: Beta\n\nBody b.\n",
     )
     .unwrap();
 
@@ -200,7 +200,7 @@ fn a_failed_bump_rolls_back_and_leaves_a_clean_retry() {
     let root = fixture("rollback");
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: minor\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\n\n**Decision.** Add it.\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\n\n**Decision.** Add it.\n",
     )
     .unwrap();
 
@@ -249,7 +249,7 @@ fn apply_refuses_to_clobber_an_existing_adr() {
     let root = fixture("clobber");
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: minor\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\n\n**Decision.** Add it.\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\n\n**Decision.** Add it.\n",
     )
     .unwrap();
 
@@ -284,7 +284,7 @@ fn plan_errors_when_the_decisions_dir_is_missing() {
     let root = fixture("nodecisions");
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: minor\nchangelog: Add the thing\n---\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Add the thing\n---\n",
     )
     .unwrap();
     // A missing decisions dir must be an error, not a silent restart from 0001.
@@ -326,7 +326,7 @@ fn stamp_with_closes_rule_writes_the_rule_ledger() {
     .unwrap();
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
     )
     .unwrap();
 
@@ -350,7 +350,7 @@ fn stamp_without_a_pr_number_leaves_the_pr_cell_empty() {
     .unwrap();
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
     )
     .unwrap();
 
@@ -369,7 +369,7 @@ fn an_increment_that_closes_no_rule_never_touches_the_ledger() {
     let root = fixture("ledger-untouched");
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: An ordinary increment\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: An ordinary increment\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -397,12 +397,12 @@ fn a_multi_increment_plan_never_attributes_a_single_pr_to_every_row() {
     .unwrap();
     fs::write(
         root.join("design/pending/a-first.md"),
-        "---\nlevel: minor\nchangelog: First\ncloses_rule: R2.3\n---\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: First\ncloses_rule: R2.3\n---\n",
     )
     .unwrap();
     fs::write(
         root.join("design/pending/b-second.md"),
-        "---\nlevel: patch\nchangelog: Second\ncloses_rule: R2.4\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Second\ncloses_rule: R2.4\n---\n",
     )
     .unwrap();
 
@@ -439,7 +439,7 @@ fn a_failed_bump_rolls_back_a_newly_created_rule_ledger() {
     .unwrap();
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
     )
     .unwrap();
     let ledger_path = root.join("design/greenfield-status-rules.md");
@@ -477,7 +477,7 @@ fn a_failed_bump_rolls_back_an_existing_rule_ledger_to_its_prior_content() {
     fs::write(&ledger_path, prior).unwrap();
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Close a rule\ncloses_rule: R2.3\n---\n",
     )
     .unwrap();
 
@@ -508,18 +508,18 @@ fn stamp_collects_breaking_notes_into_the_upgrading_page() {
     fs::write(upgrading_path(&root), UPGRADING_FIXTURE).unwrap();
     fs::write(
         root.join("design/pending/a-break.md"),
-        "---\nlevel: minor\nchangelog: Break a\nbreaking: `a` is gone; use `b`\n---\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Break a\nbreaking: `a` is gone; use `b`\n---\n",
     )
     .unwrap();
     // No `breaking:` — must leave no entry.
     fs::write(
         root.join("design/pending/b-quiet.md"),
-        "---\nlevel: patch\nchangelog: Quiet\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Quiet\n---\n",
     )
     .unwrap();
     fs::write(
         root.join("design/pending/c-break.md"),
-        "---\nlevel: patch\nchangelog: Break c\nbreaking: `c` renamed\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Break c\nbreaking: `c` renamed\n---\n",
     )
     .unwrap();
 
@@ -551,7 +551,7 @@ fn increments_without_breaking_never_need_the_upgrading_page() {
     let root = fixture("no-breaking");
     fs::write(
         root.join("design/pending/quiet.md"),
-        "---\nlevel: patch\nchangelog: Quiet\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Quiet\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -565,7 +565,7 @@ fn a_failed_bump_rolls_back_the_upgrading_page() {
     fs::write(upgrading_path(&root), UPGRADING_FIXTURE).unwrap();
     fs::write(
         root.join("design/pending/a-break.md"),
-        "---\nlevel: patch\nchangelog: Break a\nbreaking: `a` is gone\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Break a\nbreaking: `a` is gone\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -583,7 +583,7 @@ fn breaking_without_the_page_fails_before_writing_anything() {
     let root = fixture("breaking-no-page");
     fs::write(
         root.join("design/pending/a-break.md"),
-        "---\nlevel: patch\nchangelog: Break a\nbreaking: `a` is gone\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Break a\nbreaking: `a` is gone\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -600,7 +600,7 @@ fn stamp_records_a_raise_in_the_raise_ledger() {
     let root = fixture("raise");
     fs::write(
         root.join("design/pending/feat-raise.md"),
-        "---\nlevel: patch\nchangelog: Raise a thing\nprobes: ts_writes, ts_any\nraises: ts_writes — no typed node for Y yet (#1)\nraises: ts_any — stale declaration\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Raise a thing\nprobes: ts_writes, ts_any\nraises: ts_writes — no typed node for Y yet (#1)\nraises: ts_any — stale declaration\n---\n",
     )
     .unwrap();
     let mut plan = stamp::plan(&root).expect("plan");
@@ -625,7 +625,7 @@ fn stamp_without_a_raise_writes_no_raise_ledger() {
     let root = fixture("no-raise");
     fs::write(
         root.join("design/pending/feat-plain.md"),
-        "---\nlevel: patch\nchangelog: Plain\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Plain\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -635,7 +635,7 @@ fn stamp_without_a_raise_writes_no_raise_ledger() {
 
 // --- #4319: the stamp is idempotent ---
 
-const THING: &str = "---\nlevel: minor\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\nsummary: How the thing works\n\n**Decision.** Add it.\n";
+const THING: &str = "---\nlevel: minor\nsurface: internal\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\nsummary: How the thing works\n\n**Decision.** Add it.\n";
 
 fn changelog_rows(root: &Path, version: &str) -> usize {
     fs::read_to_string(root.join("site/src/content/docs/reference/releases/unreleased.md"))
@@ -693,7 +693,7 @@ fn a_reused_slug_with_new_content_is_stamped() {
     // The branch name is reused for a different increment: same slug, different bytes.
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: A different fix\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: A different fix\n---\n",
     )
     .unwrap();
     let again = stamp::plan(&root).expect("plan");
@@ -719,7 +719,7 @@ fn a_stale_copy_beside_a_new_increment_is_dropped_and_the_new_one_stamped() {
     fs::write(root.join("design/pending/feat-thing.md"), THING).unwrap();
     fs::write(
         root.join("design/pending/other-fix.md"),
-        "---\nlevel: patch\nchangelog: Fix the other thing\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Fix the other thing\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -773,7 +773,7 @@ fn check_pending_names_the_slug_and_version_of_a_stamped_file() {
     // A reused slug with different content is a new increment and passes.
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: A different fix\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: A different fix\n---\n",
     )
     .unwrap();
     assert_eq!(xtask::check_all_in(&root), Ok(1));
@@ -803,7 +803,7 @@ fn a_reused_slug_warns_and_a_crlf_copy_of_a_stamped_file_still_fails() {
     // The same slug with different content passes, with a warning that names the version.
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: A different fix\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: A different fix\n---\n",
     )
     .unwrap();
     assert_eq!(xtask::check_all_in(&root), Ok(1));
@@ -879,7 +879,7 @@ fn a_stamp_the_ledger_never_recorded_is_still_not_repeated() {
     // A different file under the same name is a new increment: git has only seen other bytes.
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: patch\nchangelog: A different fix\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: A different fix\n---\n",
     )
     .unwrap();
     let plan = stamp::plan(&root).expect("plan");
@@ -956,14 +956,14 @@ fn a_batch_is_numbered_in_merge_order_with_each_increments_own_pr() {
     git(&root, &["commit", "-q", "-m", "the tree before the batch"]);
     fs::write(
         root.join("design/pending/l2-second-name.md"),
-        "---\nlevel: minor\nchangelog: Merged first\ncloses_rule: R2.3\n---\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Merged first\ncloses_rule: R2.3\n---\n",
     )
     .unwrap();
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "Merged first (#20)"]);
     fs::write(
         root.join("design/pending/l11-first-name.md"),
-        "---\nlevel: patch\nchangelog: Merged second\ncloses_rule: R2.4\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Merged second\ncloses_rule: R2.4\n---\n",
     )
     .unwrap();
     git(&root, &["add", "-A"]);
@@ -1026,12 +1026,12 @@ fn stamp_on_a_candidate_numbers_increments_as_the_next_candidates() {
     .unwrap();
     fs::write(
         root.join("design/pending/a-first.md"),
-        "---\nlevel: minor\nchangelog: First\n---\n\n## ADR: first-thing\ntitle: First thing\nsummary: S\n\nBody.\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: First\n---\n\n## ADR: first-thing\ntitle: First thing\nsummary: S\n\nBody.\n",
     )
     .unwrap();
     fs::write(
         root.join("design/pending/b-second.md"),
-        "---\nlevel: patch\nchangelog: Second\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: Second\n---\n",
     )
     .unwrap();
 
@@ -1074,4 +1074,33 @@ fn stamp_on_a_candidate_numbers_increments_as_the_next_candidates() {
     );
     // Cutting the release is not an increment: the candidate becomes 1.0.0.
     assert_eq!(plan.final_version().release().to_string(), "1.0.0");
+}
+
+/// Track slice S2: the stamp records what an increment declared, and the Upgrading entry quotes the
+/// reason a promised tier was allowed to break.
+#[test]
+fn the_stamp_records_the_surface_and_quotes_the_exception() {
+    let root = fixture("surface");
+    fs::write(upgrading_path(&root), UPGRADING_FIXTURE).unwrap();
+    fs::write(
+        root.join("design/pending/feat-sound.md"),
+        "---\nlevel: patch\nsurface: foundations, tooling\nchangelog: Refuse a thing\nbreaking: `a` is refused; use `b`\nsoundness: a refined value meets its refinement\n---\n",
+    )
+    .unwrap();
+    let plan = stamp::plan(&root).unwrap();
+    stamp::apply(&root, &plan, None, bumper(&root)).unwrap();
+    let ledger = fs::read_to_string(root.join("design/stamped.txt")).unwrap();
+    assert!(
+        ledger
+            .trim_end()
+            .ends_with(" level=patch surface=foundations,tooling"),
+        "{ledger}"
+    );
+    let page = fs::read_to_string(upgrading_path(&root)).unwrap();
+    assert!(
+        page.contains(
+            "`a` is refused; use `b` (Soundness fix: a refined value meets its refinement)"
+        ),
+        "{page}"
+    );
 }

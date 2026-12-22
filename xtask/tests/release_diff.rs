@@ -84,7 +84,7 @@ fn base(tag: &str) -> PathBuf {
     fs::create_dir_all(root.join("design/pending")).unwrap();
     fs::write(
         root.join("design/pending/feat-thing.md"),
-        "---\nlevel: minor\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\nsummary: How the thing works\n\n**Decision.** Add it.\n",
+        "---\nlevel: minor\nsurface: internal\nchangelog: Add the thing\n---\n\n## ADR: the-thing\ntitle: The thing is added\nsummary: How the thing works\n\n**Decision.** Add it.\n",
     )
     .unwrap();
     fs::write(
@@ -231,7 +231,7 @@ fn an_allowed_file_changed_the_wrong_way_is_refused() {
     cut_release(&root);
     fs::write(
         root.join("design/pending/sneaky.md"),
-        "---\nlevel: patch\nchangelog: x\n---\n",
+        "---\nlevel: patch\nsurface: internal\nchangelog: x\n---\n",
     )
     .unwrap();
     let out = release_diff(&root, &[]);
