@@ -2,6 +2,7 @@ use super::*;
 use bynk_driver::emsg;
 
 mod built;
+mod placement;
 mod splits;
 pub(crate) use splits::{Accepts, SplitRecord};
 
@@ -637,6 +638,14 @@ struct WorkerRecord {
     /// re-upload. A later split of that callee warns (`bynk.split.pin_baked`); a push clears it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pins: BTreeMap<String, String>,
+    /// #5575: the Cloudflare account the push that recorded this Worker went to, when
+    /// `CLOUDFLARE_ACCOUNT_ID` named it. Environments may be on different accounts, and `bynk
+    /// migrate sweep` raises a floor only over Workers it knows it swept where they run. An account
+    /// id is an identifier, not a credential (ADR 0195 D1). `None` means **no record**: a push
+    /// before this field, or one that left the account to wrangler's login. Additive and
+    /// `default`ed, so an older ledger still reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
 }
 
 /// #3565 (D5): the ledger is written with the version its content needs, never the one it
@@ -787,17 +796,6 @@ impl DeployLock {
                     .collect()
             })
             .unwrap_or_default()
-    }
-
-    /// State-migrations S4 (#2259): every environment this ledger records
-    /// `worker` as pushed in, sorted. A floor-raising `bynk migrate sweep`
-    /// must cover all of them.
-    pub(crate) fn deployed_environments(&self, worker: &str) -> Vec<String> {
-        self.environments
-            .iter()
-            .filter(|(env, _)| self.is_deployed(env, worker))
-            .map(|(env, _)| env.clone())
-            .collect()
     }
 
     /// State-migrations S3 (#2248): whether a push in `environment` already
@@ -1060,13 +1058,15 @@ impl DeployLock {
                     build: None,
                     trace_sample: None,
                     pins: BTreeMap::new(),
+                    account: None,
                 },
             );
     }
 
     /// #5085: [`DeployLock::record_deployed`] for a rollback. A revert changes which version of the
-    /// code is live, not which contexts a Worker holds, what it is called on Cloudflare, or which
-    /// member provides each service, so the entry's `contexts` and `script` carry over, and so does
+    /// code is live, not which contexts a Worker holds, what it is called on Cloudflare, which
+    /// account it is on, or which member provides each service, so the entry's `contexts`, `script`
+    /// and `account` carry over, and so does
     /// its `contract_owners`, narrowed to the services `contracts` still provides.
     pub(crate) fn record_reverted(
         &mut self,
@@ -1083,10 +1083,11 @@ impl DeployLock {
                     r.contexts.clone(),
                     r.script.clone(),
                     r.contract_owners.clone(),
+                    r.account.clone(),
                 )
             });
         self.record_deployed(environment, worker, Some(contracts.clone()));
-        let Some((contexts, script, owners)) = prior else {
+        let Some((contexts, script, owners, account)) = prior else {
             return;
         };
         if let Some(record) = self
@@ -1096,23 +1097,11 @@ impl DeployLock {
         {
             record.contexts = contexts;
             record.script = script;
+            record.account = account;
             record.contract_owners = owners
                 .into_iter()
                 .filter(|(service, _)| contracts.contains_key(service))
                 .collect();
-        }
-    }
-
-    /// #3562: record the script name `worker` was pushed under, when it is not
-    /// the key ([`WorkerRecord::script`]). Called right after
-    /// [`DeployLock::record_deployed`].
-    pub(crate) fn record_script(&mut self, environment: &str, worker: &str, script: &str) {
-        if let Some(record) = self
-            .environments
-            .get_mut(environment)
-            .and_then(|env| env.workers.get_mut(worker))
-        {
-            record.script = (script != worker).then(|| script.to_string());
         }
     }
 
@@ -2298,6 +2287,7 @@ pub(crate) mod tests {
                             build: None,
                             trace_sample: None,
                             pins: BTreeMap::new(),
+                            account: None,
                         },
                     )]),
                     queues: BTreeSet::from(["intake".to_string()]),

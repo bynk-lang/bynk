@@ -311,31 +311,7 @@ fn run() -> ExitCode {
             },
         ),
         Command::Lock { command } => run_lock_command(command),
-        Command::Migrate { command } => match command {
-            bynk::cli::MigrateCommand::Status { path, lock, format } => {
-                if !prepare(&path, lock.options()) {
-                    return ExitCode::FAILURE;
-                }
-                bynk::migrate::status(&path, format.into())
-            }
-            bynk::cli::MigrateCommand::Sweep {
-                path,
-                context,
-                environments,
-                batch,
-                urls,
-                yes,
-            } => bynk::migrate::sweep(
-                &path,
-                &bynk::migrate::SweepOptions {
-                    context,
-                    environments,
-                    batch: usize::from(batch),
-                    yes,
-                    urls,
-                },
-            ),
-        },
+        Command::Migrate { command } => run_migrate_command(command),
         Command::Add {
             package,
             alias,
@@ -641,6 +617,37 @@ fn run_update(names: Vec<String>, path: &Path) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+/// `bynk migrate status|sweep`.
+fn run_migrate_command(command: bynk::cli::MigrateCommand) -> ExitCode {
+    match command {
+        bynk::cli::MigrateCommand::Status { path, lock, format } => {
+            if !prepare(&path, lock.options()) {
+                return ExitCode::FAILURE;
+            }
+            bynk::migrate::status(&path, format.into())
+        }
+        bynk::cli::MigrateCommand::Sweep {
+            path,
+            context,
+            environments,
+            batch,
+            urls,
+            accounts,
+            yes,
+        } => bynk::migrate::sweep(
+            &path,
+            &bynk::migrate::SweepOptions {
+                context,
+                environments,
+                batch: usize::from(batch),
+                yes,
+                urls,
+                accounts,
+            },
+        ),
     }
 }
 

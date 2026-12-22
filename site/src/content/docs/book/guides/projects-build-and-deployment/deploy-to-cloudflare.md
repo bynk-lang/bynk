@@ -1744,7 +1744,11 @@ it trusts them to three different degrees:
 - **Which contexts have been deployed** — how `--context` knows whether the
   contexts you bind to are actually live. With each, the contract hashes it
   provides (`contracts`) and the ones it was compiled against (`expects`), so
-  `--context` can refuse a push that would break a live caller or callee.
+  `--context` can refuse a push that would break a live caller or callee. Also the
+  Cloudflare account it was pushed to (`account`), when `CLOUDFLARE_ACCOUNT_ID` was
+  set, so [`bynk migrate sweep`](/reference/tooling/bynk-cli/#bynk-migrate-sweep)
+  finds each environment on its own account. An account id is an identifier, not a
+  secret.
 - **Which queues have been created** — a note to itself, so the plan can say
   `create` or `reuse` without calling Cloudflare. Nothing depends on it being
   right: a queue is found by its name either way.

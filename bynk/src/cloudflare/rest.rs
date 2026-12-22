@@ -163,6 +163,19 @@ fn walk(
     }
 }
 
+/// The account a push goes to, when `CLOUDFLARE_ACCOUNT_ID` says (#5575). `None` leaves the choice
+/// to wrangler's login, which bynk does not see.
+pub(crate) fn account_in_use() -> Option<String> {
+    // A test's ledger must not depend on the machine's environment.
+    #[cfg(test)]
+    return seam::account();
+    #[cfg(not(test))]
+    std::env::var("CLOUDFLARE_ACCOUNT_ID")
+        .ok()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+}
+
 /// The credentials the run is missing, if it is missing any.
 pub(crate) fn missing_credentials() -> Option<MissingCredentials> {
     shared().credentials.clone().err()
@@ -442,6 +455,14 @@ impl Rest {
         &self.credentials.account
     }
 
+    /// This client on another account, with the same token (#5575: a sweep of environments on
+    /// several accounts).
+    pub(crate) fn on_account(&self, account: &str) -> Self {
+        let mut other = self.clone();
+        other.credentials.account = account.to_string();
+        other
+    }
+
     /// The agent, for the migration sweep's HTTPS wake, which is not an API call.
     pub(crate) fn agent(&self) -> &ureq::Agent {
         &self.agent
@@ -694,6 +715,25 @@ pub(crate) mod seam {
 
     thread_local! {
         static BASE: RefCell<Option<String>> = const { RefCell::new(None) };
+        static ACCOUNT: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// Run `f` as though `CLOUDFLARE_ACCOUNT_ID` were `account`, for
+    /// [`super::account_in_use`] on this thread.
+    pub(crate) fn with_account<T>(account: &str, f: impl FnOnce() -> T) -> T {
+        struct Clear;
+        impl Drop for Clear {
+            fn drop(&mut self) {
+                ACCOUNT.with(|a| *a.borrow_mut() = None);
+            }
+        }
+        ACCOUNT.with(|a| *a.borrow_mut() = Some(account.to_string()));
+        let _clear = Clear;
+        f()
+    }
+
+    pub(super) fn account() -> Option<String> {
+        ACCOUNT.with(|a| a.borrow().clone())
     }
 
     /// Run `f` with [`super::for_purpose`] answering from the fake at `base`, on this thread

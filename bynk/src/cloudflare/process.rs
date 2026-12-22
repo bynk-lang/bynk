@@ -21,6 +21,8 @@ use crate::deploy::Deployment;
 pub(crate) struct Wrangler<'a> {
     provenance: &'a Provenance,
     project_root: &'a Path,
+    /// The account every call runs against, in place of the run's `CLOUDFLARE_ACCOUNT_ID` (#5575).
+    account: Option<String>,
     /// Tests only: run `sh -c <script> sh <argv…>` instead of wrangler, so a test of the
     /// process path (signals, stdin, the tee) needs no stand-in written to disk.
     #[cfg(test)]
@@ -46,6 +48,7 @@ impl<'a> Wrangler<'a> {
         Wrangler {
             provenance,
             project_root,
+            account: None,
             #[cfg(test)]
             script: None,
         }
@@ -59,12 +62,28 @@ impl<'a> Wrangler<'a> {
         Wrangler {
             provenance: &NONE,
             project_root,
+            account: None,
             script: Some(script.to_string()),
         }
     }
 
-    /// The program for `argv`: wrangler as resolved, or a test's script.
+    /// The adapter with every call run against `account`.
+    pub(crate) fn on_account(mut self, account: &str) -> Self {
+        self.account = Some(account.to_string());
+        self
+    }
+
+    /// The program for `argv`, against [`Wrangler::on_account`]'s account when there is one.
     fn base(&self, op: &Op<'_>, argv: &[String]) -> Result<Command, WranglerError> {
+        let mut command = self.program(op, argv)?;
+        if let Some(account) = &self.account {
+            command.env("CLOUDFLARE_ACCOUNT_ID", account);
+        }
+        Ok(command)
+    }
+
+    /// Wrangler as resolved, or a test's script.
+    fn program(&self, op: &Op<'_>, argv: &[String]) -> Result<Command, WranglerError> {
         let (subcommand, rest) = argv
             .split_first()
             .expect("an operation names its subcommand");
@@ -481,6 +500,20 @@ impl Wrangler<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #5575: a call goes to the account the adapter is on, whatever the run's own
+    /// `CLOUDFLARE_ACCOUNT_ID` says.
+    #[cfg(unix)]
+    #[test]
+    fn a_call_runs_against_the_account_it_is_given() {
+        let dir = std::env::temp_dir();
+        let says = "echo \"$CLOUDFLARE_ACCOUNT_ID\" >&2; exit 1";
+        let err = Wrangler::scripted(says, &dir)
+            .on_account("ppp")
+            .named_secret(&dir, "put", "shop-production", "K", "v")
+            .unwrap_err();
+        assert_eq!(err.said(), "ppp");
+    }
 
     /// The tee copies stderr through and keeps it, through a line that is not UTF-8, with the
     /// kept text readable afterwards. Unix: it runs `sh`.
