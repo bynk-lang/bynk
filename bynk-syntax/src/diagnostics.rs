@@ -579,6 +579,11 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: Visitor | User {   // ✗ `Visitor` accepts everyone first\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: User | Visitor {   // ✓ the catch-all last",
     },
     Explain {
+        code: "bynk.adapter.binding_import_unresolved",
+        blurb: "A binding is one TypeScript module. It is copied into the output, and the files beside it are not, so a relative import of one of them would find nothing there. The build writes the adapter's interface module, `bynk.js`, the runtime and any `.wasm` module in `includes`; move anything else the binding needs into the binding itself. `includes` covers `.wasm` only. Paths are relative to the binding's place in the output, so a nested adapter reaches `bynk.js` as `../bynk.js` or higher.",
+        example: "adapter weather {\n    binding \"./station.binding.ts\"   // ✗ it imports \"./stations.js\", a file beside it\n}\n\nadapter weather {\n    binding \"./station.binding.ts\"   // ✓ what it needs is written in the module\n}",
+    },
+    Explain {
         code: "bynk.adapter.consumes_context",
         blurb: "Adapter dependencies run from adapter to adapter. An adapter sits at the host boundary and is wired in process beside its binding, but a context is a deployment unit with services of its own, so it cannot be consumed from there. Consume a capability that another adapter exports, or put the code that needs a context in a context.",
         example: "// logging.bynk\ncontext logging { … }\n\n// tokens.bynk\nadapter tokens {\n    consumes logging { Log }    // ✗ `logging` is a context\n}\n\n// logging.bynk\nadapter logging { … }         // ✓ an adapter, so it may be consumed",
@@ -9293,6 +9298,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.unreachable_sum_arm",
         "A multi-actor sum has an arm unreachable after a catch-all (`None`) peer.",
+    ),
+    dg(
+        "bynk.adapter.binding_import_unresolved",
+        "An adapter's binding module has a relative import that names no module the build writes, such as a sibling file, which is not copied to the output.",
+        &["binding_decl"],
     ),
     dg(
         "bynk.adapter.consumes_context",

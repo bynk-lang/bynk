@@ -2,6 +2,7 @@
 // commons test
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
+import { __bynkIntMul } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 export type Reps = number & { readonly __brand: "Reps" };
@@ -45,5 +46,5 @@ export function total(repCount: number, setCount: number): Result<number, Valida
   const __r1 = Sets.of(setCount);
   if (__r1.tag === "Err") return __r1;
   const s = __r1.value;
-  return Ok(r * s);
+  return Ok(__bynkIntMul(r, s));
 }

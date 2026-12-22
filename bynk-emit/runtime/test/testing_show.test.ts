@@ -38,8 +38,15 @@ test("a variant named like an Object property is a plain variant", () => {
   assert.equal(__bynkShow({ tag: "toString" }), "toString");
 });
 
-test("a record without a tag still prints as JSON fields, and a list of variants prints each", () => {
-  assert.equal(__bynkShow({ a: 1n, b: "x" }), '{"a":1,"b":"x"}');
+test("a record prints as Bynk writes it (#5438), and a list of variants prints each", () => {
+  assert.equal(__bynkShow({ a: 1n, b: "x" }), '{ a: 1, b: "x" }');
+  assert.equal(__bynkShow({ outer: { a: 1n } }), "{ outer: { a: 1 } }");
+  assert.equal(__bynkShow({}), "{}");
+  assert.equal(
+    __bynkShow({ field: "Sku", rule: { tag: "Matches", pattern: "[A-Z]" } }),
+    '{ field: "Sku", rule: Matches(pattern: "[A-Z]") }',
+  );
+  assert.equal(__bynkShowTyped({ order: "o1", ttl: 3000 }, ["r", { ttl: "D" }]), '{ order: "o1", ttl: 3.seconds }');
   assert.equal(__bynkShow([{ tag: "Ok", value: 1n }, { tag: "Declined" }]), "[Ok(1),Declined]");
 });
 
@@ -72,11 +79,11 @@ test("a Bytes prints as the constructor call that builds it", () => {
 test("a Decimal and a Bytes print the same nested in a variant, a record, a list and a map", () => {
   assert.equal(__bynkShow({ tag: "Ok", value: dec(120n, 2) }), "Ok(1.20d)");
   assert.equal(__bynkShow({ tag: "Some", value: new Uint8Array([1]) }), 'Some(Bytes.fromHex("01"))');
-  assert.equal(__bynkShow({ a: dec(1n, 1), b: new Uint8Array([9]) }), '{"a":0.1d,"b":Bytes.fromHex("09")}');
+  assert.equal(__bynkShow({ a: dec(1n, 1), b: new Uint8Array([9]) }), '{ a: 0.1d, b: Bytes.fromHex("09") }');
   assert.equal(__bynkShow([dec(1n, 1)]), "[0.1d]");
   assert.equal(
     __bynkShow(new Map([[dec(1n, 1), new Uint8Array([2])]])),
-    'Map.of([{"key":0.1d,"value":Bytes.fromHex("02")}])',
+    'Map.of([{ key: 0.1d, value: Bytes.fromHex("02") }])',
   );
   assert.equal(__bynkShowTyped({ tag: "Ok", value: dec(120n, 2) }, ["res", null, null]), "Ok(1.20d)");
 });

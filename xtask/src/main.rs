@@ -3,7 +3,8 @@
 //! - `stage-crate-assets` (#5450) copies the site files `bynk` embeds (the Book bundle, the alias
 //!   table, the Upgrading page, the release list) into `bynk/embedded/` so the crate package carries
 //!   them, and fails if `cargo package --list` would not; run it before `cargo publish -p bynk`.
-//! - `check-pending` (Slice 0) validates the files under `design/pending/`.
+//! - `check-pending` (Slice 0) validates the files under `design/pending/`, and holds each to the
+//!   tiers of the 1.0 promise it declares; `--base REV` adds the check that needs a diff.
 //! - `stamp` (Slice 1) assigns the version(s) + ADR number(s) for the pending
 //!   files and materialises them; dry-run by default, `--apply` to write.
 //! - `bench` (#3168) measures compile time and editor latency on a synthetic
@@ -16,6 +17,10 @@
 //! - `module-lines` (#4085) lists the back-half source files at or over 2,000 production
 //!   lines against their committed ceilings (the ratchet `xtask/tests/module_lines_ratchet.rs`
 //!   enforces); `--apply` rewrites `xtask/module-line-ceilings.txt`;
+//! - `unit-test-floors` (back-half paydown 3.4) prints each product crate's own unit tests
+//!   per 1,000 production lines against its floor (the ratchet
+//!   `xtask/tests/unit_test_floors_ratchet.rs` enforces); `--apply` raises the floors in
+//!   `xtask/unit-test-floors.txt`;
 //! - `fn-lengths` (#3167) lists the non-test functions over 300 lines against their
 //!   committed ceilings (the ratchet `xtask/tests/fn_length_ratchet.rs` enforces);
 //!   `--apply` rewrites `xtask/fn-length-ceilings.txt` from the tree.
@@ -45,7 +50,7 @@ use std::process::{Command, ExitCode};
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("check-pending") => check_pending(),
+        Some("check-pending") => check_pending(&args[1..]),
         Some("stage-crate-assets") => match xtask::crate_assets::run(&repo_root()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -150,6 +155,14 @@ fn main() -> ExitCode {
                 }
             }
             ExitCode::SUCCESS
+        }
+        Some("unit-test-floors") => {
+            if let Some(bad) = args[1..].iter().find(|a| *a != "--apply") {
+                eprintln!("xtask unit-test-floors: unknown argument {bad:?}");
+                usage();
+                return ExitCode::from(2);
+            }
+            unit_test_floors(args.iter().any(|a| a == "--apply"))
         }
         Some("stamp") => {
             // Reject unknown flags rather than silently dry-running — on a
@@ -474,7 +487,26 @@ fn editor_contract(args: &[String]) -> ExitCode {
     }
 }
 
-fn check_pending() -> ExitCode {
+/// `check-pending [--base REV]`: every pending file is valid and allowed by the 1.0 promise. With
+/// `--base`, a wire-format break must also move the format's version since that revision.
+fn check_pending(args: &[String]) -> ExitCode {
+    let base = match args {
+        [] => None,
+        [flag, rev] if flag == "--base" => Some(rev),
+        _ => {
+            eprintln!("xtask check-pending: takes only --base REV");
+            usage();
+            return ExitCode::from(2);
+        }
+    };
+    if let Some(base) = base
+        && let Err(errors) = xtask::surface::check_wire_against(&xtask::repo_root(), base)
+    {
+        for e in &errors {
+            eprintln!("{e}");
+        }
+        return ExitCode::FAILURE;
+    }
     for warning in xtask::check_warnings_in(&xtask::repo_root()) {
         eprintln!("{warning}");
     }
@@ -618,6 +650,48 @@ fn gates_alert(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prints each crate's reading against its floor, or with `apply` raises the floors.
+fn unit_test_floors(apply: bool) -> ExitCode {
+    let root = repo_root();
+    let measured = xtask::unit_test_floors::measure(&root);
+    let floors = match xtask::unit_test_floors::read_floors(&root) {
+        Ok(floors) => floors,
+        Err(e) => {
+            eprintln!("xtask unit-test-floors: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if apply {
+        let path = root.join(xtask::unit_test_floors::FLOORS_FILE);
+        let text = xtask::unit_test_floors::render_floors(&measured, &floors);
+        if let Err(e) = std::fs::write(&path, text) {
+            eprintln!(
+                "xtask unit-test-floors: cannot write {}: {e}",
+                path.display()
+            );
+            return ExitCode::FAILURE;
+        }
+        println!("wrote {} ({} crates)", path.display(), measured.len());
+        return ExitCode::SUCCESS;
+    }
+    for d in &measured {
+        let floor = floors
+            .iter()
+            .find(|(k, _)| *k == d.krate)
+            .map_or("none".to_string(), |(_, n)| {
+                xtask::unit_test_floors::show(*n)
+            });
+        println!(
+            "{:<20} {:>5} per 1,000  (floor {floor})  {} tests, {} lines",
+            d.krate,
+            xtask::unit_test_floors::show(d.tenths()),
+            d.tests,
+            d.lines
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 fn stamp(apply: bool) -> ExitCode {
@@ -1649,7 +1723,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending [--base REV] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

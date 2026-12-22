@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import { __currentTraceId } from "../../__bynk_runtime/traceparent.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -73,7 +74,7 @@ export class Tally {
     const __state = { ...(await this.loadState()) };
     const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }> = [];
     const __result = await (async () => {
-      const next = __state.count + 1;
+      const next = __bynkIntAdd(__state.count, 1);
       __state.count = next;
       const __r0 = await (async () => {
         __events.push(__bynkMeasureEvent({ type: "Tallied", payload: __serialise_Tallied({ id: id }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "shop.order", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));

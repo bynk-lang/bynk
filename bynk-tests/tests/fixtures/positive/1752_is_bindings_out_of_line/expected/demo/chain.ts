@@ -2,6 +2,7 @@
 // commons demo.chain
 
 import type { Result, Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 /**
  * #1752: an `is` test in the right operand of `&&` (or `implies`, or a negated
@@ -41,7 +42,7 @@ export function two(o: Option<number>, p: Option<number>): number {
   if (((__c: boolean) => __c)(o.tag === "Some") && ((() => { const v = (o as Extract<typeof o, { tag: "Some" }>).value; return ((__c: boolean) => __c)(p.tag === "Some"); })())) {
     const v = (o as Extract<typeof o, { tag: "Some" }>).value;
     const w = (p as Extract<typeof p, { tag: "Some" }>).value;
-    return v + w;
+    return __bynkIntAdd(v, w);
   } else {
     return 0;
   }
@@ -65,7 +66,7 @@ export function negated(o: Option<number>, p: Option<number>): number {
   } else {
     const v = (o as Extract<typeof o, { tag: "Some" }>).value;
     const w = (p as Extract<typeof p, { tag: "Some" }>).value;
-    return v + w;
+    return __bynkIntAdd(v, w);
   }
 }
 
@@ -92,7 +93,7 @@ export function okSum(a: Result<number, string>, b: Result<number, string>): num
   if (((__c: boolean) => __c)(a.tag === "Ok") && ((() => { const x = (a as Extract<typeof a, { tag: "Ok" }>).value; return ((__c: boolean) => __c)(b.tag === "Ok"); })())) {
     const x = (a as Extract<typeof a, { tag: "Ok" }>).value;
     const y = (b as Extract<typeof b, { tag: "Ok" }>).value;
-    return x + y;
+    return __bynkIntAdd(x, y);
   } else {
     return 0;
   }

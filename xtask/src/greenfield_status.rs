@@ -5686,7 +5686,7 @@ mod tests {
         // A valid raise passes.
         std::fs::write(
             root.join("design/pending/bad.md"),
-            "---\nlevel: patch\nchangelog: x\nraises: ts_writes — why\n---\n",
+            "---\nlevel: patch\nsurface: internal\nchangelog: x\nraises: ts_writes — why\n---\n",
         )
         .unwrap();
         assert!(check_growth(&live, GROWTH_TABLE, &root).is_ok());

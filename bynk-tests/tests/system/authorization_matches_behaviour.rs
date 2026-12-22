@@ -67,10 +67,7 @@ fn a_suite_asserts_on_the_credential_with_matches_and_reveal() {
         text.contains("✗ a failed credential check lists the call and never the credential"),
         "{text}"
     );
-    assert!(
-        text.contains("\"authorization\":Some(\"<secret>\")"),
-        "{text}"
-    );
+    assert!(text.contains("authorization: Some(\"<secret>\")"), "{text}");
     // The credential the case builds to compare with is as secret as the one the request carries.
     for leaked in [TOKEN, "ghs_other", "Bearer "] {
         assert!(

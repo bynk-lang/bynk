@@ -184,6 +184,19 @@ impl Analysed {
         );
     }
 
+    /// Panic unless some diagnostic has exactly `category` and says `text`: what a
+    /// negative fixture's `category message` line asserts.
+    pub(crate) fn assert_says(&self, category: &str, text: &str) {
+        assert!(
+            self.analysis
+                .errors
+                .iter()
+                .any(|e| e.error.category == category && e.error.message.contains(text)),
+            "expected a `{category}` diagnostic saying `{text}`, got:\n{}",
+            self.render()
+        );
+    }
+
     /// The displayed type of the expression spelled by the first occurrence
     /// of `needle` in `file`. The expression's span must cover `needle`
     /// exactly; the narrowest such span wins when several do (a parenthesised

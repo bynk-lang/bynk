@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
 import { __bynkDetach } from "./__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export type MailError =
     { readonly tag: "Refused" }
@@ -68,7 +69,7 @@ export const __NoAuditProvider = { token: __AuditToken, factory: () => new NoAud
 
 export class FixedCount implements Count {
   async next(n: number): globalThis.Promise<number> {
-    return n + 1;
+    return __bynkIntAdd(n, 1);
   }
 }
 

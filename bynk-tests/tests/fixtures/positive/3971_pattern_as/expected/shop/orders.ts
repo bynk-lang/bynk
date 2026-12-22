@@ -2,6 +2,7 @@
 // commons shop.orders
 
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export type Status =
     { readonly tag: "Pending" }
@@ -106,7 +107,7 @@ export function firstOrder(orders: readonly Order[]): number {
   if (__letElse1243.length >= 1) {
     const head = __letElse1243[0];
     const first = __letElse1243[0];
-    return totalOf(head) + totalOf(first);
+    return __bynkIntAdd(totalOf(head), totalOf(first));
   }
   return 0;
 }
@@ -115,7 +116,7 @@ export function headTotal(orders: readonly Order[]): number {
   if (orders.length >= 1 && orders[0].status.tag === "Paid") {
     const head = orders[0];
     const rest = orders.slice(1);
-    return totalOf(head) + (rest).length;
+    return __bynkIntAdd(totalOf(head), (rest).length);
   }
   if (orders.length >= 1) {
     return 1;
@@ -151,6 +152,6 @@ export function withLambda(orders: readonly Order[]): readonly number[] {
     const __letElse1844 = __lambdaArg1844;
     const item = __letElse1844;
     const id = __letElse1844.id;
-    return totalOf(item) + id.length;
+    return __bynkIntAdd(totalOf(item), id.length);
   })(__x));
 }

@@ -57,7 +57,7 @@ fn stamp(i: Instant) -> String { i.toIso() }
         "return globalThis.Math.min(globalThis.Math.max(globalThis.Math.max(globalThis.Math.abs(n), m), 0), 9);",
         r#"return __bynkToInt(globalThis.Math.floor(x), "floor");"#,
         "return String(n);",
-        "return s.trim().length + b.length;",
+        "return __bynkIntAdd(s.trim().length, b.length);",
         "return s.split(t);",
         "return [...s];",
         "return ((__i: number) => __i < 0 ? None : Some(__i))(s.indexOf(t));",
@@ -80,11 +80,11 @@ fn stamp(i: Instant) -> String { i.toIso() }
 /// The identity arms behind #3770 are nodes: the operand keeps its
 /// brackets under the tighter `*`.
 #[test]
-fn the_3770_identity_arms_bracket_their_operand() {
+fn the_3770_identity_arms_print_only_their_operand() {
     let src = r#"context ops.jobs
 
 fn f(a: Int, b: Int) -> Int { Duration.millis(a + b).toMillis() * 2 }
 "#;
     let text = mem(src);
-    assert_line(&text, "return (a + b) * 2;");
+    assert_line(&text, "return __bynkIntMul(__bynkIntAdd(a, b), 2);");
 }

@@ -2,6 +2,7 @@
 // context demo.keys
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreCache, __StoreMap, __StoreSet, __fillMap, __fillSet, __wireEntries, __wireMap, __wirePostings, __wireSet } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __noteClock, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
@@ -190,7 +191,7 @@ export class Bag {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (async () => {
-        await __state.items.modify(String(k), (__c, __p) => ((n: number) => n + 1)(__p ? __c! : (0)));
+        await __state.items.modify(String(k), (__c, __p) => ((n: number) => __bynkIntAdd(n, 1))(__p ? __c! : (0)));
         return undefined;
       })();
       return undefined;
@@ -207,7 +208,7 @@ export class Bag {
           if (!__p) {
             throw new globalThis.Error("Map.update: key absent");
           }
-          return ((n: number) => n + 10)(__c!);
+          return ((n: number) => __bynkIntAdd(n, 10))(__c!);
         });
         return undefined;
       })();
@@ -552,7 +553,7 @@ export class Memo {
           if (!(__e !== undefined && __e.exp > __now)) {
             throw new globalThis.Error("Cache.update: key absent");
           }
-          return { v: ((n: number) => n + 10)(__e.v), exp: __now + 300000 };
+          return { v: ((n: number) => __bynkIntAdd(n, 10))(__e.v), exp: __now + 300000 };
         });
         return undefined;
       })();
@@ -816,7 +817,7 @@ export class Sales {
       }
       return __order.map((__k) => {
         const __rows = __h[__k];
-        return ((oid: string, rows: readonly Line[]) => ({ orderId: oid, total: (rows).reduce((__s: number, __x: Line) => __s + ((r: Line) => r.qty)(__x), 0) }))(((l: Line) => l.orderId)(__rows[0]), __rows);
+        return ((oid: string, rows: readonly Line[]) => ({ orderId: oid, total: (rows).reduce((__s: number, __x: Line) => __bynkIntAdd(__s, ((r: Line) => r.qty)(__x)), 0) }))(((l: Line) => l.orderId)(__rows[0]), __rows);
       });
     })))(), (__q) => __q);
   }

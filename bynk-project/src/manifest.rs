@@ -386,6 +386,33 @@ pub fn package_config_from(table: &toml::Table) -> Result<PackageConfig, Project
     })
 }
 
+/// The language editions this toolchain knows, oldest first (#5565). An absent
+/// `edition` key means the first, so a project that never declares one keeps
+/// the meaning it was written with. Nothing reads the value yet: the key is
+/// reserved so that every 1.x toolchain can read a manifest that declares it.
+pub const EDITIONS: &[&str] = &["2027"];
+
+/// Refuse an `edition` in `[project]` or `[package]` that isn't one of
+/// [`EDITIONS`]. `table` is the table's name, for the message.
+pub fn check_edition(table: &'static str, entries: &toml::Table) -> Result<(), ProjectPathsError> {
+    let Some(value) = entries.get("edition") else {
+        return Ok(());
+    };
+    let known = EDITIONS
+        .iter()
+        .map(|e| format!("\"{e}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let reason = match value.as_str() {
+        Some(edition) if EDITIONS.contains(&edition) => return Ok(()),
+        Some(edition) => format!(
+            "is \"{edition}\", which this bynk doesn't know (it knows {known}) — if a newer bynk added it, upgrade"
+        ),
+        None => format!("must be a string, one of {known}"),
+    };
+    Err(ProjectPathsError::BadEdition { table, reason })
+}
+
 /// A `[dependencies]` or `[dev-dependencies]` table's entries, each checked
 /// for shape (decision A). `table` is the table's name, for messages.
 pub fn dependencies_from(

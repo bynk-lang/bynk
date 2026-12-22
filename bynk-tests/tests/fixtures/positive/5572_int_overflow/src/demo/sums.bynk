@@ -1,0 +1,87 @@
+---
+#5572: `+`, `-` and `*` on `Int`, `Duration` and `Instant` fault past ±(2^53 − 1), as does a
+`sum` whose running total leaves the range. `Float` keeps host arithmetic.
+
+The functions a test expects to fault are effectful, because `faults` takes an effectful call.
+---
+commons demo.sums
+
+type Score = Int where InRange(0, 100)
+
+fn add(a: Int, b: Int) -> Effect[Int] {
+	a + b
+}
+
+fn sub(a: Int, b: Int) -> Effect[Int] {
+	a - b
+}
+
+fn mul(a: Int, b: Int) -> Effect[Int] {
+	a * b
+}
+
+fn both(a: Score, b: Score) -> Int {
+	a + b
+}
+
+fn longer(d: Duration, by: Duration) -> Effect[Duration] {
+	d + by
+}
+
+fn times(d: Duration, n: Int) -> Effect[Duration] {
+	d * n
+}
+
+fn after(i: Instant, d: Duration) -> Effect[Instant] {
+	i + d
+}
+
+fn between(a: Instant, b: Instant) -> Effect[Duration] {
+	a - b
+}
+
+fn addFloat(a: Float, b: Float) -> Float {
+	a + b
+}
+
+fn total(xs: List[Int]) -> Effect[Int] {
+	xs.sum((x) => x)
+}
+
+fn totalFloat(xs: List[Float]) -> Float {
+	xs.sum((x) => x)
+}
+
+fn totalTime(xs: List[Duration]) -> Effect[Duration] {
+	xs.sum((x) => x)
+}
+
+fn meanTime(xs: List[Duration]) -> Effect[Option[Duration]] {
+	xs.average((x) => x)
+}
+
+fn mean(xs: List[Int]) -> Option[Float] {
+	xs.average((x) => x)
+}
+
+fn plus(a: Int, b: Int) -> Int {
+	a + b
+}
+
+---
+Overflows for the largest `Int` the runner draws, which it sets aside.
+---
+fn next(n: Int) -> Int
+	ensures bigger: result > n
+{
+	n + 1
+}
+
+---
+False for an even number, however many draws overflow.
+---
+fn tripled(n: Int) -> Int
+	ensures odd: result.mod(2) == 1
+{
+	n * 3
+}

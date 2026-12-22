@@ -2,6 +2,7 @@
 [project]
 name = "appname"
 version = "0.1.0"
+edition = "2027"
 
 # Trees to compile (`include`) and subtrees to skip (`exclude`), relative to
 # this file. These are the only `[paths]` keys the tools read; omitting the

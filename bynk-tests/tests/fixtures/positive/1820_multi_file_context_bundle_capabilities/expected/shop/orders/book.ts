@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
@@ -65,10 +66,10 @@ export class Book {
     const __result = await (async () => {
       const s = await deps.Stamp.next();
       const __r0 = await (() => {
-        __state.total = ((t: number) => t + m)(__state.total);
+        __state.total = ((t: number) => __bynkIntAdd(t, m))(__state.total);
         return undefined;
       })();
-      return __state.total + s;
+      return __bynkIntAdd(__state.total, s);
     })();
     await this.commitState(__state);
     return __result;

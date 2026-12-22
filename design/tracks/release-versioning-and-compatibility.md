@@ -1,7 +1,7 @@
 # Release versioning and compatibility: versions at releases, changes classified by promise, a frozen compatibility corpus, and an edition key
 
 - **Status:** Settled (12 December 2026; the soundness exception added 21 December 2026). The
-  maintainer gave the five directions in §2 and decided every question in §9 as recommended. Spine: not yet opened.
+  maintainer gave the five directions in §2 and decided every question in §9 as recommended. Spine: [#5564](https://github.com/bynk-lang/bynk/issues/5564).
 - **Theme:** the release and compatibility machinery that the 1.0 promise needs, built before
   1.0.0 is tagged. It changes how the stamp numbers increments, what a pending file declares, what
   CI holds every change to, and what `bynk.toml` reserves. It realises
@@ -129,7 +129,7 @@ one may be listed, comma-separated.
 | `state` | a change to how an existing stored class is encoded (ADR 0538). A new class, or a new field written by an additive change that the encoder already handles, is not `state` | changes only with a generated re-encoding step |
 | `wire` | the published cross-context wire format | follows its own version |
 | `experimental` | anything behind `[unstable] allow`, or a gated language feature | none |
-| `tooling` | CLI flags and output, LSP, formatter, editor-facing protocol | versioned with the toolchain; not frozen, but a change is noted |
+| `tooling` | CLI flags and output, LSP, formatter, editor-facing protocol, `bynk.toml` | versioned with the toolchain; not frozen, but a change is noted |
 | `internal` | emitted TypeScript, compiler internals, CI, docs-only | none beyond documented behaviour |
 
 ### D2.2 What the check enforces
@@ -146,7 +146,8 @@ that combine `surface:` with `breaking:`:
 3. `state` always requires a `reencodes:` key naming the classes whose generated re-encoding step
    ships in the same PR. With the step shipped the change is not breaking, so `state` with
    `breaking:` is always refused.
-4. `wire` requires the wire-format version to move in the same PR.
+4. `wire` with `breaking:` requires the wire-format version to move in the same PR. An additive
+   change does not, as the format's own rules allow it within a version (settled in S2).
 5. A `surface:` value that this table does not list is refused, as an unknown key is today.
 6. `experimental`, `tooling` and `internal` may carry `breaking:` freely; it is still written to
    the Upgrading page.
@@ -266,10 +267,13 @@ release procedure calls by hand.
 |---|---|---|
 | S0 | The ADRs: D1 (versions at releases), D2 (surface classification and its rules), D3 (the frozen corpus), D4 (the edition key) | this doc merged |
 | S1 | Stamp without bumping; `-dev` versions on `main`; every `CARGO_PKG_VERSION` reader accepts them; the number-picking command | S0 |
-| S2 | `surface:` in pending files, the `check-pending` rules, `level: major` refused, the PR template and proposal template updated | S0 |
-| S3 | The edition key in `[project]` and `[package]`, written by `bynk new`, documented in the manifest reference | S0 |
+| S2 (#5568, done) | `surface:` in pending files, the `check-pending` rules, `level: major` refused, the PR template and proposal template updated | S0 |
+| S3 (#5565, done) | The edition key in `[project]` and `[package]`, written by `bynk new`, documented in the manifest reference | S0 |
 | S4 | The compatibility corpus: the generation step, the 1.0.0 snapshot (taken from the last candidate and re-taken at 1.0.0 if anything moved), the immutability check, the CI job | S0; snapshot at 1.0.0 |
 | S5 | Docs: release discipline Parts 1 and 4 rewritten for directions 1 to 3, `design/README.md`'s "Versioning & release", CONTRIBUTING's "pre-1.0" wording, and the three-tracks-in-build rule in `tracks/README.md` | S1, S2 |
+
+S0 does not ship on its own: each ADR lands with the slice that needs it (D1 with S1, D2 with S2,
+D3 with S4, D4 with S3), as ADR 0076 allows.
 
 S3 must land before 1.0.0 is tagged (D4.4). S1 and S2 should, so that the candidates after S1
 prove the new numbering before 1.0.0 (§9 Q1). S4's snapshot is taken from the 1.0.0 tree, so its job can land in an RC and

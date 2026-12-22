@@ -2,6 +2,7 @@
 // commons shop.lists
 
 import type { Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export interface Item {
   readonly sku: string;
@@ -25,7 +26,7 @@ export function sum(xs: readonly number[]): number {
   if (xs.length >= 1) {
     const x = xs[0];
     const rest = xs.slice(1);
-    return x + sum(rest);
+    return __bynkIntAdd(x, sum(rest));
   }
   throw new globalThis.Error("non-exhaustive match");
 }
@@ -194,7 +195,7 @@ export function pairSum(xs: readonly number[]): number {
   if (__letElse2518.length === 2) {
     const a = __letElse2518[0];
     const b = __letElse2518[1];
-    return a + b;
+    return __bynkIntAdd(a, b);
   }
   return -1;
 }

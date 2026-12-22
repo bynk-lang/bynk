@@ -2,6 +2,7 @@
 // context shop.pricing
 
 import { __bynkSettleAll, __bynkWithin } from "../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export interface Pricing {
   quote(id: number): globalThis.Promise<number>;
@@ -62,7 +63,7 @@ export const many = {
 
 export const together = {
   async call(id: number, deps: { Pricing: Pricing; __exec: { waitUntil(promise: globalThis.Promise<unknown>): void } }): globalThis.Promise<string> {
-    const [a, b] = await __bynkSettleAll([() => __bynkWithin(deps.Pricing.quote(id), 2000, deps.__exec), () => __bynkWithin(deps.Pricing.quote(id + 1), 2000, deps.__exec)]);
+    const [a, b] = await __bynkSettleAll([() => __bynkWithin(deps.Pricing.quote(id), 2000, deps.__exec), () => __bynkWithin(deps.Pricing.quote(__bynkIntAdd(id, 1)), 2000, deps.__exec)]);
     return `${String((a.tag === "Ok"))} ${String((b.tag === "Ok"))}`;
   },
 };

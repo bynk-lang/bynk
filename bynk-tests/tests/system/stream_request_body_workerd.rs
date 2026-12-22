@@ -380,7 +380,10 @@ fn a_streamed_raw_body_is_counted_left_unread_and_sent_to_r2_on_workerd() {
     // 2. A body past the route's cap, sent slowly and chunked (so there is no
     //    `Content-Length` to refuse it by), is cut off by the counted read and
     //    answered `413 PayloadTooLarge`.
-    let over = chunks_of(300_000, 8 * 1024);
+    //    On Windows the body ends where the cap trips, as step 4's does and for the same reason (#4578):
+    //    `wrangler dev`'s proxy there can lose the Worker's 413 while the client is still sending, and
+    //    answers 500 (runs 48772839268 and 50839117740). Elsewhere the answer still comes mid-upload.
+    let over = chunks_of(if cfg!(windows) { 100_001 } else { 300_000 }, 8 * 1024);
     let r = request(
         port,
         "PUT",
@@ -433,8 +436,8 @@ fn a_streamed_raw_body_is_counted_left_unread_and_sent_to_r2_on_workerd() {
     // delivered (os error 10054, "no header end in 0 bytes") or lost its upstream hop and answered 500
     // ("Error inside ProxyWorker ... Network connection lost"). That early-response reset in the proxy is
     // AVOIDED here, not fixed: nothing is left unread when the answer comes. The cut-off mid-stream
-    // is unchanged (the counted read faults the write on the chunk that crosses the cap), and step 2's `/capped`
-    // still sends 300 000 bytes into an early answer.
+    // is unchanged (the counted read faults the write on the chunk that crosses the cap), and off Windows step 2's
+    // `/capped` still sends 300 000 bytes into an early answer.
     let over = chunks_of(100_001, 8 * 1024);
     let r = request(
         port,

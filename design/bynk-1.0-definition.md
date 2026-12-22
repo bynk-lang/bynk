@@ -52,8 +52,7 @@ The **Foundations layer** — "core Bynk" — is defined in the design notes §2
 (*Layered surface*): bounded contexts, the service/agent split, the whole actor
 surface (actor declarations; their authentication schemes; the admission and
 authorisation refinements, whose `where` predicates read only what verification produced
-(the identity and its claims); and the envelope discriminators, which select a handler
-from what the request carried and never admit), value types with opaque/transparent visibility, handlers
+(the identity and its claims)), value types with opaque/transparent visibility, handlers
 returning `Result[T, E]`, atomic-handler semantics, the core storage surface
 (`store` fields and their write forms), and cross-agent calls — constructing an
 agent with its key and calling a handler, `Counter(id).bump()`, from a service or
@@ -69,6 +68,14 @@ whole actor surface, admission included, is Foundations at 1.0, so a breaking
 change to it after 1.0 is a 2.0 event. The same ruling settles the track before 1.0,
 including its breaking removal of the claim-predicate catalogue (`hasClaim`,
 `claimEquals`) (#918).
+
+*Amended 21 December 2026 (#918).* The list also used to name the envelope
+discriminators, which select a handler from what the request carried and never admit.
+They are settled but not built: the envelope clause and discrimination at the route are
+slices S5 and S6 of the same track. The maintainer ruled that they are not in 1.0.0.
+They are additive (§11 of the track doc), so they arrive in a later 1.x release and
+join the Foundations layer in the release that ships them. Until then a handler reads
+the header itself.
 
 **Stability commits to:** a 1.0 Foundations-layer program keeps **compiling** and
 keeps its **documented static and runtime semantics** across every 1.x release. A

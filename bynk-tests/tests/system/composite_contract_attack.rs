@@ -73,7 +73,7 @@ fn a_false_ensures_over_a_record_parameter_is_caught_with_a_seed_and_a_counterex
     };
     let line = counterexample(&first).expect("a shrunk counterexample line");
     assert!(
-        line.contains(r#"l = {"qty":"#) && line.contains(r#""cents":"#),
+        line.contains(r#"l = { qty: "#) && line.contains(r#", cents: "#),
         "the record is shown with its fields:\n{line}"
     );
 

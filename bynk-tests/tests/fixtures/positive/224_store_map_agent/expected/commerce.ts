@@ -2,6 +2,7 @@
 // context commerce
 
 import { Ok, Err, Some, None, type Result, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "./__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "./__bynk_runtime/entries.js";
@@ -115,7 +116,7 @@ export class Cart {
           if (!__p) {
             throw new globalThis.Error("Map.update: key absent");
           }
-          return ((i: Item) => ({ ...i, qty: i.qty + 1 }))(__c!);
+          return ((i: Item) => ({ ...i, qty: __bynkIntAdd(i.qty, 1) }))(__c!);
         });
         return undefined;
       })();

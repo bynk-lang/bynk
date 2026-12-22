@@ -64,6 +64,9 @@ homepage = "https://github.com/bynk-lang/bynk"
 wildcard_enum_match_arm = "warn"
 
 [workspace.dependencies]
+# The TypeScript parser: `bynk-strip` erases types with it, and `bynk-check` reads an
+# adapter binding's imports (#5481).
+oxc = "0.163"
 # version is required alongside path so the published crates carry a crates.io
 # dependency requirement; path is used for in-workspace builds. The one
 # exception is bynk-testkit at the bottom of this table — see its own entry.

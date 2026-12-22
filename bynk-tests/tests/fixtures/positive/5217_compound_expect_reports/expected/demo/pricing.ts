@@ -2,9 +2,10 @@
 // context demo.pricing
 
 import { Ok, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export function double(n: number): number {
-  return n * 2;
+  return __bynkIntMul(n, 2);
 }
 
 export function pair(): Result<number, string> {

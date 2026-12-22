@@ -1,0 +1,24 @@
+// #5437: `Val` of a record with a `File` field is a whole file, and a field of any base type has a value.
+suite web.photos {
+	case "a fabricated file can be read" {
+		let f = Val[PhotoForm]
+		expect f.photo.bytes.length() == 0
+		expect f.photo.filename == Some("file")
+		expect f.photo.contentType == "application/octet-stream"
+	}
+
+	case "a Bytes, a Duration and an Instant field are fabricated" {
+		let s = Val[Stamp]
+		expect s.raw.length() == 0
+		expect s.ttl == 0.seconds
+		expect s.at == Instant.fromEpochMillis(0)
+	}
+}
+
+suite web.photos as system {
+	case "a fabricated multipart body is encoded and answered" {
+		let r <- photos.POST("/photo", Val[PhotoForm]) by Visitor
+		expect r is Ok(text)
+		expect text == "x 0"
+	}
+}

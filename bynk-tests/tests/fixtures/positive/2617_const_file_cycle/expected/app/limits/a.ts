@@ -2,6 +2,7 @@
 // commons app.limits
 
 import { Some, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 
 import { B, fromB } from "./b.js";
 
@@ -42,7 +43,7 @@ var __const_Base: { v: Window } | undefined;
 export function Base(): Window { return (__const_Base ??= { v: { size: Size.Large(5), step: 1 } }).v; }
 
 export function total(): number {
-  return fromB() + C();
+  return __bynkIntAdd(fromB(), C());
 }
 
 export function label(): string {

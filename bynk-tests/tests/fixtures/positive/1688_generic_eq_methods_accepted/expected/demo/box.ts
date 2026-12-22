@@ -2,6 +2,7 @@
 // commons demo.box
 
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 /**
  * #1702 review: a method that compares its receiver's type parameter accepts an
@@ -29,7 +30,7 @@ export function hasThree(n: number): boolean {
 }
 
 export function inc(n: number): number {
-  return n + 1;
+  return __bynkIntAdd(n, 1);
 }
 
 export function boxedFnApplied(f: (a0: number) => number): number {

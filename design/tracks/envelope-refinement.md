@@ -561,7 +561,9 @@ differs from or sharpens the lean, what changed.
 11. **The sum form.** *Decided as leaned:* not built, recorded as additive (S10).
 12. **The Foundations boundary.** *Decided as leaned:* the whole actor surface, admission included, is
     Foundations at 1.0. Record it in `bynk-1.0-definition.md`'s next amendment and in #4093, so the ambiguity does
-    not outlive this track.
+    not outlive this track. *Amended 21 December 2026 (maintainer):* the envelope clause and route discrimination
+    (S5 and S6) are not in 1.0.0. They come in a later 1.x release and are Foundations from the release that ships
+    them.
 
 ## 13. Out of scope
 

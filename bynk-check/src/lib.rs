@@ -47,6 +47,7 @@ pub mod architecture_facts;
 pub(crate) mod arity_text;
 pub mod assets;
 pub mod ast_text;
+mod binding_imports;
 pub mod builtin_names;
 #[cfg(test)]
 mod callee_tests;

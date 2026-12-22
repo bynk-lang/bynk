@@ -2,6 +2,7 @@
 // commons probe
 
 import { Ok, Err, type Result, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export function with_is(xs: readonly Option<number>[]): readonly Result<number, string>[] {
   return (xs).map((__x: Option<number>) => ((o: Option<number>) => (() => {
@@ -20,7 +21,7 @@ export function with_let_else(xs: readonly Option<number>[]): readonly Result<nu
     switch (__letElse620.tag) {
       case "Some": {
         const v = __letElse620.value;
-        return Ok(v + 1);
+        return Ok(__bynkIntAdd(v, 1));
       }
       default: {
         return Err("none");

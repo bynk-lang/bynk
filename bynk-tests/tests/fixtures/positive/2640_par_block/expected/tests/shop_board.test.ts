@@ -4,6 +4,7 @@
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkSettleAll } from "../__bynk_runtime/settle.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import * as __ns_shop_board from "./../shop/board.js";
 
 <<bynk-shared: testing/expectation>>
@@ -262,7 +263,7 @@ async function test_a_lambda_parameter_or_match_arm_named_like_a_sibling_is_its_
     const deps = __makeTestDeps("a lambda parameter or match arm named like a sibling is its own binding");
     const { board, branch, hoist, hoisted, positive, rebind, shadow, unwrap } = __ns_shop_board;
     const r = await shadow.call(1, deps);
-    if (!(r === 3 + 2 + 2)) { throw __bynkExpectFailure("tests/board.bynk:54:12", 1572, 1586, "expect r == 3 + 2 + 2\n  expected: r == 3 + 2 + 2\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((3 + 2 + 2))); }
+    if (!(r === __bynkIntAdd(__bynkIntAdd(3, 2), 2))) { throw __bynkExpectFailure("tests/board.bynk:54:12", 1572, 1586, "expect r == 3 + 2 + 2\n  expected: r == 3 + 2 + 2\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((__bynkIntAdd(__bynkIntAdd(3, 2), 2)))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {

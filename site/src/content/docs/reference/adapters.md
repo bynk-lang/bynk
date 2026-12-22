@@ -47,6 +47,13 @@ adapter tokens {
   file (`from "./runtime.js"`, not `"./runtime"`, which `tsc` rejects with
   TS2835), and CommonJS idioms (`require`, `module.exports`, `__dirname`) are
   not available.
+  A binding is **one module**: it is copied into the output and the files beside
+  it are not, so a relative import may name only a module the build writes (the
+  adapter's interface module, `bynk.js`, the runtime, another unit's module, or
+  an included `.wasm`). Anything else is
+  `bynk.adapter.binding_import_unresolved`. Paths are read from the binding's
+  place in the output, so a nested adapter reaches `bynk.js` as `../bynk.js` or
+  higher. Put data and helpers in the binding itself.
 - **`includes ["./x.wasm", …]`** (after the module, before `requires`) ships
   WebAssembly modules beside the binding. Each path is relative to the adapter's
   file and must stay inside its directory (no absolute path, no `..`:

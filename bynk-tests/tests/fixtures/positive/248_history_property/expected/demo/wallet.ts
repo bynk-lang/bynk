@@ -2,6 +2,7 @@
 // context demo.wallet
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub } from "../__bynk_runtime/int.js";
 import { type ValidationError, __invariantViolation } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
@@ -76,7 +77,7 @@ export class Wallet {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       return (() => {
-        __state.balance = ((b: number) => b + amount)(__state.balance);
+        __state.balance = ((b: number) => __bynkIntAdd(b, amount))(__state.balance);
         return undefined;
       })();
     })();
@@ -88,7 +89,7 @@ export class Wallet {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       return (() => {
-        __state.balance = ((b: number) => b - amount)(__state.balance);
+        __state.balance = ((b: number) => __bynkIntSub(b, amount))(__state.balance);
         return undefined;
       })();
     })();

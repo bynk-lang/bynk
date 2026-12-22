@@ -4,6 +4,7 @@
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkCmpSum, type __BynkCmp } from "../__bynk_runtime/compare.js";
+import { __bynkIntSub } from "../__bynk_runtime/int.js";
 import * as __ns_demo_lists from "./../demo/lists.js";
 
 <<bynk-shared: testing/expectation>>
@@ -198,18 +199,18 @@ async function test_sort__min_and_max_use_the_element_order() {
     if (!(__bynkEq(newest([1.5, 0.5]), Some(1.5)))) { throw __bynkExpectFailure("tests/demo/lists.bynk:38:9", 1098, 1129, "expect newest([1.5, 0.5]) == Some(1.5)\n  expected: newest([1.5, 0.5]) == Some(1.5)\n  actual:   " + __bynkShow((newest([1.5, 0.5]))) + " == " + __bynkShow((Some(1.5)))); }
     if (!(__bynkEq(((__xs: readonly number[]) => {
       if (__xs.length === 0) return None;
-      let __m = ((n: number) => 0 - n)(__xs[0]);
+      let __m = ((n: number) => __bynkIntSub(0, n))(__xs[0]);
       for (const __x of __xs) {
-        const __k = ((n: number) => 0 - n)(__x);
+        const __k = ((n: number) => __bynkIntSub(0, n))(__x);
         if (__k < __m) __m = __k;
       }
       return Some(__m);
     })([3, 1, 2]), Some(-3)))) {
       throw __bynkExpectFailure("tests/demo/lists.bynk:39:9", 1138, 1177, "expect [3, 1, 2].min((n) => 0 - n) == Some(-3)\n  expected: [3, 1, 2].min((n) => 0 - n) == Some(-3)\n  actual:   " + __bynkShow((((__xs: readonly number[]) => {
         if (__xs.length === 0) return None;
-        let __m = ((n: number) => 0 - n)(__xs[0]);
+        let __m = ((n: number) => __bynkIntSub(0, n))(__xs[0]);
         for (const __x of __xs) {
-          const __k = ((n: number) => 0 - n)(__x);
+          const __k = ((n: number) => __bynkIntSub(0, n))(__x);
           if (__k < __m) __m = __k;
         }
         return Some(__m);

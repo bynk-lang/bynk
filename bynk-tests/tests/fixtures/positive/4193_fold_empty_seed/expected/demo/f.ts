@@ -2,6 +2,7 @@
 // commons demo.f
 
 import { __bynkMapFold, __bynkSetFold, __bynkSetUnion } from "../__bynk_runtime/keys.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 /**
  * #4193: a `fold` whose seed is an empty collection takes the accumulator type from what the fold is expected to produce.
@@ -41,7 +42,7 @@ export function index(xs: readonly number[]): ReadonlyMap<number, number> {
   return ((__xs: readonly number[], __acc: ReadonlyMap<number, number>, __f: (acc: ReadonlyMap<number, number>, x: number) => ReadonlyMap<number, number>) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, new globalThis.Map<number, number>(), (acc: ReadonlyMap<number, number>, x: number) => new globalThis.Map(acc).set(x, x * 10));
+  })(xs, new globalThis.Map<number, number>(), (acc: ReadonlyMap<number, number>, x: number) => new globalThis.Map(acc).set(x, __bynkIntMul(x, 10)));
 }
 
 export function viaSet(xs: ReadonlySet<number>): readonly number[] {
@@ -67,5 +68,5 @@ export function total(xs: readonly number[]): number {
   return ((__xs: readonly number[], __acc: number, __f: (acc: number, x: number) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, 0, (acc: number, x: number) => acc + x);
+  })(xs, 0, (acc: number, x: number) => __bynkIntAdd(acc, x));
 }

@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
 import { __bynkCodePointLength } from "./__bynk_runtime/text.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import { type ValidationError, __invariantViolation } from "./__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
@@ -91,10 +92,10 @@ export class Registry {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.context = ((v: number) => v + agent)(__state.context);
+        __state.context = ((v: number) => __bynkIntAdd(v, agent))(__state.context);
         return undefined;
       })();
-      const capability = __state.context + agent;
+      const capability = __bynkIntAdd(__state.context, agent);
       return capability;
     })();
     await this.commitState(__state);

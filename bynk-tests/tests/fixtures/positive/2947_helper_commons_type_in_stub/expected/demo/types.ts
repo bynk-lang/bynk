@@ -2,6 +2,7 @@
 // commons demo.types
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
 
 export interface Item {
@@ -12,7 +13,7 @@ export const Item = {
 };
 
 export function bump(i: Item): Item {
-  return { n: i.n + 1 };
+  return { n: __bynkIntAdd(i.n, 1) };
 }
 
 export function __serialise_Item(value: Item): __JsonValue {

@@ -2,6 +2,7 @@
 // commons demo.narrow
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 /**
@@ -37,7 +38,7 @@ export const Booking = {
 };
 
 export function dbl(q: Q): number {
-  return q * 2;
+  return __bynkIntMul(q, 2);
 }
 
 export function both(n: number, m: number): number {
@@ -46,7 +47,7 @@ export function both(n: number, m: number): number {
   if ((globalThis.Number.isSafeInteger(__r0) && __r0 > 0) && ((() => { const n = __r0 as Q; __r1 = m; return (globalThis.Number.isSafeInteger(__r1) && __r1 > 0); })())) {
     const n = __r0 as Q;
     const m = __r1 as Q;
-    return dbl(n) + dbl(m);
+    return __bynkIntAdd(dbl(n), dbl(m));
   } else {
     return 0;
   }
@@ -79,7 +80,7 @@ export function sumOrZero(a: Option<number>, b: Option<number>): number {
   } else {
     const x = (a as Extract<typeof a, { tag: "Some" }>).value;
     const y = (b as Extract<typeof b, { tag: "Some" }>).value;
-    return x + y;
+    return __bynkIntAdd(x, y);
   }
 }
 

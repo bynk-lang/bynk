@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err } from "../../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../../__bynk_runtime/boundary.js";
@@ -54,7 +55,7 @@ export class Tally {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.hits = ((h: number) => h + 1)(__state.hits);
+        __state.hits = ((h: number) => __bynkIntAdd(h, 1))(__state.hits);
         return undefined;
       })();
       return __state.hits;

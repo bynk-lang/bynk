@@ -3,6 +3,7 @@
 //! Moved out of `lower.rs` byte for byte.
 
 use bynk_check::checker::{NamedKind, Ty, TyId};
+use bynk_check::context_checks::is_std_file_type;
 use bynk_syntax::ast::{
     BaseType, Expr, PredBound, PredKind, Refinement, TypeBody, TypeDecl, TypeRef,
 };
@@ -13,7 +14,7 @@ use super::super::ts_types::unchecked_construct_test_node;
 use super::{
     Lowered, Pre, decimal_lit, lower_const_literal_node, member_node, one, type_member_node,
 };
-use crate::ts_build::{num_lit, str_lit};
+use crate::ts_build::{call, ident, num_lit, str_lit};
 
 /// A default base-type literal (as TypeScript source) that satisfies a refined
 /// type's predicates, for bare `Val[T]`. `None` when no default can be derived
@@ -301,6 +302,24 @@ fn base_default_ts(base: BaseType) -> bynk_ts::TsExpr {
     }
 }
 
+/// #5437: the `File` a bare `Val` fabricates: a named, empty upload. Field by field it would have no
+/// `filename`, and a `@multipart` route reads a part with neither a name nor bytes as a file input
+/// nobody chose, so it would refuse the body `Val` built. `contentType` is the one the router gives a
+/// part that claims none, so the value reads back as it was written.
+fn mock_file() -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::object(vec![
+        (
+            "filename".to_string(),
+            call(ident("Some"), vec![str_lit("file")]),
+        ),
+        (
+            "contentType".to_string(),
+            str_lit("application/octet-stream"),
+        ),
+        ("bytes".to_string(), empty_bytes_node()),
+    ])
+}
+
 /// Generate a TypeScript expression for a bare `Val` of `ty` (v0.9.4 Part B,
 /// slice 2), as a node (1A.17, Decision D). Recurses through sum payloads and
 /// record fields; refined types use `refined_default`, opaque types wrap a base
@@ -343,6 +362,11 @@ fn mock_value_of(
         Ty::Base(BaseType::Bool) => bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
         Ty::Base(BaseType::Float) => num_lit("0".to_string()),
         Ty::Base(BaseType::Decimal) => decimal_lit("0", 0),
+        // #5437: the checker admits a field of any base type (`can_mock_bare`), so each has a value:
+        // a `Bytes` is the empty octet sequence.
+        Ty::Base(BaseType::Bytes) => empty_bytes_node(),
+        Ty::Base(BaseType::Duration | BaseType::Instant) => num_lit("0".to_string()),
+        Ty::Named { name, .. } if is_std_file_type(name, &cx.commons().types) => mock_file(),
         Ty::Named { name, .. } => {
             let decl = cx.commons().types.get(name.as_str())?;
             match &decl.body {
@@ -408,8 +432,7 @@ fn mock_value_of(
             args: Vec::new(),
         },
         Ty::Option(..) => bynk_ts::TsExpr::Ident("None".to_string()),
-        Ty::Base(BaseType::Bytes | BaseType::Duration | BaseType::Instant)
-        | Ty::Error
+        Ty::Error
         | Ty::Never
         | Ty::Result(..)
         | Ty::Effect(..)

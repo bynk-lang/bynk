@@ -18,6 +18,8 @@
 
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 
+use crate::manifest::EDITIONS;
+
 /// A list of paths, or one path on its own (`include = "src"`).
 #[derive(JsonSchema)]
 #[serde(untagged)]
@@ -27,8 +29,8 @@ enum PathList {
     Many(Vec<String>),
 }
 
-/// Project metadata. Neither key affects compilation: both are for display
-/// only, and have no default.
+/// Project metadata. `name` and `version` are for display only, and have no
+/// default.
 #[derive(JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
@@ -37,6 +39,10 @@ struct ProjectTable {
     name: Option<String>,
     /// Version string for the project.
     version: Option<String>,
+    /// The language edition the project is written for. `"2027"` is the only
+    /// one, so the key changes nothing yet. Default: `"2027"`.
+    #[schemars(extend("enum" = EDITIONS, "default" = "2027"))]
+    edition: Option<String>,
 }
 
 /// The project's source trees. Each path is relative to the directory holding
@@ -527,6 +533,11 @@ struct PackageTable {
     /// package with `bynk.package.toolchain_too_old`, and a registry skips the
     /// version for it. Name a released version you have tested against.
     toolchain: Option<String>,
+    /// The language edition the package is written for, whatever edition the
+    /// project that depends on it uses. `"2027"` is the only one, so the key
+    /// changes nothing yet. Default: `"2027"`.
+    #[schemars(extend("enum" = EDITIONS, "default" = "2027"))]
+    edition: Option<String>,
     /// The units the package shares: commons and adapters it declares, never
     /// a context. Default: every commons and adapter.
     exports: Option<Vec<String>>,

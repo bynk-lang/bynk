@@ -1,5 +1,7 @@
 context shop.upload
 
+consumes bynk { File }
+
 // #5272: a route's `headers` parameter is whatever type the route declares: the raw view, or a
 // record the router decodes. A smoke suite builds the argument from that type.
 
@@ -15,17 +17,37 @@ type SignedHeaders = {
 	@name("x-digest") digest: Digest,
 }
 
+// #5437: a multipart body with a `File`, which `Val` fabricates whole.
+type PhotoForm = {
+	order: String where NonEmpty,
+	photo: File,
+}
+
 service upload from http {
-	limits { maxBody: 64 }
+	limits {
+		maxBody: 64,
+	}
 
 	@raw(contentType: "*/*")
-	on PUT("/photos/:name") (name: String, headers: PhotoHeaders, body: Stream[Bytes]) -> Effect[HttpResult[String]] by v: Visitor {
+	on PUT("/photos/:name") (name: String, headers: PhotoHeaders, body: Stream[Bytes])
+		-> Effect[HttpResult[String]]
+		by v: Visitor
+	{
 		let chunks <- body.collect()
 		let total = chunks.fold(0, (acc, b) => acc + b.length())
 		Ok("\(name) \(headers.contentType) \(total)")
 	}
 
-	on GET("/raw/:name") (name: String, headers: RequestHeaders) -> Effect[HttpResult[String]] by v: Visitor {
+	@multipart
+	@limit(maxBody: 10_000)
+	on POST("/photo") (body: PhotoForm) -> Effect[HttpResult[String]] by v: Visitor {
+		Ok("\(body.order) \(body.photo.bytes.length())")
+	}
+
+	on GET("/raw/:name") (name: String, headers: RequestHeaders)
+		-> Effect[HttpResult[String]]
+		by v: Visitor
+	{
 		Ok(name)
 	}
 

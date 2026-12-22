@@ -2,6 +2,7 @@
 // context cr.jobs
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntSub } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -92,7 +93,7 @@ export function __makeWindow(key: string, env?: { WINDOW?: __DurableObjectNamesp
 
 export const sweeper = {
   async cron_sweeper_0(at: number, deps: { env: { WINDOW: __DurableObjectNamespace } }): globalThis.Promise<Result<void, string>> {
-    const windowStart = at - 3600000;
+    const windowStart = __bynkIntSub(at, 3600000);
     const __r0 = await __makeWindow("w", deps.env).note(windowStart, deps);
     return Ok(undefined);
   },

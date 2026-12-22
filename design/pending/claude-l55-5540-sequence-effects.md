@@ -1,5 +1,6 @@
 ---
 level: patch
+surface: tooling
 changelog: The sequence diagram shows the calls inside a `.race(…)`/`.within(…)` and draws a `par { … }` and a `.race(…)` as parallel blocks
 ---
 

@@ -30,6 +30,8 @@ regress.workspace = true
 serde_json.workspace = true
 # Hyperdrive H4 (#3321): the syntax check of a literal `Postgres` statement.
 sqlparser.workspace = true
+# #5481: parses an adapter binding to find the relative imports it makes.
+oxc.workspace = true
 
 [dev-dependencies]
 # #3927 (typed HTML, §11.2): the tokeniser's conformance corpus is JSON, its differential test

@@ -9,8 +9,8 @@
 //! `bynk-tests/tests/system/contract_message_readable.rs`:
 //!
 //! - a string JSON-quoted (`""`, `"o1"`), a number or `bigint` as its digits, `true` / `false`;
-//! - a list `[1,2]`, a set `Set.of([1,2])`, a map `Map.of([{"key":k,"value":v}])`;
-//! - a record `{"field":value,"other":value}`, as the test runtime's `__bynkShow` prints one;
+//! - a list `[1,2]`, a set `Set.of([1,2])`, a map `Map.of([{ key: k, value: v }])`;
+//! - a record `{ field: value, other: value }` (#5438), as the test runtime's `__bynkShow` prints one;
 //! - an `Option` `None` / `Some(x)`, as the test runtime prints it;
 //! - a `Result` `Ok(x)` / `Err(x)`;
 //! - a sum variant without a payload as its bare name (`Declined`), and with one in Bynk's own
@@ -48,7 +48,8 @@
 //!     if ((o.tag === "Ok" || o.tag === "Some") && keys.length === 2 && keys.includes("value")) return o.tag + "(" + __bynkShow(o.value) + ")";
 //!     if (o.tag === "Err" && keys.length === 2 && keys.includes("error")) return "Err(" + __bynkShow(o.error) + ")";
 //!     if (typeof o.tag === "string") return o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => (k === "$tag" ? "tag" : k) + ": " + __bynkShow(o[k])).join(", ") + ")";
-//!     return "{" + keys.map((k) => globalThis.JSON.stringify(k) + ":" + __bynkShow(o[k])).join(",") + "}";
+//!     if (keys.length === 0) return "{}";
+//!     return "{ " + keys.map((k) => k + ": " + __bynkShow(o[k])).join(", ") + " }";
 //!   }
 //!   return globalThis.String(v);
 //! }
@@ -216,21 +217,25 @@ fn contract_show_helper() -> TsStmt {
     );
     let map_entries = method_call(TsExpr::array(vec![spread(v())]), "map", vec![entry]);
 
-    // `keys.map((k) => JSON.stringify(k) + ":" + __bynkShow(o[k]))`: a record's fields.
+    // `keys.map((k) => k + ": " + __bynkShow(o[k]))`: a record's fields.
     let field = block_arrow(
         vec![TsParam::new("k".to_string(), Some(TsType::named("string")))],
         false,
         vec![ret(cat(
-            cat(json(ident("k")), str_lit(":")),
+            cat(ident("k"), str_lit(": ")),
             show(index(o(), ident("k"))),
         ))],
     );
     let record = cat(
         cat(
-            str_lit("{"),
-            joined(method_call(ident("keys"), "map", vec![field])),
+            str_lit("{ "),
+            method_call(
+                method_call(ident("keys"), "map", vec![field]),
+                "join",
+                vec![str_lit(", ")],
+            ),
         ),
-        str_lit("}"),
+        str_lit(" }"),
     );
 
     // `o.tag + "(" + keys.filter((k) => k !== "tag").map((k) => k + ": " + __bynkShow(o[k])).join(", ") + ")"`:
@@ -307,6 +312,7 @@ fn contract_show_helper() -> TsStmt {
             wrapped(str_lit("Err("), member(o(), "error")),
         ),
         if_return(is_typeof(member(o(), "tag"), "string"), variant),
+        if_return(keys_len(0), str_lit("{}")),
         ret(record),
     ]);
 

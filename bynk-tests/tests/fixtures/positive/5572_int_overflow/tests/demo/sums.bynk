@@ -1,0 +1,56 @@
+---
+#5572: each operator answers at the edge of the range and faults past it.
+---
+suite demo.sums
+
+case "a result at the edge of the range is exact" {
+	let r1 <- add(9007199254740990, 1)
+	expect r1 == 9007199254740991
+	let r2 <- sub(-9007199254740990, 1)
+	expect r2 == -9007199254740991
+	let r3 <- mul(9007199254740991, -1)
+	expect r3 == -9007199254740991
+	expect both(60, 40) == 100
+}
+
+case "a result past the range faults" {
+	expect add(9007199254740991, 1) faults
+	expect add(-9007199254740991, -1) faults
+	expect sub(-9007199254740991, 1) faults
+	expect mul(94906266, 94906266) faults
+}
+
+case "a product faults even when dividing it again would be in range" {
+	expect mul(-471157297, 19136945) faults
+}
+
+case "Duration and Instant fault as Int does" {
+	let r4 <- longer(Duration.millis(9007199254740990), 1.millisecond)
+	expect r4 == Duration.millis(9007199254740991)
+	expect longer(Duration.millis(9007199254740991), 1.millisecond) faults
+	let r5 <- times(1000.days, 1000)
+	expect r5 == 1000000.days
+	expect times(1000.days, 1000000000) faults
+	expect after(Instant.fromEpochMillis(9007199254740991), 1.millisecond) faults
+	expect between(Instant.fromEpochMillis(9007199254740991), Instant.fromEpochMillis(-1)) faults
+}
+
+case "sum faults when its running total leaves the range" {
+	let r6 <- total([9007199254740990, 1])
+	expect r6 == 9007199254740991
+	expect total([9007199254740991, 1]) faults
+	expect totalTime([Duration.millis(9007199254740991), 1.millisecond]) faults
+	expect meanTime([Duration.millis(9007199254740991), 1.millisecond]) faults
+}
+
+case "Float, and an average that is one, keep host arithmetic" {
+	expect addFloat(9007199254740992.0, 1.0) == 9007199254740992.0
+	expect totalFloat([9007199254740992.0, 1.0]) == 9007199254740992.0
+	expect mean([9007199254740991, 9007199254740991]) == Some(9007199254740991.0)
+}
+
+property "a sum that fits is commutative" {
+	for all a: Int, b: Int {
+		expect plus(a, b) == plus(b, a)
+	}
+}

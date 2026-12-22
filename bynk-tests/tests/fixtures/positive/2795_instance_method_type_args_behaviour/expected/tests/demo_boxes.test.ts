@@ -4,6 +4,7 @@
 import { None } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkCmpInt } from "../__bynk_runtime/compare.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import * as __ns_demo_boxes from "./../demo/boxes.js";
 
 <<bynk-shared: testing/expectation>>
@@ -72,7 +73,7 @@ async function test_the_explicit_form_agrees_with_inference() {
     const { Box, castFn } = __ns_demo_boxes;
     type Box<T> = __ns_demo_boxes.Box<T>;
     const b = { value: 2 };
-    if (!(Box.mapped<number, number>(b, (n: number) => n + 1).value === Box.mapped(b, (n: number) => n + 1).value)) { throw __bynkExpectFailure("tests/demo/boxes.bynk:23:10", 559, 624, "expect b.mapped[Int]((n) => n + 1).value == b.mapped((n) => n + 1).value\n  expected: b.mapped[Int]((n) => n + 1).value == b.mapped((n) => n + 1).value\n  actual:   " + __bynkShow((Box.mapped<number, number>(b, (n: number) => n + 1).value)) + " == " + __bynkShow((Box.mapped(b, (n: number) => n + 1).value))); }
+    if (!(Box.mapped<number, number>(b, (n: number) => __bynkIntAdd(n, 1)).value === Box.mapped(b, (n: number) => __bynkIntAdd(n, 1)).value)) { throw __bynkExpectFailure("tests/demo/boxes.bynk:23:10", 559, 624, "expect b.mapped[Int]((n) => n + 1).value == b.mapped((n) => n + 1).value\n  expected: b.mapped[Int]((n) => n + 1).value == b.mapped((n) => n + 1).value\n  actual:   " + __bynkShow((Box.mapped<number, number>(b, (n: number) => __bynkIntAdd(n, 1)).value)) + " == " + __bynkShow((Box.mapped(b, (n: number) => __bynkIntAdd(n, 1)).value))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -105,7 +106,7 @@ async function test_an_explicit_list_on_a_receiver_whose_argument_is_a_function_
     const deps = {};
     const { Box, castFn } = __ns_demo_boxes;
     type Box<T> = __ns_demo_boxes.Box<T>;
-    const f = { value: (n: number) => n + 1 };
+    const f = { value: (n: number) => __bynkIntAdd(n, 1) };
     if (!(__bynkEq(castFn(f), None))) { throw __bynkExpectFailure("tests/demo/boxes.bynk:33:10", 907, 924, "expect castFn(f) == None\n  expected: castFn(f) == None\n  actual:   " + __bynkShow((castFn(f))) + " == " + __bynkShow((None))); }
     return { pass: true };
   } catch (e) {

@@ -108,8 +108,8 @@ const __bynkPlural = (n: number): string => `${n} call${n === 1 ? "" : "s"}`;
 // 2,000 characters, as a comparison's operand is cut (the message).
 function __bynkCallText(g: __BynkObservedOp, c: { args: unknown[]; typeKey?: string }): { cut: string; whole: string } {
   const text = (cutArg: boolean): string => {
-    const fields = g.params.map((p) => `${p.name}: ${cutArg ? __bynkCut(p.show(c.args[p.index])) : p.show(c.args[p.index])}`).join(", ");
-    return (fields === "" ? "{}" : `{ ${fields} }`) + (c.typeKey !== undefined ? ` at ${c.typeKey}` : "");
+    const fields = g.params.map((p) => `${p.name}: ${cutArg ? __bynkCut(p.show(c.args[p.index])) : p.show(c.args[p.index])}`);
+    return __bynkShowRecord(fields) + (c.typeKey !== undefined ? ` at ${c.typeKey}` : "");
   };
   return { cut: text(true), whole: text(false) };
 }
@@ -218,6 +218,11 @@ function __bynkShowVariant(v: any, shown: (x: unknown, key: string) => string): 
   if (wrapped !== undefined && payload.length === 1 && payload[0] === wrapped) return v.tag + "(" + shown(v[wrapped], wrapped) + ")";
   return v.tag + "(" + payload.map((k) => (k === "$tag" ? "tag" : k) + ": " + shown(v[k], k)).join(", ") + ")";
 }
+// #5438: a record prints as Bynk writes it, `{ order: "o1", amount: 2500 }`, in every report.
+// `fields` are its printed `name: value` pairs.
+function __bynkShowRecord(fields: string[]): string {
+  return fields.length === 0 ? "{}" : `{ ${fields.join(", ")} }`;
+}
 export function __bynkShow(v: unknown): string {
   try {
     if (typeof v === "bigint") return String(v);
@@ -227,12 +232,12 @@ export function __bynkShow(v: unknown): string {
     // #4120: a set and a map print as the `Set.of` and `Map.of` that builds them.
     if (v instanceof Set) return "Set.of([" + [...v].map((e) => __bynkShow(e)).join(",") + "])";
     if (v instanceof Map) {
-      return "Map.of([" + [...v].map(([k, x]) => "{\"key\":" + __bynkShow(k) + ",\"value\":" + __bynkShow(x) + "}").join(",") + "])";
+      return "Map.of([" + [...v].map(([k, x]) => __bynkShowRecord(["key: " + __bynkShow(k), "value: " + __bynkShow(x)])).join(",") + "])";
     }
     if (v !== null && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype) {
       const variant = __bynkShowVariant(v, (x) => __bynkShow(x));
       if (variant !== null) return variant;
-      return "{" + Object.keys(v).map((k) => JSON.stringify(k) + ":" + __bynkShow((v as any)[k])).join(",") + "}";
+      return __bynkShowFields(v, {});
     }
     return JSON.stringify(v) ?? String(v);
   } catch { return String(v); }
@@ -259,7 +264,7 @@ export function __bynkShowDuration(ms: number): string {
   return `${ms}.${abs === 1 ? "millisecond" : "milliseconds"}`;
 }
 function __bynkShowFields(v: any, shapes: Record<string, any>): string {
-  return "{" + Object.keys(v).map((k) => JSON.stringify(k) + ":" + (shapes[k] != null ? __bynkShowTyped(v[k], shapes[k]) : __bynkShow(v[k]))).join(",") + "}";
+  return __bynkShowRecord(Object.keys(v).map((k) => k + ": " + (shapes[k] != null ? __bynkShowTyped(v[k], shapes[k]) : __bynkShow(v[k]))));
 }
 // A variant printed with each payload field beside its own shape (a field without one prints blind).
 function __bynkShowTypedVariant(v: any, shapes: Record<string, any>): string {

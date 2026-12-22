@@ -2,6 +2,7 @@
 // commons demo.shapes
 
 import { Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import { __fault } from "../__bynk_runtime/errors.js";
 
 /**
@@ -9,7 +10,7 @@ import { __fault } from "../__bynk_runtime/errors.js";
  */
 export function annotated(n: number): number {
   const x: number = __fault("Unreachable", "callers pass a positive count", "demo/shapes.bynk:7:16");
-  return x + n;
+  return __bynkIntAdd(x, n);
 }
 
 /**
@@ -24,7 +25,7 @@ export function tail(n: number): number {
  */
 export function joined(n: number): number {
   const x = (n > 0 ? n : __fault("Unreachable", "callers pass a positive count", "demo/shapes.bynk:22:33"));
-  return x + 1;
+  return __bynkIntAdd(x, 1);
 }
 
 /**

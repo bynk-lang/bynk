@@ -274,7 +274,7 @@ mod tests {
     fn file(name: &str, front: &str) -> (String, String) {
         (
             name.to_string(),
-            format!("---\nlevel: patch\nchangelog: x\n{front}---\n"),
+            format!("---\nlevel: patch\nsurface: internal\nchangelog: x\n{front}---\n"),
         )
     }
 

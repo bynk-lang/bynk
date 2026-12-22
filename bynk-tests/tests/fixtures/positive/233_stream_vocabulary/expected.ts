@@ -2,6 +2,7 @@
 // commons streaming
 
 import type { Result } from "./__bynk_runtime/result.js";
+import { __bynkIntMul } from "./__bynk_runtime/int.js";
 
 export function doubled(xs: readonly number[]): AsyncIterable<number> {
   return (async function* (__s) {
@@ -12,7 +13,7 @@ export function doubled(xs: readonly number[]): AsyncIterable<number> {
     }
     __m[__k] = true;
     for await (const __e of __s) {
-      yield ((x: number) => x * 2)(__e);
+      yield ((x: number) => __bynkIntMul(x, 2))(__e);
     }
   })((async function* () {
     for (const __e of xs) {
@@ -60,7 +61,7 @@ export async function firstTwoDoubled(xs: readonly number[]): globalThis.Promise
     }
     __m[__k] = true;
     for await (const __e of __s) {
-      yield ((x: number) => x * 2)(__e);
+      yield ((x: number) => __bynkIntMul(x, 2))(__e);
     }
   })((async function* () {
     for (const __e of xs) {

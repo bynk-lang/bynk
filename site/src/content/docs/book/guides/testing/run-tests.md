@@ -86,6 +86,15 @@ and the run says how many cases it got:
     passed after 5 of 100 cases; the `where` rejected 2,545 draws
 ```
 
+A draw that overflows `Int` is set aside in the same way, and replaced by another:
+
+```text
+  ✓ next is larger
+    passed after 100 cases; 1 draw overflowed `Int` and was set aside, the first with n = 9007199254740991
+```
+
+If your program can meet such a value, refine the parameter so that it cannot.
+
 A `where` that can no longer be met usually means a refinement changed after the property was
 written, so a short run is worth a look.
 

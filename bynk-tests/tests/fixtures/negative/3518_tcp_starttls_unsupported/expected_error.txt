@@ -1,2 +1,0 @@
-bynk.tcp.starttls_unsupported
-plaintext throughout

@@ -84,13 +84,15 @@ fn a_literal_let_builds_and_a_comparison_prints_instants_and_durations_as_bynk_d
         "actual:   Instant.fromEpochMillis(0) == Instant.fromEpochMillis(5)",
         "actual:   3.seconds == 4.seconds",
         "actual:   Some(3.seconds) == Some(4.seconds)",
-        "actual:   {\"order\":\"o1\",\"qty\":3,\"at\":Instant.fromEpochMillis(0),\"ttl\":1.minute} == {\"order\":\"o1\",\"qty\":3,\"at\":Instant.fromEpochMillis(5),\"ttl\":1.minute}",
+        "actual:   { order: \"o1\", qty: 3, at: Instant.fromEpochMillis(0), ttl: 1.minute } == { order: \"o1\", qty: 3, at: Instant.fromEpochMillis(5), ttl: 1.minute }",
     ] {
         assert!(all.contains(shown), "missing `{shown}` in:\n{all}");
     }
     // ... as the `is` printer shows the same record.
     assert!(
-        all.contains("h was Some({\"order\":\"o1\",\"qty\":3,\"at\":Instant.fromEpochMillis(0),\"ttl\":1.minute})"),
+        all.contains(
+            "h was Some({ order: \"o1\", qty: 3, at: Instant.fromEpochMillis(0), ttl: 1.minute })"
+        ),
         "{all}"
     );
     // Neither prints a bare millisecond count for one.

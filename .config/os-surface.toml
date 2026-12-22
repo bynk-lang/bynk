@@ -42,6 +42,9 @@ exempt = "walks the emitted output tree and writes the stripped copies with `Pat
 [files."bynk-driver/src/fix.rs"]
 triage = true
 
+[files."bynk-driver/src/int_overflow_cmd.rs"]
+exempt = "returns the `ExitCode` that `unsafe_html_cmd::list` gives it: it reads no file, builds no path, and runs no process"
+
 [files."bynk-driver/src/lib.rs"]
 triage = true
 

@@ -1,0 +1,47 @@
+name: CI re-run (no runner)
+
+# #5555: when a `CI` run on `main` (a push or the nightly) failed only because GitHub never gave a
+# job a runner, re-run its failed jobs. It happens to the arm64 macOS leg: on 21 December 2026 GitHub
+# dropped it from four push runs and the nightly, and gave the next push's leg a runner each time.
+# scripts/ci/rerun-unallocated.sh decides, and says when it does not; xtask tests it against a stub `gh`.
+# A job that ran and failed is never re-run.
+#
+# Trust, as in ci-metrics.yml: `workflow_run` runs this file as it stands on the default branch. The job
+# checks out the default branch's scripts/ci only, takes the run's id, attempt and event through `env:`,
+# and acts only on a run of this repository on `main`. `actions: write` is what a re-run needs.
+#
+# A re-run that finishes starts this workflow again with a higher attempt, up to the script's limit.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run jobs that never got a runner
+    if: >-
+      github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.head_branch == 'main'
+      && (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Decide, and re-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+        run: bash scripts/ci/rerun-unallocated.sh rerun

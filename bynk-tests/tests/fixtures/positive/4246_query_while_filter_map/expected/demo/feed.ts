@@ -2,7 +2,7 @@
 // context demo.feed
 
 import { Ok, Err, Some, None, type Option } from "../__bynk_runtime/result.js";
-import { __bynkIntRem } from "../__bynk_runtime/int.js";
+import { __bynkIntMul, __bynkIntRem } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreLog, __StoreMap, __fillLog, __fillMap, __wireEntries, __wireLog, __wireMap } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
@@ -11,7 +11,7 @@ import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout,
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent } from "../__bynk_runtime/agent.js";
 
 export function tenIfEven(n: number): Option<number> {
-  return (__bynkIntRem(n, 2) === 0 ? Some(n * 10) : None);
+  return (__bynkIntRem(n, 2) === 0 ? Some(__bynkIntMul(n, 10)) : None);
 }
 
 export interface Clock {
