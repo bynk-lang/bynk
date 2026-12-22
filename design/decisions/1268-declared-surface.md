@@ -1,12 +1,6 @@
----
-level: patch
-surface: internal
-changelog: Every change now declares which part of the 1.0 promise it touches, and from 1.0.0 one that would break a promised part is refused before it merges
----
+# 1268 — Every change declares the part of the 1.0 promise it touches
 
-## ADR: declared-surface
-title: Every change declares the part of the 1.0 promise it touches
-summary: A required `surface:` key names the tier; from 1.0.0 `check-pending` refuses a break the promise does not allow
+- **Status:** Accepted (#5582)
 
 **Context.** The 1.0 definition promises different things for different parts of
 Bynk. A pending file recorded `breaking:` as free text, so nothing could tell a

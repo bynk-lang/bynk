@@ -1,12 +1,6 @@
----
-level: patch
-surface: tooling
-changelog: `bynk migrate sweep` sweeps each environment on its own Cloudflare account, which `bynk deploy` now records in `bynk.deploy.lock` and `--account ENV=ID` can name. It no longer raises a class's floor over an environment whose account isn't known, and it stops before changing anything when an account has no Worker of the expected name (#5575)
----
+# 1270 — `bynk migrate sweep` sweeps each environment on its own account, and raises no floor over an unknown one
 
-## ADR: migrate-sweep-per-account
-title: `bynk migrate sweep` sweeps each environment on its own account, and raises no floor over an unknown one
-summary: The ledger records the account each Worker was pushed to; a floor rises only when every environment's account is recorded or given
+- **Status:** Accepted (#5585)
 
 **Context.** ADR 0558 lets a class's floor rise after one run that completed every
 environment the ledger records. The run read and changed one account, the one in
