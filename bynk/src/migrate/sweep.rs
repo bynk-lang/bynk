@@ -6,6 +6,12 @@
 //! commits it when older), and then raises a class's floor when the run
 //! covered every environment the ledger records its Worker in.
 //!
+//! Environments may be on different Cloudflare accounts (#5575), so each target is
+//! swept on its own: the one its Worker was last pushed to, which the ledger
+//! records, or the one `--account` names. A target with neither is swept on the
+//! run's `CLOUDFLARE_ACCOUNT_ID`, and holds its class's floor: a Worker of the
+//! same name there may not be the one the environment runs.
+//!
 //! Nothing about the result is recorded: how old the stored instances are is
 //! Cloudflare's state, and a recorded copy would go stale (Decision F).
 //!
@@ -74,6 +80,76 @@ pub(crate) struct Target {
     pub environment: String,
     /// The deployed Worker's name.
     pub script: String,
+    /// The Cloudflare account the environment's Worker is known to be on, or
+    /// `None` when neither the ledger nor `--account` says (#5575).
+    pub account: Option<String>,
+}
+
+impl Target {
+    /// The deployed Worker this target is on: a name alone does not say, since
+    /// two accounts may each have a Worker of that name.
+    fn site(&self) -> Site {
+        (self.script.clone(), self.environment.clone())
+    }
+
+    /// The account to sweep it on: its own, or the run's.
+    fn account_or<'a>(&'a self, in_use: &'a str) -> &'a str {
+        self.account.as_deref().unwrap_or(in_use)
+    }
+}
+
+/// One deployed Worker of a run: its name and its environment.
+pub(crate) type Site = (String, String);
+
+/// The account each environment's Workers are on (#5575).
+#[derive(Debug, Default)]
+pub(crate) struct Accounts {
+    /// What the ledger recorded at each Worker's last push, by environment and
+    /// Worker directory.
+    pub recorded: BTreeMap<(String, String), String>,
+    /// What `--account` says, by environment.
+    pub given: BTreeMap<String, String>,
+}
+
+impl Accounts {
+    /// `--account <environment>=<account id>` entries over what the ledger records.
+    pub(crate) fn new(
+        recorded: BTreeMap<(String, String), String>,
+        entries: &[String],
+    ) -> Result<Self, String> {
+        let mut given = BTreeMap::new();
+        for entry in entries {
+            let (env, id) = entry
+                .split_once('=')
+                // The id goes into a request path, so only an id's own characters.
+                .filter(|(e, id)| {
+                    !e.is_empty() && !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric())
+                })
+                .ok_or_else(|| {
+                    format!("`--account {entry}`: expected `<environment>=<account id>`")
+                })?;
+            if given
+                .insert(env.to_string(), id.to_string())
+                .is_some_and(|earlier| earlier != id)
+            {
+                return Err(format!("`--account` names two accounts for `{env}`"));
+            }
+        }
+        Ok(Accounts { recorded, given })
+    }
+
+    /// The account `worker` is on in `env`. An `--account` that contradicts the
+    /// ledger is refused: one of them is wrong, and a floor would rise on it.
+    fn of(&self, env: &str, worker: &str) -> Result<Option<String>, String> {
+        let recorded = self.recorded.get(&(env.to_string(), worker.to_string()));
+        match (recorded, self.given.get(env)) {
+            (Some(r), Some(g)) if r != g => Err(format!(
+                "`--account {env}={g}`: `bynk.deploy.lock` records `{worker}` as last deployed to \
+                 account {r} in `{env}`; if it has moved, deploy it again so the ledger says so"
+            )),
+            (recorded, given) => Ok(recorded.or(given).cloned()),
+        }
+    }
 }
 
 /// What a sweep run covers.
@@ -97,6 +173,7 @@ pub(crate) fn select(
     layout: &WorkerLayout,
     context: Option<&str>,
     environments: &[String],
+    accounts: &Accounts,
 ) -> Result<Selection, String> {
     let mut targets = Vec::new();
     let mut covers_all = BTreeMap::new();
@@ -131,6 +208,7 @@ pub(crate) fn select(
                 worker: worker.clone(),
                 environment: env.clone(),
                 script: crate::deploy::deployed_worker_name(env, &super::script_of(layout, class)),
+                account: accounts.of(env, &worker)?,
             });
         }
     }
@@ -148,6 +226,13 @@ pub(crate) fn select(
             ));
         }
     }
+    for env in accounts.given.keys() {
+        if !targets.iter().any(|t| &t.environment == env) {
+            return Err(format!(
+                "`--account {env}=…`: this run sweeps nothing in environment `{env}`"
+            ));
+        }
+    }
     Ok(Selection {
         targets,
         covers_all,
@@ -158,6 +243,8 @@ pub(crate) fn select(
 /// One Worker's share of a run: where it serves and what it wakes.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ScriptPlan {
+    /// The account it is swept on.
+    pub account: String,
     pub url: String,
     /// Each target on this Worker, with the ids holding stored data.
     pub classes: Vec<(Target, Vec<String>)>,
@@ -168,14 +255,44 @@ pub(crate) struct ScriptPlan {
 
 /// List what each target holds and find where its Worker serves. `urls` are
 /// `--url <script>=<https://…>` overrides, for a Worker not on `workers.dev`.
-pub(crate) fn prepare(
+/// `client` reads the account it is given; `in_use` is the run's own, for a
+/// target whose account is not known. A Worker its account does not have refuses
+/// the run before it changes anything (#5575): the environment is on another
+/// account, and `wrangler secret put` would create a Worker of that name here.
+pub(crate) fn prepare<C: Cloudflare>(
     selection: &Selection,
-    cloudflare: &dyn Cloudflare,
+    client: impl Fn(&str) -> C,
+    in_use: &str,
     urls: &BTreeMap<String, String>,
-) -> Result<BTreeMap<String, ScriptPlan>, String> {
-    let namespaces = cloudflare.namespaces()?;
-    let mut plans: BTreeMap<String, ScriptPlan> = BTreeMap::new();
+) -> Result<BTreeMap<Site, ScriptPlan>, String> {
+    let mut accounts: BTreeMap<&str, (C, Vec<Namespace>)> = BTreeMap::new();
+    let mut plans: BTreeMap<Site, ScriptPlan> = BTreeMap::new();
     for target in &selection.targets {
+        let account = target.account_or(in_use);
+        if !accounts.contains_key(account) {
+            let cloudflare = client(account);
+            let namespaces = cloudflare.namespaces().map_err(|e| {
+                format!(
+                    "could not read account {account}, which `{}` ({}) is swept on: {e}\n  a run \
+                     over several accounts needs a token that reaches each of them; `--env` sweeps \
+                     one environment, and raises no floor",
+                    target.script, target.environment
+                )
+            })?;
+            accounts.insert(account, (cloudflare, namespaces));
+        }
+        let (cloudflare, namespaces) = &accounts[account];
+        let deployed_at = if plans.contains_key(&target.site()) {
+            None
+        } else {
+            let read = cloudflare.last_code_deployment(&target.script);
+            if let Err(e) = &read
+                && e.is_worker_missing()
+            {
+                return Err(missing_worker(target, account));
+            }
+            Some(read.map_err(|e| e.to_string()))
+        };
         let ids = match namespaces
             .iter()
             .find(|n| n.script == target.script && n.class == target.agent)
@@ -184,7 +301,7 @@ pub(crate) fn prepare(
             None => Vec::new(),
             Some(ns) => cloudflare.stored_objects(&ns.id)?,
         };
-        if !plans.contains_key(&target.script) {
+        if let Some(deployed_at) = deployed_at {
             let url = match urls.get(&target.script) {
                 Some(u) => u.trim_end_matches('/').to_string(),
                 None => cloudflare.workers_dev_url(&target.script)?.ok_or_else(|| {
@@ -195,23 +312,43 @@ pub(crate) fn prepare(
                 })?,
             };
             plans.insert(
-                target.script.clone(),
+                target.site(),
                 ScriptPlan {
+                    account: account.to_string(),
                     url,
                     classes: Vec::new(),
-                    deployed_at: cloudflare
-                        .last_code_deployment(&target.script)
-                        .map_err(|e| e.to_string()),
+                    deployed_at,
                 },
             );
         }
         plans
-            .get_mut(&target.script)
+            .get_mut(&target.site())
             .expect("inserted above")
             .classes
             .push((target.clone(), ids));
     }
     Ok(plans)
+}
+
+/// Why a run stops at a target whose account has no Worker of its name.
+fn missing_worker(target: &Target, account: &str) -> String {
+    let Target {
+        script,
+        environment,
+        ..
+    } = target;
+    if target.account.is_some() {
+        format!(
+            "account {account} has no Worker `{script}`, which `{environment}` is recorded or \
+             given as deployed to; nothing was swept"
+        )
+    } else {
+        format!(
+            "account {account} (CLOUDFLARE_ACCOUNT_ID) has no Worker `{script}`, so `{environment}` \
+             may be on another Cloudflare account; nothing was swept\n  say which with `--account \
+             {environment}=<account id>`, or sweep the environments on this account with `--env`"
+        )
+    }
 }
 
 /// What waking one target found.
@@ -271,11 +408,12 @@ impl Timing {
 /// set before its first wake and deleted after its last, whatever happens in
 /// between; a failure to delete it is reported, never hidden. `stopped` is
 /// polled between batches, so a Ctrl-C stops the waking, still deletes the
-/// key, and leaves the run incomplete.
+/// key, and leaves the run incomplete. `secrets` sets them on the account it is
+/// given.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn execute(
-    plans: &BTreeMap<String, ScriptPlan>,
-    secrets: &dyn Secrets,
+pub(crate) fn execute<S: Secrets>(
+    plans: &BTreeMap<Site, ScriptPlan>,
+    secrets: impl Fn(&str) -> S,
     wake: &dyn Wake,
     batch: usize,
     timing: &Timing,
@@ -284,7 +422,8 @@ pub(crate) fn execute(
     out: &mut dyn Write,
 ) -> Vec<ClassResult> {
     let mut results = Vec::new();
-    for (script, plan) in plans {
+    for ((script, _), plan) in plans {
+        let secrets = secrets(&plan.account);
         let blank = |target: &Target, listed: usize, error: String| ClassResult {
             target: target.clone(),
             listed,
@@ -336,8 +475,9 @@ pub(crate) fn execute(
             let _ = writeln!(
                 out,
                 "bynk: could not delete {key_name} from `{script}`: {e}\n  delete it now: \
-                 wrangler secret delete {key_name} --name {script}",
-                key_name = wf::MIGRATE_KEY
+                 CLOUDFLARE_ACCOUNT_ID={account} wrangler secret delete {key_name} --name {script}",
+                key_name = wf::MIGRATE_KEY,
+                account = plan.account
             );
         }
     }
@@ -689,20 +829,17 @@ pub(crate) const SETTLING_MARGIN: std::time::Duration = std::time::Duration::fro
 /// Decision C). A deployment time ahead of `now` (clock skew) counts as just
 /// deployed.
 pub(crate) fn unsettled(
-    plans: &BTreeMap<String, ScriptPlan>,
+    plans: &BTreeMap<Site, ScriptPlan>,
     now: std::time::SystemTime,
     margin: std::time::Duration,
-) -> BTreeMap<String, String> {
+) -> BTreeMap<Site, String> {
     let mut out = BTreeMap::new();
-    for (script, plan) in plans {
-        let env = plan
-            .classes
-            .first()
-            .map_or("", |(t, _)| t.environment.as_str());
+    for (site, plan) in plans {
+        let (script, env) = site;
         match &plan.deployed_at {
             Err(e) => {
                 out.insert(
-                    script.clone(),
+                    site.clone(),
                     format!("could not read when `{script}` ({env}) was last deployed: {e}"),
                 );
             }
@@ -711,7 +848,7 @@ pub(crate) fn unsettled(
                 if age < margin {
                     let minutes = |d: std::time::Duration| d.as_secs().div_ceil(60);
                     out.insert(
-                        script.clone(),
+                        site.clone(),
                         format!(
                             "`{script}` ({env}) was deployed {} minute(s) ago; Cloudflare's \
                              listing can lag a new instance by about 10 minutes, so the floor \
@@ -728,15 +865,40 @@ pub(crate) fn unsettled(
     out
 }
 
+/// The Workers whose account is not known, each with why its class's floor waits
+/// (#5575). The run found a Worker of that name on `in_use`, but the
+/// environment's own may be on another account, its instances never listed.
+pub(crate) fn unplaced(selection: &Selection, in_use: &str) -> BTreeMap<Site, String> {
+    selection
+        .targets
+        .iter()
+        .filter(|t| t.account.is_none())
+        .map(|t| {
+            let env = &t.environment;
+            (
+                t.site(),
+                format!(
+                    "`bynk.deploy.lock` does not record which Cloudflare account `{}` ({env}) is \
+                     on; it was swept on {in_use}. If that is the account `{env}` runs on, sweep \
+                     again with `--account {env}={in_use}`; a deploy with CLOUDFLARE_ACCOUNT_ID \
+                     set records it",
+                    t.script
+                ),
+            )
+        })
+        .collect()
+}
+
 /// The floors this run can raise: for each class it covered in every
 /// recorded environment, completely, the minimum of each environment's
 /// deployed version and every woken instance's version, kept at or below the
-/// lock's own version. Only a rise is returned: `(class, from, to)`.
+/// lock's own version. A class with a Worker in `held` ([`unsettled`],
+/// [`unplaced`]) keeps its floor. Only a rise is returned: `(class, from, to)`.
 pub(crate) fn floor_raises(
     lock: &SchemaRegistry,
     selection: &Selection,
     results: &[ClassResult],
-    unsettled: &BTreeMap<String, String>,
+    held: &BTreeMap<Site, String>,
 ) -> Vec<(String, i64, i64)> {
     let mut raises = Vec::new();
     for (class, entry) in lock.agents() {
@@ -755,10 +917,7 @@ pub(crate) fn floor_raises(
         if mine.len() != expected || mine.is_empty() || !mine.iter().all(|r| r.complete()) {
             continue;
         }
-        if mine
-            .iter()
-            .any(|r| unsettled.contains_key(&r.target.script))
-        {
+        if mine.iter().any(|r| held.contains_key(&r.target.site())) {
             continue;
         }
         let oldest = mine
@@ -779,9 +938,9 @@ pub(crate) fn floor_held_reason(
     class: &str,
     selection: &Selection,
     results: &[ClassResult],
-    unsettled: &BTreeMap<String, String>,
-    // Whether the floor would have risen had every Worker settled: only then
-    // is the margin the reason (#2279 review).
+    held: &BTreeMap<Site, String>,
+    // Whether the floor would have risen had no Worker been held: only then
+    // is that the reason (#2279 review).
     would_rise: bool,
 ) -> Option<String> {
     if selection.never_deployed.iter().any(|c| c == class) {
@@ -805,7 +964,7 @@ pub(crate) fn floor_held_reason(
         .targets
         .iter()
         .filter(|t| t.class == class)
-        .find_map(|t| unsettled.get(&t.script).cloned())
+        .find_map(|t| held.get(&t.site()).cloned())
 }
 
 #[cfg(test)]
@@ -841,6 +1000,24 @@ mod tests {
             .iter()
             .map(|(w, envs)| (w.to_string(), envs.iter().map(|e| e.to_string()).collect()))
             .collect()
+    }
+
+    /// No account recorded or given, as a ledger written before #5575 has it.
+    fn unrecorded() -> Accounts {
+        Accounts::default()
+    }
+
+    fn site(script: &str, environment: &str) -> Site {
+        (script.to_string(), environment.to_string())
+    }
+
+    impl<S: Secrets> Secrets for &S {
+        fn put(&self, script: &str, name: &str, value: &str) -> Result<(), CloudflareError> {
+            (**self).put(script, name, value)
+        }
+        fn delete(&self, script: &str, name: &str) -> Result<(), CloudflareError> {
+            (**self).delete(script, name)
+        }
     }
 
     #[test]
@@ -883,7 +1060,15 @@ mod tests {
     fn selection_covers_every_recorded_environment_unless_narrowed() {
         let lock = lock_with(&[("shop.Cart", 2, 1), ("billing.Ledger", 1, 1)]);
         let deployed = deployed(&[("shop", &["default", "staging"])]);
-        let all = select(&lock, &deployed, &WorkerLayout::identity(), None, &[]).unwrap();
+        let all = select(
+            &lock,
+            &deployed,
+            &WorkerLayout::identity(),
+            None,
+            &[],
+            &unrecorded(),
+        )
+        .unwrap();
         assert_eq!(
             all.targets
                 .iter()
@@ -900,6 +1085,7 @@ mod tests {
             &WorkerLayout::identity(),
             Some("shop"),
             &["staging".to_string()],
+            &unrecorded(),
         )
         .unwrap();
         assert_eq!(narrowed.targets.len(), 1);
@@ -911,7 +1097,8 @@ mod tests {
                 &deployed,
                 &WorkerLayout::identity(),
                 Some("nope"),
-                &[]
+                &[],
+                &unrecorded(),
             )
             .is_err()
         );
@@ -921,7 +1108,8 @@ mod tests {
                 &deployed,
                 &WorkerLayout::identity(),
                 None,
-                &["prod".to_string()]
+                &["prod".to_string()],
+                &unrecorded(),
             )
             .is_err()
         );
@@ -942,7 +1130,7 @@ mod tests {
         let layout = WorkerLayout::from_groups(&groups);
         let lock = lock_with(&[("shop.cart.Cart", 2, 1)]);
         let deployed = deployed(&[("store", &["default", "staging"])]);
-        let all = select(&lock, &deployed, &layout, None, &[]).unwrap();
+        let all = select(&lock, &deployed, &layout, None, &[], &unrecorded()).unwrap();
         assert!(all.never_deployed.is_empty(), "{:?}", all.never_deployed);
         assert_eq!(
             all.targets
@@ -954,7 +1142,7 @@ mod tests {
         assert!(all.covers_all["shop.cart.Cart"]);
         // `--context` still takes the member's own name, dotted or dashed.
         for context in ["shop.cart", "shop-cart", "store"] {
-            let one = select(&lock, &deployed, &layout, Some(context), &[]).unwrap();
+            let one = select(&lock, &deployed, &layout, Some(context), &[], &unrecorded()).unwrap();
             assert_eq!(one.targets.len(), 2, "--context {context}");
         }
     }
@@ -1010,22 +1198,33 @@ mod tests {
             &WorkerLayout::identity(),
             None,
             &[],
+            &unrecorded(),
         )
         .unwrap();
         // `shop-staging` is not on workers.dev and has no override.
-        let err = prepare(&sel, &FakeCloudflare, &BTreeMap::new()).unwrap_err();
+        let err = prepare(&sel, |_| FakeCloudflare, "acct", &BTreeMap::new()).unwrap_err();
         assert!(err.contains("--url shop-staging=https://"), "{err}");
         let urls = BTreeMap::from([(
             "shop-staging".to_string(),
             "https://staging.example.com/".to_string(),
         )]);
-        let plans = prepare(&sel, &FakeCloudflare, &urls).unwrap();
-        assert_eq!(plans["shop"].url, "https://shop.acct.workers.dev");
-        assert_eq!(plans["shop"].classes[0].1.len(), 5);
+        let plans = prepare(&sel, |_| FakeCloudflare, "acct", &urls).unwrap();
+        assert_eq!(
+            plans[&site("shop", "default")].url,
+            "https://shop.acct.workers.dev"
+        );
+        assert_eq!(plans[&site("shop", "default")].classes[0].1.len(), 5);
         // No namespace in staging: nothing stored there, but still woken for
         // its `current`.
-        assert_eq!(plans["shop-staging"].url, "https://staging.example.com");
-        assert!(plans["shop-staging"].classes[0].1.is_empty());
+        assert_eq!(
+            plans[&site("shop-staging", "staging")].url,
+            "https://staging.example.com"
+        );
+        assert!(
+            plans[&site("shop-staging", "staging")].classes[0]
+                .1
+                .is_empty()
+        );
     }
 
     #[derive(Default)]
@@ -1146,17 +1345,19 @@ mod tests {
         ready_pause: std::time::Duration::from_millis(0),
     };
 
-    fn one_plan(ids: usize) -> BTreeMap<String, ScriptPlan> {
+    fn one_plan(ids: usize) -> BTreeMap<Site, ScriptPlan> {
         let target = Target {
             class: "shop.Cart".into(),
             agent: "Cart".into(),
             worker: "shop".into(),
             environment: "default".into(),
             script: "shop".into(),
+            account: None,
         };
         BTreeMap::from([(
-            "shop".to_string(),
+            site("shop", "default"),
             ScriptPlan {
+                account: "acct".into(),
                 url: "https://shop.acct.workers.dev".into(),
                 classes: vec![(target, (0..ids).map(|i| format!("id{i}")).collect())],
                 deployed_at: Ok(std::time::UNIX_EPOCH),
@@ -1165,7 +1366,7 @@ mod tests {
     }
 
     fn run(
-        plans: &BTreeMap<String, ScriptPlan>,
+        plans: &BTreeMap<Site, ScriptPlan>,
         secrets: &FakeSecrets,
         worker: &FakeWorker,
         stopped: bool,
@@ -1173,7 +1374,7 @@ mod tests {
         let mut out = Vec::new();
         let results = execute(
             plans,
-            secrets,
+            |_| secrets,
             worker,
             2,
             &NOW,
@@ -1365,6 +1566,7 @@ mod tests {
                 worker: "shop".into(),
                 environment: env.into(),
                 script: crate::deploy::deployed_worker_name(env, "shop"),
+                account: None,
             },
             listed: 1,
             woke: 1,
@@ -1453,6 +1655,7 @@ mod tests {
             &WorkerLayout::identity(),
             None,
             &[],
+            &unrecorded(),
         )
         .unwrap();
         // Staging holds no instances but runs version 3: the floor stops at 3.
@@ -1481,6 +1684,7 @@ mod tests {
             &WorkerLayout::identity(),
             None,
             &["default".to_string()],
+            &unrecorded(),
         )
         .unwrap();
         let results = vec![result("default", 4, Some(4), true)];
@@ -1507,6 +1711,7 @@ mod tests {
             &WorkerLayout::identity(),
             None,
             &[],
+            &unrecorded(),
         )
         .unwrap();
         let results = vec![
@@ -1514,6 +1719,7 @@ mod tests {
             result("staging", 4, None, true),
         ];
         let plan = |at: Result<std::time::SystemTime, String>, env: &str| ScriptPlan {
+            account: "acct".into(),
             url: String::new(),
             classes: vec![(result(env, 4, None, true).target, Vec::new())],
             deployed_at: at,
@@ -1521,16 +1727,19 @@ mod tests {
         let now = UNIX_EPOCH + Duration::from_secs(10_000);
         let plans = BTreeMap::from([
             (
-                "shop".to_string(),
+                site("shop", "default"),
                 plan(Ok(now - Duration::from_secs(31 * 60)), "default"),
             ),
             (
-                "shop-staging".to_string(),
+                site("shop-staging", "staging"),
                 plan(Ok(now - Duration::from_secs(4 * 60)), "staging"),
             ),
         ]);
         let waiting = unsettled(&plans, now, SETTLING_MARGIN);
-        assert_eq!(waiting.keys().collect::<Vec<_>>(), vec!["shop-staging"]);
+        assert_eq!(
+            waiting.keys().collect::<Vec<_>>(),
+            vec![&site("shop-staging", "staging")]
+        );
         assert!(floor_raises(&lock, &both, &results, &waiting).is_empty());
         let why = floor_held_reason("shop.Cart", &both, &results, &waiting, true).unwrap();
         // A floor that would not have risen anyway is not blamed on the margin.
@@ -1546,7 +1755,7 @@ mod tests {
         // Settled everywhere: the floor rises.
         let settled = unsettled(
             &BTreeMap::from([(
-                "shop".to_string(),
+                site("shop", "default"),
                 plan(Ok(now - Duration::from_secs(3600)), "default"),
             )]),
             now,
@@ -1560,9 +1769,9 @@ mod tests {
         // An unreadable deployment, or one ahead of the local clock, holds it.
         let held = unsettled(
             &BTreeMap::from([
-                ("shop".to_string(), plan(Err("403".into()), "default")),
+                (site("shop", "default"), plan(Err("403".into()), "default")),
                 (
-                    "shop-staging".to_string(),
+                    site("shop-staging", "staging"),
                     plan(Ok(now + Duration::from_secs(60)), "staging"),
                 ),
             ]),
@@ -1570,9 +1779,10 @@ mod tests {
             SETTLING_MARGIN,
         );
         assert!(
-            held["shop"].contains("could not read when `shop` (default) was last deployed: 403")
+            held[&site("shop", "default")]
+                .contains("could not read when `shop` (default) was last deployed: 403")
         );
-        assert!(held["shop-staging"].contains("deployed 0 minute(s) ago"));
+        assert!(held[&site("shop-staging", "staging")].contains("deployed 0 minute(s) ago"));
     }
 
     #[test]
@@ -1584,17 +1794,228 @@ mod tests {
             &WorkerLayout::identity(),
             None,
             &[],
+            &unrecorded(),
         )
         .unwrap();
         let urls = BTreeMap::from([(
             "shop-staging".to_string(),
             "https://s.example.com".to_string(),
         )]);
-        let plans = prepare(&sel, &FakeCloudflare, &urls).unwrap();
-        assert_eq!(plans["shop"].deployed_at, Ok(std::time::UNIX_EPOCH));
+        let plans = prepare(&sel, |_| FakeCloudflare, "acct", &urls).unwrap();
         assert_eq!(
-            plans["shop-staging"].deployed_at,
+            plans[&site("shop", "default")].deployed_at,
+            Ok(std::time::UNIX_EPOCH)
+        );
+        assert_eq!(
+            plans[&site("shop-staging", "staging")].deployed_at,
             Err("no permission".to_string())
+        );
+    }
+
+    /// #5575: staging is on account `sss` and production on `ppp`. `sss` may also hold an old
+    /// `shop-production`, from before production had an account of its own.
+    struct TwoAccounts<'a> {
+        account: String,
+        stale_production: bool,
+        log: &'a RefCell<Vec<String>>,
+    }
+
+    impl TwoAccounts<'_> {
+        fn has(&self, script: &str) -> bool {
+            match self.account.as_str() {
+                "ppp" => script == "shop-production",
+                _ => script == "shop-staging" || self.stale_production,
+            }
+        }
+    }
+
+    impl Cloudflare for TwoAccounts<'_> {
+        fn namespaces(&self) -> Result<Vec<Namespace>, CloudflareError> {
+            Ok(["shop-production", "shop-staging"]
+                .into_iter()
+                .filter(|s| self.has(s))
+                .map(|script| Namespace {
+                    id: format!("{}/{script}", self.account),
+                    script: script.into(),
+                    class: "Cart".into(),
+                })
+                .collect())
+        }
+        fn stored_objects(&self, namespace: &str) -> Result<Vec<String>, CloudflareError> {
+            Ok(match namespace {
+                "ppp/shop-production" => vec!["order1".into(), "order2".into()],
+                _ => Vec::new(),
+            })
+        }
+        fn workers_dev_url(&self, script: &str) -> Result<Option<String>, CloudflareError> {
+            Ok(Some(format!(
+                "https://{script}.{}.workers.dev",
+                self.account
+            )))
+        }
+        fn last_code_deployment(
+            &self,
+            script: &str,
+        ) -> Result<std::time::SystemTime, CloudflareError> {
+            if self.has(script) {
+                return Ok(std::time::UNIX_EPOCH);
+            }
+            Err(crate::cloudflare::rest::RestError::answered(
+                "GET",
+                "/deployments",
+                404,
+                r#"[{"code":10007,"message":"This Worker does not exist on your account."}]"#,
+            )
+            .into())
+        }
+    }
+
+    impl Secrets for TwoAccounts<'_> {
+        fn put(&self, script: &str, _: &str, _: &str) -> Result<(), CloudflareError> {
+            self.log
+                .borrow_mut()
+                .push(format!("{} {script}", self.account));
+            Ok(())
+        }
+        fn delete(&self, _: &str, _: &str) -> Result<(), CloudflareError> {
+            Ok(())
+        }
+    }
+
+    /// What a run over both environments did: the accounts and Workers it set a key on, the
+    /// floors it raised, and why `shop.Cart`'s was held.
+    type Ran = (Vec<String>, Vec<(String, i64, i64)>, Option<String>);
+
+    /// A run under `CLOUDFLARE_ACCOUNT_ID=sss`, as `sweep_run` puts it together.
+    fn sweep_both(accounts: &Accounts, stale_production: bool) -> Result<Ran, String> {
+        let lock = lock_with(&[("shop.Cart", 3, 1)]);
+        let sel = select(
+            &lock,
+            &deployed(&[("shop", &["production", "staging"])]),
+            &WorkerLayout::identity(),
+            None,
+            &[],
+            accounts,
+        )?;
+        let log = RefCell::new(Vec::new());
+        let on = |account: &str| TwoAccounts {
+            account: account.to_string(),
+            stale_production,
+            log: &log,
+        };
+        // `--url` is how a Worker on a custom domain is swept: its `workers.dev` lookup,
+        // which would fail for a missing Worker, is never made.
+        let urls = BTreeMap::from([(
+            "shop-production".to_string(),
+            "https://shop.example.com".to_string(),
+        )]);
+        let plans = prepare(&sel, on, "sss", &urls)?;
+        let results = execute(
+            &plans,
+            on,
+            &FakeWorker::new(3, 1),
+            40,
+            &NOW,
+            &|| Ok("key".to_string()),
+            &|| false,
+            &mut Vec::new(),
+        );
+        let mut held = unsettled(&plans, std::time::SystemTime::now(), SETTLING_MARGIN);
+        held.extend(unplaced(&sel, "sss"));
+        let raises = floor_raises(&lock, &sel, &results, &held);
+        let would = !floor_raises(&lock, &sel, &results, &BTreeMap::new()).is_empty();
+        let why = floor_held_reason("shop.Cart", &sel, &results, &held, would);
+        Ok((log.into_inner(), raises, why))
+    }
+
+    fn recorded(entries: &[(&str, &str)]) -> BTreeMap<(String, String), String> {
+        entries
+            .iter()
+            .map(|(env, id)| ((env.to_string(), "shop".to_string()), id.to_string()))
+            .collect()
+    }
+
+    /// #5575: a Worker the account does not have refuses the run before any key is set, which
+    /// would create a Worker there.
+    #[test]
+    fn a_worker_missing_from_the_account_refuses_the_run() {
+        let err = sweep_both(&unrecorded(), false).unwrap_err();
+        assert!(
+            err.contains("account sss (CLOUDFLARE_ACCOUNT_ID) has no Worker `shop-production`")
+                && err.contains("`production` may be on another Cloudflare account")
+                && err.contains("--account production=<account id>"),
+            "{err}"
+        );
+        // The same, for an account the ledger names.
+        let wrong = Accounts::new(recorded(&[("staging", "ppp"), ("production", "ppp")]), &[]);
+        let err = sweep_both(&wrong.unwrap(), false).unwrap_err();
+        assert!(
+            err.contains("account ppp has no Worker `shop-staging`"),
+            "{err}"
+        );
+    }
+
+    /// #5575, as reproduced: an old Worker of the same name on the run's account answers like the
+    /// real one, and the floor rose from 1 to 3 over production's unswept instances.
+    #[test]
+    fn a_floor_never_rises_over_a_worker_whose_account_is_unknown() {
+        let (_, raises, why) = sweep_both(&unrecorded(), true).unwrap();
+        assert!(raises.is_empty(), "{raises:?}");
+        let why = why.unwrap();
+        assert!(
+            why.contains("does not record which Cloudflare account `shop-production` (production)")
+                && why.contains("--account production=sss"),
+            "{why}"
+        );
+        // Knowing one environment's account does not vouch for the other's.
+        let one = Accounts::new(recorded(&[("production", "ppp")]), &[]).unwrap();
+        let (_, raises, why) = sweep_both(&one, true).unwrap();
+        assert!(raises.is_empty(), "{raises:?}");
+        assert!(why.unwrap().contains("`shop-staging` (staging)"));
+    }
+
+    /// #5575: each environment is swept on its own account, recorded or given, so one run can
+    /// raise a multi-account project's floor.
+    #[test]
+    fn a_run_sweeps_each_environment_on_its_own_account() {
+        let both = recorded(&[("production", "ppp"), ("staging", "sss")]);
+        let given = ["production=ppp".to_string(), "staging=sss".to_string()];
+        for accounts in [
+            Accounts::new(both, &[]).unwrap(),
+            Accounts::new(BTreeMap::new(), &given).unwrap(),
+        ] {
+            for stale in [false, true] {
+                let (keys, raises, why) = sweep_both(&accounts, stale).unwrap();
+                assert_eq!(keys, ["ppp shop-production", "sss shop-staging"]);
+                assert_eq!(raises, [("shop.Cart".to_string(), 1, 3)]);
+                assert_eq!(why, None);
+            }
+        }
+    }
+
+    #[test]
+    fn an_account_option_is_checked_against_the_ledger_and_its_own_form() {
+        for bad in ["production", "=ppp", "production=", "production=a/../b"] {
+            let err = Accounts::new(BTreeMap::new(), &[bad.to_string()]).unwrap_err();
+            assert!(
+                err.contains("expected `<environment>=<account id>`"),
+                "{err}"
+            );
+        }
+        let twice = ["production=a".to_string(), "production=b".to_string()];
+        assert!(Accounts::new(BTreeMap::new(), &twice).is_err());
+        let contradicts = Accounts::new(
+            recorded(&[("production", "ppp")]),
+            &["production=sss".to_string()],
+        );
+        let err = sweep_both(&contradicts.unwrap(), true).unwrap_err();
+        assert!(err.contains("as last deployed to account ppp"), "{err}");
+        // An environment the run does not sweep is a mistake, as it is for `--env`.
+        let unknown = Accounts::new(BTreeMap::new(), &["prod=ppp".to_string()]);
+        let err = sweep_both(&unknown.unwrap(), true).unwrap_err();
+        assert!(
+            err.contains("sweeps nothing in environment `prod`"),
+            "{err}"
         );
     }
 }

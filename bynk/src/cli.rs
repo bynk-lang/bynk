@@ -1286,7 +1286,9 @@ pub enum MigrateCommand {
     ///
     /// Lists the instances through Cloudflare's API, so it needs
     /// `CLOUDFLARE_API_TOKEN` (with "Workers Scripts: Edit") and
-    /// `CLOUDFLARE_ACCOUNT_ID`. Each Worker gets a temporary secret,
+    /// `CLOUDFLARE_ACCOUNT_ID`. An environment on another account is swept
+    /// there, when the ledger or `--account` says so and the token reaches it.
+    /// Each Worker gets a temporary secret,
     /// `BYNK_MIGRATE_KEY`, for the run; setting and deleting it each create a
     /// Worker version.
     Sweep {
@@ -1309,6 +1311,12 @@ pub enum MigrateCommand {
         /// `<deployed Worker name>=https://<host>`. Repeatable.
         #[arg(long = "url", value_name = "WORKER=URL")]
         urls: Vec<String>,
+        /// The Cloudflare account an environment is on, as
+        /// `<environment>=<account id>`, when `bynk.deploy.lock` does not
+        /// record it. Repeatable. No floor rises over an environment whose
+        /// account is not known.
+        #[arg(long = "account", value_name = "ENV=ID")]
+        accounts: Vec<String>,
         /// Skip the confirmation. Required for non-interactive runs.
         #[arg(long)]
         yes: bool,

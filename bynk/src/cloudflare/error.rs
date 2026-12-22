@@ -368,6 +368,13 @@ impl CloudflareError {
         }
     }
 
+    /// Whether a REST call for a Worker found no Worker of that name on the account: Cloudflare's
+    /// code 10007, or 10090, as [`WranglerError::worker_not_found`] reads wrangler's.
+    pub(crate) fn is_worker_missing(&self) -> bool {
+        self.rest()
+            .is_some_and(|e| e.has_code(10007) || e.has_code(10090))
+    }
+
     /// The status Cloudflare answered with, when a REST call was answered.
     pub(crate) fn status(&self) -> Option<u16> {
         self.rest().and_then(super::rest::RestError::status)

@@ -2781,7 +2781,7 @@ VS Code's State Migrations view reads it.
 
 ```text
 bynk migrate sweep [PATH] [--context NAME] [--env NAME]… [--batch N]
-                   [--url WORKER=URL]… [--yes]
+                   [--url WORKER=URL]… [--account ENV=ID]… [--yes]
 ```
 
 Wakes every stored instance of the selected agent classes in the deployed
@@ -2794,18 +2794,27 @@ current version. An instance already current is read and not written.
 | `--env NAME` | Sweep this environment (repeatable). Default: every environment `bynk.deploy.lock` records. |
 | `--batch N` | Instances woken per request to a Worker (default 40, within the Free plan's 50 subrequests). |
 | `--url WORKER=URL` | Where a Worker that doesn't serve on `workers.dev` is reached, by its deployed name. Repeatable. |
+| `--account ENV=ID` | The Cloudflare account an environment is on, when `bynk.deploy.lock` doesn't record it. Repeatable. |
 | `--yes` | Skip the confirmation. Required when not interactive. |
 
 - **Credentials.** The instances are listed through Cloudflare's API, so the sweep
   needs both `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. The token needs
   **Workers Scripts: Edit**: `wrangler` uses it too, to set and delete the run's key.
+- **Accounts.** Each environment is swept on its own Cloudflare account: the one
+  `bynk deploy` recorded in `bynk.deploy.lock`, or the one `--account` names. A run
+  over several accounts needs a token that reaches all of them. An environment with
+  neither is swept on `CLOUDFLARE_ACCOUNT_ID`, and raises no floor, because a Worker
+  of the same name there might not be the one the environment runs. If an account has
+  no Worker of the expected name, the sweep stops before it changes anything. An
+  `--account` that contradicts the ledger is refused.
 - **The run's key.** Each Worker gets a temporary secret, `BYNK_MIGRATE_KEY`, set
   before its first wake and deleted after its last. That includes when the sweep
   fails or you press Ctrl-C. Setting and deleting it each create a Worker version.
   Without the secret, the wake route answers `404`.
 - **The floor.** A class's floor rises only when one run completed every
   environment the ledger records its Worker in. It rises to the oldest version
-  any of them holds or writes. A narrower run (`--env`, `--context` aside) migrates
+  any of them holds or writes. The account of each environment must be known
+  (see **Accounts**). A narrower run (`--env`, `--context` aside) migrates
   but raises no floor, and the output says why.
 - **After a deploy.** The floor also waits until each swept Worker's code was
   deployed at least 30 minutes earlier, because Cloudflare's listing can take about

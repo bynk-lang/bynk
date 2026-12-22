@@ -210,6 +210,11 @@ pub(crate) fn record_pushed_contracts(
     let manifest = read_contracts_manifest(dir);
     let provided = manifest.as_ref().ok().map(|m| m.provides.clone());
     lock.record_deployed(environment, worker, provided);
+    lock.record_account(
+        environment,
+        worker,
+        crate::cloudflare::rest::account_in_use(),
+    );
     lock.record_members(environment, worker, members);
     lock.record_script(environment, worker, script);
     if let Ok(m) = &manifest {

@@ -324,6 +324,7 @@ fn run() -> ExitCode {
                 environments,
                 batch,
                 urls,
+                accounts,
                 yes,
             } => bynk::migrate::sweep(
                 &path,
@@ -333,6 +334,7 @@ fn run() -> ExitCode {
                     batch: usize::from(batch),
                     yes,
                     urls,
+                    accounts,
                 },
             ),
         },
