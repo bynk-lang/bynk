@@ -267,7 +267,7 @@ reason 1.x keeps moving; they are not a reason to delay 1.0.
   deploy, ship migrations, hold the Foundations layer stable, and Bynk is at the
   1.0 line. The third blocker (ecosystem) carries past it.
 - **With the semver/cadence story (§7(4)).** A stability promise needs a release
-  discipline that can *keep* it: named milestones with cumulative migration notes
+  discipline that can *keep* it: regular releases with cumulative migration notes
   ([ADR 0123](decisions/0123-state-block-cutover-and-codemod.md) is the
   codemod/cutover template), and drift guards so the docs never over-promise what
   compiles. Those are the *mechanism* that makes 1.0's promise sustainable, now
@@ -282,8 +282,8 @@ reason 1.x keeps moving; they are not a reason to delay 1.0.
 
 ## Out of scope here
 
-This record settles the 1.0 definition; the other §7(4) bullets (monthly
-milestone cadence, README/about drift guards) are settled in
+This record settles the 1.0 definition; the other §7(4) bullets (release
+cadence, README/about drift guards) are settled in
 [`bynk-release-discipline.md`](bynk-release-discipline.md). The rest of §7 — the
 honest comparison page (§7(3)), since written, and the two-production-deployment
 validation bar (§7(5)), now tracked on [#3055](https://github.com/bynk-lang/bynk/issues/3055).

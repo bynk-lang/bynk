@@ -70,8 +70,17 @@ slices land.
    spec-in-place.
 6. **Release.** Before 1.0, a track's retirement is the release trigger
    ([`../bynk-release-discipline.md`](../bynk-release-discipline.md), #1673):
-   once the retirement PR merges and `main` is green, the maintainer tags the
-   version on `main` (`vX.Y.Z`), and `release.yml` ships it.
+   once the retirement PR merges and `main` is green, a release is cut. From 1.0
+   releases follow their own cadence, and a track may ship over several.
+
+### Three tracks in build at once
+
+At most **three** tracks are in build at a time (the maintainer's direction, 12
+December 2026). A track is in build from its first slice's proposal being accepted
+until its last slice merges. One that is settling, that has settled and is waiting,
+or that has only a live check or its retirement left does not count. When three are in
+build, the next waits for one of them to finish, and a track that is put aside to make
+room says so on its spine.
 
 ## Active tracks
 
