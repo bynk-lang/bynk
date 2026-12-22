@@ -8,19 +8,19 @@ name: Stamp increments (emergency push)
 # works; those about a run per merge describe the old `push` trigger.
 #
 
-# Assign the version and ADR number(s) for a merged increment, on `main`, per the
+# Assign the ADR number(s) for a merged increment, on `main`, per the
 # increment-allocation track (ADR 0206, amended by the "stamp pushes as a GitHub
 # App" ADR). A feature PR lands a `design/pending/<slug>.md` carrying only intent
-# — bump level, changelog blurb, ADR prose — and no numbers; this workflow runs
-# `cargo xtask stamp --apply` on merge so the two serial counters are assigned in
-# merge order on `main`, where they can't collide, instead of being chosen in the
-# PR where parallel increments would conflict.
+# — level, changelog blurb, ADR prose — and no numbers; this workflow runs
+# `cargo xtask stamp --apply` on merge so the serial counter is assigned in merge
+# order on `main`, where it can't collide, instead of being chosen in the PR where
+# parallel increments would conflict. The version is a release's, and does not move.
 #
 # `main` is protected by a repository ruleset (a pull request + the "CI green"
 # check are required), so a GITHUB_TOKEN push is rejected. The stamp instead
 # pushes as a GitHub App whose identity is in the ruleset's bypass list (secrets
 # STAMP_APP_ID / STAMP_APP_KEY). Absent the App/secrets/bypass, the job fails safe
-# — the stamp deletes pending files only after a successful bump and pushes
+# — the stamp deletes pending files only once everything is written and pushes
 # nothing on failure, so the pending file survives and the increment can be
 # recovered with a local `cargo xtask stamp --apply`.
 #
@@ -124,17 +124,16 @@ jobs:
         uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       - if: steps.pending.outputs.any == 'true'
         uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
-      # bump-version.sh (which the stamp shells out to) runs `npm install
-      # --package-lock-only`, so the job needs Node.
+      # The validation below (`cargo test --package xtask`) runs the site's scripts.
       - if: steps.pending.outputs.any == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
 
-      # Assign versions + ADR numbers and materialise them: runs bump-version.sh,
-      # prepends the changelog row(s), writes the ADR file(s) + index row(s), and
-      # deletes the consumed pending file(s) — the delete happens only after the
-      # bump succeeds, so a failure in this or the next step leaves nothing to push.
+      # Assign ADR numbers and materialise the increments: prepends the changelog
+      # row(s), writes the ADR file(s) + index row(s), and deletes the consumed
+      # pending file(s) — the delete happens only after every write succeeds, so a
+      # failure in this or the next step leaves nothing to push.
       # It also derives the gated rows of design/greenfield-status.md (S1.2, #4946), so a PR
       # that moves a gated probe acknowledges it in its pending file (`probes:`)
       # instead of editing the shared table, and a move nobody named is absorbed and listed
@@ -148,7 +147,7 @@ jobs:
       # An App push runs CI on `main`, but that is after the fact — validate the
       # stamp's own drift surface here so a bad stamp fails before it lands. Not
       # the full suite: the increment's own code was already validated in its PR;
-      # only the mechanical bump's outputs need re-checking.
+      # only the stamp's outputs need re-checking.
       - name: Validate the stamped tree
         if: steps.pending.outputs.any == 'true'
         run: |
@@ -171,18 +170,15 @@ jobs:
           app-id: ${{ secrets.STAMP_APP_ID }}
           private-key: ${{ secrets.STAMP_APP_KEY }}
 
-      # Commit and push the stamp. Stage only the paths the stamp and
-      # bump-version.sh touch — never a blanket `git add -A`, which could sweep a
+      # Commit and push the stamp. Stage only the paths the stamp
+      # touches — never a blanket `git add -A`, which could sweep a
       # stray file a build step left behind into an unreviewed commit on `main`.
       - name: Commit and push
         if: steps.pending.outputs.any == 'true'
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          git add -A -- \
-            Cargo.toml Cargo.lock \
-            tree-sitter-bynk bynk*/README.md \
-            site design
+          git add -A -- site design
           if git diff --cached --quiet; then
             echo "No pending increments to stamp — nothing to push."
             exit 0

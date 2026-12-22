@@ -1,18 +1,19 @@
 //! The ledger of stamped pending files (#4319): what keeps the stamp idempotent.
 //!
-//! `cargo xtask stamp --apply` consumes each `design/pending/<slug>.md` by assigning it a version
+//! `cargo xtask stamp --apply` consumes each `design/pending/<slug>.md` by writing its rows
 //! and deleting it. A branch that carries a copy of a file the stamp has since consumed can bring
-//! it back when it merges, and the stamp would then give that one increment a second version and a
+//! it back when it merges, and the stamp would then give that one increment a
 //! second changelog row (#4234, #4269). Nothing on `main` remembered that the file had been
 //! stamped.
 //!
 //! `design/stamped.txt` is that memory: one line for each file the stamp has consumed,
 //!
 //! ```text
-//! <slug> <content hash> <version> [adr:NNNN,NNNN] [level=minor surface=stable-core,tooling]
+//! <slug> <content hash> <#PR> [adr:NNNN,NNNN] [level=minor surface=stable-core,tooling]
 //! ```
 //!
-//! (a line from before `surface:` was required has no `level` or `surface`)
+//! (a line from when each increment had a version holds that in place of the pull request, and one
+//! from before `surface:` was required has no `level` or `surface`)
 //! appended by the stamp alone, so no pull request touches it and it cannot conflict. A pending
 //! file is *already stamped* when its slug **and** its content hash are on the ledger. The hash is
 //! what lets a slug be reused: a branch name restarted for a new increment has different bytes,
@@ -36,7 +37,9 @@ pub const LEDGER_PATH: &str = "design/stamped.txt";
 pub struct Entry {
     pub slug: String,
     pub hash: String,
-    pub version: String,
+    /// The pull request that merged it (`#5567`, or `-` when git did not say), or its version on a
+    /// line from when each increment had one.
+    pub stamped_as: String,
     /// The ADR numbers the increment was given, as written (`0940`); empty for the files
     /// recorded when the ledger was back-filled from history.
     pub adrs: Vec<String>,
@@ -44,6 +47,17 @@ pub struct Entry {
     /// before `surface:` was required.
     pub level: Option<Level>,
     pub surface: Vec<Surface>,
+}
+
+impl Entry {
+    /// How messages name the increment: `#5567`, or `v1.0.0-rc.26` on an older line.
+    pub fn name(&self) -> String {
+        match self.stamped_as.as_str() {
+            "-" => "an increment whose pull request is not known".to_string(),
+            pr if pr.starts_with('#') => pr.to_string(),
+            other => format!("v{other}"),
+        }
+    }
 }
 
 /// A stable 64-bit FNV-1a hash of `bytes`, as 16 hex digits, over the bytes with every `\r\n`
@@ -72,7 +86,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .filter_map(|l| {
             let mut it = l.split_whitespace();
-            let (slug, hash, version) = (it.next()?, it.next()?, it.next()?);
+            let (slug, hash, stamped_as) = (it.next()?, it.next()?, it.next()?);
             let mut adrs = Vec::new();
             let mut level = None;
             let mut surface = Vec::new();
@@ -88,7 +102,7 @@ pub fn parse(text: &str) -> Vec<Entry> {
             Some(Entry {
                 slug: slug.to_string(),
                 hash: hash.to_string(),
-                version: version.to_string(),
+                stamped_as: stamped_as.to_string(),
                 adrs,
                 level,
                 surface,
@@ -150,7 +164,7 @@ pub fn find_in_git_history(root: &Path, file: &str, hash: &str) -> Option<Entry>
         return Some(Entry {
             slug: slug.to_string(),
             hash: hash.to_string(),
-            version,
+            stamped_as: version,
             adrs: Vec::new(),
             level: None,
             surface: Vec::new(),
@@ -159,17 +173,17 @@ pub fn find_in_git_history(root: &Path, file: &str, hash: &str) -> Option<Entry>
     None
 }
 
-/// The line for a file stamped as `version` with `adrs` (ADR numbers, in order), and the `level`
+/// The line for a file stamped as `stamped_as` with `adrs` (ADR numbers, in order), and the `level`
 /// and `surface` it declared.
 pub fn line(
     slug: &str,
     hash: &str,
-    version: &str,
+    stamped_as: &str,
     adrs: &[u32],
     level: &Level,
     surface: &[Surface],
 ) -> String {
-    let mut out = format!("{slug} {hash} {version}");
+    let mut out = format!("{slug} {hash} {stamped_as}");
     if !adrs.is_empty() {
         let numbers: Vec<String> = adrs.iter().map(|n| format!("{n:04}")).collect();
         out.push_str(&format!(" adr:{}", numbers.join(",")));
@@ -180,6 +194,16 @@ pub fn line(
         crate::surface::list(surface)
     ));
     out
+}
+
+/// The entries `now` has and `then` does not, in order: what was stamped between two copies of the
+/// ledger.
+pub fn since(then: &str, now: &str) -> Vec<Entry> {
+    let before = parse(then);
+    parse(now)
+        .into_iter()
+        .filter(|e| find(&before, &e.slug, &e.hash).is_none())
+        .collect()
 }
 
 /// `existing` with `lines` appended, each on its own line.
@@ -201,10 +225,10 @@ pub fn appended(existing: &str, lines: &[String]) -> String {
 pub fn reused_slug_warning(file: &str, entry: &Entry) -> String {
     let slug = file.strip_suffix(".md").unwrap_or(file);
     format!(
-        "warning: {file}: slug `{slug}` was stamped before, as v{}, with different content; \
+        "warning: {file}: slug `{slug}` was stamped before, as {}, with different content; \
          fine for a new increment under a reused name, but if this is an edited copy of that \
          increment's file, drop it",
-        entry.version
+        entry.name()
     )
 }
 
@@ -212,10 +236,10 @@ pub fn reused_slug_warning(file: &str, entry: &Entry) -> String {
 pub fn already_stamped_message(file: &str, entry: &Entry) -> String {
     let slug = file.strip_suffix(".md").unwrap_or(file);
     format!(
-        "{file}: `{slug}` was already stamped as v{} on main; drop design/pending/{file}, \
+        "{file}: `{slug}` was already stamped as {} on main; drop design/pending/{file}, \
          main has consumed it. (A branch that merged main while this file was pending, then \
          merged after the stamp, carries a stale copy.)",
-        entry.version
+        entry.name()
     )
 }
 

@@ -10,7 +10,7 @@
 //! checks need for a new page: its entry in the generated Reference sidebar and its published route
 //! (#4805, S0.4 of the CI/CD redesign, #4889); `site/scripts/check-release-cut.mjs` checks all three.
 
-use crate::release_notes::{UPGRADING_PAGE, parse_entries};
+use crate::release_notes::{UPGRADING_PAGE, has_unreleased, name_unreleased, parse_entries};
 use crate::stamp::{Version, insert_after_table_separator};
 use std::fs;
 use std::io;
@@ -33,11 +33,13 @@ pub const REFERENCE_SIDEBAR: &str = "site/src/generated/reference-sidebar.json";
 pub const SIDEBAR_SCRIPT: &str = "site/scripts/generate-sidebar.mjs";
 
 /// The anchor of the changelog table on Unreleased and each release page.
-pub const ROWS_ANCHOR: &str = "| Version |";
+pub const ROWS_ANCHOR: &str = "| Change |";
 /// The anchor of the release table on the index.
 pub const INDEX_ANCHOR: &str = "| Release |";
 
-const TABLE: &str = "| Version | Highlights |\n|---|---|";
+const TABLE: &str = "| Change | Highlights |\n|---|---|";
+/// What every changelog row starts with.
+const ROW: &str = "| **";
 
 /// A release page's file stem, `v0-639-1` for v0.639.1. Astro slugifies a
 /// file name into its URL and drops dots, so `v0.639.1.md` would be served at
@@ -83,9 +85,9 @@ pub fn release_page(version: Version) -> String {
     format!("{RELEASES_DIR}/{}.md", release_stem(version))
 }
 
-/// Every changelog row on every release page, Unreleased included, as one
-/// text. What a check that "this version has a changelog row" reads.
-pub fn all_rows(root: &Path) -> io::Result<String> {
+/// Every version the release pages name, as `**vX.Y.Z**` lines in one text: each release, and each
+/// increment from when an increment had a version. What a check that "this version shipped" reads.
+pub fn version_names(root: &Path) -> io::Result<String> {
     let mut text = String::new();
     let mut entries: Vec<_> = fs::read_dir(root.join(RELEASES_DIR))?
         .filter_map(Result::ok)
@@ -95,16 +97,17 @@ pub fn all_rows(root: &Path) -> io::Result<String> {
     entries.sort();
     for path in entries {
         for line in fs::read_to_string(&path)?.lines() {
-            if line.starts_with("| **v") {
-                text.push_str(line);
-                text.push('\n');
+            let released = line.strip_prefix("title: v");
+            if let Some(version) = released.or_else(|| row_version(line)) {
+                text.push_str(&format!("**v{version}**\n"));
             }
         }
     }
     Ok(text)
 }
 
-/// The version a changelog row names: `| **v0.639.1** | …` → `0.639.1`.
+/// The version a changelog row names, on a row from when each increment had one:
+/// `| **v0.639.1** | …` → `0.639.1`. `None` for a row that names a pull request.
 fn row_version(row: &str) -> Option<&str> {
     let rest = row.strip_prefix("| **v")?;
     Some(&rest[..rest.find("**")?])
@@ -154,7 +157,7 @@ fn civil_from_days(days: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// The three files a cut writes.
+/// The pages a cut writes.
 #[derive(Debug, PartialEq)]
 pub struct Cut {
     /// The new release page's text.
@@ -163,6 +166,8 @@ pub struct Cut {
     pub unreleased: String,
     /// The index, with the release added at the top of its table.
     pub index: String,
+    /// The Upgrading page, with its Unreleased notes under the release.
+    pub upgrading: String,
 }
 
 /// The shipped-codes list (#4277): every diagnostic code any release has carried.
@@ -180,17 +185,24 @@ pub fn with_shipped_codes(existing: &str, codes: &[&str]) -> String {
 
 /// What a cut of `version` in the tree at `root` would write: the release page's path, the cut and
 /// how many increments it holds. Everything that can refuse the cut refuses here, before anything
-/// is written, and the dry run and `apply_cut` both call it: the page must not exist yet, Unreleased
-/// must end at `version`, and `node` must run, since the sidebar is regenerated with it.
+/// is written, and the dry run and `apply_cut` both call it: `version` must be a release whose page
+/// does not exist yet, Unreleased must have something to ship, and `node` must run, since the sidebar is regenerated with it.
 pub fn plan_cut(root: &Path, version: Version, date: &str) -> Result<(String, Cut, usize), String> {
     let read = |rel: &str| {
         fs::read_to_string(root.join(rel)).map_err(|e| format!("cannot read {rel}: {e}"))
     };
+    if version.dev {
+        return Err(format!(
+            "the workspace version is v{version}, a development version. Set the release's first: \
+             `cargo xtask release-version` names it and `scripts/bump-version.sh` sets it."
+        ));
+    }
     let page = release_page(version);
     if root.join(&page).exists() {
         return Err(format!(
-            "{page} already exists: v{version} has been cut. Merge a change that bumps \
-             the version before cutting the next release."
+            "{page} already exists: v{version} has been cut. Move main to its \
+             development version, `scripts/bump-version.sh {}`, before cutting the next release.",
+            version.development()
         ));
     }
     Command::new("node")
@@ -207,11 +219,7 @@ pub fn plan_cut(root: &Path, version: Version, date: &str) -> Result<(String, Cu
         date,
     )?;
     done.release = with_candidate_links(&done.release, version, &candidates_cut(root, version));
-    let rows = done
-        .release
-        .lines()
-        .filter(|l| l.starts_with("| **v"))
-        .count();
+    let rows = done.release.lines().filter(|l| l.starts_with(ROW)).count();
     Ok((page, done, rows))
 }
 
@@ -265,11 +273,11 @@ pub fn with_candidate_links(release: &str, version: Version, candidates: &[Versi
 }
 
 /// Cut the release for `version` in the tree at `root`: the release page, the emptied Unreleased
-/// page, the index, the shipped codes, the published route, and the Reference sidebar, which the
+/// page, the index, the Upgrading page's heading, the shipped codes, the published route, and the Reference sidebar, which the
 /// site's own generator writes (`node site/scripts/generate-sidebar.mjs`), so the entry is what the
 /// docs build would produce. Returns the page's path and how many increments it holds. It writes
-/// nothing when [`plan_cut`] refuses (an existing page, an Unreleased that does not end at
-/// `version`, no `node`); only the generator failing after the files are written leaves a partial
+/// nothing when [`plan_cut`] refuses (a development version, an existing page, nothing to release,
+/// no `node`); only the generator failing after the files are written leaves a partial
 /// cut, and the error then says how to finish it.
 pub fn apply_cut(
     root: &Path,
@@ -289,13 +297,14 @@ pub fn apply_cut(
     write(&page, &done.release)?;
     write(UNRELEASED_PAGE, &done.unreleased)?;
     write(INDEX_PAGE, &done.index)?;
+    write(UPGRADING_PAGE, &done.upgrading)?;
     write(SHIPPED_CODES, &codes)?;
     write(ROUTES_FILE, &routes)?;
     // The sidebar lists a release by reading the releases folder, so it is regenerated after the
     // page is written, by the generator the site's `--check` compares it with.
     let unfinished = |why: String| {
         format!(
-            "{why}\nThe page, Unreleased, the index, the shipped codes and the route are written; \
+            "{why}\nThe page, Unreleased, the index, Upgrading, the shipped codes and the route are written; \
              finish with `node {SIDEBAR_SCRIPT}` from the repository root, then check the cut with \
              `node site/scripts/check-release-cut.mjs {version}`."
         )
@@ -320,8 +329,9 @@ pub fn apply_cut(
 }
 
 /// Cut Unreleased into the release page for `version`, released on `date`
-/// (`YYYY-MM-DD`). Refuses an Unreleased with no rows: there is nothing to
-/// release.
+/// (`YYYY-MM-DD`). Refuses an Unreleased with no rows, as there is nothing to
+/// release, unless the release ends a candidate series: `1.0.0` may be exactly
+/// its last candidate.
 ///
 /// `upgrading` is the Book's Upgrading page. When it has no entry for the increments being cut, the
 /// release page says there is nothing to change, so a reader can tell that from a missing note (#5544).
@@ -332,32 +342,19 @@ pub fn cut(
     version: Version,
     date: &str,
 ) -> Result<Cut, String> {
-    let rows: Vec<&str> = unreleased
-        .lines()
-        .filter(|l| l.starts_with("| **v"))
-        .collect();
-    let (Some(newest), Some(oldest)) = (
-        rows.first().and_then(|r| row_version(r)),
-        rows.last().and_then(|r| row_version(r)),
-    ) else {
+    let rows: Vec<&str> = unreleased.lines().filter(|l| l.starts_with(ROW)).collect();
+    let ends_a_series =
+        version.rc.is_none() && index.contains(&format!("\n| [v{}-rc.", version.release()));
+    if rows.is_empty() && !ends_a_series {
         return Err(format!(
             "{UNRELEASED_PAGE} has no increments, so there is nothing to release"
         ));
-    };
-    // The page is named for the workspace version; its rows must end there, or
-    // the page would describe a release it isn't. The newest increment's
-    // version *is* the workspace version, unless a bump happened without a row.
-    if newest != version.to_string() {
-        return Err(format!(
-            "{UNRELEASED_PAGE}'s newest increment is v{newest}, but the workspace version is \
-             v{version}. Cut the release from a commit where they agree."
-        ));
     }
     let when = long_date(date).ok_or_else(|| format!("{date:?} is not a YYYY-MM-DD date"))?;
-    let span = if oldest == newest {
-        format!("one increment, v{newest}.")
-    } else {
-        format!("the increments from v{oldest} to v{newest}.")
+    let span = match rows.len() {
+        0 => "no change since its last release candidate".to_string(),
+        1 => "one increment".to_string(),
+        n => format!("{n} increments"),
     };
     // A release also answers for its candidates: a reader moving from the last full release passes
     // over every one of them, though their rows are on the candidates' own pages.
@@ -366,12 +363,15 @@ pub fn cut(
             && v.rc.is_some()
             && (v.major, v.minor, v.patch) == (version.major, version.minor, version.patch)
     };
-    let breaking = parse_entries(upgrading).iter().any(|(v, _)| {
-        of_a_candidate(v) || rows.iter().any(|r| row_version(r) == Some(&v.to_string()))
-    });
+    let breaking = has_unreleased(upgrading)
+        || parse_entries(upgrading).iter().any(|(v, _)| {
+            of_a_candidate(v) || rows.iter().any(|r| row_version(r) == Some(&v.to_string()))
+        });
     let to_change = if breaking {
         "See [Upgrading](/reference/upgrading/) for what to change when you move to it."
-    } else if oldest == newest {
+    } else if rows.is_empty() {
+        "There is nothing to change when you move to it from the release before."
+    } else if rows.len() == 1 {
         "This increment is not breaking: there is nothing to change when you move to it from the \
          release before."
     } else {
@@ -380,7 +380,7 @@ pub fn cut(
     };
     let release = format!(
         "---\ntitle: v{version}\ndescription: The increments released in Bynk v{version}.\n---\n\
-         Released on {when} as **v{version}**, with {span}\n\
+         Released on {when} as **v{version}**, with {span}.\n\
          {to_change}\n\n\
          {TABLE}\n{}\n",
         rows.join("\n")
@@ -388,12 +388,14 @@ pub fn cut(
     let unreleased = format!(
         "---\ntitle: Unreleased\ndescription: The increments merged since the latest Bynk release.\n---\n\
          The increments merged since **v{version}**, the latest release. They ship in\n\
-         the next one. Each increment's row is added here when it merges.\n\n{TABLE}\n"
+         the next one. Each increment's row, which names its pull request, is added here\n\
+         soon after it merges.\n\n{TABLE}\n"
     );
-    let range = if oldest == newest {
-        format!("v{newest}")
-    } else {
-        format!("v{oldest} to v{newest}")
+    // Rows from when each increment had a version say where the range began; a release since then is
+    // the one version in it.
+    let range = match rows.last().and_then(|r| row_version(r)) {
+        Some(oldest) if oldest != version.to_string() => format!("v{oldest} to v{version}"),
+        _ => format!("v{version}"),
     };
     let index_row = format!(
         "| [v{version}](/reference/releases/{}/) | {when} | {range} | {} |",
@@ -405,6 +407,7 @@ pub fn cut(
         release,
         unreleased,
         index,
+        upgrading: name_unreleased(upgrading, version),
     })
 }
 
@@ -434,11 +437,11 @@ mod tests {
 
     #[test]
     fn a_release_links_each_of_its_candidates_pages() {
-        let page = "---\ntitle: v1.0.0\n---\nReleased.\n\n| Version | Highlights |\n|---|---|\n| **v1.0.0** | x |\n";
+        let page = "---\ntitle: v1.0.0\n---\nReleased.\n\n| Change | Highlights |\n|---|---|\n| **v1.0.0** | x |\n";
         let out = with_candidate_links(page, v("1.0.0"), &[v("1.0.0-rc.1"), v("1.0.0-rc.3")]);
         assert!(
             out.contains(
-                "The release candidates that led to v1.0.0: [v1.0.0-rc.1](/reference/releases/v1-0-0-rc-1/), [v1.0.0-rc.3](/reference/releases/v1-0-0-rc-3/).\n\n| Version |"
+                "The release candidates that led to v1.0.0: [v1.0.0-rc.1](/reference/releases/v1-0-0-rc-1/), [v1.0.0-rc.3](/reference/releases/v1-0-0-rc-3/).\n\n| Change |"
             ),
             "{out}"
         );
@@ -509,12 +512,12 @@ mod tests {
             cut.release
                 .contains("Released on 22 November 2026 as **v0.2.1**")
         );
-        assert!(cut.release.contains("from v0.2.0 to v0.2.1"));
+        assert!(cut.release.contains("with 2 increments."));
         assert!(
             cut.release
                 .contains("| **v0.2.1** | Second |\n| **v0.2.0** | First |")
         );
-        assert!(!cut.unreleased.contains("| **v"), "{}", cut.unreleased);
+        assert!(!cut.unreleased.contains(ROW), "{}", cut.unreleased);
         assert!(cut.unreleased.contains("since **v0.2.1**"));
         assert!(cut.unreleased.contains(TABLE));
     }
@@ -535,14 +538,56 @@ mod tests {
             release_page(v("0.2.0")),
             format!("{RELEASES_DIR}/v0-2-0.md")
         );
-        assert!(cut.release.contains("one increment, v0.2.0."));
+        assert!(cut.release.contains("with one increment."));
     }
 
     #[test]
-    fn rows_that_end_at_another_version_are_refused() {
-        let page = unreleased(&["| **v0.2.0** | Only |"]);
-        let err = cut(&page, INDEX, NOTHING_BREAKS, v("0.2.1"), "2026-11-22").unwrap_err();
-        assert!(err.contains("newest increment is v0.2.0"), "{err}");
+    fn a_cut_names_what_was_unreleased() {
+        let page = unreleased(&["| **#12** | Second |", "| **#11** | First |"]);
+        let upgrading = "<!-- stamp:breaking-entries -->\n\n## Unreleased\n\nA break. (#11)\n\n## v0.1.0\n\nOld.\n";
+        let done = cut(&page, INDEX, upgrading, v("0.2.0"), "2026-11-22").unwrap();
+        assert!(
+            done.release
+                .contains("as **v0.2.0**, with 2 increments.\nSee [Upgrading]"),
+            "{}",
+            done.release
+        );
+        assert!(
+            done.release
+                .contains("| **#12** | Second |\n| **#11** | First |")
+        );
+        assert!(!done.unreleased.contains("#1"), "{}", done.unreleased);
+        assert!(
+            done.index.contains("| 22 November 2026 | v0.2.0 | 2 |"),
+            "{}",
+            done.index
+        );
+        assert!(
+            done.upgrading.contains("## v0.2.0\n\nA break. (#11)")
+                && !done.upgrading.contains("Unreleased"),
+            "{}",
+            done.upgrading
+        );
+    }
+
+    #[test]
+    fn a_release_may_be_exactly_its_last_candidate() {
+        let index = INDEX.replace(
+            "| [v0.1.0]",
+            "| [v0.2.0-rc.1](/reference/releases/v0-2-0-rc-1/) | 2 January 2026 | v0.2.0-rc.1 | 3 |\n| [v0.1.0]",
+        );
+        let none = unreleased(&[]);
+        let done = cut(&none, &index, NOTHING_BREAKS, v("0.2.0"), "2026-11-22").unwrap();
+        assert!(
+            done.release
+                .contains("no change since its last release candidate"),
+            "{}",
+            done.release
+        );
+        // Another candidate, or another release, still needs something to ship.
+        for other in ["0.2.0-rc.2", "0.3.0"] {
+            assert!(cut(&none, &index, NOTHING_BREAKS, v(other), "2026-11-22").is_err());
+        }
     }
 
     #[test]

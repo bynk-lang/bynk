@@ -7,8 +7,12 @@
 # in one place a test can run (xtask/tests/release_version.rs):
 #
 #   valid <ver>              exit 0 when <ver> is X.Y.Z or X.Y.Z-rc.N
+#   valid-or-dev <ver>       the same, or a development version: X.Y.Z-dev or X.Y.Z-rc.N.dev, which
+#                            `main` reads between releases. Only scripts/bump-version.sh takes one:
+#                            every other command here refuses it, so it cannot be released
 #   is-prerelease <ver|tag>  exit 0 when it carries a pre-release suffix (a `-`)
 #   check-tag <tag> <ver>    exit 0 when <tag> is exactly v<ver> (the WHOLE string, suffix included)
+#                            and <ver> is valid
 #   major-minor <ver>        MAJOR.MINOR of the version, e.g. 1.0
 #   banner <ver>             what the Book's banners show: `1.0`, or `1.0, release candidate`
 #   page-stem <ver>          the release page's file stem: v1-0-0, or v1-0-0-rc-1 for a candidate
@@ -29,6 +33,16 @@ valid() {
 	printf '%s' "$1" | grep -Eq "$RE"
 }
 
+# X.Y.Z-dev, or a candidate followed by .dev.
+valid_dev() {
+	case "$1" in
+	*-rc.*.dev) valid "${1%.dev}" ;;
+	*-rc.*) return 1 ;;
+	*-dev) valid "${1%-dev}" ;;
+	*) return 1 ;;
+	esac
+}
+
 need_valid() {
 	valid "$1" || die "'$1' is not X.Y.Z or X.Y.Z-rc.N"
 }
@@ -39,12 +53,16 @@ case "$cmd" in
 valid)
 	valid "${1:?version}"
 	;;
+valid-or-dev)
+	valid "${1:?version}" || valid_dev "$1"
+	;;
 is-prerelease)
 	case "${1:?version}" in *-*) exit 0 ;; *) exit 1 ;; esac
 	;;
 check-tag)
 	tag="${1:?tag}"
 	ver="${2:?version}"
+	need_valid "$ver"
 	[ "$tag" = "v$ver" ] || die "tag $tag does not match the manifest version $ver (expected v$ver)"
 	;;
 major-minor)

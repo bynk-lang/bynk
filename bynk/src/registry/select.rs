@@ -28,7 +28,8 @@ pub(crate) enum NoVersion {
 /// it still satisfies every range — even when yanked, but not when withdrawn
 /// (#2330: its archive is gone, so the lock can't be kept and nothing else
 /// may silently replace it). Otherwise the highest non-yanked, non-withdrawn
-/// version satisfying every range whose `toolchain` this `bynk` meets.
+/// version satisfying every range whose `toolchain` this `bynk` meets, a development build being
+/// compared as the release it leads to.
 pub(crate) fn choose<'l>(
     lines: &'l [IndexLine],
     ranges: &[String],
@@ -57,11 +58,12 @@ pub(crate) fn choose<'l>(
         .filter_map(|l| Version::parse(&l.version).ok().map(|v| (v, l)))
         .collect();
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
+    let toolchain = bynk_project::packages::released_as(toolchain.clone());
     let mut too_new: Option<Version> = None;
     let mut unreadable: Option<String> = None;
     for (_, l) in candidates {
         match l.toolchain.as_deref().map(|t| (t, Version::parse(t))) {
-            Some((_, Ok(min))) if min > *toolchain => {
+            Some((_, Ok(min))) if min > toolchain => {
                 if too_new.as_ref().is_none_or(|least| min < *least) {
                     too_new = Some(min);
                 }
@@ -138,6 +140,16 @@ mod tests {
             pick(&["=1.4.9"], None),
             Err(NoVersion::Toolchain("99.0.0".into()))
         );
+    }
+
+    #[test]
+    fn a_development_build_meets_the_minimum_its_release_will() {
+        let ranges = vec!["^1".to_string()];
+        let lines = [line("1.0.0", false, Some("1.1.0"))];
+        let met =
+            |bynk: &str| choose(&lines, &ranges, None, &Version::parse(bynk).unwrap()).is_ok();
+        assert!(met("1.1.0-dev") && met("1.1.0"));
+        assert!(!met("1.0.0") && !met("1.0.0-rc.1.dev"));
     }
 
     #[test]

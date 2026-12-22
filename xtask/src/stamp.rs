@@ -1,15 +1,13 @@
 //! The merge-time stamp (increment-allocation track, Slice 1).
 //!
-//! On merge, [`plan`] reads the pending files, assigns the next version(s) in
-//! merge order and the next ADR number(s), and [`apply`] materialises them:
-//! it runs `scripts/bump-version.sh`, inserts the changelog row(s), writes each
-//! `design/decisions/NNNN-<slug>.md` and its index row, and deletes the consumed
-//! pending files. Deleting what it consumes is what makes a re-run a no-op —
-//! which is why version assignment and ADR materialisation are one atomic pass
-//! (the entangled-by-delete finding, proposal #689 DECISION A).
+//! After a merge, [`plan`] reads the pending files and assigns the next ADR number(s) in merge
+//! order, and [`apply`] materialises them: it inserts the changelog row(s), writes each
+//! `design/decisions/NNNN-<slug>.md` and its index row, and deletes the consumed pending files.
+//! Deleting what it consumes is what makes a re-run a no-op.
 //!
-//! The version bump is injected (see [`apply`]) so the whole flow is testable on
-//! a fixture tree without running the real, side-effect-heavy bump script.
+//! It does not move the version. Only a release has one (release-versioning track, D1), so what the
+//! stamp writes names the increment by its pull request, and [`next_release`] picks the number from
+//! the ledger when a release is cut.
 
 use crate::{Adr, Level, validated_pending_in};
 use std::fmt;
@@ -17,13 +15,13 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A semantic version `MAJOR.MINOR.PATCH`, or a release candidate of one,
-/// `MAJOR.MINOR.PATCH-rc.N` (N from 1). `rc` is `None` for a release.
+/// A version `MAJOR.MINOR.PATCH`, a release candidate of one (`1.0.0-rc.2`, N from 1), or a
+/// development build, which is what `main` reads between releases: `1.1.0-dev` on the way to
+/// 1.1.0, or `1.0.0-rc.2.dev` after a candidate.
 ///
-/// A candidate sorts before the release it leads to and after the candidate before
-/// it (`1.0.0-rc.1 < 1.0.0-rc.2 < 1.0.0`), as semver orders pre-releases. `rc` is the
-/// only pre-release form the release process uses (design/bynk-release-discipline.md
-/// Part 4), so it is the only one parsed: `-beta.1` and `-rc1` are not versions here.
+/// They order as semver orders pre-releases:
+/// `1.0.0-rc.1 < 1.0.0-rc.1.dev < 1.0.0-rc.2 < 1.0.0 < 1.1.0-dev < 1.1.0-rc.1 < 1.1.0`. No other
+/// pre-release form is used (design/bynk-release-discipline.md Part 4), so none is parsed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Version {
     pub major: u64,
@@ -31,20 +29,24 @@ pub struct Version {
     pub patch: u64,
     /// The candidate number, for `X.Y.Z-rc.N`; `None` for the release `X.Y.Z`.
     pub rc: Option<u64>,
+    /// Whether this is a development build and not something released.
+    pub dev: bool,
 }
 
 impl Ord for Version {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        use std::cmp::Ordering;
-        (self.major, self.minor, self.patch)
-            .cmp(&(other.major, other.minor, other.patch))
-            .then_with(|| match (self.rc, other.rc) {
-                (None, None) => Ordering::Equal,
-                // The release comes after every candidate of it.
-                (None, Some(_)) => Ordering::Greater,
-                (Some(_), None) => Ordering::Less,
-                (Some(a), Some(b)) => a.cmp(&b),
-            })
+        // `dev` alone comes before every candidate, and a release after them all.
+        let stage = |v: &Version| match (v.rc, v.dev) {
+            (None, true) => (0, 0, false),
+            (Some(n), dev) => (1, n, dev),
+            (None, false) => (2, 0, false),
+        };
+        (self.major, self.minor, self.patch, stage(self)).cmp(&(
+            other.major,
+            other.minor,
+            other.patch,
+            stage(other),
+        ))
     }
 }
 
@@ -55,63 +57,33 @@ impl PartialOrd for Version {
 }
 
 impl Version {
-    /// The next version for `level`: `minor` bumps MINOR and resets PATCH,
-    /// `patch` bumps PATCH. (MAJOR is 0 pre-1.0 and never moved here.)
-    ///
-    /// From a candidate the level does not apply: the series is being counted, so an
-    /// increment is the next candidate (`1.0.0-rc.1` → `1.0.0-rc.2`) whatever its level, as
-    /// every merged increment advances the workspace version and a tag is cut at one of
-    /// them. The release the series ends in is a cut, not an increment:
-    /// [`release`](Version::release) (`1.0.0-rc.4` → `1.0.0`).
-    pub fn next(self, level: &Level) -> Version {
-        if let Some(n) = self.rc {
-            return Version {
-                rc: Some(n + 1),
-                ..self
-            };
-        }
-        match level {
-            Level::Minor => Version {
-                minor: self.minor + 1,
-                patch: 0,
-                ..self
-            },
-            Level::Patch => Version {
-                patch: self.patch + 1,
-                ..self
-            },
-        }
-    }
-
-    /// Whether this is a release candidate (`X.Y.Z-rc.N`) and not a release.
-    pub fn is_prerelease(self) -> bool {
-        self.rc.is_some()
-    }
-
-    /// The release a candidate leads to: `1.0.0-rc.2` → `1.0.0`. A release is itself.
+    /// The release a candidate or a development build leads to: `1.0.0-rc.2` → `1.0.0`. A release
+    /// is itself.
     pub fn release(self) -> Version {
-        Version { rc: None, ..self }
-    }
-
-    /// The first candidate of this release: `1.0.0` → `1.0.0-rc.1`. `None` for a candidate,
-    /// which already is one.
-    pub fn first_candidate(self) -> Option<Version> {
-        self.rc.is_none().then_some(Version {
-            rc: Some(1),
+        Version {
+            rc: None,
+            dev: false,
             ..self
-        })
+        }
     }
 
-    /// The candidate after this one: `1.0.0-rc.1` → `1.0.0-rc.2`. `None` for a release.
-    pub fn next_candidate(self) -> Option<Version> {
-        self.rc.map(|n| Version {
-            rc: Some(n + 1),
+    /// What `main` reads once this has been released: `1.0.0-rc.2` → `1.0.0-rc.2.dev`, and
+    /// `1.0.0` → `1.1.0-dev`. The next minor, not the next patch, so that a build of `main` is
+    /// newer than any patch release cut meanwhile.
+    pub fn development(self) -> Version {
+        if self.rc.is_some() {
+            return Version { dev: true, ..self };
+        }
+        Version {
+            minor: self.minor + 1,
+            patch: 0,
+            dev: true,
             ..self
-        })
+        }
     }
 
-    /// Parse `X.Y.Z` or `X.Y.Z-rc.N`. Anything else is `None`: a different pre-release
-    /// name, no number (`-rc1`), `-rc.0`, a leading zero (`-rc.01`) or a sign.
+    /// Parse `X.Y.Z`, `X.Y.Z-rc.N`, or either's development form. Anything else is `None`: a
+    /// different pre-release name, no number (`-rc1`), `-rc.0`, a leading zero (`-rc.01`) or a sign.
     pub fn parse(s: &str) -> Option<Version> {
         let s = s.trim();
         let (core, pre) = match s.split_once('-') {
@@ -125,16 +97,21 @@ impl Version {
         if it.next().is_some() {
             return None;
         }
-        let rc = match pre {
-            None => None,
+        let (rc, dev) = match pre {
+            None => (None, false),
+            Some("dev") => (None, true),
             Some(pre) => {
                 let n = pre.strip_prefix("rc.")?;
+                let (n, dev) = match n.strip_suffix(".dev") {
+                    Some(n) => (n, true),
+                    None => (n, false),
+                };
                 let value: u64 = n.parse().ok().filter(|v| *v >= 1)?;
                 // Canonical digits only: `rc.01` and `rc.+1` are not the candidate `rc.1`.
                 if n != value.to_string() {
                     return None;
                 }
-                Some(value)
+                (Some(value), dev)
             }
         };
         Some(Version {
@@ -142,36 +119,78 @@ impl Version {
             minor,
             patch,
             rc,
+            dev,
         })
     }
+}
+
+/// The version to release next, from what `main` reads (`workspace`), the last stable release and
+/// the ledger lines stamped since the previous tag (track D1.3):
+///
+/// - during a candidate series, the next candidate, whatever the levels;
+/// - otherwise the version `main` leads to when any increment is `minor`, and the next patch of the
+///   last stable release when none is. Such a minor is its first candidate, `1.1.0-rc.1`, when any
+///   increment touches a surface that 1.0 promises (track D2.4).
+///
+/// Ending a series (`1.0.0-rc.4.dev` → `1.0.0`) is a decision, so it is named by hand and never
+/// returned here.
+pub fn next_release(
+    workspace: Version,
+    last_stable: Option<Version>,
+    stamped: &[crate::stamped::Entry],
+) -> Result<Version, String> {
+    if !workspace.dev {
+        return Err(format!(
+            "the workspace version is v{workspace}, which is not a development version, so it \
+             already names a release"
+        ));
+    }
+    if stamped.is_empty() {
+        return Err(
+            "nothing has been stamped since the previous tag, so there is nothing to release"
+                .into(),
+        );
+    }
+    if let Some(n) = workspace.rc {
+        return Ok(Version {
+            rc: Some(n + 1),
+            dev: false,
+            ..workspace
+        });
+    }
+    // A line from before the ledger recorded a level counts as `minor`: the safe reading.
+    if stamped.iter().any(|e| e.level != Some(Level::Patch)) {
+        use crate::surface::Surface::{Foundations, StableCore, StablePlatform, State};
+        let promised = [Foundations, StableCore, StablePlatform, State];
+        let touches = stamped
+            .iter()
+            .any(|e| e.surface.iter().any(|s| promised.contains(s)));
+        return Ok(Version {
+            rc: touches.then_some(1),
+            dev: false,
+            ..workspace
+        });
+    }
+    let last = last_stable.ok_or("no earlier release is tagged, so there is none to patch")?;
+    Ok(Version {
+        patch: last.patch + 1,
+        ..last
+    })
 }
 
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
-        match self.rc {
-            Some(n) => write!(f, "-rc.{n}"),
-            None => Ok(()),
+        match (self.rc, self.dev) {
+            (None, false) => Ok(()),
+            (None, true) => write!(f, "-dev"),
+            (Some(n), false) => write!(f, "-rc.{n}"),
+            (Some(n), true) => write!(f, "-rc.{n}.dev"),
         }
     }
 }
 
-impl Version {
-    /// The ADR/index version string, following the corpus convention: a MINOR
-    /// increment is `MAJOR.MINOR` (`0.186`), a PATCH increment keeps its patch
-    /// (`0.185.1`, like the existing `v0.29.1`). Since [`next`](Version::next)
-    /// resets PATCH to 0 for a minor bump, `patch == 0` is exactly the minor case.
-    /// A candidate keeps its whole version (`1.0.0-rc.1`): `1.0` would name the release.
-    pub fn short(self) -> String {
-        if self.patch == 0 && self.rc.is_none() {
-            format!("{}.{}", self.major, self.minor)
-        } else {
-            self.to_string()
-        }
-    }
-}
-
-/// One pending increment stamped with the version it will ship as.
+/// One pending increment to stamp.
 #[derive(Debug)]
 pub struct Stamped {
     /// The hash of the pending file's bytes, which the ledger records (#4319).
@@ -181,7 +200,6 @@ pub struct Stamped {
     /// The PR that added the pending file to `main`, read from that commit's subject, if git
     /// history has it. A batch of several increments gets each one's own PR this way.
     pub pr: Option<u32>,
-    pub version: Version,
     pub changelog: String,
     pub adrs: Vec<Adr>,
     /// Greenfield reference rule ids this increment closes (#1001) — already
@@ -194,12 +212,25 @@ pub struct Stamped {
     /// records each actual rise in `design/greenfield-status-raises.md`.
     pub raises: Vec<crate::Raise>,
     /// The increment's breaking-change note (#3178), if it declared one; the
-    /// stamp writes it, under this increment's version, into the Book's
+    /// stamp writes it, under **Unreleased**, into the Book's
     /// `reference/upgrading.md`, with the reason the promise allowed it.
     pub breaking: Option<String>,
     /// The declared bump level and the tiers of the promise, for the ledger.
     pub level: Level,
     pub surface: Vec<crate::surface::Surface>,
+}
+
+impl Stamped {
+    /// The pending file's slug.
+    pub fn slug(&self) -> &str {
+        self.file.strip_suffix(".md").unwrap_or(&self.file)
+    }
+
+    /// What names this increment in the rows and notes the stamp writes: its pull request `pr`, or
+    /// its slug when that is not known.
+    pub fn label(&self, pr: Option<u32>) -> String {
+        pr.map_or_else(|| self.slug().to_string(), |n| format!("#{n}"))
+    }
 }
 
 /// A pending file whose slug and content the ledger already holds (#4319).
@@ -212,9 +243,8 @@ pub struct AlreadyStamped {
 /// The full stamp plan for the pending files present.
 #[derive(Debug)]
 pub struct Plan {
-    pub base_version: Version,
     pub increments: Vec<Stamped>,
-    /// Pending files the ledger says the stamp has already consumed (#4319). They get no version:
+    /// Pending files the ledger says the stamp has already consumed (#4319). Nothing is assigned to them:
     /// `apply` deletes them and says so.
     pub already_stamped: Vec<AlreadyStamped>,
     /// The next free ADR number, for materialisation.
@@ -227,15 +257,6 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// The version the manifests end on — the last increment's, or the base if
-    /// there is nothing to stamp.
-    pub fn final_version(&self) -> Version {
-        self.increments
-            .last()
-            .map(|s| s.version)
-            .unwrap_or(self.base_version)
-    }
-
     pub fn is_empty(&self) -> bool {
         self.increments.is_empty()
     }
@@ -246,17 +267,29 @@ impl Plan {
     }
 }
 
-/// Build the plan for `root`: read the workspace version and the pending files,
-/// and assign each pending file its own next version, in merge order (see
-/// [`merge_order`]). Returns validation errors verbatim.
+/// Build the plan for `root`: read the pending files, in merge order (see [`merge_order`]).
+/// Returns validation errors verbatim, and refuses while the workspace version names a release that
+/// has been cut: `main` was not moved to its development version, and what merged since is not in
+/// that release.
 pub fn plan(root: &Path) -> Result<Plan, Vec<String>> {
     let cargo = root.join("Cargo.toml");
     let cargo_src = fs::read_to_string(&cargo)
         .map_err(|e| vec![format!("cannot read {}: {e}", cargo.display())])?;
-    let base_version = parse_workspace_version(&cargo_src)
+    let workspace = parse_workspace_version(&cargo_src)
         .ok_or_else(|| vec![format!("no `version = \"X.Y.Z\"` in {}", cargo.display())])?;
 
     let mut pending = validated_pending_in(root)?;
+    let cut = !workspace.dev
+        && root
+            .join(crate::release_pages::release_page(workspace))
+            .exists();
+    if cut && !pending.is_empty() {
+        return Err(vec![format!(
+            "v{workspace} has been cut, so what merged since is not in it. Move main to its \
+             development version first: `scripts/bump-version.sh {}`",
+            workspace.development()
+        )]);
+    }
     let order = merge_order(root);
     // Oldest addition first. `sort_by_key` is stable, so files git does not know (no history, or
     // not yet committed) keep their filename order, after every file it does.
@@ -277,12 +310,11 @@ pub fn plan(root: &Path) -> Result<Plan, Vec<String>> {
             root.join(crate::stamped::LEDGER_PATH).display()
         )]
     })?;
-    let mut version = base_version;
     let mut increments = Vec::new();
     let mut already_stamped = Vec::new();
     for (file, p) in pending {
         // A file the ledger holds (same slug, same bytes) was consumed by an earlier stamp and
-        // came back on a branch. It gets no version of its own (#4319).
+        // came back on a branch. It is not stamped again (#4319).
         let bytes = fs::read(root.join("design/pending").join(&file))
             .map_err(|e| vec![format!("{file}: cannot read: {e}")])?;
         let hash = crate::stamped::content_hash(&bytes);
@@ -295,14 +327,12 @@ pub fn plan(root: &Path) -> Result<Plan, Vec<String>> {
             already_stamped.push(AlreadyStamped { file, entry });
             continue;
         }
-        version = version.next(&p.level);
         let breaking = p.upgrading_note();
         let pr = order.get(file.as_str()).and_then(|m| m.pr);
         increments.push(Stamped {
             hash,
             pr,
             file,
-            version,
             changelog: p.changelog,
             adrs: p.adrs,
             closes_rule: p.closes_rule,
@@ -315,7 +345,6 @@ pub fn plan(root: &Path) -> Result<Plan, Vec<String>> {
     }
 
     Ok(Plan {
-        base_version,
         increments,
         already_stamped,
         first_adr_number,
@@ -337,7 +366,7 @@ pub struct Added {
 ///
 /// Numbering in filename order was a fair proxy while each merge got its own stamp run, so a
 /// plan held one file. A batched stamp holds many, and filename order (`l11-…` before `l2-…`)
-/// would hand out versions in an order unrelated to when the increments merged. Empty when git
+/// would hand out ADR numbers in an order unrelated to when the increments merged. Empty when git
 /// or the history is unavailable, which leaves the caller's filename order in place.
 pub fn merge_order(root: &Path) -> std::collections::HashMap<String, Added> {
     let mut order = std::collections::HashMap::new();
@@ -393,28 +422,24 @@ fn parse_merge_order(log: &str, order: &mut std::collections::HashMap<String, Ad
 }
 
 /// Apply `plan` to `root`: write ADR files + index rows, insert changelog rows,
-/// run `bump` for the final version, then delete the consumed pending files.
+/// then delete the consumed pending files. The workspace version is not touched.
 ///
 /// The whole thing is transactional. Every write is *staged* in memory first —
 /// the changelog and index edits are computed, ADR contents rendered, and any
 /// ADR-number collision detected — before a single byte hits disk, so a
 /// malformed table or a stale number fails with nothing written. During the
 /// commit phase the tree is mutated in a fixed order (ADR files, changelog,
-/// index, then the flaky `bump`); if any step fails, the tree is *rolled back*
+/// index, the ledgers); if any step fails, the tree is *rolled back*
 /// to its pre-apply state — the edited docs restored and the freshly written
 /// ADR files removed. Only once everything has succeeded are the consumed
 /// pending files deleted.
 ///
-/// This is what makes a re-run safe: a failed run (a `bump` that errors, most
-/// likely) leaves the pending files intact *and* no partial changelog/ADR edits
-/// behind, so a retry recomputes the identical plan rather than duplicating rows
-/// or re-numbering ADRs past the files a previous attempt wrote. (`bump`'s own
-/// partial effects on the manifests it rewrites are outside this function's
-/// reach; the CLI additionally refuses to `--apply` on a dirty worktree so that
-/// debris is surfaced too.)
+/// This is what makes a re-run safe: a failed run leaves the pending files intact
+/// *and* no partial changelog/ADR edits behind, so a retry recomputes the
+/// identical plan rather than duplicating rows or re-numbering ADRs past the
+/// files a previous attempt wrote.
 ///
-/// `bump` is injected so tests exercise the whole flow on a fixture tree with a
-/// stub that just rewrites the fixture's `Cargo.toml`. `pr_number` is the PR
+/// `pr_number` is the PR
 /// whose merge triggered *this run*, if it could be recovered from the
 /// triggering commit message (#1001) — `None` records a ledger row without
 /// one (e.g. a local `stamp --apply` run outside CI) rather than guessing.
@@ -423,12 +448,7 @@ fn parse_merge_order(log: &str, order: &mut std::collections::HashMap<String, Ad
 /// way to tell which increment the recovered number actually belongs to, so
 /// every row in that case gets a blank cell instead of one confidently wrong
 /// number applied to increments from different PRs.
-pub fn apply(
-    root: &Path,
-    plan: &Plan,
-    pr_number: Option<u32>,
-    bump: impl Fn(Version) -> io::Result<()>,
-) -> io::Result<()> {
+pub fn apply(root: &Path, plan: &Plan, pr_number: Option<u32>) -> io::Result<()> {
     if plan.is_empty() {
         // Nothing to stamp, but a stale copy of a consumed file still goes (#4319).
         return remove_already_stamped(root, plan);
@@ -467,10 +487,13 @@ pub fn apply(
     let mut index_rows = Vec::new();
     let mut rule_ledger_rows_all = Vec::new();
     let mut raise_ledger_rows_all = Vec::new();
-    let mut upgrading_entries = Vec::new();
+    let mut upgrading_notes = Vec::new();
     let mut stamped_lines: Vec<String> = Vec::new();
     for inc in &plan.increments {
         let first_number = number;
+        // The increment's own PR, from the commit that added its pending file, before the run's.
+        let pr = inc.pr.or(ledger_pr_number);
+        let label = inc.label(pr);
         for adr in &inc.adrs {
             let path = decisions.join(format!("{number:04}-{}.md", adr.slug));
             // Refuse to clobber an ADR that already exists: a number that is not
@@ -485,33 +508,33 @@ pub fn apply(
                     ),
                 ));
             }
-            adr_files.push((path, adr_file_contents(number, adr, inc.version)));
-            index_rows.push(index_row(number, adr, inc.version));
+            adr_files.push((path, adr_file_contents(number, adr, &label)));
+            index_rows.push(index_row(number, adr, &label));
             number += 1;
         }
-        stamped_lines.push(stamped_ledger_line(inc, first_number..number));
-        changelog_rows.push(changelog_row(inc.version, &inc.changelog));
-        // The increment's own PR, from the commit that added its pending file, before the run's.
-        let pr = inc.pr.or(ledger_pr_number);
+        stamped_lines.push(stamped_ledger_line(inc, pr, first_number..number));
+        changelog_rows.push(changelog_row(&label, &inc.changelog));
         rule_ledger_rows_all.extend(rule_ledger_rows(inc, pr));
         raise_ledger_rows_all.extend(raise_ledger_rows(inc, &plan.growth_rises, pr));
         if let Some(note) = &inc.breaking {
-            upgrading_entries.push(crate::release_notes::upgrading_entry(inc.version, note));
+            upgrading_notes.push(crate::release_notes::unreleased_note(note, &label));
         }
     }
 
-    // Newest on top: the highest version/number is applied last, so reverse the
+    // Newest on top: the highest number is applied last, so reverse the
     // ascending lists before prepending them as a block.
     changelog_rows.reverse();
     index_rows.reverse();
     rule_ledger_rows_all.reverse();
     raise_ledger_rows_all.reverse();
-    upgrading_entries.reverse();
 
     let changelog_before = fs::read_to_string(&changelog_path)?;
-    let changelog_after =
-        insert_after_table_separator(&changelog_before, "| Version |", &changelog_rows)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let changelog_after = insert_after_table_separator(
+        &changelog_before,
+        crate::release_pages::ROWS_ANCHOR,
+        &changelog_rows,
+    )
+    .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
 
     // Only touch the index when there are ADRs to add; `None` means "leave it".
     let readme_edit = if index_rows.is_empty() {
@@ -567,11 +590,11 @@ pub fn apply(
     // Only touch the upgrading page when some increment declared `breaking:` —
     // a tree whose increments break nothing never needs the page to exist, which
     // keeps the stamp backward-compatible with fixtures and forks that lack it.
-    let upgrading_edit = if upgrading_entries.is_empty() {
+    let upgrading_edit = if upgrading_notes.is_empty() {
         None
     } else {
         let before = fs::read_to_string(&upgrading_path)?;
-        let after = crate::release_notes::insert_upgrading_entries(&before, &upgrading_entries)
+        let after = crate::release_notes::add_unreleased_notes(&before, &upgrading_notes)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
         Some((before, after))
     };
@@ -585,7 +608,7 @@ pub fn apply(
         crate::stamped::appended(stamped_before.as_deref().unwrap_or(""), &stamped_lines);
 
     // --- Commit: mutate the tree. Track what we write so a mid-flight failure
-    // (the injected `bump` is the likely one) can be unwound. ---
+    // can be unwound. ---
     let mut written_adrs: Vec<PathBuf> = Vec::new();
     let commit = (|| -> io::Result<()> {
         for (path, contents) in &adr_files {
@@ -605,11 +628,7 @@ pub fn apply(
         if let Some((_, after)) = &upgrading_edit {
             fs::write(&upgrading_path, after)?;
         }
-        fs::write(&stamped_path, &stamped_after)?;
-        // The flaky step, run last so its failure unwinds cleanly here rather
-        // than stranding a changelog that cites a version the manifests never
-        // reached.
-        bump(plan.final_version())
+        fs::write(&stamped_path, &stamped_after)
     })();
 
     if let Err(e) = commit {
@@ -665,14 +684,13 @@ pub fn apply(
     remove_already_stamped(root, plan)
 }
 
-/// The ledger line for an increment stamped as `inc.version` with the ADR numbers in `adrs`.
-fn stamped_ledger_line(inc: &Stamped, adrs: std::ops::Range<u32>) -> String {
-    let slug = inc.file.strip_suffix(".md").unwrap_or(&inc.file);
+/// The ledger line for an increment given the ADR numbers in `adrs`.
+fn stamped_ledger_line(inc: &Stamped, pr: Option<u32>, adrs: std::ops::Range<u32>) -> String {
     let numbers: Vec<u32> = adrs.collect();
     crate::stamped::line(
-        slug,
+        inc.slug(),
         &inc.hash,
-        &inc.version.to_string(),
+        &pr.map_or_else(|| "-".to_string(), |n| format!("#{n}")),
         &numbers,
         &inc.level,
         &inc.surface,
@@ -683,8 +701,9 @@ fn stamped_ledger_line(inc: &Stamped, adrs: std::ops::Range<u32>) -> String {
 fn remove_already_stamped(root: &Path, plan: &Plan) -> io::Result<()> {
     for stale in &plan.already_stamped {
         println!(
-            "stamp: {} was already stamped as v{} — removing the stale copy, assigning nothing",
-            stale.file, stale.entry.version
+            "stamp: {} was already stamped as {} — removing the stale copy, assigning nothing",
+            stale.file,
+            stale.entry.name()
         );
         fs::remove_file(root.join("design/pending").join(&stale.file))?;
     }
@@ -739,29 +758,27 @@ pub fn next_adr_number(root: &Path) -> io::Result<u32> {
 }
 
 /// The changelog table row for a stamped increment.
-pub fn changelog_row(version: Version, blurb: &str) -> String {
-    format!("| **v{version}** | {blurb} |")
+pub fn changelog_row(label: &str, blurb: &str) -> String {
+    format!("| **{label}** | {blurb} |")
 }
 
 /// The `design/decisions/NNNN-<slug>.md` file contents: a `# NNNN — <title>`
-/// heading, a status line carrying the version, then the body verbatim.
-pub fn adr_file_contents(number: u32, adr: &Adr, version: Version) -> String {
+/// heading, a status line naming the increment, then the body verbatim.
+pub fn adr_file_contents(number: u32, adr: &Adr, label: &str) -> String {
     format!(
-        "# {number:04} — {title}\n\n- **Status:** {status} (v{ver})\n\n{body}\n",
+        "# {number:04} — {title}\n\n- **Status:** {status} ({label})\n\n{body}\n",
         title = adr.title,
         status = adr.status(),
-        ver = version.short(),
         body = adr.body,
     )
 }
 
 /// The `design/decisions/README.md` index row for a materialised ADR.
-pub fn index_row(number: u32, adr: &Adr, version: Version) -> String {
+pub fn index_row(number: u32, adr: &Adr, label: &str) -> String {
     format!(
-        "| [{number:04}]({number:04}-{slug}.md) | **{title}** (v{ver}) — {summary} | {status} (v{ver}) |",
+        "| [{number:04}]({number:04}-{slug}.md) | **{title}** ({label}) — {summary} | {status} ({label}) |",
         slug = adr.slug,
         title = adr.title,
-        ver = version.short(),
         summary = adr.summary(),
         status = adr.status(),
     )
@@ -778,19 +795,14 @@ the reference's rule-citation surface. Do not hand-edit. -->\n\n# Rules closed\n
 | Rule | Version | PR | Changelog |\n|---|---|---|---|\n";
 
 /// One `design/greenfield-status-rules.md` row per rule id `inc` closes — empty
-/// if `inc.closes_rule` is empty. `pr` renders as `#NNNN`, or the empty string
+/// if `inc.closes_rule` is empty. The version cell is empty (`—`): an increment has none. `pr` renders as `#NNNN`, or the empty string
 /// when it couldn't be recovered (kept as an empty cell, not a placeholder like
 /// `"unknown"`, so the table stays a clean Markdown grid either way).
 pub fn rule_ledger_rows(inc: &Stamped, pr: Option<u32>) -> Vec<String> {
     let pr_cell = pr.map(|n| format!("#{n}")).unwrap_or_default();
     inc.closes_rule
         .iter()
-        .map(|rule| {
-            format!(
-                "| {rule} | v{} | {pr_cell} | {} |",
-                inc.version, inc.changelog
-            )
-        })
+        .map(|rule| format!("| {rule} | — | {pr_cell} | {} |", inc.changelog))
         .collect()
 }
 
@@ -824,8 +836,8 @@ pub fn raise_ledger_rows(
         .filter_map(|raise| {
             let rise = rises.iter().find(|r| r.probe == raise.probe)?;
             Some(format!(
-                "| {} | {} | {} | v{} | {pr_cell} | {} |",
-                raise.probe, rise.from, rise.to, inc.version, raise.reason
+                "| {} | {} | {} | — | {pr_cell} | {} |",
+                raise.probe, rise.from, rise.to, raise.reason
             ))
         })
         .collect()
@@ -924,7 +936,6 @@ mod tests {
             hash: String::new(),
             file: "x.md".into(),
             pr: None,
-            version: Version::parse("0.250.3").unwrap(),
             changelog: "c".into(),
             adrs: vec![],
             closes_rule: vec![],
@@ -956,17 +967,17 @@ mod tests {
         }];
         assert_eq!(
             raise_ledger_rows(&inc, &rises, Some(42)),
-            vec!["| ts_writes | 1502 | 1510 | v0.250.3 | #42 | no typed node for Y yet (#1) |"]
+            vec!["| ts_writes | 1502 | 1510 | — | #42 | no typed node for Y yet (#1) |"]
         );
         // No PR recovered: an empty cell, not a placeholder.
-        assert!(raise_ledger_rows(&inc, &rises, None)[0].contains("| v0.250.3 |  |"));
+        assert!(raise_ledger_rows(&inc, &rises, None)[0].contains("| — |  |"));
         assert!(raise_ledger_rows(&inc, &[], Some(42)).is_empty());
         assert!(raise_ledger_rows(&stamped_with_raises(vec![]), &rises, None).is_empty());
     }
 
     #[test]
     fn raise_ledger_header_has_the_anchored_table() {
-        let row = "| ts_any | 1 | 2 | v0.1.1 |  | why |".to_string();
+        let row = "| ts_any | 1 | 2 | — |  | why |".to_string();
         let out = insert_after_table_separator(
             RAISE_LEDGER_HEADER,
             "| Probe |",
@@ -983,7 +994,14 @@ mod tests {
         let rc = Version::parse("1.0.0-rc.1").unwrap();
         assert_eq!((rc.major, rc.minor, rc.patch, rc.rc), (1, 0, 0, Some(1)));
         assert_eq!(Version::parse(" 1.0.0-rc.12\n").unwrap().rc, Some(12));
-        for v in ["1.0.0", "0.185.1", "1.0.0-rc.1", "2.3.4-rc.20"] {
+        for v in [
+            "1.0.0",
+            "0.185.1",
+            "1.0.0-rc.1",
+            "2.3.4-rc.20",
+            "1.1.0-dev",
+            "1.0.0-rc.27.dev",
+        ] {
             assert_eq!(Version::parse(v).unwrap().to_string(), v, "{v} round-trips");
         }
     }
@@ -1006,6 +1024,10 @@ mod tests {
             "1.0.0+build",
             "v1.0.0",
             "1.0.0-rc.1-x",
+            "1.0.0-dev.1",
+            "1.0.0-dev.rc.1",
+            "1.0.0-rc.dev",
+            "1.0.0-rc.1.dev.2",
             "",
         ] {
             assert!(Version::parse(bad).is_none(), "{bad:?} is not a version");
@@ -1027,41 +1049,72 @@ mod tests {
         assert_eq!(sorted, ["0.9.0", "1.0.0-rc.1", "1.0.0-rc.2", "1.0.0"]);
     }
 
-    /// The two moves a candidate makes: to the next candidate, and to the release.
     #[test]
-    fn a_candidate_moves_to_the_next_candidate_or_to_the_release() {
-        let rc1 = Version::parse("1.0.0-rc.1").unwrap();
-        assert_eq!(rc1.next_candidate().unwrap().to_string(), "1.0.0-rc.2");
-        assert_eq!(rc1.release().to_string(), "1.0.0");
-        let rc7 = Version::parse("1.0.0-rc.7").unwrap();
-        assert_eq!(rc7.next_candidate().unwrap().to_string(), "1.0.0-rc.8");
-        assert_eq!(rc7.release().to_string(), "1.0.0");
-        // A release has no next candidate, and is its own release; it starts a series.
-        let release = Version::parse("1.0.0").unwrap();
-        assert!(release.next_candidate().is_none());
-        assert_eq!(release.release(), release);
-        assert_eq!(release.first_candidate().unwrap().to_string(), "1.0.0-rc.1");
-        assert!(rc1.first_candidate().is_none());
-        assert!(rc1.is_prerelease() && !release.is_prerelease());
+    fn a_development_version_sorts_between_the_releases_it_lies_between() {
+        // The order semver gives them, which is what a user's tools compare with.
+        let order = [
+            "1.0.0-rc.27",
+            "1.0.0-rc.27.dev",
+            "1.0.0-rc.28",
+            "1.0.0",
+            "1.0.9",
+            "1.1.0-dev",
+            "1.1.0-rc.1",
+            "1.1.0",
+        ];
+        for pair in order.windows(2) {
+            let v = |s: &str| Version::parse(s).unwrap();
+            assert!(v(pair[0]) < v(pair[1]), "{} < {}", pair[0], pair[1]);
+        }
     }
 
     #[test]
-    fn short_keeps_a_candidates_whole_version() {
-        // `1.0` would name the release, not the candidate.
-        assert_eq!(Version::parse("1.0.0-rc.1").unwrap().short(), "1.0.0-rc.1");
-        assert_eq!(Version::parse("1.0.0").unwrap().short(), "1.0");
+    fn a_release_is_followed_by_its_development_version() {
+        let after = |s: &str| Version::parse(s).unwrap().development().to_string();
+        assert_eq!(after("1.0.0-rc.27"), "1.0.0-rc.27.dev");
+        assert_eq!(after("1.0.0"), "1.1.0-dev");
+        assert_eq!(after("1.0.1"), "1.1.0-dev");
+        for v in ["1.0.0", "1.0.0-rc.3", "1.0.0-rc.3.dev"] {
+            assert_eq!(Version::parse(v).unwrap().release().to_string(), "1.0.0");
+        }
     }
 
-    /// An increment on a candidate is the next candidate, at either level; a release's levels
-    /// are unchanged.
     #[test]
-    fn an_increment_on_a_candidate_is_the_next_candidate() {
-        let rc = Version::parse("1.0.0-rc.3").unwrap();
-        assert_eq!(rc.next(&Level::Minor).to_string(), "1.0.0-rc.4");
-        assert_eq!(rc.next(&Level::Patch).to_string(), "1.0.0-rc.4");
-        let release = Version::parse("1.0.0").unwrap();
-        assert_eq!(release.next(&Level::Minor).to_string(), "1.1.0");
-        assert_eq!(release.next(&Level::Patch).to_string(), "1.0.1");
+    fn the_next_release_follows_the_levels_stamped_since_the_last() {
+        let ledger = |text: &str| crate::stamped::parse(text);
+        let next = |workspace: &str, lines: &str| {
+            next_release(
+                Version::parse(workspace).unwrap(),
+                Version::parse("1.0.3"),
+                &ledger(lines),
+            )
+            .map(|v| v.to_string())
+        };
+        let patch = "a 0 #1 level=patch surface=internal\n";
+        let minor = "b 0 #2 level=minor surface=tooling,wire\n";
+        let promised = "c 0 #3 level=patch surface=stable-core\n";
+        assert_eq!(next("1.1.0-dev", patch).unwrap(), "1.0.4");
+        assert_eq!(
+            next("1.1.0-dev", &format!("{patch}{minor}{patch}")).unwrap(),
+            "1.1.0"
+        );
+        // A minor that touches what 1.0 promises is a candidate first; a patch is not.
+        assert_eq!(
+            next("1.1.0-dev", &format!("{promised}{minor}")).unwrap(),
+            "1.1.0-rc.1"
+        );
+        assert_eq!(next("1.1.0-dev", promised).unwrap(), "1.0.4");
+        // A line with no level is read as the larger step.
+        assert_eq!(next("1.1.0-dev", "old 0 1.0.0-rc.9\n").unwrap(), "1.1.0");
+        // In a candidate series the level does not matter.
+        assert_eq!(next("1.0.0-rc.27.dev", patch).unwrap(), "1.0.0-rc.28");
+        assert_eq!(next("1.0.0-rc.27.dev", minor).unwrap(), "1.0.0-rc.28");
+        assert!(next("1.1.0-dev", "").unwrap_err().contains("nothing"));
+        assert!(
+            next("1.0.3", patch)
+                .unwrap_err()
+                .contains("already names a release")
+        );
     }
 
     #[test]
@@ -1071,25 +1124,6 @@ mod tests {
             parse_workspace_version(cargo).unwrap().to_string(),
             "1.0.0-rc.1"
         );
-    }
-
-    #[test]
-    fn version_next() {
-        let v = Version {
-            major: 0,
-            minor: 185,
-            patch: 0,
-            rc: None,
-        };
-        assert_eq!(v.next(&Level::Minor).to_string(), "0.186.0");
-        assert_eq!(v.next(&Level::Patch).to_string(), "0.185.1");
-        let p = Version {
-            major: 0,
-            minor: 185,
-            patch: 3,
-            rc: None,
-        };
-        assert_eq!(p.next(&Level::Minor).to_string(), "0.186.0");
     }
 
     #[test]
@@ -1120,86 +1154,26 @@ mod tests {
     }
 
     #[test]
-    fn changelog_row_format() {
-        let v = Version {
-            major: 0,
-            minor: 186,
-            patch: 0,
-            rc: None,
-        };
+    fn a_row_an_adr_and_its_index_row_name_the_pull_request() {
         assert_eq!(
-            changelog_row(v, "Add a thing"),
-            "| **v0.186.0** | Add a thing |"
+            changelog_row("#5567", "Add a thing"),
+            "| **#5567** | Add a thing |"
         );
-    }
-
-    #[test]
-    fn version_short_follows_the_corpus_convention() {
-        // Minor (patch == 0) → MAJOR.MINOR; patch → full.
-        assert_eq!(
-            Version {
-                major: 0,
-                minor: 186,
-                patch: 0,
-                rc: None,
-            }
-            .short(),
-            "0.186"
-        );
-        assert_eq!(
-            Version {
-                major: 0,
-                minor: 185,
-                patch: 1,
-                rc: None,
-            }
-            .short(),
-            "0.185.1"
-        );
-    }
-
-    #[test]
-    fn adr_file_and_index_row_use_the_short_version() {
-        let v = Version {
-            major: 0,
-            minor: 186,
-            patch: 0,
-            rc: None,
-        };
         let a = adr("a-slug", "The title");
-        let file = adr_file_contents(206, &a, v);
+        let file = adr_file_contents(206, &a, "#5567");
         assert!(file.starts_with("# 0206 — The title\n"));
-        // MINOR-only, matching every existing ADR — not the full 0.186.0.
-        assert!(file.contains("- **Status:** Accepted (v0.186)"));
+        assert!(file.contains("- **Status:** Accepted (#5567)"));
         assert!(file.trim_end().ends_with("Do the thing."));
-
-        let row = index_row(206, &a, v);
         assert_eq!(
-            row,
-            "| [0206](0206-a-slug.md) | **The title** (v0.186) — The title | Accepted (v0.186) |"
+            index_row(206, &a, "#5567"),
+            "| [0206](0206-a-slug.md) | **The title** (#5567) — The title | Accepted (#5567) |"
         );
-    }
-
-    #[test]
-    fn patch_increment_index_row_keeps_the_patch() {
-        let v = Version {
-            major: 0,
-            minor: 185,
-            patch: 1,
-            rc: None,
-        };
-        let a = adr("s", "T");
-        assert!(index_row(9, &a, v).contains("(v0.185.1)"));
+        // Without one, the slug.
+        assert_eq!(stamped_with_raises(vec![]).label(None), "x");
     }
 
     #[test]
     fn index_row_uses_explicit_summary_and_status() {
-        let v = Version {
-            major: 0,
-            minor: 1,
-            patch: 0,
-            rc: None,
-        };
         let a = Adr {
             slug: "s".into(),
             title: "T".into(),
@@ -1208,8 +1182,8 @@ mod tests {
             body: "b".into(),
         };
         assert_eq!(
-            index_row(7, &a, v),
-            "| [0007](0007-s.md) | **T** (v0.1) — the distillation | Proposed (v0.1) |"
+            index_row(7, &a, "#7"),
+            "| [0007](0007-s.md) | **T** (#7) — the distillation | Proposed (#7) |"
         );
     }
 

@@ -3165,7 +3165,8 @@ Versions are ordered by [semver](https://semver.org/), so a pre-release sorts be
 release it leads to: `X.Y.Z-rc.1` < `X.Y.Z-rc.2` < `X.Y.Z`. A `--from` that is not a
 version, is newer than this toolchain, or is not a version any release carried is an
 error rather than an empty answer. When no entry falls in the range it says so: nothing
-in that span is recorded as breaking.
+in that span is recorded as breaking. A `bynk` built from `main` also prints the entries
+under **Unreleased**, since it has those changes.
 
 Every install route carries the Upgrading page: the release binaries and installers, and
 `cargo install bynk` (the crate package ships the same files, staged at publish time). Only a

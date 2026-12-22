@@ -119,12 +119,12 @@ mod tests {
     }
 
     #[test]
-    fn release_versions_reads_the_table_rows() {
+    fn release_versions_reads_the_titles_and_the_versioned_rows() {
         let dir = std::env::temp_dir().join(format!("bynk-crate-assets-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("a.md"),
-            "| **v1.0.0-rc.2** | x |\n| not a row |\n| **v0.9.0** | y |\n",
+            "---\ntitle: v1.0.0-rc.2\n---\n| **#5567** | z |\n| **v1.0.0-rc.2** | x |\n| not a row |\n| **v0.9.0** | y |\n",
         )
         .unwrap();
         assert_eq!(embed_support::release_versions(&dir), "1.0.0-rc.2\n0.9.0");
