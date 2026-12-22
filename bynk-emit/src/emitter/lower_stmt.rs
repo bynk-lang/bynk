@@ -2216,7 +2216,7 @@ mod stmt_node_tests {
         let ts = emitted(&src);
         assert_eq!(
             body_of(&ts, "pure"),
-            "  const y = x + 1;\n  return y * 2;\n"
+            "  const y = __bynkIntAdd(x, 1);\n  return __bynkIntMul(y, 2);\n"
         );
         assert_eq!(
             body_of(&ts, "eff"),
@@ -2277,7 +2277,10 @@ mod stmt_node_tests {
         let ts = emitted(src);
         assert_eq!(body_of(&ts, "f"), "  return (c ? (d ? x : y) : z);\n");
         assert_eq!(body_of(&ts, "g"), "  return (c ? x < y : x === y);\n");
-        assert_eq!(body_of(&ts, "h"), "  return (c ? x + y : x - y);\n");
+        assert_eq!(
+            body_of(&ts, "h"),
+            "  return (c ? __bynkIntAdd(x, y) : __bynkIntSub(x, y));\n"
+        );
     }
 
     #[test]
@@ -2301,7 +2304,7 @@ mod stmt_node_tests {
         let ts = emitted(src);
         assert_eq!(
             body_of(&ts, "f"),
-            "  if (a) {\n    const __r0 = r;\n    if (__r0.tag === \"Err\") return __r0;\n    const x = __r0.value;\n    if (b) {\n      const __r1 = r;\n      if (__r1.tag === \"Err\") return __r1;\n      const y = __r1.value;\n      return Ok(x + y);\n    } else {\n      const __r2 = r;\n      if (__r2.tag === \"Err\") return __r2;\n      const z = __r2.value;\n      return Ok(x + z);\n    }\n  } else {\n    const __r3 = r;\n    if (__r3.tag === \"Err\") return __r3;\n    const w = __r3.value;\n    return Ok(w);\n  }\n"
+            "  if (a) {\n    const __r0 = r;\n    if (__r0.tag === \"Err\") return __r0;\n    const x = __r0.value;\n    if (b) {\n      const __r1 = r;\n      if (__r1.tag === \"Err\") return __r1;\n      const y = __r1.value;\n      return Ok(__bynkIntAdd(x, y));\n    } else {\n      const __r2 = r;\n      if (__r2.tag === \"Err\") return __r2;\n      const z = __r2.value;\n      return Ok(__bynkIntAdd(x, z));\n    }\n  } else {\n    const __r3 = r;\n    if (__r3.tag === \"Err\") return __r3;\n    const w = __r3.value;\n    return Ok(w);\n  }\n"
         );
     }
 
@@ -2314,7 +2317,7 @@ mod stmt_node_tests {
         let ts = emitted(src);
         assert_eq!(
             body_of(&ts, "f"),
-            "  if (((__c: boolean) => __c)(o.tag === \"Some\")) {\n    const v = (o as Extract<typeof o, { tag: \"Some\" }>).value;\n    const k = v + 1;\n    return k;\n  } else {\n    return 0;\n  }\n"
+            "  if (((__c: boolean) => __c)(o.tag === \"Some\")) {\n    const v = (o as Extract<typeof o, { tag: \"Some\" }>).value;\n    const k = __bynkIntAdd(v, 1);\n    return k;\n  } else {\n    return 0;\n  }\n"
         );
     }
 
@@ -2328,7 +2331,7 @@ mod stmt_node_tests {
         let ts = emitted(src);
         let body = body_of(&ts, "f");
         assert!(
-            body.contains("      __r0 = __r1.value + v;\n      break __r0_out;\n"),
+            body.contains("      __r0 = __bynkIntAdd(__r1.value, v);\n      break __r0_out;\n"),
             "{body}"
         );
         assert!(
@@ -2359,7 +2362,7 @@ mod arrow_node_tests {
         let ts = emitted(src);
         assert_eq!(
             after(&ts, "export function f("),
-            "export function f(c: boolean, x: number): number {\n  const r = (() => {\n    if (c) {\n      const y = x + 1;\n      return y * 2;\n    } else {\n      return 0;\n    }\n  })();\n  return r + 1;\n}\n"
+            "export function f(c: boolean, x: number): number {\n  const r = (() => {\n    if (c) {\n      const y = __bynkIntAdd(x, 1);\n      return __bynkIntMul(y, 2);\n    } else {\n      return 0;\n    }\n  })();\n  return __bynkIntAdd(r, 1);\n}\n"
         );
     }
 
@@ -2370,7 +2373,7 @@ mod arrow_node_tests {
         let ts = emitted(src);
         assert!(
             ts.contains(
-                "  const r = await (async () => {\n    if (c) {\n      const y = await bump(1);\n      return y + 1;\n    } else {\n      return 0;\n    }\n  })();\n"
+                "  const r = await (async () => {\n    if (c) {\n      const y = await bump(1);\n      return __bynkIntAdd(y, 1);\n    } else {\n      return 0;\n    }\n  })();\n"
             ),
             "{ts}"
         );
@@ -2382,7 +2385,7 @@ mod arrow_node_tests {
         let ts = emitted(src);
         assert!(
             ts.contains(
-                "  const r = (() => {\n    if (c) {\n      const a = x;\n      if (d) {\n        const b = a + 1;\n        if (c) {\n          const e = b + 1;\n          return e;\n        } else {\n          return 0;\n        }\n      } else {\n        return 1;\n      }\n    } else {\n      return 2;\n    }\n  })();\n"
+                "  const r = (() => {\n    if (c) {\n      const a = x;\n      if (d) {\n        const b = __bynkIntAdd(a, 1);\n        if (c) {\n          const e = __bynkIntAdd(b, 1);\n          return e;\n        } else {\n          return 0;\n        }\n      } else {\n        return 1;\n      }\n    } else {\n      return 2;\n    }\n  })();\n"
             ),
             "{ts}"
         );
@@ -2394,7 +2397,7 @@ mod arrow_node_tests {
         let ts = emitted(src);
         assert!(
             ts.contains(
-                "  const r = (() => {\n    if (a && b) {\n      const y = x + 1;\n      return y;\n    } else {\n      return 0;\n    }\n  })();\n"
+                "  const r = (() => {\n    if (a && b) {\n      const y = __bynkIntAdd(x, 1);\n      return y;\n    } else {\n      return 0;\n    }\n  })();\n"
             ),
             "{ts}"
         );
@@ -2405,10 +2408,13 @@ mod arrow_node_tests {
         let src = "commons p3\n\ntype P = { a: Int }\n\nfn g(xs: List[Int]) -> List[P] {\n  xs.map((x: Int) => P { a: x })\n}\n\nfn f(xs: List[Int]) -> List[Int] {\n  xs.map((x) => x + 1)\n}\n\nfn h(xs: List[Int]) -> List[Int] {\n  xs.map((x) => {\n    let y = x * 2\n    y + 1\n  })\n}\n";
         let ts = emitted(src);
         // Typed and inferred params; an object-literal body is bracketed.
-        assert!(ts.contains("((x: number) => x + 1)(__x)"), "{ts}");
+        assert!(
+            ts.contains("((x: number) => __bynkIntAdd(x, 1))(__x)"),
+            "{ts}"
+        );
         assert!(ts.contains("((x: number) => ({ a: x }))(__x)"), "{ts}");
         assert!(
-            ts.contains("((x: number) => {\n    const y = x * 2;\n    return y + 1;\n  })(__x)"),
+            ts.contains("((x: number) => {\n    const y = __bynkIntMul(x, 2);\n    return __bynkIntAdd(y, 1);\n  })(__x)"),
             "{ts}"
         );
     }
@@ -2419,7 +2425,7 @@ mod arrow_node_tests {
         let ts = emitted(src);
         assert!(
             ts.contains(
-                "= (y: number) => {\n    const __r0 = parse(y);\n    if (__r0.tag === \"Err\") return __r0;\n    return Ok(__r0.value + 1);\n  };\n"
+                "= (y: number) => {\n    const __r0 = parse(y);\n    if (__r0.tag === \"Err\") return __r0;\n    return Ok(__bynkIntAdd(__r0.value, 1));\n  };\n"
             ),
             "{ts}"
         );
@@ -2441,7 +2447,7 @@ mod match_node_tests {
         );
         assert!(
             ts.contains(
-                "  switch (s.tag) {\n    case \"Circle\": {\n      const r = s.r;\n      return r;\n    }\n    case \"Square\": {\n      const w = s.w;\n      return w * 2;\n    }\n    case \"Dot\": {\n      return 0;\n    }\n  }\n  throw new globalThis.Error(\"non-exhaustive match\");\n"
+                "  switch (s.tag) {\n    case \"Circle\": {\n      const r = s.r;\n      return r;\n    }\n    case \"Square\": {\n      const w = s.w;\n      return __bynkIntMul(w, 2);\n    }\n    case \"Dot\": {\n      return 0;\n    }\n  }\n  throw new globalThis.Error(\"non-exhaustive match\");\n"
             ),
             "{ts}"
         );
@@ -2512,7 +2518,7 @@ mod match_node_tests {
         );
         assert!(
             ts.contains(
-                "  const n = ((__d) => {\n    switch (__d.tag) {\n      case \"Circle\": {\n        const r = __d.r;\n        return r;\n      }\n      case \"Square\": {\n        const w = __d.w;\n        return w * 2;\n      }\n      case \"Dot\": {\n        return 0;\n      }\n    }\n    throw new globalThis.Error(\"non-exhaustive match\");\n  })(s);\n  return n + 1;\n"
+                "  const n = ((__d) => {\n    switch (__d.tag) {\n      case \"Circle\": {\n        const r = __d.r;\n        return r;\n      }\n      case \"Square\": {\n        const w = __d.w;\n        return __bynkIntMul(w, 2);\n      }\n      case \"Dot\": {\n        return 0;\n      }\n    }\n    throw new globalThis.Error(\"non-exhaustive match\");\n  })(s);\n  return __bynkIntAdd(n, 1);\n"
             ),
             "{ts}"
         );
@@ -2538,7 +2544,7 @@ mod match_node_tests {
         );
         assert!(
             ts.contains(
-                "    case \"Circle\": {\n      const r = s.r;\n      const __r0 = parse(r);\n      if (__r0.tag === \"Err\") return __r0;\n      return Ok(__r0.value + 1);\n    }\n"
+                "    case \"Circle\": {\n      const r = s.r;\n      const __r0 = parse(r);\n      if (__r0.tag === \"Err\") return __r0;\n      return Ok(__bynkIntAdd(__r0.value, 1));\n    }\n"
             ),
             "{ts}"
         );
@@ -2580,7 +2586,7 @@ mod match_node_tests {
         );
         assert!(
             ts.contains(
-                "= async (y: number) => {\n    const z = await bump(y);\n    return z + 1;\n  };\n"
+                "= async (y: number) => {\n    const z = await bump(y);\n    return __bynkIntAdd(z, 1);\n  };\n"
             ),
             "{ts}"
         );
@@ -2611,7 +2617,7 @@ mod par_node_tests {
         ));
         assert_eq!(
             func(&ts, "export async function f("),
-            "export async function f(x: number): globalThis.Promise<number> {\n  const [a, b] = await __bynkSettleAll([() => bump(x), () => bump(2)]);\n  return a + b;\n}\n"
+            "export async function f(x: number): globalThis.Promise<number> {\n  const [a, b] = await __bynkSettleAll([() => bump(x), () => bump(2)]);\n  return __bynkIntAdd(a, b);\n}\n"
         );
     }
 
@@ -2637,7 +2643,7 @@ mod par_node_tests {
         ));
         assert_eq!(
             func(&ts, "export async function f("),
-            "export async function f(s: Shape): globalThis.Promise<number> {\n  const [a, b] = await __bynkSettleAll([\n    () => {\n      const __r0 = mk(s);\n      return pick(((__c: boolean) => __c)(__r0.tag === \"Dot\"));\n    },\n    (): globalThis.Promise<number> => bump(2),\n  ]);\n  return a + b;\n}\n"
+            "export async function f(s: Shape): globalThis.Promise<number> {\n  const [a, b] = await __bynkSettleAll([\n    () => {\n      const __r0 = mk(s);\n      return pick(((__c: boolean) => __c)(__r0.tag === \"Dot\"));\n    },\n    (): globalThis.Promise<number> => bump(2),\n  ]);\n  return __bynkIntAdd(a, b);\n}\n"
         );
     }
 
@@ -2698,7 +2704,7 @@ mod par_node_tests {
         );
         assert_eq!(
             func(&ts, "export function f("),
-            "export function f(xs: readonly number[]): number {\n  const x = ((__d) => {\n    if (__d.length >= 2) {\n      const a = __d[0];\n      const b = __d[1];\n      const rest = __d.slice(2);\n      return a + b;\n    }\n    return 0;\n  })(xs);\n  return x;\n}\n"
+            "export function f(xs: readonly number[]): number {\n  const x = ((__d) => {\n    if (__d.length >= 2) {\n      const a = __d[0];\n      const b = __d[1];\n      const rest = __d.slice(2);\n      return __bynkIntAdd(a, b);\n    }\n    return 0;\n  })(xs);\n  return x;\n}\n"
         );
         // 1A.15: the arm tails are nodes too, so the whole function is.
     }

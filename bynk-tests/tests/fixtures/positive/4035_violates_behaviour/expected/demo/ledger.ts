@@ -2,6 +2,7 @@
 // context demo.ledger
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub } from "../__bynk_runtime/int.js";
 import { __invariantViolation, __fault } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap, __wirePostings } from "../__bynk_runtime/store.js";
@@ -126,7 +127,7 @@ export class Account {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       return (() => {
-        __state.balance = ((b: number) => b - n)(__state.balance);
+        __state.balance = ((b: number) => __bynkIntSub(b, n))(__state.balance);
         return undefined;
       })();
     })();
@@ -138,7 +139,7 @@ export class Account {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       return (() => {
-        __state.entries = ((e: number) => e + 1)(__state.entries);
+        __state.entries = ((e: number) => __bynkIntAdd(e, 1))(__state.entries);
         return undefined;
       })();
     })();

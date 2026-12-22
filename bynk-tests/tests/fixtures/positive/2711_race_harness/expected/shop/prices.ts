@@ -2,6 +2,7 @@
 // context shop.prices
 
 import { __bynkSettleAll, __bynkWithin, __bynkRace } from "../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export interface Prices {
   get(region: string, sku: number): globalThis.Promise<number>;
@@ -46,7 +47,7 @@ export const three = {
 
 export const audited = {
   async call(sku: number, deps: { Audit: Audit; __exec: { waitUntil(promise: globalThis.Promise<unknown>): void } }): globalThis.Promise<boolean> {
-    const r = await __bynkRace([deps.Audit.note(sku), deps.Audit.note(sku + 1)], deps.__exec);
+    const r = await __bynkRace([deps.Audit.note(sku), deps.Audit.note(__bynkIntAdd(sku, 1))], deps.__exec);
     return true;
   },
 };

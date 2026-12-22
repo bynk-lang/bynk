@@ -547,18 +547,8 @@ pub enum Command {
         /// default. Omit it for `default`.
         #[arg(long, default_value = "default", value_name = "NAME")]
         env: String,
-        /// List every `Html.unsafe` call the build compiles (#3927), grouped by
-        /// package with the project's own first, each with its file, line and
-        /// reason: the one place typed HTML's escaping stops, in the project
-        /// and in its dependencies. A second section lists, for each service
-        /// with `security { csp: computed }`, what its pages hold that the
-        /// computed policy blocks (a `style` attribute, an event handler, a
-        /// `<base href>`, a plugin element, inline speculation rules, and
-        /// `Html.unsafe` markup). `--format short` prints one line per site and
-        /// `--format json` one document. The check's diagnostics are reported
-        /// as usual and fail the run. A project directory only.
-        #[arg(long, conflicts_with_all = ["fix", "emit", "each"])]
-        unsafe_html: bool,
+        #[command(flatten)]
+        listing: ListingArgs,
         #[command(flatten)]
         lock: LockArgs,
     },
@@ -1543,6 +1533,45 @@ pub struct DevStreamArgs {
     /// colour and hotkeys keep working.
     #[arg(long)]
     pub rewrite_frames: bool,
+}
+
+/// The listings `bynk check` can print in place of only checking: at most one.
+#[derive(Args, Debug, Clone, Copy, Default)]
+pub struct ListingArgs {
+    /// List every `Html.unsafe` call the build compiles (#3927), grouped by
+    /// package with the project's own first, each with its file, line and
+    /// reason: the one place typed HTML's escaping stops, in the project
+    /// and in its dependencies. A second section lists, for each service
+    /// with `security { csp: computed }`, what its pages hold that the
+    /// computed policy blocks (a `style` attribute, an event handler, a
+    /// `<base href>`, a plugin element, inline speculation rules, and
+    /// `Html.unsafe` markup). `--format short` prints one line per site and
+    /// `--format json` one document. The check's diagnostics are reported
+    /// as usual and fail the run. A project directory only.
+    #[arg(long, conflicts_with_all = ["fix", "emit", "each"])]
+    pub unsafe_html: bool,
+    /// List every `Int` or `Duration` multiplication whose operands' types
+    /// allow a result past ±(2^53 − 1), where it faults (#5572): grouped by
+    /// package with the project's own first, each with its file, line and
+    /// source. A product that literals, constants and refinements keep in
+    /// range is left out, and so are sums and differences, which get there
+    /// only from an operand that is nearly there already. Being listed is
+    /// not an error. `--format short` prints one line per site and
+    /// `--format json` one document. The check's diagnostics are reported
+    /// as usual and fail the run. A project directory only.
+    #[arg(long, conflicts_with_all = ["fix", "emit", "each", "unsafe_html"])]
+    pub int_overflow: bool,
+}
+
+impl ListingArgs {
+    /// The flag of the listing asked for, or `None` for an ordinary check.
+    pub fn flag(self) -> Option<&'static str> {
+        match (self.unsafe_html, self.int_overflow) {
+            (true, _) => Some("--unsafe-html"),
+            (_, true) => Some("--int-overflow"),
+            _ => None,
+        }
+    }
 }
 
 /// #2240: how a command may change `bynk.lock` and the store.

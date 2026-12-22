@@ -11,10 +11,10 @@ use super::super::internal_fault::FaultSite;
 use super::super::lower::decimal_lit;
 use super::super::lower_ctx::LowerCtx;
 use super::super::lower_list::{
-    JoinSides, applied, awaited_apply, bail_on_err, clamped_at_zero, distinct_by_body,
-    group_by_body, iife_block, join_body, join_other_elem, kernel_key_comparator, key_fn_is_plain,
-    key_is_plain, list_ok_elem, method_sort, push_value, sort_order, sort_plain_by, take,
-    with_comparator_node, zero,
+    JoinSides, applied, average_step, awaited_apply, bail_on_err, clamped_at_zero,
+    distinct_by_body, group_by_body, iife_block, join_body, join_other_elem, kernel_key_comparator,
+    key_fn_is_plain, key_is_plain, list_ok_elem, method_sort, push_value, running_sum, sort_order,
+    sort_plain_by, take, with_comparator_node, zero,
 };
 use super::super::ts_types::{TyRender, ts_ty_to_ts_type};
 use super::super::{BaseType, Expr, Ident, RuntimeUse, TyId};
@@ -765,10 +765,11 @@ impl Arm<'_> {
     // through the runtime's exact add, never a float `+`.
     fn sum(self) -> bynk_ts::TsExpr {
         let tys = self.tys;
-        let decimal = matches!(
-            self.result_ty.map(|t| tys.get(t)).as_deref(),
-            Some(Ty::Effect(inner)) if matches!(&*tys.get(*inner), Ty::Base(BaseType::Decimal))
-        );
+        let total = match self.result_ty.map(|t| tys.get(t)).as_deref() {
+            Some(Ty::Effect(inner)) => inner.base(tys.types()),
+            _ => None,
+        };
+        let decimal = total == Some(BaseType::Decimal);
         if decimal {
             self.shape.runtime_use.note_decimal("__bynkDecimalAdd");
         }
@@ -785,7 +786,7 @@ impl Arm<'_> {
             } else {
                 (
                     TsType::named("number"),
-                    binary(TsBinaryOp::Add, ident("__s"), applied(key, ident("__x"))),
+                    running_sum(total, applied(key, ident("__x"))),
                     zero(),
                 )
             };
@@ -861,10 +862,7 @@ impl Arm<'_> {
             } else {
                 ratio
             };
-            let add = expr_stmt(TsExpr::AddAssign {
-                target: Box::new(ident("__s")),
-                value: Box::new(applied(key, ident("__x"))),
-            });
+            let add = average_step(round, applied(key, ident("__x")));
             let body = vec![
                 const_typed("__a", None, q()),
                 TsStmt::if_stmt(

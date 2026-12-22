@@ -1,5 +1,5 @@
 // #1657 (runtime-semantics track §3.4): an `Int` is a JS safe integer,
-// ±(2^53 − 1). These are the two in-language operations that would otherwise
+// ±(2^53 − 1). These are the in-language operations that would otherwise
 // produce an `Int` outside that domain; each faults instead.
 //
 // They live here rather than inline in generated code so that `bynkc test
@@ -11,6 +11,39 @@
 export function __bynkIntDiv(l: number, r: number): number {
   if (r === 0) throw new Error("Int division by zero");
   return Math.trunc(l / r);
+}
+
+// `Int` `+`, `-` and `*`, and the same operators on `Duration` and `Instant`,
+// which are whole milliseconds in the same domain. A result past ±(2^53 − 1)
+// has already been rounded, so it faults rather than carrying on as a wrong
+// value that may come back into range. Two safe operands cannot round to a
+// safe result: every exact result in range is representable, and one out of
+// range rounds to at least 2^53. `pow` and `shl` overflow with the same error;
+// its name is how `bynk test` tells a generated input that left the range from
+// any other fault.
+function overflow(l: number, op: string, r: number): never {
+  throw overflowError(`Int overflow: ${l} ${op} ${r} is past the safe Int range`);
+}
+
+function overflowError(message: string): Error {
+  const e = new Error(message);
+  e.name = "BynkIntOverflow";
+  return e;
+}
+
+export function __bynkIntAdd(l: number, r: number): number {
+  const v = l + r;
+  return Number.isSafeInteger(v) ? v : overflow(l, "+", r);
+}
+
+export function __bynkIntSub(l: number, r: number): number {
+  const v = l - r;
+  return Number.isSafeInteger(v) ? v : overflow(l, "-", r);
+}
+
+export function __bynkIntMul(l: number, r: number): number {
+  const v = l * r;
+  return Number.isSafeInteger(v) ? v : overflow(l, "*", r);
 }
 
 // A Float→`Int` conversion (`round`/`floor`/`ceil`/`truncate`): the converted
@@ -65,7 +98,7 @@ export function __bynkIntPow(base: number, exp: number): number {
   let b = base;
   let e = exp;
   const check = (v: number): number => {
-    if (!Number.isSafeInteger(v)) throw new Error(`Int.pow: ${base}^${exp} is past the safe Int range`);
+    if (!Number.isSafeInteger(v)) throw overflowError(`Int.pow: ${base}^${exp} is past the safe Int range`);
     return v;
   };
   while (e > 0) {
@@ -127,7 +160,7 @@ export function __bynkIntShl(l: number, n: number): number {
   nonNegative(l, "shl");
   shiftCount(n, "shl");
   const r = l * 2 ** n;
-  if (!Number.isSafeInteger(r)) throw new Error(`Int.shl: ${l} shifted left by ${n} is past the safe Int range`);
+  if (!Number.isSafeInteger(r)) throw overflowError(`Int.shl: ${l} shifted left by ${n} is past the safe Int range`);
   return r;
 }
 

@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -25,7 +26,7 @@ export class FeeStamp implements Stamp {
 
   async next(): globalThis.Promise<number> {
     const f = await this.deps.Fees.fee();
-    return f + 1;
+    return __bynkIntAdd(f, 1);
   }
 }
 
@@ -91,7 +92,7 @@ export class Till {
     const __result = await (async () => {
       const t = await deps.Tax.tax();
       const __r0 = await (() => {
-        __state.total = ((n: number) => n + t)(__state.total);
+        __state.total = ((n: number) => __bynkIntAdd(n, t))(__state.total);
         return undefined;
       })();
       return __state.total;

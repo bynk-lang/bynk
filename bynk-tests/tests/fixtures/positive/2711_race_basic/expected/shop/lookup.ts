@@ -3,6 +3,7 @@
 
 import type { Result } from "../__bynk_runtime/result.js";
 import { __bynkSettleAll, __bynkWithin, __bynkRace } from "../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 import { TimedOut } from "../bynk.js";
 
@@ -49,7 +50,7 @@ export const tail = {
 
 export const sequenced = {
   async call(sku: number, deps: { Audit: Audit; __exec: { waitUntil(promise: globalThis.Promise<unknown>): void } }): globalThis.Promise<void> {
-    await __bynkRace([deps.Audit.note(sku), deps.Audit.note(sku + 1)], deps.__exec);
+    await __bynkRace([deps.Audit.note(sku), deps.Audit.note(__bynkIntAdd(sku, 1))], deps.__exec);
     return undefined;
   },
 };

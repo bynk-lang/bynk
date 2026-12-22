@@ -3,6 +3,7 @@
 
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
 import { __bynkBytesDecodeUtf8, __bynkBytesConcat } from "../__bynk_runtime/bytes.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 import { R2Condition, R2GetIf, R2Object, R2Range, R2Read } from "../bynk/cloudflare.js";
 
@@ -142,7 +143,7 @@ export const children = {
 export const everything = {
   async call(deps: { Videos: Videos }): globalThis.Promise<number> {
     const page = await deps.Videos.list(None, None);
-    return (page.keys).length + (page.prefixes).length;
+    return __bynkIntAdd((page.keys).length, (page.prefixes).length);
   },
 };
 

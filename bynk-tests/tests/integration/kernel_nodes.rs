@@ -190,8 +190,11 @@ service run {
         text.find(needle)
             .unwrap_or_else(|| panic!("missing {needle}"))
     };
-    assert!(at("const __r0 = pick(sku);") < at("const __r1 = pick(sku + 1);"));
-    assert!(at("const __r1 = pick(sku + 1);") < at("const __r2 = pick(sku + 2);"));
+    assert!(at("const __r0 = pick(sku);") < at("const __r1 = pick(__bynkIntAdd(sku, 1));"));
+    assert!(
+        at("const __r1 = pick(__bynkIntAdd(sku, 1));")
+            < at("const __r2 = pick(__bynkIntAdd(sku, 2));")
+    );
     assert_line(
         &text,
         r#"const p = await __bynkRace([deps.Prices.get("a", __r0.value), deps.Prices.get("b", __r1.value), deps.Prices.get("c", __r2.value)], deps.__exec);"#,

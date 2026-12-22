@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
 import { __bynkRegExp } from "../__bynk_runtime/text.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 import { Span } from "../chrono/time/duration.js";
@@ -42,7 +43,7 @@ export const Money = {
   },
   add(self: Money, other: Money): Result<Money, MoneyError> {
     return (self.currency !== other.currency ? Err(MoneyError.CurrencyMismatch) : Ok((() => {
-      const __p = { minorUnits: self.minorUnits + other.minorUnits, currency: self.currency };
+      const __p = { minorUnits: __bynkIntAdd(self.minorUnits, other.minorUnits), currency: self.currency };
       const __f_minorUnits = __p.minorUnits;
       if (!(__f_minorUnits >= 0)) {
         throw globalThis.Object.assign(new globalThis.Error("bynk: record Money: field `minorUnits` must be non-negative"), { kind: "RefinementViolation", path: ".minorUnits", violation: { field: "minorUnits", message: "must be non-negative", rule: { tag: "NonNegative" }, value: __f_minorUnits } });

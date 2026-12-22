@@ -3,7 +3,7 @@
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
 import { __bynkRegExp } from "./__bynk_runtime/text.js";
-import { __bynkIntDiv } from "./__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntSub, __bynkIntMul } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 export type Sku = string & { readonly __brand: "Sku" };
@@ -65,9 +65,9 @@ export function applyDiscount(qty: number, discount: number): Result<number, Val
   const __r1 = Discount.of(discount);
   if (__r1.tag === "Err") return __r1;
   const d = __r1.value;
-  const amount = q * 100;
-  const reduction = __bynkIntDiv(amount * d, 100);
-  return Ok(amount - reduction);
+  const amount = __bynkIntMul(q, 100);
+  const reduction = __bynkIntDiv(__bynkIntMul(amount, d), 100);
+  return Ok(__bynkIntSub(amount, reduction));
 }
 
 export function classifyQuantity(qty: number): Result<string, ValidationError> {

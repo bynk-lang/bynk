@@ -2,6 +2,7 @@
 // context demo.vault
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
 /**
@@ -49,7 +50,7 @@ export const wrapPlain = {
 
 export const many = {
   async call(n: number, deps: {}): globalThis.Promise<readonly Envelope<number>[]> {
-    return [{ item: n, note: "a" }, { item: n + 1, note: "b" }];
+    return [{ item: n, note: "a" }, { item: __bynkIntAdd(n, 1), note: "b" }];
   },
 };
 

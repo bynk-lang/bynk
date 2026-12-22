@@ -2,6 +2,7 @@
 // context shop.ledger
 
 import { Ok, Err } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -65,7 +66,7 @@ export class Books {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.count = ((n: number) => n + 1)(__state.count);
+        __state.count = ((n: number) => __bynkIntAdd(n, 1))(__state.count);
         return undefined;
       })();
       return undefined;

@@ -52,7 +52,7 @@ mod literal;
 mod sql_literal;
 pub(super) use literal::escape_ts_template;
 mod mock;
-mod operator;
+pub(in crate::emitter) mod operator;
 pub(super) mod par_stmt;
 mod pattern;
 
@@ -730,7 +730,7 @@ fn minus_neg() -> Int { 5 - -3 }
             ("neg", "-5"),
             ("negd", "__bynkDecimalNeg({ coefficient: 120n, scale: 2 })"),
             ("minus", "2.5 - 1.5e3"),
-            ("minus_neg", "5 - -3"),
+            ("minus_neg", "__bynkIntSub(5, -3)"),
         ] {
             assert_eq!(returned(&ts, name), want, "{name}");
         }
@@ -838,7 +838,7 @@ fn minus_neg() -> Int { 5 - -3 }
                    fn o(x: Int) -> Int { - - -x }\n";
         let ts = crate::testkit::emit_source(src);
         for (name, want) in [
-            ("f", "-(a - b)"),
+            ("f", "-(__bynkIntSub(a, b))"),
             ("g", "!(ok && ok)"),
             ("h", "Ok(1)"),
             ("i", "[1, 2, 3]"),
@@ -873,7 +873,7 @@ fn minus(x: Int) -> Int { 5 - - -x }
             ("lit", "-(-5)"),
             ("triple", "-(-(-x))"),
             ("paren", "-(-x)"),
-            ("minus", "5 - -(-x)"),
+            ("minus", "__bynkIntSub(5, -(-x))"),
         ] {
             let got = returned(&ts, name);
             assert_eq!(got, want, "{name}");
@@ -1040,10 +1040,10 @@ fn minus(x: Int) -> Int { 5 - - -x }
              fn g(a: Int, b: Int, c: Int) -> Int { (a - b) * c }\n\
              fn h(a: Int, b: Int) -> Int { -(a + b) }\n",
         );
-        assert_eq!(returned(&ts, "g"), "(a - b) * c");
-        assert_eq!(returned(&ts, "h"), "-(a + b)");
+        assert_eq!(returned(&ts, "g"), "__bynkIntMul((__bynkIntSub(a, b)), c)");
+        assert_eq!(returned(&ts, "h"), "-(__bynkIntAdd(a, b))");
         assert!(
-            returned(&ts, "f").contains("(a + b)"),
+            returned(&ts, "f").contains("(__bynkIntAdd(a, b))"),
             "{}",
             returned(&ts, "f")
         );
@@ -1063,15 +1063,15 @@ fn minus(x: Int) -> Int { 5 - - -x }
                    fn i(a: Int, b: Int, c: Int) -> Int { a - b + c }\n";
         let ts = crate::testkit::emit_source(src);
         for (name, want) in [
-            ("a", "a - b - c"),
-            ("b", "a - (b - c)"),
+            ("a", "__bynkIntSub(__bynkIntSub(a, b), c)"),
+            ("b", "__bynkIntSub(a, (__bynkIntSub(b, c)))"),
             ("c", "a / b * c"),
-            ("d", "a * (b + c)"),
+            ("d", "__bynkIntMul(a, (__bynkIntAdd(b, c)))"),
             ("e", "a < b === c < d"),
             ("f", "!(a === b)"),
-            ("g", "-(a * b)"),
-            ("h", "a + b * c"),
-            ("i", "a - b + c"),
+            ("g", "-(__bynkIntMul(a, b))"),
+            ("h", "__bynkIntAdd(a, __bynkIntMul(b, c))"),
+            ("i", "__bynkIntAdd(__bynkIntSub(a, b), c)"),
         ] {
             assert_eq!(returned(&ts, name), want, "{name}");
         }
@@ -1226,8 +1226,11 @@ fn minus(x: Int) -> Int { 5 - - -x }
             fn neg(a: Int, b: Int) -> Int { g(-a, b - a) }\n\
             fn tern(a: Int, b: Int, c: Bool) -> Int { g(if c { a } else { b }, a) }\n";
         let ts = crate::testkit::emit_source(src);
-        assert_eq!(returned(&ts, "sum"), "g(a + b, a * b)");
-        assert_eq!(returned(&ts, "neg"), "g(-a, b - a)");
+        assert_eq!(
+            returned(&ts, "sum"),
+            "g(__bynkIntAdd(a, b), __bynkIntMul(a, b))"
+        );
+        assert_eq!(returned(&ts, "neg"), "g(-a, __bynkIntSub(b, a))");
         let tern = returned(&ts, "tern");
         assert!(tern.starts_with("g("), "{tern}");
         assert!(tern.ends_with(", a)"), "{tern}");
@@ -1427,7 +1430,7 @@ fn minus(x: Int) -> Int { 5 - - -x }
         let ts = crate::testkit::emit_source(src);
         assert!(
             ts.contains(
-                "  const __r0 = x;\n  if (__r0.tag === \"Err\") return __r0;\n  return Ok(__r0.value + 1);\n"
+                "  const __r0 = x;\n  if (__r0.tag === \"Err\") return __r0;\n  return Ok(__bynkIntAdd(__r0.value, 1));\n"
             ),
             "{ts}"
         );
@@ -1459,7 +1462,7 @@ fn minus(x: Int) -> Int { 5 - - -x }
         let ts = crate::testkit::emit_source(src);
         assert!(
             ts.contains(
-                "  const __r0 = r;\n  if (__r0.tag === \"Err\") return Err(AppError.Io(__r0.error));\n  return Ok(__r0.value + 1);\n"
+                "  const __r0 = r;\n  if (__r0.tag === \"Err\") return Err(AppError.Io(__r0.error));\n  return Ok(__bynkIntAdd(__r0.value, 1));\n"
             ),
             "{ts}"
         );

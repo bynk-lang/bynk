@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntSub } from "../__bynk_runtime/int.js";
 import type { DecodeError } from "../__bynk_runtime/errors.js";
 import { type __JsonValue, type __BoundaryError, __bynkJsonParseMessage } from "../__bynk_runtime/boundary.js";
 
@@ -53,28 +54,28 @@ export const Stmt = {
 };
 
 export function chain(n: number): Chain {
-  return (n <= 1 ? { value: 1, next: None } : { value: n, next: Some(chain(n - 1)) });
+  return (n <= 1 ? { value: 1, next: None } : { value: n, next: Some(chain(__bynkIntSub(n, 1))) });
 }
 
 export function tree(n: number): Tree {
-  return (n <= 1 ? Tree.Leaf : Tree.Node(tree(n - 1), n, Tree.Leaf));
+  return (n <= 1 ? Tree.Leaf : Tree.Node(tree(__bynkIntSub(n, 1)), n, Tree.Leaf));
 }
 
 export function index(n: number): Index {
   const empty: ReadonlyMap<string, Index> = new globalThis.Map<string, Index>();
-  return (n <= 1 ? { entries: empty } : { entries: new globalThis.Map(empty).set("k", index(n - 1)) });
+  return (n <= 1 ? { entries: empty } : { entries: new globalThis.Map(empty).set("k", index(__bynkIntSub(n, 1))) });
 }
 
 export function expr(n: number): Expr {
-  return (n <= 1 ? Expr.Lit(1) : Expr.Block([Stmt.Eval(expr(n - 2))]));
+  return (n <= 1 ? Expr.Lit(1) : Expr.Block([Stmt.Eval(expr(__bynkIntSub(n, 2)))]));
 }
 
 export function repeat(s: string, n: number): string {
-  return (n <= 0 ? "" : s.concat(repeat(s, n - 1)));
+  return (n <= 0 ? "" : s.concat(repeat(s, __bynkIntSub(n, 1))));
 }
 
 export function chainJson(n: number): string {
-  return (n <= 1 ? "{\"value\": 1, \"next\": null}" : "{\"value\": 1, \"next\": ".concat(chainJson(n - 1)).concat("}"));
+  return (n <= 1 ? "{\"value\": 1, \"next\": null}" : "{\"value\": 1, \"next\": ".concat(chainJson(__bynkIntSub(n, 1))).concat("}"));
 }
 
 export async function encodeChain(c: Chain): globalThis.Promise<string> {

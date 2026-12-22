@@ -161,9 +161,9 @@ fn run() -> ExitCode {
             emit,
             each,
             env,
-            unsafe_html,
+            listing,
             lock,
-        } => run_check_command(input, format, fix, emit, each, env, unsafe_html, lock),
+        } => run_check_command(input, format, fix, emit, each, env, listing, lock),
         Command::Client {
             input,
             out,
@@ -1308,20 +1308,22 @@ fn run_check_command(
     emit: bool,
     each: bool,
     env: String,
-    unsafe_html: bool,
+    listing: bynk::cli::ListingArgs,
     lock: bynk::cli::LockArgs,
 ) -> ExitCode {
     let prepared = prepare_each(&input, each, lock.options());
     if matches!(prepared, Prepared::Stop) {
         return ExitCode::FAILURE;
     }
-    if unsafe_html && matches!(format, CheckFormatArg::Ndjson) {
+    if let Some(flag) = listing.flag()
+        && matches!(format, CheckFormatArg::Ndjson)
+    {
         emsg!(
-            "bynk: error: `--format ndjson` is not available with `--unsafe-html`; use `--format json`, which prints one document"
+            "bynk: error: `--format ndjson` is not available with `{flag}`; use `--format json`, which prints one document"
         );
         return ExitCode::FAILURE;
     }
-    if unsafe_html {
+    if listing.flag().is_some() {
         let target = bynk_driver::check_target(&input, each);
         let form = match format {
             CheckFormatArg::Rich => bynk_driver::project::unsafe_html::Form::Text,
@@ -1330,7 +1332,11 @@ fn run_check_command(
                 bynk_driver::project::unsafe_html::Form::Json
             }
         };
-        let listed = bynk_driver::unsafe_html_cmd::run("bynk", &target, form, &env);
+        let listed = if listing.unsafe_html {
+            bynk_driver::unsafe_html_cmd::run("bynk", &target, form, &env)
+        } else {
+            bynk_driver::int_overflow_cmd::run("bynk", &target, form, &env)
+        };
         return prepared.finish(listed);
     }
     prepared.finish(run_check(input, format, fix, emit, each, env))

@@ -2,6 +2,7 @@
 // commons probe
 
 import type { Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export interface Span {
   readonly trace: string;
@@ -18,18 +19,18 @@ export function params(trace: string, advance: number): string {
 export function names(span: Span): string {
   const trace = span.trace;
   const advance = span.advance;
-  const bumped = advance + 1;
+  const bumped = __bynkIntAdd(advance, 1);
   return `${String(trace)} ${String(bumped)}`;
 }
 
 export function calls(s: string): number {
   const trace = (label: string) => `[${String(label)}]`;
-  const advance = (n: number) => n + 1;
+  const advance = (n: number) => __bynkIntAdd(n, 1);
   return advance(trace(s).length);
 }
 
 export function lambdas(xs: readonly number[]): readonly number[] {
-  return (xs).map((__x: number) => ((advance: number) => advance + 1)(__x));
+  return (xs).map((__x: number) => ((advance: number) => __bynkIntAdd(advance, 1))(__x));
 }
 
 export function patterns(o: Option<string>): string {

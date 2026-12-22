@@ -2,6 +2,7 @@
 // context demo
 
 import type { Result } from "./__bynk_runtime/result.js";
+import { __bynkIntMul } from "./__bynk_runtime/int.js";
 import { HttpResult } from "./__bynk_runtime/httpresult.js";
 
 import { TcpError, TlsConn } from "./bynk/cloudflare.js";
@@ -19,7 +20,7 @@ export const __CacheToken: symbol = globalThis.Symbol("Cache");
 export const api = {
   async http_GET_x(deps: { Cache: Cache }): globalThis.Promise<HttpResult<string>> {
     const r = await deps.Cache.withConnection(async (c: TlsConn) => {
-      const doubled = ([1, 2, 3]).map((__x: number) => ((n: number) => n * 2)(__x));
+      const doubled = ([1, 2, 3]).map((__x: number) => ((n: number) => __bynkIntMul(n, 2))(__x));
       const reply = await ping(c);
       switch (reply.tag) {
         case "Ok": {

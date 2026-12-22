@@ -693,7 +693,7 @@ mod tests {
             (
                 "(o: Option[Int])",
                 "Option[Int] { o.map((x) => x + 1) }",
-                "((__o: Option<number>, __f: (x: number) => number) => __o.tag === \"Some\" ? Some(__f(__o.value)) : None)(o, (x: number) => x + 1)",
+                "((__o: Option<number>, __f: (x: number) => number) => __o.tag === \"Some\" ? Some(__f(__o.value)) : None)(o, (x: number) => __bynkIntAdd(x, 1))",
             ),
             (
                 "[T](o: Option[T], d: T)",

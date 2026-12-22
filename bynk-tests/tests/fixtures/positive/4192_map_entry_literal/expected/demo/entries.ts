@@ -2,6 +2,7 @@
 // commons demo.entries
 
 import { __bynkMapEntries, __bynkMapOf } from "../__bynk_runtime/keys.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export interface User {
   readonly id: string;
@@ -28,5 +29,5 @@ export function keyOf(e: { readonly key: string; readonly value: number }): stri
 }
 
 export function doubled(m: ReadonlyMap<string, number>): ReadonlyMap<string, number> {
-  return __bynkMapOf((__bynkMapEntries(m)).map((__x: { readonly key: string; readonly value: number }) => ((e: { readonly key: string; readonly value: number }) => ({ key: e.key, value: e.value * 2 }))(__x)));
+  return __bynkMapOf((__bynkMapEntries(m)).map((__x: { readonly key: string; readonly value: number }) => ((e: { readonly key: string; readonly value: number }) => ({ key: e.key, value: __bynkIntMul(e.value, 2) }))(__x)));
 }

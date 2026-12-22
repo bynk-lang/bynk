@@ -2,6 +2,7 @@
 // context app.web
 
 import { Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 import { HttpResult } from "../__bynk_runtime/httpresult.js";
 import { QueueResult } from "../__bynk_runtime/queue.js";
 
@@ -23,7 +24,7 @@ export const api = {
 
 export const calc = {
   async call(n: number, deps: {}): globalThis.Promise<number> {
-    return n * 2;
+    return __bynkIntMul(n, 2);
   },
 };
 

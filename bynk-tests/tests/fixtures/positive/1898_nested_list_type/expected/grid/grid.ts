@@ -2,6 +2,7 @@
 // commons grid
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export interface Bucket {
   readonly size: number;
@@ -35,10 +36,10 @@ export function total(rows: readonly (readonly number[])[]): number {
   return ((__xs: readonly (readonly number[])[], __acc: number, __f: (acc: number, x: readonly number[]) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(rows, 0, (acc: number, row: readonly number[]) => acc + ((__xs: readonly number[], __acc: number, __f: (acc: number, x: number) => number) => {
+  })(rows, 0, (acc: number, row: readonly number[]) => __bynkIntAdd(acc, ((__xs: readonly number[], __acc: number, __f: (acc: number, x: number) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(row, 0, (a: number, x: number) => a + x));
+  })(row, 0, (a: number, x: number) => __bynkIntAdd(a, x))));
 }
 
 export function firstRow(rows: readonly (readonly number[])[]): readonly number[] {
@@ -64,7 +65,7 @@ export function noRows(): readonly (readonly number[])[] {
 }
 
 export function adders(): readonly ((a0: number) => number)[] {
-  return [(x: number) => x + 1, (x: number) => x * 2];
+  return [(x: number) => __bynkIntAdd(x, 1), (x: number) => __bynkIntMul(x, 2)];
 }
 
 export function bySize(rows: readonly (readonly number[])[]): readonly Bucket[] {
@@ -199,5 +200,5 @@ export async function visit(rows: readonly (readonly number[])[]): globalThis.Pr
 
 export function demo(): number {
   const rows = [[1, 2], [3, 4]];
-  return total(transposeFirst(rows)) + (firstRow(rows)).length + (noRows()).length + (adders()).length;
+  return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(total(transposeFirst(rows)), (firstRow(rows)).length), (noRows()).length), (adders()).length);
 }

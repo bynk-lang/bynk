@@ -2,6 +2,7 @@
 // context demo.svc
 
 import { Ok, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export type Failure =
     { readonly tag: "Down" };
@@ -22,7 +23,7 @@ export const totalise = {
     const __r0 = raw;
     if (__r0.tag === "Err") return __r0;
     const n = __r0.value;
-    return Ok(n + 1);
+    return Ok(__bynkIntAdd(n, 1));
   },
 };
 

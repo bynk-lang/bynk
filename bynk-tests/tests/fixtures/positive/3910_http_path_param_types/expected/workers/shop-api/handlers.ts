@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import { __bynkDecimalToString } from "../../__bynk_runtime/decimal.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
@@ -55,7 +56,7 @@ export const api = {
     return HttpResult.Ok(`price ${__bynkDecimalToString(p)}`);
   },
   async http_GET_refs_Param_r(r: number, deps: {}): globalThis.Promise<HttpResult<string>> {
-    return HttpResult.Ok(`ref ${String(r + 1)}`);
+    return HttpResult.Ok(`ref ${String(__bynkIntAdd(r, 1))}`);
   },
 };
 

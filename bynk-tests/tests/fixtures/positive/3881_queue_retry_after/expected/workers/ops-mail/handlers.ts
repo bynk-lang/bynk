@@ -2,6 +2,7 @@
 // context ops.mail
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntSub, __bynkIntMul } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { QueueResult } from "../../__bynk_runtime/queue.js";
 
@@ -18,18 +19,18 @@ export const Job = {
 };
 
 export function doubling(n: number): number {
-  return (n <= 0 ? 1 : 2 * doubling(n - 1));
+  return (n <= 0 ? 1 : __bynkIntMul(2, doubling(__bynkIntSub(n, 1))));
 }
 
 export const backoff = {
   async queue_backoff_0(job: Job, delivery: QueueDelivery, deps: {}): globalThis.Promise<QueueResult> {
-    return QueueResult.RetryAfter("dependency down", 10000 * doubling(delivery.attempts - 1));
+    return QueueResult.RetryAfter("dependency down", __bynkIntMul(10000, doubling(__bynkIntSub(delivery.attempts, 1))));
   },
 };
 
 export const clamped = {
   async queue_clamped_0(job: Job, delivery: QueueDelivery, deps: {}): globalThis.Promise<QueueResult> {
-    return (delivery.attempts === 1 ? QueueResult.RetryAfter("too long", 3600000 * 25) : (delivery.attempts === 2 ? QueueResult.RetryAfter("too short", 0 * 3) : QueueResult.RetryAfter("part second", 1500)));
+    return (delivery.attempts === 1 ? QueueResult.RetryAfter("too long", __bynkIntMul(3600000, 25)) : (delivery.attempts === 2 ? QueueResult.RetryAfter("too short", __bynkIntMul(0, 3)) : QueueResult.RetryAfter("part second", 1500)));
   },
 };
 

@@ -2,6 +2,7 @@
 // context app
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 
 import { Code as __CommonsCode } from "../../codes.js";
@@ -45,7 +46,7 @@ export const echo = {
 export const level = {
   async call(deps: { env: { LIB: __ServiceBinding } }): globalThis.Promise<number> {
     const l = await __callService(deps.env.LIB, "ping", __serialise_LibLevel(((3 as lib.Level) as unknown as lib.Level)), __deserialise_LibLevel, "app", "748848b544eecb87", deps.env, "lib");
-    return l + 0;
+    return __bynkIntAdd(l, 0);
   },
 };
 

@@ -2109,20 +2109,23 @@ agent Calc {\n\
 \x20 on call conv(f: Float, how: String) -> Effect[Int] {\n\
 \x20   if how == \"round\" { f.round() } else if how == \"floor\" { f.floor() } else if how == \"ceil\" { f.ceil() } else { f.truncate() }\n\
 \x20 }\n\
-\x20 on call encodeTimes(n: Int, k: Int) -> Effect[String] {\n\
-\x20   Json.encode(n * k)\n\
+\x20 on call add(a: Int, b: Int) -> Effect[Int] { a + b }\n\
+\x20 on call sub(a: Int, b: Int) -> Effect[Int] { a - b }\n\
+\x20 on call mul(a: Int, b: Int) -> Effect[Int] { a * b }\n\
+\x20 on call encode(n: Int) -> Effect[String] {\n\
+\x20   Json.encode(n)\n\
 \x20 }\n\
-\x20 on call encodeNested(n: Int, k: Int) -> Effect[String] {\n\
-\x20   let o: Option[Int] = Some(n * k)\n\
-\x20   let xs: List[Int] = [1, n * k]\n\
+\x20 on call encodeNested(n: Int) -> Effect[String] {\n\
+\x20   let o: Option[Int] = Some(n)\n\
+\x20   let xs: List[Int] = [1, n]\n\
 \x20   Json.encode(o).concat(Json.encode(xs))\n\
 \x20 }\n\
-\x20 on call encodeList(n: Int, k: Int) -> Effect[String] {\n\
-\x20   let xs: List[Int] = [1, n * k]\n\
+\x20 on call encodeList(n: Int) -> Effect[String] {\n\
+\x20   let xs: List[Int] = [1, n]\n\
 \x20   Json.encode(xs)\n\
 \x20 }\n\
-\x20 on call store(n: Int, k: Int) -> Effect[()] {\n\
-\x20   last := n * k\n\
+\x20 on call store(n: Int) -> Effect[()] {\n\
+\x20   last := n\n\
 \x20 }\n\
 \x20 on call read() -> Effect[Int] {\n\
 \x20   last\n\
@@ -2171,6 +2174,15 @@ assert((await c.div(-7, 2, {})) === -3, "-7 / 2 truncates toward zero");
 await faults("5 / 0", () => c.div(5, 0, {}), "Int division by zero");
 await faults("0 / 0", () => c.div(0, 0, {}), "Int division by zero");
 
+// `+`, `-` and `*` (#5572): exact up to the edge, and a fault past it.
+const MAX = Number.MAX_SAFE_INTEGER;
+assert((await c.add(MAX - 1, 1, {})) === MAX, "the largest Int");
+assert((await c.sub(-MAX + 1, 1, {})) === -MAX, "the smallest Int");
+assert((await c.mul(MAX, -1, {})) === -MAX, "a product at the edge");
+await faults("MAX + 1", () => c.add(MAX, 1, {}), `Int overflow: ${MAX} + 1 is past the safe Int range`);
+await faults("-MAX - 1", () => c.sub(-MAX, 1, {}), "Int overflow");
+await faults("a product whose quotient would be in range", () => c.mul(-471157297, 19136945, {}), "Int overflow");
+
 // Float → Int conversions.
 assert((await c.conv(2.5, "round", {})) === 3, "round");
 assert((await c.conv(2.5, "floor", {})) === 2, "floor");
@@ -2182,20 +2194,23 @@ for (const how of ["round", "floor", "ceil", "truncate"]) {
   await faults(`${how}(1e300)`, () => c.conv(1e300, how, {}), "is not a safe Int");
 }
 
+// The arguments below come from the driver unchecked, so they stand for a value the arithmetic
+// would never have made: the boundary keeps its own guard.
+
 // Encode: in range is fine, out of range faults rather than writing null.
-assert((await c.encodeTimes(3, 4, {})) === "12", "Json.encode of a safe Int");
-await faults("Json.encode(2^53 * 4)", () => c.encodeTimes(9007199254740991, 4, {}), "safe-integer range");
+assert((await c.encode(12, {})) === "12", "Json.encode of a safe Int");
+await faults("Json.encode(2^53)", () => c.encode(MAX + 1, {}), "safe-integer range");
 
 // Nested: an Int inside an Option or a List goes through the same guard,
 // via the generated instantiation codecs.
-assert((await c.encodeNested(3, 4, {})) === '{"kind":"Some","value":12}[1,12]', "nested safe Ints encode");
-await faults("Json.encode(Some(2^53 * 4))", () => c.encodeNested(9007199254740991, 4, {}), "safe-integer range");
-await faults("Json.encode([1, 2^53 * 4])", () => c.encodeList(9007199254740991, 4, {}), "safe-integer range");
+assert((await c.encodeNested(12, {})) === '{"kind":"Some","value":12}[1,12]', "nested safe Ints encode");
+await faults("Json.encode(Some(2^53))", () => c.encodeNested(MAX + 1, {}), "safe-integer range");
+await faults("Json.encode([1, 2^53])", () => c.encodeList(MAX + 1, {}), "safe-integer range");
 
 // Commit: an out-of-range Int is refused at encode, and nothing persists.
-await c.store(5, 2, {});
+await c.store(10, {});
 assert((await c.read({})) === 10, "an in-range Int commits");
-await faults("commit of 2^53 * 4", () => c.store(9007199254740991, 4, {}), "safe-integer range");
+await faults("commit of 2^53", () => c.store(MAX + 1, {}), "safe-integer range");
 assert((await c.read({})) === 10, "the refused commit persisted nothing");
 
 // Load: a stored Int outside the range faults on rehydration.

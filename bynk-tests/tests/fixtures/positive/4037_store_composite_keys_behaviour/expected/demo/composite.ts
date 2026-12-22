@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkKeyEncode } from "../__bynk_runtime/keys.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreCache, __StoreMap, __StoreSet, __fillMap, __fillSet, __wireEntries, __wireMap, __wirePostings, __wireSet } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __noteClock, __bynkThen, __readsLazily, __bynkStoreKey } from "../__bynk_runtime/entries.js";
@@ -209,7 +210,7 @@ export class Warehouse {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (async () => {
-        await __state.stock.modify(__bynkStoreKey("stock", { region: region, code: code }), (__c, __p) => ((q: number) => q + n)(__p ? __c! : (n)));
+        await __state.stock.modify(__bynkStoreKey("stock", { region: region, code: code }), (__c, __p) => ((q: number) => __bynkIntAdd(q, n))(__p ? __c! : (n)));
         return undefined;
       })();
       return undefined;
@@ -251,7 +252,7 @@ export class Warehouse {
 
   async total(deps: {}): globalThis.Promise<number> {
     const __state = await this.loadState();
-    return __bynkThen(__state.stock.values(), (__q) => __q.reduce((__s: number, __x) => __s + ((n: number) => n)(__x), 0));
+    return __bynkThen(__state.stock.values(), (__q) => __q.reduce((__s: number, __x) => __bynkIntAdd(__s, ((n: number) => n)(__x)), 0));
   }
 
   async front(row: number, what: string, deps: {}): globalThis.Promise<void> {

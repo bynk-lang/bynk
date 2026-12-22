@@ -202,7 +202,7 @@ fn question_propagation_anchors_to_its_let_statement() {
 
     // The tail `Ok(w + k)` is source line 6. (Needle is specific: `return Ok(`
     // alone also matches the `Reps.of()` constructor's `return Ok(value …)`.)
-    assert_eq!(at(gen_line_of(&ts, "return Ok(w + k)")), 6);
+    assert_eq!(at(gen_line_of(&ts, "return Ok(__bynkIntAdd(w, k))")), 6);
 }
 
 #[test]
@@ -298,7 +298,7 @@ fn value_position_if_iife_does_not_corrupt_earlier_checkpoints() {
         "`let a` keeps its own line"
     );
     assert_eq!(
-        at(gen_line_of(&ts, "return a + r")),
+        at(gen_line_of(&ts, "return __bynkIntAdd(a, r)")),
         9,
         "the tail `a + r` keeps its own line"
     );
@@ -316,7 +316,7 @@ fn value_position_if_iife_statements_map_to_their_own_lines() {
     };
     // Source (0-based): line 4 = `let y = 2`, line 5 = `y + 1`, line 7 = `0`.
     assert_eq!(at("const y: number = "), 4, "{ts}");
-    assert_eq!(at("return y + 1"), 5, "{ts}");
+    assert_eq!(at("return __bynkIntAdd(y, 1)"), 5, "{ts}");
     assert_eq!(at("return 0"), 7, "{ts}");
 }
 
@@ -347,7 +347,7 @@ fn a_lambda_body_steps_through_its_own_source_lines() {
     // line 6 = `f(3)`.
     assert_eq!(at("const f = "), 2, "{ts}");
     assert_eq!(at("const y = "), 3, "{ts}");
-    assert_eq!(at("return y + 1"), 4, "{ts}");
+    assert_eq!(at("return __bynkIntAdd(y, 1)"), 4, "{ts}");
     assert_eq!(at("return f(3)"), 6, "{ts}");
 }
 
@@ -373,7 +373,7 @@ fn a_lambda_passed_to_list_map_steps_through_its_own_source_lines() {
     };
     // Source (0-based): line 3 = `let y`, line 4 = `y + 1`.
     assert_eq!(at("const y = "), 3, "{ts}");
-    assert_eq!(at("return y + 1"), 4, "{ts}");
+    assert_eq!(at("return __bynkIntAdd(y, 1)"), 4, "{ts}");
 }
 
 /// #1359: like [`compile_reps`], but for a `context`-rooted fixture (a
@@ -1306,12 +1306,12 @@ const NESTED_IF_TS_BODY: &str = r#"export function pick(a: boolean, b: boolean, 
       const __r1 = r;
       if (__r1.tag === "Err") return __r1;
       const y = __r1.value;
-      return Ok(x + y);
+      return Ok(__bynkIntAdd(x, y));
     } else {
       const __r2 = r;
       if (__r2.tag === "Err") return __r2;
       const z = __r2.value;
-      return Ok(x + z);
+      return Ok(__bynkIntAdd(x, z));
     }
   } else {
     const __r3 = r;
@@ -1324,7 +1324,7 @@ const NESTED_IF_TS_BODY: &str = r#"export function pick(a: boolean, b: boolean, 
 // 1A.36b-1: one `;` fewer than it was pinned with. The module no longer imports `ValidationError`
 // (it uses none), so every statement sits one generated line higher; each still maps to the same
 // source position.
-const NESTED_IF_MAPPINGS: &str = ";;;;;AACE;AACE;AACE;AAAA;AAAA;AACA;AACE;AAAA;AAAA;AACA;AAAA;AAEA;AAAA;AAAA;AACA;AAAA;AAAA;AAGF;AAAA;AAAA;AACA;AAAA;AAAA;AAAA";
+const NESTED_IF_MAPPINGS: &str = ";;;;;;AACE;AACE;AACE;AAAA;AAAA;AACA;AACE;AAAA;AAAA;AACA;AAAA;AAEA;AAAA;AAAA;AACA;AAAA;AAAA;AAGF;AAAA;AAAA;AACA;AAAA;AAAA;AAAA";
 
 #[test]
 fn a_nested_if_tail_maps_as_it_did_when_it_was_text() {
@@ -1342,9 +1342,9 @@ fn a_nested_if_tail_maps_as_it_did_when_it_was_text() {
     let src_of = |needle: &str| lines[gen_line_of(&ts, needle)].expect("mapped");
     assert_eq!(src_of("const x = "), 3);
     assert_eq!(src_of("const y = "), 5);
-    assert_eq!(src_of("return Ok(x + y)"), 6);
+    assert_eq!(src_of("return Ok(__bynkIntAdd(x, y))"), 6);
     assert_eq!(src_of("const z = "), 8);
-    assert_eq!(src_of("return Ok(x + z)"), 9);
+    assert_eq!(src_of("return Ok(__bynkIntAdd(x, z))"), 9);
     assert_eq!(src_of("const w = "), 12);
     assert_eq!(src_of("return Ok(w)"), 13);
 }

@@ -4,6 +4,7 @@
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkCmpFloat } from "../__bynk_runtime/compare.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 /**
  * The `List` methods `bynk.list` used to hold, plus `contains`, `last` and `isEmpty` (#3962).
@@ -60,7 +61,7 @@ export async function enrich(ids: readonly number[]): globalThis.Promise<readonl
   return (async (__xs: readonly number[]) => {
     const __out: number[] = [];
     for (const __x of __xs) {
-      __out.push(await (async (id: number) => globalThis.Promise.resolve(id * 10))(__x));
+      __out.push(await (async (id: number) => globalThis.Promise.resolve(__bynkIntMul(id, 10)))(__x));
     }
     return __out;
   })(ids);

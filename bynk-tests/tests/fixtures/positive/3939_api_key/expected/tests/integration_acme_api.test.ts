@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError, __ServiceBinding } from "../__bynk_runtime/boundary.js";
 import { __responseToHttpResult, __responseToHttpOutcome, __responseToUnauthOutcome, __requestHeaders, __requestHeaderPairs } from "../__bynk_runtime/http.js";
 import { __makeIntegrationDoNamespace, __makeIntegrationRateLimit } from "../__bynk_runtime/testing/bindings.js";
@@ -807,7 +808,7 @@ async function test_a_minted_key_expires_its_ttl_after_it_was_created() {
       switch (__d.tag) {
         case "Created": {
           const s = __d.value;
-          return __bynkExpect((__bynkEq(s.expires, Some(s.created + 7776000000))), "tests/api.bynk:67:25", 3004, 3042, "expect s.expires == Some(s.created + 90.days)");
+          return __bynkExpect((__bynkEq(s.expires, Some(__bynkIntAdd(s.created, 7776000000)))), "tests/api.bynk:67:25", 3004, 3042, "expect s.expires == Some(s.created + 90.days)");
         }
         default: {
           return __bynkExpect((false), "tests/api.bynk:68:16", 3059, 3064, "expect false (in the `_` arm of `match r`)", "r", () => __bynkShow(__d));

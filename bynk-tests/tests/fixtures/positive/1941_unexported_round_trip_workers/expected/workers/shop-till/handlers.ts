@@ -2,6 +2,7 @@
 // context shop.till
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 
 import type * as shop_depot from "../shop-depot/handlers.js";
@@ -15,7 +16,7 @@ export const total = {
     const p = await __callService(deps.env.SHOP_WRAPS, "wrap", {}, __deserialise_Parcel, "shop.till", "962281e38d3779b5", deps.env, "shop.wraps");
     const opened = await __callService(deps.env.SHOP_WRAPS, "open", __serialise_Parcel((p as unknown as shop_wraps.Parcel)), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "shop.till", "00cd8069c39336f2", deps.env, "shop.wraps");
     const stored = await __callService(deps.env.SHOP_DEPOT, "store", __serialise_shop_depot__Box((b as unknown as shop_depot.Box)), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "shop.till", "5918824e6664b681", deps.env, "shop.depot");
-    return taken + opened + stored;
+    return __bynkIntAdd(__bynkIntAdd(taken, opened), stored);
   },
 };
 

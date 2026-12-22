@@ -2,6 +2,7 @@
 // context canvas
 
 import { Ok, Err, Some, None, type Result, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
@@ -65,7 +66,7 @@ export class Board {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const cur = __state.total;
-      __state.total = cur + p.x + p.y;
+      __state.total = __bynkIntAdd(__bynkIntAdd(cur, p.x), p.y);
       return __state.total;
     })();
     await this.commitState(__state);
@@ -76,7 +77,7 @@ export class Board {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       __state.last = Some(l);
-      return l.end.x - l.start.x;
+      return __bynkIntSub(l.end.x, l.start.x);
     })();
     await this.commitState(__state);
     return __result;

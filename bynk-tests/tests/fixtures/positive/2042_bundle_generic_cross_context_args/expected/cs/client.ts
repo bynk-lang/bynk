@@ -2,6 +2,7 @@
 // context cs.client
 
 import { Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 import { Line as __CommonsLine, Page as __CommonsPage, Qty as __CommonsQty } from "./values.js";
@@ -32,7 +33,7 @@ export const go = {
     const f = await deps.surface.store.paged(({ items: [] } as unknown as cs_store.Page<cs_store.Line>));
     const qs: readonly Qty[] = [(1 as Qty), (2 as Qty)];
     const g = await deps.surface.store.quantities((qs as unknown as readonly cs_store.Qty[]));
-    return a + b + c + d + e + f + g;
+    return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(a, b), c), d), e), f), g);
   },
 };
 
