@@ -783,73 +783,13 @@ pub(super) fn check_unit_files(
         // #3142: an analysis keeps just the D1 SQL sites, for `bynk test
         // --mutate`; emission below is build-only.
         for (_, typed, _) in &checked {
-            unit_callees.extend(typed.callees.iter().filter_map(|(id, c)| {
-                let keep = match c {
-                    Callee::D1Sql(_) => true,
-                    // #3890: the cross-context call edges, for the call-admission phase.
-                    Callee::Cross { .. } => true,
-                    Callee::Const(_, site) => site.is_some(),
-                    // #3355: an inbound email handler's `Forward(...)`.
-                    Callee::Ctor { sum, tag } => {
-                        tag == "Forward" && sum.name.name == "EmailVerdict"
-                    }
-                    // #4105: a typed Analytics write, for the schema lock's column mappings.
-                    Callee::AnalyticsWrite { .. } => true,
-                    // #3927: an `Html.unsafe` call, for `bynk check --unsafe-html`.
-                    Callee::HtmlUnsafe(_) => true,
-                    // #5572: a product that can overflow, for `bynk check --int-overflow`.
-                    Callee::IntProduct(_) => true,
-                    // #3879: a send to a queue, for the producer check, and
-                    // `Events.emit`: whether the bundle has a composition
-                    // root (`project_model::phase_bundle_composition_unprovided`),
-                    // which `bynk check` decides as the build does.
-                    c @ (Callee::Fn(..)
-                    | Callee::FnValue(..)
-                    | Callee::Value(_)
-                    | Callee::Refine(_)
-                    | Callee::EnumFromWireName(_)
-                    | Callee::Unsafe(_)
-                    | Callee::Static(..)
-                    | Callee::Method(..)
-                    | Callee::Kernel { .. }
-                    | Callee::SignedCookie { .. }
-                    | Callee::SessionRevokeAll { .. }
-                    | Callee::ApiKeyMint { .. }
-                    | Callee::ApiKeyMember { .. }
-                    | Callee::ApiKeyEqual
-                    | Callee::TemplateFill { .. }
-                    | Callee::HtmlLit(_)
-                    | Callee::SqlLit(_)
-                    | Callee::SqlAsStatement(_)
-                    | Callee::CookieField { .. }
-                    | Callee::Intrinsic { .. }
-                    | Callee::Fault { .. }
-                    | Callee::Capability { .. }
-                    | Callee::D1Select { .. }
-                    | Callee::AnalyticsSelect { .. }
-                    | Callee::AiGenerateValue { .. }
-                    | Callee::VectorValueRead { .. }
-                    | Callee::D1Peek { .. }
-                    | Callee::SeedVariant { .. }
-                    | Callee::SeedStoreMap
-                    | Callee::AgentSeed { .. }
-                    | Callee::D1Seed { .. }
-                    | Callee::D1Decode(_)
-                    | Callee::CrossCap { .. }
-                    | Callee::AgentInit(_)
-                    | Callee::Agent { .. }
-                    | Callee::AgentErase
-                    | Callee::TestService { .. }
-                    | Callee::TestAssetFetch { .. }
-                    | Callee::Store { .. }
-                    | Callee::Query { .. }
-                    | Callee::Principal(_)) => {
-                        bynk_check::queue_producers::is_queue_send(c)
-                            || project_model::is_events_emit(c)
-                    }
-                };
-                keep.then(|| (*id, c.clone()))
-            }));
+            unit_callees.extend(
+                typed
+                    .callees
+                    .iter()
+                    .filter(|(_, c)| kept_by_analysis(c))
+                    .map(|(id, c)| (*id, c.clone())),
+            );
         }
     }
     if mode == Mode::Analyse && !plan_failed {
@@ -885,69 +825,14 @@ pub(super) fn check_unit_files(
         // `Idempotency.claim`, which declares the implicit claims database) — a real `String`/`Arc` cost on a large
         // project with nothing reading the rest yet. Widen this filter (or
         // drop it) the moment a future reader needs a different variant.
-        unit_callees.extend(program.program().callees.iter().filter_map(|(id, c)| {
-            let keep = match c {
-                Callee::Cross { .. } => true,
-                // #4105: a typed Analytics write, for the schema lock's column mappings.
-                Callee::AnalyticsWrite { .. } => true,
-                Callee::Capability {
-                    op, first_party, ..
-                } => {
-                    (*first_party == Some(FirstPartyCap::Events) && op == "emit")
-                        || *first_party == Some(FirstPartyCap::Idempotency)
-                        || bynk_check::queue_producers::is_send_op(op)
-                }
-                // W30 (#2840): an `Idempotency` call through a consumed context's qualified name.
-                Callee::CrossCap { first_party, .. } => {
-                    *first_party == Some(FirstPartyCap::Idempotency)
-                }
-                Callee::Fn(..)
-                | Callee::FnValue(..)
-                | Callee::Value(_)
-                | Callee::Ctor { .. }
-                | Callee::Refine(_)
-                | Callee::EnumFromWireName(_)
-                | Callee::Unsafe(_)
-                | Callee::Static(..)
-                | Callee::Method(..)
-                | Callee::Kernel { .. }
-                | Callee::SignedCookie { .. }
-                | Callee::SessionRevokeAll { .. }
-                | Callee::ApiKeyMint { .. }
-                | Callee::ApiKeyMember { .. }
-                | Callee::ApiKeyEqual
-                | Callee::TemplateFill { .. }
-                | Callee::HtmlLit(_)
-                | Callee::SqlLit(_)
-                | Callee::SqlAsStatement(_)
-                | Callee::HtmlUnsafe(_)
-                | Callee::CookieField { .. }
-                | Callee::Intrinsic { .. }
-                | Callee::Fault { .. }
-                | Callee::D1Select { .. }
-                | Callee::AnalyticsSelect { .. }
-                | Callee::AiGenerateValue { .. }
-                | Callee::VectorValueRead { .. }
-                | Callee::D1Sql(_)
-                | Callee::D1Peek { .. }
-                | Callee::SeedVariant { .. }
-                | Callee::SeedStoreMap
-                | Callee::AgentSeed { .. }
-                | Callee::D1Seed { .. }
-                | Callee::D1Decode(_)
-                | Callee::AgentInit(_)
-                | Callee::Agent { .. }
-                | Callee::AgentErase
-                | Callee::TestService { .. }
-                | Callee::TestAssetFetch { .. }
-                | Callee::Store { .. }
-                | Callee::Query { .. }
-                | Callee::Const(..)
-                | Callee::IntProduct(_)
-                | Callee::Principal(_) => false,
-            };
-            keep.then(|| (*id, c.clone()))
-        }));
+        unit_callees.extend(
+            program
+                .program()
+                .callees
+                .iter()
+                .filter(|(_, c)| kept_by_build(c))
+                .map(|(id, c)| (*id, c.clone())),
+        );
         // P6.23 (review of #1254): captures this file's own
         // event-subscriber service shapes the same way as before —
         // before `program` is dropped at the end of this iteration, same
@@ -1063,5 +948,132 @@ fn push_use_qualifier_imports(
                 import_ext,
             ),
         });
+    }
+}
+
+/// Whether an analysis keeps the call: one arm for each check that reads the kept calls.
+fn kept_by_analysis(c: &Callee) -> bool {
+    match c {
+        Callee::D1Sql(_) => true,
+        // #3890: the cross-context call edges, for the call-admission phase.
+        Callee::Cross { .. } => true,
+        Callee::Const(_, site) => site.is_some(),
+        // #3355: an inbound email handler's `Forward(...)`.
+        Callee::Ctor { sum, tag } => tag == "Forward" && sum.name.name == "EmailVerdict",
+        // #4105: a typed Analytics write, for the schema lock's column mappings.
+        Callee::AnalyticsWrite { .. } => true,
+        // #3927: an `Html.unsafe` call, for `bynk check --unsafe-html`.
+        Callee::HtmlUnsafe(_) => true,
+        // #5572: a product that can overflow, for `bynk check --int-overflow`.
+        Callee::IntProduct(_) => true,
+        // #3879: a send to a queue, for the producer check, and
+        // `Events.emit`: whether the bundle has a composition
+        // root (`project_model::phase_bundle_composition_unprovided`),
+        // which `bynk check` decides as the build does.
+        c @ (Callee::Fn(..)
+        | Callee::FnValue(..)
+        | Callee::Value(_)
+        | Callee::Refine(_)
+        | Callee::EnumFromWireName(_)
+        | Callee::Unsafe(_)
+        | Callee::Static(..)
+        | Callee::Method(..)
+        | Callee::Kernel { .. }
+        | Callee::SignedCookie { .. }
+        | Callee::SessionRevokeAll { .. }
+        | Callee::ApiKeyMint { .. }
+        | Callee::ApiKeyMember { .. }
+        | Callee::ApiKeyEqual
+        | Callee::TemplateFill { .. }
+        | Callee::HtmlLit(_)
+        | Callee::SqlLit(_)
+        | Callee::SqlAsStatement(_)
+        | Callee::CookieField { .. }
+        | Callee::Intrinsic { .. }
+        | Callee::Fault { .. }
+        | Callee::Capability { .. }
+        | Callee::D1Select { .. }
+        | Callee::AnalyticsSelect { .. }
+        | Callee::AiGenerateValue { .. }
+        | Callee::VectorValueRead { .. }
+        | Callee::D1Peek { .. }
+        | Callee::SeedVariant { .. }
+        | Callee::SeedStoreMap
+        | Callee::AgentSeed { .. }
+        | Callee::D1Seed { .. }
+        | Callee::D1Decode(_)
+        | Callee::CrossCap { .. }
+        | Callee::AgentInit(_)
+        | Callee::Agent { .. }
+        | Callee::AgentErase
+        | Callee::TestService { .. }
+        | Callee::TestAssetFetch { .. }
+        | Callee::Store { .. }
+        | Callee::Query { .. }
+        | Callee::Principal(_)) => {
+            bynk_check::queue_producers::is_queue_send(c) || project_model::is_events_emit(c)
+        }
+    }
+}
+
+/// Whether a build keeps the call past its own unit, for the readers `check_unit_files` names.
+fn kept_by_build(c: &Callee) -> bool {
+    match c {
+        Callee::Cross { .. } => true,
+        // #4105: a typed Analytics write, for the schema lock's column mappings.
+        Callee::AnalyticsWrite { .. } => true,
+        Callee::Capability {
+            op, first_party, ..
+        } => {
+            (*first_party == Some(FirstPartyCap::Events) && op == "emit")
+                || *first_party == Some(FirstPartyCap::Idempotency)
+                || bynk_check::queue_producers::is_send_op(op)
+        }
+        // W30 (#2840): an `Idempotency` call through a consumed context's qualified name.
+        Callee::CrossCap { first_party, .. } => *first_party == Some(FirstPartyCap::Idempotency),
+        Callee::Fn(..)
+        | Callee::FnValue(..)
+        | Callee::Value(_)
+        | Callee::Ctor { .. }
+        | Callee::Refine(_)
+        | Callee::EnumFromWireName(_)
+        | Callee::Unsafe(_)
+        | Callee::Static(..)
+        | Callee::Method(..)
+        | Callee::Kernel { .. }
+        | Callee::SignedCookie { .. }
+        | Callee::SessionRevokeAll { .. }
+        | Callee::ApiKeyMint { .. }
+        | Callee::ApiKeyMember { .. }
+        | Callee::ApiKeyEqual
+        | Callee::TemplateFill { .. }
+        | Callee::HtmlLit(_)
+        | Callee::SqlLit(_)
+        | Callee::SqlAsStatement(_)
+        | Callee::HtmlUnsafe(_)
+        | Callee::CookieField { .. }
+        | Callee::Intrinsic { .. }
+        | Callee::Fault { .. }
+        | Callee::D1Select { .. }
+        | Callee::AnalyticsSelect { .. }
+        | Callee::AiGenerateValue { .. }
+        | Callee::VectorValueRead { .. }
+        | Callee::D1Sql(_)
+        | Callee::D1Peek { .. }
+        | Callee::SeedVariant { .. }
+        | Callee::SeedStoreMap
+        | Callee::AgentSeed { .. }
+        | Callee::D1Seed { .. }
+        | Callee::D1Decode(_)
+        | Callee::AgentInit(_)
+        | Callee::Agent { .. }
+        | Callee::AgentErase
+        | Callee::TestService { .. }
+        | Callee::TestAssetFetch { .. }
+        | Callee::Store { .. }
+        | Callee::Query { .. }
+        | Callee::Const(..)
+        | Callee::IntProduct(_)
+        | Callee::Principal(_) => false,
     }
 }
