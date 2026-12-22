@@ -10,7 +10,7 @@ run as `cargo xtask <command>`.
 
 ## Commands
 
-- `check-pending` — validates the increment-declaration files under
+- `check-pending [--base REV]` — validates the increment-declaration files under
   `design/pending/` (the increment-allocation track: a feature PR declares
   its version-bump intent in one file there; a merge-time stamp assigns the
   real numbers in merge order, so parallel PRs never race for the same

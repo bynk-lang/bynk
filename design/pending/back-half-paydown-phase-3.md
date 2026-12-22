@@ -1,5 +1,6 @@
 ---
 level: patch
+surface: internal
 changelog: Internal only, no change to the compiler. Each crate has a floor on its own unit tests, unit-test coverage is re-measured per crate, and 24 negative fixtures are retired, each replaced by a unit test (back-half paydown 3.2 to 3.4)
 ---
 

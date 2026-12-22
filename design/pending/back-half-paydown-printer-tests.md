@@ -1,5 +1,6 @@
 ---
 level: patch
+surface: internal
 changelog: Internal only, no change to emitted output. The TypeScript printer's tests are split into one file per concern (back-half paydown 2.6c)
 ---
 

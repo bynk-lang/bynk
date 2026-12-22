@@ -9,9 +9,10 @@
 //! `design/stamped.txt` is that memory: one line for each file the stamp has consumed,
 //!
 //! ```text
-//! <slug> <content hash> <version> [adr:NNNN,NNNN]
+//! <slug> <content hash> <version> [adr:NNNN,NNNN] [level=minor surface=stable-core,tooling]
 //! ```
 //!
+//! (a line from before `surface:` was required has no `level` or `surface`)
 //! appended by the stamp alone, so no pull request touches it and it cannot conflict. A pending
 //! file is *already stamped* when its slug **and** its content hash are on the ledger. The hash is
 //! what lets a slug be reused: a branch name restarted for a new increment has different bytes,
@@ -23,6 +24,9 @@
 use std::fs;
 use std::io;
 use std::path::Path;
+
+use crate::Level;
+use crate::surface::Surface;
 
 /// The ledger, relative to the repo root.
 pub const LEDGER_PATH: &str = "design/stamped.txt";
@@ -36,6 +40,10 @@ pub struct Entry {
     /// The ADR numbers the increment was given, as written (`0940`); empty for the files
     /// recorded when the ledger was back-filled from history.
     pub adrs: Vec<String>,
+    /// The declared `level`, and the tiers of the 1.0 promise. `None` and empty on a line from
+    /// before `surface:` was required.
+    pub level: Option<Level>,
+    pub surface: Vec<Surface>,
 }
 
 /// A stable 64-bit FNV-1a hash of `bytes`, as 16 hex digits, over the bytes with every `\r\n`
@@ -65,16 +73,25 @@ pub fn parse(text: &str) -> Vec<Entry> {
         .filter_map(|l| {
             let mut it = l.split_whitespace();
             let (slug, hash, version) = (it.next()?, it.next()?, it.next()?);
-            let adrs = it
-                .next()
-                .and_then(|a| a.strip_prefix("adr:"))
-                .map(|a| a.split(',').map(str::to_string).collect())
-                .unwrap_or_default();
+            let mut adrs = Vec::new();
+            let mut level = None;
+            let mut surface = Vec::new();
+            for field in it {
+                if let Some(a) = field.strip_prefix("adr:") {
+                    adrs = a.split(',').map(str::to_string).collect();
+                } else if let Some(l) = field.strip_prefix("level=") {
+                    level = Level::from_name(l);
+                } else if let Some(s) = field.strip_prefix("surface=") {
+                    surface = crate::surface::parse_list(s).unwrap_or_default();
+                }
+            }
             Some(Entry {
                 slug: slug.to_string(),
                 hash: hash.to_string(),
                 version: version.to_string(),
                 adrs,
+                level,
+                surface,
             })
         })
         .collect()
@@ -135,18 +152,33 @@ pub fn find_in_git_history(root: &Path, file: &str, hash: &str) -> Option<Entry>
             hash: hash.to_string(),
             version,
             adrs: Vec::new(),
+            level: None,
+            surface: Vec::new(),
         });
     }
     None
 }
 
-/// The line for a file stamped as `version` with `adrs` (ADR numbers, in order).
-pub fn line(slug: &str, hash: &str, version: &str, adrs: &[u32]) -> String {
+/// The line for a file stamped as `version` with `adrs` (ADR numbers, in order), and the `level`
+/// and `surface` it declared.
+pub fn line(
+    slug: &str,
+    hash: &str,
+    version: &str,
+    adrs: &[u32],
+    level: &Level,
+    surface: &[Surface],
+) -> String {
     let mut out = format!("{slug} {hash} {version}");
     if !adrs.is_empty() {
         let numbers: Vec<String> = adrs.iter().map(|n| format!("{n:04}")).collect();
         out.push_str(&format!(" adr:{}", numbers.join(",")));
     }
+    out.push_str(&format!(
+        " level={} surface={}",
+        level.name(),
+        crate::surface::list(surface)
+    ));
     out
 }
 
@@ -209,14 +241,39 @@ mod tests {
 
     #[test]
     fn a_line_round_trips_with_and_without_adrs() {
-        let with = line("feat-x", "00ff00ff00ff00ff", "0.9.0", &[7, 8]);
-        assert_eq!(with, "feat-x 00ff00ff00ff00ff 0.9.0 adr:0007,0008");
-        let without = line("feat-y", "1111111111111111", "0.9.1", &[]);
-        assert_eq!(without, "feat-y 1111111111111111 0.9.1");
+        let with = line(
+            "feat-x",
+            "00ff00ff00ff00ff",
+            "0.9.0",
+            &[7, 8],
+            &Level::Minor,
+            &[Surface::StableCore, Surface::Tooling],
+        );
+        assert_eq!(
+            with,
+            "feat-x 00ff00ff00ff00ff 0.9.0 adr:0007,0008 level=minor surface=stable-core,tooling"
+        );
+        let without = line(
+            "feat-y",
+            "1111111111111111",
+            "0.9.1",
+            &[],
+            &Level::Patch,
+            &[Surface::Internal],
+        );
+        assert_eq!(
+            without,
+            "feat-y 1111111111111111 0.9.1 level=patch surface=internal"
+        );
         let entries = parse(&format!("# comment\n\n{with}\n{without}\n"));
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].adrs, vec!["0007", "0008"]);
         assert!(entries[1].adrs.is_empty());
+        assert_eq!(entries[0].level, Some(Level::Minor));
+        assert_eq!(entries[0].surface, [Surface::StableCore, Surface::Tooling]);
+        let old = parse("feat-z 2222222222222222 0.9.2 adr:0009");
+        assert_eq!((&old[0].level, old[0].surface.len()), (&None, 0));
+        assert_eq!(old[0].adrs, ["0009"]);
         assert!(find(&entries, "feat-x", "00ff00ff00ff00ff").is_some());
         assert!(find(&entries, "feat-x", "1111111111111111").is_none());
     }

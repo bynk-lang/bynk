@@ -28,6 +28,7 @@ not a no-op — the same rule the docs and tooling deltas hold themselves to.
 - **Scope:** <what layers change — grammar / AST / checker / emitter / runtime / tooling — and what stays untouched.>
 - **Addresses:** <the concrete gap or defect today, grounded in file:line where possible. Link the issue(s) that surfaced it.>
 - **Realises:** <the end state in one or two sentences — what a correct version does.>
+- **Surface:** <the part of the 1.0 promise it touches, as `surface:` in design/pending/README.md names them, and whether it breaks any program. From 1.0.0 a break to a promised part is refused.>
 
 ## Framing (why this is the language's to fix)
 
