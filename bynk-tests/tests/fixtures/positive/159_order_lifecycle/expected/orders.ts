@@ -2,6 +2,7 @@
 // context orders
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
@@ -80,7 +81,7 @@ export class Order {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const cur = __state.items;
-      __state.items = cur + quantity;
+      __state.items = __bynkIntAdd(cur, quantity);
       return Ok(undefined);
     })();
     await this.commitState(__state);

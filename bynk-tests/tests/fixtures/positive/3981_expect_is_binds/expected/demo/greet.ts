@@ -2,6 +2,7 @@
 // context demo.greet
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 export type Shape =
@@ -45,5 +46,5 @@ export function find(n: number): Option<number> {
 }
 
 export function double(p: Positive): number {
-  return p * 2;
+  return __bynkIntMul(p, 2);
 }

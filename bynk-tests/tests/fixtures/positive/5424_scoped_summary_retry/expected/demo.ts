@@ -2,6 +2,7 @@
 // context demo
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
+import { __bynkIntSub } from "./__bynk_runtime/int.js";
 import { HttpResult } from "./__bynk_runtime/httpresult.js";
 
 import { TcpError, TlsConn } from "./bynk/cloudflare.js";
@@ -22,7 +23,7 @@ export async function retry(n: number, f: () => globalThis.Promise<Result<string
       case "Err": {
         const e = r.error;
         if (n > 1) {
-          const __r0 = n - 1;
+          const __r0 = __bynkIntSub(n, 1);
           const __r1 = f;
           __tco0 = __r0;
           __tco1 = __r1;

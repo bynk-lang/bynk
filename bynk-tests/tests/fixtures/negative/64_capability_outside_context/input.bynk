@@ -1,5 +1,0 @@
-commons demo
-
-capability Logger {
-  fn log(m: String) -> Effect[()]
-}

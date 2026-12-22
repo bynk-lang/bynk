@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub, __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -26,7 +27,7 @@ export const Problem = {
  * authorisation reference is the number doubled.
  */
 export function authorise(card: number): Result<number, Problem> {
-  return (card === 0 ? Err(Problem.Declined) : Ok(card * 2));
+  return (card === 0 ? Err(Problem.Declined) : Ok(__bynkIntMul(card, 2)));
 }
 
 /**
@@ -40,7 +41,7 @@ export function label(o: Option<number>): string {
       switch (__letElse2308.tag) {
         case "Some": {
           const v = __letElse2308.value;
-          return v + 1;
+          return __bynkIntAdd(v, 1);
         }
         default: {
           return 0;
@@ -62,13 +63,13 @@ export function pick(r: Result<number, Problem>, fallback: Result<number, Proble
   switch (__letElse2566.tag) {
     case "Ok": {
       const n = __letElse2566.value;
-      return Ok(n + 1);
+      return Ok(__bynkIntAdd(n, 1));
     }
     default: {
       const __r0 = fallback;
       if (__r0.tag === "Err") return __r0;
       const f = __r0.value;
-      return Ok(f * 10);
+      return Ok(__bynkIntMul(f, 10));
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -207,11 +208,11 @@ export class Stock {
   async reserve(qty: number, deps: {}): globalThis.Promise<Result<void, Problem>> {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
-      if (__state.held + qty > 5) {
+      if (__bynkIntAdd(__state.held, qty) > 5) {
         return Err(Problem.NoStock);
       } else {
         const __r0 = await (() => {
-          __state.held = ((h: number) => h + qty)(__state.held);
+          __state.held = ((h: number) => __bynkIntAdd(h, qty))(__state.held);
           return undefined;
         })();
         return Ok(undefined);
@@ -225,7 +226,7 @@ export class Stock {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.held = ((h: number) => h - qty)(__state.held);
+        __state.held = ((h: number) => __bynkIntSub(h, qty))(__state.held);
         return undefined;
       })();
       return undefined;
@@ -236,7 +237,7 @@ export class Stock {
 
   async level(deps: {}): globalThis.Promise<number> {
     const __state = await this.loadState();
-    return 5 - __state.held;
+    return __bynkIntSub(5, __state.held);
   }
 }
 

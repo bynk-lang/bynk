@@ -2,6 +2,7 @@
 // test target: demo.stamps
 
 import { __bynkInstantToIso, __bynkDurationToIso, __bynkDurationToString } from "../__bynk_runtime/time.js";
+import { __bynkIntSub } from "../__bynk_runtime/int.js";
 import * as __ns_demo_stamps from "./../demo/stamps.js";
 
 <<bynk-shared: testing/expectation>>
@@ -72,7 +73,7 @@ async function test_a_duration_s_text_shows_units__largest_first() {
     if (!(__bynkDurationToString(250) === "250ms")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:22:9", 906, 944, "expect 250.milliseconds.toString() == \"250ms\"\n  expected: 250.milliseconds.toString() == \"250ms\"\n  actual:   " + __bynkShow((__bynkDurationToString(250))) + " == " + __bynkShow(("250ms"))); }
     if (!(__bynkDurationToString(93600000) === "1d2h")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:23:9", 953, 982, "expect 26.hours.toString() == \"1d2h\"\n  expected: 26.hours.toString() == \"1d2h\"\n  actual:   " + __bynkShow((__bynkDurationToString(93600000))) + " == " + __bynkShow(("1d2h"))); }
     if (!(__bynkDurationToString(0) === "0s")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:24:9", 991, 1019, "expect 0.seconds.toString() == \"0s\"\n  expected: 0.seconds.toString() == \"0s\"\n  actual:   " + __bynkShow((__bynkDurationToString(0))) + " == " + __bynkShow(("0s"))); }
-    if (!(__bynkDurationToString((0 - 5000)) === "-5s")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:25:9", 1028, 1071, "expect (0.seconds - 5.seconds).toString() == \"-5s\"\n  expected: (0.seconds - 5.seconds).toString() == \"-5s\"\n  actual:   " + __bynkShow((__bynkDurationToString((0 - 5000)))) + " == " + __bynkShow(("-5s"))); }
+    if (!(__bynkDurationToString((__bynkIntSub(0, 5000))) === "-5s")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:25:9", 1028, 1071, "expect (0.seconds - 5.seconds).toString() == \"-5s\"\n  expected: (0.seconds - 5.seconds).toString() == \"-5s\"\n  actual:   " + __bynkShow((__bynkDurationToString((__bynkIntSub(0, 5000))))) + " == " + __bynkShow(("-5s"))); }
     if (!(__bynkDurationToString(172800000) === "2d")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:26:9", 1080, 1105, "expect 2.days.toString() == \"2d\"\n  expected: 2.days.toString() == \"2d\"\n  actual:   " + __bynkShow((__bynkDurationToString(172800000))) + " == " + __bynkShow(("2d"))); }
     return { pass: true };
   } catch (e) {
@@ -92,7 +93,7 @@ async function test_a_duration_s_ISO_text() {
     if (!(__bynkDurationToIso(5400000) === "PT1H30M")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:30:9", 1148, 1179, "expect 90.minutes.toIso() == \"PT1H30M\"\n  expected: 90.minutes.toIso() == \"PT1H30M\"\n  actual:   " + __bynkShow((__bynkDurationToIso(5400000))) + " == " + __bynkShow(("PT1H30M"))); }
     if (!(__bynkDurationToIso(93600000) === "P1DT2H")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:31:9", 1188, 1216, "expect 26.hours.toIso() == \"P1DT2H\"\n  expected: 26.hours.toIso() == \"P1DT2H\"\n  actual:   " + __bynkShow((__bynkDurationToIso(93600000))) + " == " + __bynkShow(("P1DT2H"))); }
     if (!(__bynkDurationToIso(250) === "PT0.25S")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:32:9", 1225, 1262, "expect 250.milliseconds.toIso() == \"PT0.25S\"\n  expected: 250.milliseconds.toIso() == \"PT0.25S\"\n  actual:   " + __bynkShow((__bynkDurationToIso(250))) + " == " + __bynkShow(("PT0.25S"))); }
-    if (!(__bynkDurationToIso((0 - 5000)) === "-PT5S")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:33:9", 1271, 1313, "expect (0.seconds - 5.seconds).toIso() == \"-PT5S\"\n  expected: (0.seconds - 5.seconds).toIso() == \"-PT5S\"\n  actual:   " + __bynkShow((__bynkDurationToIso((0 - 5000)))) + " == " + __bynkShow(("-PT5S"))); }
+    if (!(__bynkDurationToIso((__bynkIntSub(0, 5000))) === "-PT5S")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:33:9", 1271, 1313, "expect (0.seconds - 5.seconds).toIso() == \"-PT5S\"\n  expected: (0.seconds - 5.seconds).toIso() == \"-PT5S\"\n  actual:   " + __bynkShow((__bynkDurationToIso((__bynkIntSub(0, 5000))))) + " == " + __bynkShow(("-PT5S"))); }
     if (!(__bynkDurationToIso(0) === "PT0S")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:34:9", 1322, 1349, "expect 0.seconds.toIso() == \"PT0S\"\n  expected: 0.seconds.toIso() == \"PT0S\"\n  actual:   " + __bynkShow((__bynkDurationToIso(0))) + " == " + __bynkShow(("PT0S"))); }
     if (!(__bynkDurationToIso(86400000) === "P1D")) { throw __bynkExpectFailure("tests/demo/stamps.bynk:35:9", 1358, 1380, "expect 1.day.toIso() == \"P1D\"\n  expected: 1.day.toIso() == \"P1D\"\n  actual:   " + __bynkShow((__bynkDurationToIso(86400000))) + " == " + __bynkShow(("P1D"))); }
     return { pass: true };

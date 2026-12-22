@@ -438,9 +438,21 @@ export function __bynkIsFailure(e: any): e is Error {
   // one to show.
   return e instanceof ExpectationError || (!!e && e.name === "BynkContractError") || (!!e && e.invariantViolation !== undefined);
 }
+// An operation left the `Int` range (`int.ts` names the error). For a generated input that is not a
+// failure: a contract or a property speaks of the values a program computes, and a fault computes
+// none, so the runners set the draw aside as they do one a `where` rejects, and say that they did.
+export function __bynkIsOverflow(e: any): e is Error {
+  return !!e && e.name === "BynkIntOverflow";
+}
+// The clause of a passing note for the draws set aside, with the first one's inputs.
+export function __bynkOverflowNote(count: number, noun: string, first: string): string {
+  return `${__bynkGrouped(count)} ${noun}${count === 1 ? "" : "s"} overflowed \`Int\` and ${count === 1 ? "was" : "were"} set aside, the first with ${first}`;
+}
 // A trial tuple fails the property: it passes the `where` filter and its body throws a failure.
 async function __bynkFails(where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, trial: any[]): Promise<boolean> {
-  if (where && !where(trial)) return false;
+  let accepted = false;
+  try { accepted = !where || where(trial); } catch { /* a `where` that faults accepts nothing */ }
+  if (!accepted) return false;
   try { await body(trial); return false; } catch (e) { return __bynkIsFailure(e); }
 }
 // #5226: shrinks `vals` toward a local minimum within `budget` body runs, and says whether the
@@ -498,16 +510,24 @@ export const __bynkGrouped = (n: number): string => String(n).replace(/\B(?=(\d{
 export async function __bynkRunProperty(spec: { seed: number, cases: number, gens: any[], where: ((v: any[]) => boolean) | null, body: (v: any[]) => Promise<void>, name: string, location: string, file: string }): Promise<{ pass: boolean, error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string }, actual?: string, failed?: string[], operands?: Array<{ expr: string; value: string }> }, kind?: string, seed?: string, counterexample?: string, cases?: number, ran?: number, note?: string }> {
   const rng = __bynkRng(spec.seed);
   const maxAttempts = spec.cases * 25 + 50;
-  let ran = 0, attempts = 0;
+  let ran = 0, attempts = 0, overflowed = 0;
+  let overflow = "";
   while (ran < spec.cases && attempts < maxAttempts) {
     const bi = attempts;
     attempts++;
     const vals = spec.gens.map((g) => (bi < g.boundaries.length ? g.boundaries[bi] : g.gen(rng)));
-    if (spec.where && !spec.where(vals)) continue;
-    ran++;
+    const before = ran;
     try {
+      // The `where` (a contract's `requires`) can fault as the body can.
+      if (spec.where && !spec.where(vals)) continue;
+      ran++;
       await spec.body(vals);
     } catch (e) {
+      if (__bynkIsOverflow(e)) {
+        ran = before;
+        if (overflowed++ === 0) overflow = spec.gens.map((g, i) => `${g.name} = ${g.show(vals[i])}`).join(", ");
+        continue;
+      }
       if (!__bynkIsFailure(e)) {
         // A throw that is not an assertion is as seed-dependent as one that is,
         // so it reports the seed too; there is nothing shrunk to show.
@@ -540,7 +560,13 @@ export async function __bynkRunProperty(spec: { seed: number, cases: number, gen
       return { pass: false, error: { message, location: at, violation, ...report }, kind: "property", seed: seedHex, counterexample: shown, cases: spec.cases, ran };
     }
   }
-  const rejected = attempts - ran;
+  const rejected = attempts - ran - overflowed;
+  if (ran === 0 && overflowed > 0) {
+    // Nothing was checked, as below, and the `where` is not the reason, or not all of it.
+    const seedHex = "0x" + (__bynkSeed >>> 0).toString(16);
+    const message = `property "${spec.name}" ran no cases: ${__bynkOverflowNote(overflowed, "draw", overflow)} (seed ${seedHex})\n  narrow the inputs with a refinement or a \`where\`, or pin a witness in a \`case\`\n  reproduce: bynk test ${spec.file} --seed ${seedHex}`;
+    return { pass: false, error: { message, location: spec.location }, kind: "property", seed: seedHex, cases: spec.cases, ran };
+  }
   if (ran === 0 && spec.cases > 0) {
     // #5225: a property that checked nothing has not checked what it claims. It fails, naming the
     // `where`, as an unsatisfiable `Matches` draw does (ADR 0947 B) rather than passing green.
@@ -549,8 +575,13 @@ export async function __bynkRunProperty(spec: { seed: number, cases: number, gen
     return { pass: false, error: { message, location: spec.location }, kind: "property", seed: seedHex, cases: spec.cases, ran };
   }
   // A short run still passes (a rare filter must not make the property flaky by seed), but says so.
-  if (ran < spec.cases) {
-    return { pass: true, cases: spec.cases, ran, note: `passed after ${ran} of ${spec.cases} cases; the \`where\` rejected ${__bynkGrouped(rejected)} draws` };
+  // So does one that set draws aside, however many cases ran.
+  if (ran < spec.cases || overflowed > 0) {
+    const parts = [
+      ...(ran < spec.cases && rejected > 0 ? [`the \`where\` rejected ${__bynkGrouped(rejected)} draws`] : []),
+      ...(overflowed > 0 ? [__bynkOverflowNote(overflowed, "draw", overflow)] : []),
+    ];
+    return { pass: true, cases: spec.cases, ran, note: `passed after ${ran}${ran < spec.cases ? ` of ${spec.cases}` : ""} cases; ${parts.join("; ")}` };
   }
   return { pass: true, cases: spec.cases, ran };
 }

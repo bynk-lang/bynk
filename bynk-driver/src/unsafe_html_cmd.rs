@@ -5,15 +5,35 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use crate::project::unsafe_html::Form;
-use crate::project::{self, unsafe_html};
+use crate::project::{self, ProjectCheck, unsafe_html};
 
 /// Check `target` (a project directory) and print its `Html.unsafe` call sites to stdout: the
 /// project's own first, then each dependency by name, with the file, line and reason. The check's
 /// own diagnostics are reported as `bynk check` reports them, on stderr, and fail the run. A second
 /// section lists what each `csp: computed` service's policy blocks in its pages (§12).
 pub fn run(prog: &str, target: &Path, form: Form, environment: &str) -> ExitCode {
+    list(prog, "--unsafe-html", target, form, environment, |check| {
+        unsafe_html::render_listing(
+            &check.unsafe_html_sites,
+            &check.csp_blocked_sites,
+            &check.display_root,
+            form,
+        )
+    })
+}
+
+/// Check `target` for the listing `flag` asks for: report the check's diagnostics on stderr, then
+/// print what `render` makes of the check on stdout. Only the diagnostics fail the run.
+pub(crate) fn list(
+    prog: &str,
+    flag: &str,
+    target: &Path,
+    form: Form,
+    environment: &str,
+    render: impl FnOnce(&ProjectCheck) -> String,
+) -> ExitCode {
     if !target.is_dir() {
-        crate::emsg!("{prog}: error: `--unsafe-html` takes a project directory, not a single file");
+        crate::emsg!("{prog}: error: `{flag}` takes a project directory, not a single file");
         return ExitCode::FAILURE;
     }
     let options = match crate::try_project_options(target) {
@@ -36,15 +56,7 @@ pub fn run(prog: &str, target: &Path, form: Form, environment: &str) -> ExitCode
     } else {
         crate::print_project_check(&check);
     }
-    print!(
-        "{}",
-        unsafe_html::render_listing(
-            &check.unsafe_html_sites,
-            &check.csp_blocked_sites,
-            &check.display_root,
-            form
-        )
-    );
+    print!("{}", render(&check));
     if check.has_errors() {
         ExitCode::FAILURE
     } else {

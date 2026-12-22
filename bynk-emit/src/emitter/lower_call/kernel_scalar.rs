@@ -1581,30 +1581,30 @@ mod tests {
         }
     }
 
-    /// #3770: the identity kernels return their operand as a node, so the parent's printer brackets
-    /// a lower-precedence operand by precedence.
+    /// #3770: the identity kernels return their operand as a node, so nothing but that operand is
+    /// printed inside the parent.
     #[test]
-    fn the_identity_arms_bracket_their_operand() {
+    fn the_identity_arms_print_only_their_operand() {
         for (sig, body, want) in [
             (
                 "a: Int, b: Int",
                 "Int { Instant.fromEpochMillis(a + b).toEpochMillis() * 2 }",
-                "(a + b) * 2",
+                "__bynkIntMul(__bynkIntAdd(a, b), 2)",
             ),
             (
                 "a: Int, b: Int",
                 "Int { Duration.millis(a + b).toMillis() * 2 }",
-                "(a + b) * 2",
+                "__bynkIntMul(__bynkIntAdd(a, b), 2)",
             ),
             (
                 "a: Int, b: Int",
                 "Int { -Duration.millis(a + b).toMillis() }",
-                "-(a + b)",
+                "-__bynkIntAdd(a, b)",
             ),
             (
                 "a: Int, b: Int",
                 "Int { a + b - Duration.millis(a - b).toMillis() }",
-                "a + b - (a - b)",
+                "__bynkIntSub(__bynkIntAdd(a, b), __bynkIntSub(a, b))",
             ),
             ("n: Int", "Float { n.toFloat() }", "n"),
         ] {

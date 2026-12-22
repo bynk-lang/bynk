@@ -2,6 +2,7 @@
 // context t.pay
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
@@ -21,7 +22,7 @@ export const paged = {
     return ((__xs: readonly Cents[], __acc: number, __f: (acc: number, x: Cents) => number) => {
       for (const __x of __xs) __acc = __f(__acc, __x);
       return __acc;
-    })(page.items, page.size, (acc: number, v: Cents) => acc + v);
+    })(page.items, page.size, (acc: number, v: Cents) => __bynkIntAdd(acc, v));
   },
 };
 

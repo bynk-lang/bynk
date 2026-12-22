@@ -2,6 +2,7 @@
 // context shop.sales
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
@@ -172,7 +173,7 @@ export class Sales {
       }
       return __order.map((__k) => {
         const __rows = __h[__k];
-        return ((oid: string, rows: readonly Line[]) => ({ orderId: oid, total: (rows).reduce((__s: number, __x: Line) => __s + ((r: Line) => r.qty)(__x), 0) }))(((l: Line) => l.orderId)(__rows[0]), __rows);
+        return ((oid: string, rows: readonly Line[]) => ({ orderId: oid, total: (rows).reduce((__s: number, __x: Line) => __bynkIntAdd(__s, ((r: Line) => r.qty)(__x)), 0) }))(((l: Line) => l.orderId)(__rows[0]), __rows);
       });
     })))(), (__q) => __q);
   }

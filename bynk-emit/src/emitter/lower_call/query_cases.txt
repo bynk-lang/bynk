@@ -119,7 +119,7 @@ __bynkThen(src, (__q) => __q.some((__x) => (p)(__x)))
 === All keyed=false cmp=plain
 __bynkThen(src, (__q) => __q.every((__x) => (p)(__x)))
 === Sum keyed=false cmp=plain
-__bynkThen(src, (__q) => __q.reduce((__s: number, __x) => __s + (key)(__x), 0))
+__bynkThen(src, (__q) => __q.reduce((__s: number, __x) => __bynkIntAdd(__s, (key)(__x)), 0))
 === Min keyed=false cmp=plain
 __bynkThen(src, (__q) => (() => {
   const __a = __q;

@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
 import { __bynkDecimalParseWire, __bynkDecimalToString } from "../../__bynk_runtime/decimal.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
@@ -48,7 +49,7 @@ export const Prefs = {
 
 export const site = {
   async http_GET_visit(cookies: Prefs, deps: {}): globalThis.Promise<HttpResult<string>> {
-    return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (({ name: "__Host-visits", value: __cookieValue("int", cookies.visits + 1), maxAge: { tag: "None" as const }, expires: { tag: "None" as const }, domain: { tag: "None" as const }, path: "/", secure: true, httpOnly: true, sameSite: { tag: "Lax" as const }, partitioned: false }))] }))(HttpResult.Ok("visit"));
+    return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (({ name: "__Host-visits", value: __cookieValue("int", __bynkIntAdd(cookies.visits, 1)), maxAge: { tag: "None" as const }, expires: { tag: "None" as const }, domain: { tag: "None" as const }, path: "/", secure: true, httpOnly: true, sameSite: { tag: "Lax" as const }, partitioned: false }))] }))(HttpResult.Ok("visit"));
   },
   async http_POST_theme_dark(deps: {}): globalThis.Promise<HttpResult<string>> {
     return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), ({ ...({ name: "theme", value: __cookieValue("enum", Theme.Dark), maxAge: { tag: "None" as const }, expires: { tag: "None" as const }, domain: { tag: "None" as const }, path: "/", secure: true, httpOnly: true, sameSite: { tag: "Lax" as const }, partitioned: false }), maxAge: Some(31536000000) })] }))(HttpResult.Ok("dark"));

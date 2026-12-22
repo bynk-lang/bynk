@@ -2,6 +2,7 @@
 // context shop.gate
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { __invariantViolation } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
@@ -77,7 +78,7 @@ export class Gate {
           switch (__letElse487.tag) {
             case "Claimed": {
               const __r0 = await (() => {
-                __state.taken = ((n: number) => n + 1)(__state.taken);
+                __state.taken = ((n: number) => __bynkIntAdd(n, 1))(__state.taken);
                 return undefined;
               })();
               return (job === "bad" ? Err("rejected") : Ok("done"));

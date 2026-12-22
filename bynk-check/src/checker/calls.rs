@@ -8104,19 +8104,25 @@ mod tests {
         let a = commons(
             "fn double(x: Int) -> Int { x * 2 }\n\nfn bad(s: String) -> Int { double(s) }\n",
         );
-        a.assert_reports("bynk.types.argument_mismatch");
+        a.assert_says("bynk.types.argument_mismatch", "argument 1 to `double`");
     }
 
     #[test]
     fn a_fn_called_with_too_many_arguments_is_an_arity_error() {
         let a = commons("fn double(x: Int) -> Int { x * 2 }\n\nfn bad() -> Int { double(1, 2) }\n");
-        a.assert_reports("bynk.resolve.arity_mismatch");
+        a.assert_says(
+            "bynk.resolve.arity_mismatch",
+            "expects 1 argument(s), but 2 were given",
+        );
     }
 
     #[test]
     fn a_fn_value_called_with_too_many_arguments_is_a_call_arity_error() {
         let a = commons("fn f(g: (Int) -> Int) -> Int { g(1, 2) }\n");
-        a.assert_reports("bynk.types.call_arity");
+        a.assert_says(
+            "bynk.types.call_arity",
+            "`g` takes 1 argument(s), but 2 were given",
+        );
     }
 
     #[test]
@@ -8393,7 +8399,10 @@ mod tests {
     #[test]
     fn calling_a_record_type_like_a_function_is_rejected() {
         let a = commons("type P = { a: Int }\n\nfn f() -> P { P(1) }\n");
-        a.assert_reports("bynk.resolve.type_as_function");
+        a.assert_says(
+            "bynk.resolve.type_as_function",
+            "`P` is a type, not a function — use `P.of(value)` or `P { ... }`",
+        );
     }
 
     #[test]
@@ -8410,7 +8419,10 @@ mod tests {
         let a = context(&format!(
             "{CLOCK}\nservice probe {{\n  on call() -> Effect[Int] by Caller given Clock {{\n    Clock.now(1)\n  }}\n}}\n"
         ));
-        a.assert_reports("bynk.capability.op_arity");
+        a.assert_says(
+            "bynk.capability.op_arity",
+            "capability operation `Clock.now` expects 0 argument(s), but 1 was",
+        );
     }
 
     #[test]
@@ -8419,7 +8431,10 @@ mod tests {
             "{CLOCK}\nservice probe {{\n  on call() -> Effect[Int] by Caller given Clock {{\n    \
              let f: (Int) -> Int = (n) => Clock.now()\n    Effect.pure(1)\n  }}\n}}\n"
         ));
-        a.assert_reports("bynk.effect.capability_in_pure_context");
+        a.assert_says(
+            "bynk.effect.capability_in_pure_context",
+            "capability `Clock` can only be called inside an effectful body (one",
+        );
     }
 
     #[test]

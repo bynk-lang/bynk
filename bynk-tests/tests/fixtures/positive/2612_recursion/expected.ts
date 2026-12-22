@@ -2,6 +2,7 @@
 // commons recursion
 
 import { Some, None } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub, __bynkIntMul } from "./__bynk_runtime/int.js";
 
 export type Tree =
     { readonly tag: "Leaf" }
@@ -19,7 +20,7 @@ export const Tree = {
         const l = self.left;
         const v = self.value;
         const r = self.right;
-        return Tree.sum(l) + v + Tree.sum(r);
+        return __bynkIntAdd(__bynkIntAdd(Tree.sum(l), v), Tree.sum(r));
       }
     }
     throw new globalThis.Error("non-exhaustive match");
@@ -27,15 +28,15 @@ export const Tree = {
 };
 
 export function fact(n: number): number {
-  return (n <= 1 ? 1 : n * fact(n - 1));
+  return (n <= 1 ? 1 : __bynkIntMul(n, fact(__bynkIntSub(n, 1))));
 }
 
 export function isEven(n: number): boolean {
-  return (n === 0 ? true : isOdd(n - 1));
+  return (n === 0 ? true : isOdd(__bynkIntSub(n, 1)));
 }
 
 export function isOdd(n: number): boolean {
-  return (n === 0 ? false : isEven(n - 1));
+  return (n === 0 ? false : isEven(__bynkIntSub(n, 1)));
 }
 
 export function len<A>(xs: readonly A[]): number {
@@ -45,7 +46,7 @@ export function len<A>(xs: readonly A[]): number {
       return 0;
     }
     case "Some": {
-      return 1 + len((xs).slice(globalThis.Math.max(0, 1)));
+      return __bynkIntAdd(1, len((xs).slice(globalThis.Math.max(0, 1))));
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -60,7 +61,7 @@ export async function repeat(n: number, step: (a0: number) => globalThis.Promise
       return undefined;
     } else {
       await step(n);
-      const __r0 = n - 1;
+      const __r0 = __bynkIntSub(n, 1);
       const __r1 = step;
       __tco0 = __r0;
       __tco1 = __r1;

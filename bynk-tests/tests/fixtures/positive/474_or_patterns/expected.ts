@@ -2,6 +2,7 @@
 // commons demo.or_patterns
 
 import type { Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export type BookingState =
     { readonly tag: "Held"; readonly guest: string; readonly room: number; readonly days: number; readonly rsv: number; readonly note: string }
@@ -47,7 +48,7 @@ export function roomOf(s: BookingState): number {
       rsv = s.rsv;
     }
     if (rsv > 0) {
-      return r + rsv;
+      return __bynkIntAdd(r, rsv);
     }
   }
   if ((s.tag === "Held" || s.tag === "Confirmed")) {

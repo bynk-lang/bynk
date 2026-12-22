@@ -4,6 +4,7 @@
 import { Some, None, type Option } from "../../__bynk_runtime/result.js";
 import { __bynkInstantToIso, __bynkInstantFromIso } from "../../__bynk_runtime/time.js";
 import { __bynkEq } from "../../__bynk_runtime/equality.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 
 export function stamp(ms: number): string {
   return __bynkInstantToIso(ms);
@@ -24,7 +25,7 @@ export const clock = {
     switch (__r0.tag) {
       case "Some": {
         const i = __r0.value;
-        return __bynkInstantToIso((i + 3600000));
+        return __bynkInstantToIso((__bynkIntAdd(i, 3600000)));
       }
       case "None": {
         return "not an instant";

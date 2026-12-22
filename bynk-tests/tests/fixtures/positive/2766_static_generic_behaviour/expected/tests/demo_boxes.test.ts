@@ -4,6 +4,7 @@
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkCmpInt, __bynkCmpString } from "../__bynk_runtime/compare.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../__bynk_runtime/boundary.js";
 import * as __ns_demo_boxes from "./../demo/boxes.js";
 
@@ -87,7 +88,7 @@ async function test_a_static_with_its_own_type_parameter() {
     type P = __ns_demo_boxes.P;
     type Packed<T> = __ns_demo_boxes.Packed<T>;
     type Sorted<T> = __ns_demo_boxes.Sorted<T>;
-    const m = Box.mapped(3, (n: number) => n + 1);
+    const m = Box.mapped(3, (n: number) => __bynkIntAdd(n, 1));
     if (!(m.value === 4)) { throw __bynkExpectFailure("tests/demo/boxes.bynk:22:10", 437, 449, "expect m.value == 4\n  expected: m.value == 4\n  actual:   " + __bynkShow((m.value)) + " == " + __bynkShow((4))); }
     const e = Box.mapped<number, string>(3, (n: number) => "n");
     if (!(e.value === "n")) { throw __bynkExpectFailure("tests/demo/boxes.bynk:24:10", 508, 522, "expect e.value == \"n\"\n  expected: e.value == \"n\"\n  actual:   " + __bynkShow((e.value)) + " == " + __bynkShow(("n"))); }

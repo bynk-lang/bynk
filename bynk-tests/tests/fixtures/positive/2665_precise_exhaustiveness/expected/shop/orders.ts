@@ -2,6 +2,7 @@
 // commons shop.orders
 
 import type { Option } from "../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export type Status =
     { readonly tag: "Pending" }
@@ -68,7 +69,7 @@ export function statusCode(o: Order): number {
 export function area(s: Shape): number {
   if (s.tag === "Circle") {
     const r = s.r;
-    return r * r * 3;
+    return __bynkIntMul(__bynkIntMul(r, r), 3);
   }
   if (s.tag === "Rect" && s.w === 0) {
     return 0;
@@ -76,7 +77,7 @@ export function area(s: Shape): number {
   if (s.tag === "Rect") {
     const w = s.w;
     const h = s.h;
-    return w * h;
+    return __bynkIntMul(w, h);
   }
   throw new globalThis.Error("non-exhaustive match");
 }

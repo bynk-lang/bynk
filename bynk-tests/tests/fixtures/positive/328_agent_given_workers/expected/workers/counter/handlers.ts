@@ -2,6 +2,7 @@
 // context counter
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -60,7 +61,7 @@ export class Tally {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await deps.Clock.now();
-      const n = __state.total + 1;
+      const n = __bynkIntAdd(__state.total, 1);
       __state.total = n;
       return n;
     })();

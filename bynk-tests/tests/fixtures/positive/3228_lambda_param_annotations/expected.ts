@@ -2,6 +2,7 @@
 // commons lambdas
 
 import { Some, None, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "./__bynk_runtime/int.js";
 
 export interface Item {
   readonly sku: string;
@@ -12,11 +13,11 @@ export const Item = {
 };
 
 export function adders(n: number, acc: readonly ((a0: number) => number)[]): readonly ((a0: number) => number)[] {
-  return [...acc, (x: number) => x + n];
+  return [...acc, (x: number) => __bynkIntAdd(x, n)];
 }
 
 export function bump(xs: readonly number[]): readonly number[] {
-  return (xs).map((__x: number) => ((x: number) => x + 1)(__x));
+  return (xs).map((__x: number) => ((x: number) => __bynkIntAdd(x, 1))(__x));
 }
 
 export function big(xs: readonly number[]): readonly number[] {
@@ -27,7 +28,7 @@ export function total(xs: readonly number[]): number {
   return ((__xs: readonly number[], __acc: number, __f: (acc: number, x: number) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, 0, (acc: number, x: number) => acc + x);
+  })(xs, 0, (acc: number, x: number) => __bynkIntAdd(acc, x));
 }
 
 export function pairs(xs: readonly number[]): readonly number[] {
@@ -50,11 +51,11 @@ export function stock(items: readonly Item[]): number {
   return ((__xs: readonly Item[], __acc: number, __f: (acc: number, x: Item) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(items, 0, (acc: number, i: Item) => acc + i.qty);
+  })(items, 0, (acc: number, i: Item) => __bynkIntAdd(acc, i.qty));
 }
 
 export function double(o: Option<number>): Option<number> {
-  return ((__o: Option<number>, __f: (x: number) => number) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(o, (n: number) => n * 2);
+  return ((__o: Option<number>, __f: (x: number) => number) => __o.tag === "Some" ? Some(__f(__o.value)) : None)(o, (n: number) => __bynkIntMul(n, 2));
 }
 
 export function keep<A>(xs: readonly A[], want: (a0: A) => boolean): readonly A[] {

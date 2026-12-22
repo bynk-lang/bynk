@@ -2,6 +2,7 @@
 // context shop.gate
 
 import { Ok, Err } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -54,7 +55,7 @@ export class Audit {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.seen = ((t: number) => t + n)(__state.seen);
+        __state.seen = ((t: number) => __bynkIntAdd(t, n))(__state.seen);
         return undefined;
       })();
       return __state.seen;

@@ -60,7 +60,7 @@ fn a_contract_failure_prints_its_arguments_and_result_readably() {
     );
     assert!(
         text.contains(
-            "of chargeRecord (c={\"reference\":\"\",\"cents\":100000}, result=Err(Declined))"
+            "of chargeRecord (c={ reference: \"\", cents: 100000 }, result=Err(Declined))"
         ),
         "a record's fields:\n{text}"
     );

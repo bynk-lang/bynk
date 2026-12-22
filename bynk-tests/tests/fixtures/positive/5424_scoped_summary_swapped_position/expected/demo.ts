@@ -2,6 +2,7 @@
 // context demo
 
 import type { Result } from "./__bynk_runtime/result.js";
+import { __bynkIntSub } from "./__bynk_runtime/int.js";
 import { HttpResult } from "./__bynk_runtime/httpresult.js";
 
 import { TcpError, TlsConn } from "./bynk/cloudflare.js";
@@ -15,7 +16,7 @@ export async function swap(n: number, f: () => globalThis.Promise<Result<string,
     const f = __tco1;
     const g = __tco2;
     if (n > 0) {
-      const __r0 = n - 1;
+      const __r0 = __bynkIntSub(n, 1);
       const __r1 = g;
       const __r2 = f;
       __tco0 = __r0;

@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err } from "../../../__bynk_runtime/result.js";
+import { __bynkIntSub } from "../../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../../__bynk_runtime/boundary.js";
 
 import type * as shop_clock from "../../shop-clock/handlers.js";
@@ -9,6 +10,6 @@ import type * as shop_clock from "../../shop-clock/handlers.js";
 export const refund = {
   async call(qty: number, deps: { Clock: shop_clock.Clock; env: { SHOP_PAYMENT: __ServiceBinding } }): globalThis.Promise<boolean> {
     const __r0 = await deps.Clock.now();
-    return __callService(deps.env.SHOP_PAYMENT, "authorise", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(0 - qty), (__j: __JsonValue) => ((__v) => typeof __v === "boolean" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "boolean", actual: typeof __v } as __BoundaryError))(__j), "shop.orders", "b5e747de6448afda", deps.env, "shop.payment");
+    return __callService(deps.env.SHOP_PAYMENT, "authorise", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__bynkIntSub(0, qty)), (__j: __JsonValue) => ((__v) => typeof __v === "boolean" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "boolean", actual: typeof __v } as __BoundaryError))(__j), "shop.orders", "b5e747de6448afda", deps.env, "shop.payment");
   },
 };

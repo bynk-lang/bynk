@@ -2,6 +2,7 @@
 // commons fitness.units
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
+import { __bynkIntMul } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 export type Metres = number & { readonly __brand: "Metres" };
@@ -56,5 +57,5 @@ export const Sets = {
 };
 
 export function totalReps(sets: Sets, reps: Reps): number {
-  return sets * reps;
+  return __bynkIntMul(sets, reps);
 }

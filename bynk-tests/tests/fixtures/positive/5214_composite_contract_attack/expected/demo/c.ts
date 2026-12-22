@@ -2,6 +2,7 @@
 // commons demo.c
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 export type Qty = number & { readonly __brand: "Qty" };
@@ -66,14 +67,14 @@ export const Shape = {
 };
 
 export function total(l: Line): number {
-  return l.qty * l.cents;
+  return __bynkIntMul(l.qty, l.cents);
 }
 
 export function orderTotal(o: Order): number {
   return ((__xs: readonly Line[], __acc: number, __f: (acc: number, x: Line) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(o.lines, 0, (acc: number, l: Line) => acc + l.qty * l.cents);
+  })(o.lines, 0, (acc: number, l: Line) => __bynkIntAdd(acc, __bynkIntMul(l.qty, l.cents)));
 }
 
 export function area(s: Shape): number {
@@ -83,12 +84,12 @@ export function area(s: Shape): number {
     }
     case "Circle": {
       const r = s.radius;
-      return r * r;
+      return __bynkIntMul(r, r);
     }
     case "Rect": {
       const w = s.w;
       const h = s.h;
-      return w * h;
+      return __bynkIntMul(w, h);
     }
   }
   throw new globalThis.Error("non-exhaustive match");
@@ -112,7 +113,7 @@ export function pick(o: Option<Line>): number {
   switch (o.tag) {
     case "Some": {
       const l = o.value;
-      return l.qty * l.cents;
+      return __bynkIntMul(l.qty, l.cents);
     }
     case "None": {
       return 0;

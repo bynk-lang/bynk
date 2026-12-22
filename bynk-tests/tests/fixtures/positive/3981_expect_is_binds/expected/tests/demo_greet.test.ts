@@ -2,6 +2,7 @@
 // test target: demo.greet
 
 import type { Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import * as __ns_demo_greet from "./../demo/greet.js";
 
 <<bynk-shared: testing/expectation>>
@@ -63,7 +64,7 @@ async function test_a_conjunction_binds_every_name() {
     if (!(((__c: boolean) => __c)(r.tag === "Ok") && ((() => { const a = (r as Extract<typeof r, { tag: "Ok" }>).value; return ((__c: boolean) => __c)(o.tag === "Some"); })()))) { throw __bynkExpectFailure("src/tests/greet.test.bynk:17:12", 405, 431, "expect r is Ok(a) && o is Some(b)"); }
     const a = (r as Extract<typeof r, { tag: "Ok" }>).value;
     const b = (o as Extract<typeof o, { tag: "Some" }>).value;
-    if (!(a + b === 13)) { throw __bynkExpectFailure("src/tests/greet.test.bynk:18:12", 443, 454, "expect a + b == 13\n  expected: a + b == 13\n  actual:   " + __bynkShow((a + b)) + " == " + __bynkShow((13))); }
+    if (!(__bynkIntAdd(a, b) === 13)) { throw __bynkExpectFailure("src/tests/greet.test.bynk:18:12", 443, 454, "expect a + b == 13\n  expected: a + b == 13\n  actual:   " + __bynkShow((__bynkIntAdd(a, b))) + " == " + __bynkShow((13))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -111,7 +112,7 @@ async function test_a_binding_inside_an_if_block_lasts_to_the_end_of_that_block(
         if (!(((__c: boolean) => __c)(r.tag === "Ok"))) { throw __bynkExpectFailure("src/tests/greet.test.bynk:30:14", 735, 749, "expect r is Ok(inner)", "r", () => __bynkShow(r)); }
         const inner = (r as Extract<typeof r, { tag: "Ok" }>).value;
         if (!(inner === 2)) { throw __bynkExpectFailure("src/tests/greet.test.bynk:31:14", 763, 773, "expect inner == 2\n  expected: inner == 2\n  actual:   " + __bynkShow((inner)) + " == " + __bynkShow((2))); }
-        return inner + 1;
+        return __bynkIntAdd(inner, 1);
       } else {
         return 0;
       }

@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
 import { __bynkInstantFromWire } from "../../__bynk_runtime/time.js";
+import { __bynkIntSub } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -74,7 +75,7 @@ export class Hold {
     switch (__state.placed.tag) {
       case "Some": {
         const at = __state.placed.value;
-        return now - at > 900000;
+        return __bynkIntSub(now, at) > 900000;
       }
       case "None": {
         return false;

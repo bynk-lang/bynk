@@ -3,6 +3,7 @@
 
 import { Ok, Err, None } from "../../__bynk_runtime/result.js";
 import { __bynkSettleAll } from "../../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -65,7 +66,7 @@ export class Room {
       const seen = __state.hits;
       const req = { method: Method.Get, url: url, contentType: None, authorization: None, headers: new globalThis.Map<string, string>(), body: None };
       const [first, second] = await __bynkSettleAll([() => deps.Fetch.send(req), () => deps.Fetch.send(req)]);
-      __state.hits = seen + 1;
+      __state.hits = __bynkIntAdd(seen, 1);
       return seen;
     })();
     await this.commitState(__state);

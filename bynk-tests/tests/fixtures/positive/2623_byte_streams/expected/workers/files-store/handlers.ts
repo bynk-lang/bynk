@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
 import { __bynkBytesDecodeUtf8, __bynkBytesConcat } from "../../__bynk_runtime/bytes.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
@@ -124,7 +125,7 @@ export const twice = {
       }
       return __r;
     })(d.body);
-    return (first).length + (second).length;
+    return __bynkIntAdd((first).length, (second).length);
   },
 };
 

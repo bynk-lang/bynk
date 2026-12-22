@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import { __bynkCodePointLength } from "../../__bynk_runtime/text.js";
+import { __bynkIntAdd, __bynkIntMul } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
@@ -221,7 +222,7 @@ export class Tally {
 
   async doubled(deps: {}): globalThis.Promise<number> {
     const __state = await this.loadState();
-    return this.__key * 2;
+    return __bynkIntMul(this.__key, 2);
   }
 
   async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {
@@ -293,7 +294,7 @@ export class Grid {
 
   async sum(deps: {}): globalThis.Promise<number> {
     const __state = await this.loadState();
-    return this.__key.x + this.__key.y;
+    return __bynkIntAdd(this.__key.x, this.__key.y);
   }
 
   async fetch(request: globalThis.Request): globalThis.Promise<globalThis.Response> {

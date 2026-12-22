@@ -3,7 +3,7 @@
 
 import { Some, type Result, type Option } from "./__bynk_runtime/result.js";
 import { __bynkEq } from "./__bynk_runtime/equality.js";
-import { __bynkIntDiv } from "./__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntAdd, __bynkIntMul } from "./__bynk_runtime/int.js";
 
 export type Problem =
     { readonly tag: "Missing" }
@@ -34,7 +34,7 @@ export function total(r: Result<number, Problem>, o: Option<number>): number {
       switch (__letElse210.tag) {
         case "Some": {
           const extra = __letElse210.value;
-          return count + extra;
+          return __bynkIntAdd(count, extra);
         }
         case "None": {
           return count;
@@ -114,15 +114,15 @@ export function area(s: Shape): number {
   switch (s.tag) {
     case "Circle": {
       const r = s.r;
-      return r * r * 3;
+      return __bynkIntMul(__bynkIntMul(r, r), 3);
     }
     case "Square": {
       const side = s.side;
-      const __letElse777 = Some(side * 2);
+      const __letElse777 = Some(__bynkIntMul(side, 2));
       switch (__letElse777.tag) {
         case "Some": {
           const doubled = __letElse777.value;
-          return __bynkIntDiv(doubled * doubled, 4);
+          return __bynkIntDiv(__bynkIntMul(doubled, doubled), 4);
         }
         default: {
           return 0;

@@ -1091,9 +1091,19 @@ fn list_distinct_by(a: &ListArm, key: &Expr, pre: &mut Pre, cx: &mut LowerCtx) -
     }
 }
 
+/// `__s + <item>`, the running total of a `sum` or `average` whose items have base `base`: an
+/// `Int` or `Duration` total faults when it leaves the safe integers, as `+` does.
+pub(super) fn running_sum(base: Option<BaseType>, item: TsExpr) -> TsExpr {
+    match super::lower::operator::checked_add(base) {
+        Some(helper) => call(ident(helper), vec![ident("__s"), item]),
+        None => binary(TsBinaryOp::Add, ident("__s"), item),
+    }
+}
+
 fn list_sum(a: &ListArm, key: &Expr, pre: &mut Pre, cx: &mut LowerCtx) -> bynk_ts::TsExpr {
     let tys = cx.ty_render();
-    let decimal = key_fn_ret(key, cx).and_then(|t| t.base(tys.types())) == Some(BaseType::Decimal);
+    let key_base = key_fn_ret(key, cx).and_then(|t| t.base(tys.types()));
+    let decimal = key_base == Some(BaseType::Decimal);
     let recv = pre.lower_node(a.receiver, cx);
     let key = pre.lower_node(key, cx);
     if decimal {
@@ -1115,7 +1125,7 @@ fn list_sum(a: &ListArm, key: &Expr, pre: &mut Pre, cx: &mut LowerCtx) -> bynk_t
         } else {
             (
                 TsType::named("number"),
-                binary(TsBinaryOp::Add, ident("__s"), applied(key, ident("__x"))),
+                running_sum(key_base, applied(key, ident("__x"))),
                 zero(),
             )
         };
@@ -1208,6 +1218,20 @@ fn min_max_node(
     }
 }
 
+/// One step of an `average`'s total. A `Duration` average is a whole number of milliseconds, so its
+/// total is checked as a `sum`'s is; an `Int` or `Float` average is a `Float`, whose total follows
+/// the host.
+pub(super) fn average_step(duration: bool, item: TsExpr) -> TsStmt {
+    if duration {
+        assign(ident("__s"), running_sum(Some(BaseType::Duration), item))
+    } else {
+        expr_stmt(TsExpr::AddAssign {
+            target: Box::new(ident("__s")),
+            value: Box::new(item),
+        })
+    }
+}
+
 fn list_average(a: &ListArm, key: &Expr, pre: &mut Pre, cx: &mut LowerCtx) -> bynk_ts::TsExpr {
     let e = a.e;
     let tys = cx.ty_render();
@@ -1234,10 +1258,7 @@ fn list_average(a: &ListArm, key: &Expr, pre: &mut Pre, cx: &mut LowerCtx) -> by
         } else {
             ratio
         };
-        let add = expr_stmt(TsExpr::AddAssign {
-            target: Box::new(ident("__s")),
-            value: Box::new(applied(key, ident("__x"))),
-        });
+        let add = average_step(round, applied(key, ident("__x")));
         let body = vec![
             TsStmt::if_stmt(
                 binary(
@@ -1615,7 +1636,7 @@ mod list_kernel_tests {
             ),
             (
                 "fn f(xs: List[Int]) -> List[Int] { xs.map((x) => x + 1).filter((x) => x > 1).take(2).skip(1) }",
-                "((((xs).map((__x: number) => ((x: number) => x + 1)(__x))).filter((__x: number) => ((x: number) => x > 1)(__x))).slice(0, globalThis.Math.max(0, 2))).slice(globalThis.Math.max(0, 1))",
+                "((((xs).map((__x: number) => ((x: number) => __bynkIntAdd(x, 1))(__x))).filter((__x: number) => ((x: number) => x > 1)(__x))).slice(0, globalThis.Math.max(0, 2))).slice(globalThis.Math.max(0, 1))",
             ),
             (
                 "fn f(xs: List[Int]) -> Bool { xs.any((x) => x > 1) && xs.all((x) => x > 0) }",
@@ -1635,7 +1656,7 @@ mod list_kernel_tests {
             ),
             (
                 "fn f(xs: List[Int]) -> Int { xs.sum((x) => x) }",
-                "(xs).reduce((__s: number, __x: number) => __s + ((x: number) => x)(__x), 0)",
+                "(xs).reduce((__s: number, __x: number) => __bynkIntAdd(__s, ((x: number) => x)(__x)), 0)",
             ),
             (
                 "fn f(xs: List[Int]) -> List[Int] { xs.distinct() }",
@@ -1740,7 +1761,7 @@ mod list_kernel_tests {
     }
     return (xs).flatMap((__t: number) => {
       const __m = __h[String(((x: number) => x)(__t))] ?? [];
-      return __m.map((__u: number) => ((x: number, y: number) => x + y)(__t, __u));
+      return __m.map((__u: number) => ((x: number, y: number) => __bynkIntAdd(x, y))(__t, __u));
     });
   })()",
             ),

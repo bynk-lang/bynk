@@ -2,6 +2,7 @@
 // context api
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
@@ -17,7 +18,7 @@ export function length(c: Chain): number {
   switch (c.next.tag) {
     case "Some": {
       const n = c.next.value;
-      return 1 + length(n);
+      return __bynkIntAdd(1, length(n));
     }
     case "None": {
       return 1;

@@ -2,6 +2,7 @@
 // commons demo.wild
 
 import { Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export function recover(r: Result<number, string>): Result<number, number> {
   return ((__r: Result<number, string>, __f: (e: string) => number) => __r.tag === "Err" ? Err(__f(__r.error)) : __r)(r, (__wild93: string) => 0);
@@ -11,7 +12,7 @@ export function second(xs: readonly number[]): number {
   return ((__xs: readonly number[], __acc: number, __f: (acc: number, x: number) => number) => {
     for (const __x of __xs) __acc = __f(__acc, __x);
     return __acc;
-  })(xs, 0, (a: number, __wild162: number) => a + 1);
+  })(xs, 0, (a: number, __wild162: number) => __bynkIntAdd(a, 1));
 }
 
 export function constant(r: Result<number, string>): Result<number, number> {

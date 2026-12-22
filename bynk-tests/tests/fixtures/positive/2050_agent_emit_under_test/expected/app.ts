@@ -3,6 +3,7 @@
 
 import { Ok, Err } from "./__bynk_runtime/result.js";
 import { __currentTraceId } from "./__bynk_runtime/traceparent.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import { __invariantViolation } from "./__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
@@ -72,7 +73,7 @@ export class Counter {
     const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }> = [];
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.n = ((v: number) => v + 1)(__state.n);
+        __state.n = ((v: number) => __bynkIntAdd(v, 1))(__state.n);
         return undefined;
       })();
       return (async () => {

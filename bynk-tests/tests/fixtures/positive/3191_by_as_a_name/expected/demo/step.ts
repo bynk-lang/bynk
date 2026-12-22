@@ -2,6 +2,7 @@
 // context demo.step
 
 import { Ok, Err } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -22,11 +23,11 @@ export const Step = {
 };
 
 export function shift(xs: readonly number[], by: number): readonly number[] {
-  return (xs).map((__x: number) => ((x: number) => x + by)(__x));
+  return (xs).map((__x: number) => ((x: number) => __bynkIntAdd(x, by))(__x));
 }
 
 export function step_of(n: number): Step {
-  const by = n * 2;
+  const by = __bynkIntMul(n, 2);
   return { by };
 }
 
@@ -37,7 +38,7 @@ export function amount(s: Step): number {
 }
 
 export function through(s: Step): number {
-  const apply = (by: number) => by + 1;
+  const apply = (by: number) => __bynkIntAdd(by, 1);
   return apply(s.by);
 }
 
@@ -88,7 +89,7 @@ export class Counter {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.total = ((n: number) => n + by)(__state.total);
+        __state.total = ((n: number) => __bynkIntAdd(n, by))(__state.total);
         return undefined;
       })();
       return __state.total;

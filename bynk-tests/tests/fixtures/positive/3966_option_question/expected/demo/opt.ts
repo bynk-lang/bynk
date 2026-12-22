@@ -2,6 +2,7 @@
 // commons demo.opt
 
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export interface Addr {
   readonly city: Option<string>;
@@ -38,14 +39,14 @@ export function firstPlusOne(xs: readonly number[]): Option<number> {
   const __r0 = ((__xs: readonly number[]) => __xs.length > 0 ? Some(__xs[0]) : None)(xs);
   if (__r0.tag === "None") return __r0;
   const a = __r0.value;
-  return Some(a + 1);
+  return Some(__bynkIntAdd(a, 1));
 }
 
 export async function viaEffect(xs: readonly number[]): globalThis.Promise<Option<number>> {
   const __r0 = ((__xs: readonly number[]) => __xs.length > 0 ? Some(__xs[0]) : None)(xs);
   if (__r0.tag === "None") return __r0;
   const a = __r0.value;
-  return Some(a + 1);
+  return Some(__bynkIntAdd(a, 1));
 }
 
 export function apply(f: (a0: readonly number[]) => Option<number>, xs: readonly number[]): Option<number> {
@@ -57,7 +58,7 @@ export function doubledFirst(xs: readonly number[]): Option<number> {
     const __r0 = ((__xs: readonly number[]) => __xs.length > 0 ? Some(__xs[0]) : None)(ys);
     if (__r0.tag === "None") return __r0;
     const a = __r0.value;
-    return Some(a * 2);
+    return Some(__bynkIntMul(a, 2));
   }, xs);
 }
 
@@ -81,7 +82,7 @@ export function countdown(n: number, xs: readonly number[]): Option<number> {
       const __r0 = ((__xs: readonly number[]) => __xs.length > 0 ? Some(__xs[0]) : None)(xs);
       if (__r0.tag === "None") return __r0;
       const a = __r0.value;
-      const __r1 = n - 1;
+      const __r1 = __bynkIntSub(n, 1);
       const __r2 = (xs).slice(globalThis.Math.max(0, a));
       __tco0 = __r1;
       __tco1 = __r2;

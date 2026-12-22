@@ -3,6 +3,7 @@
 
 import { Ok, Err } from "./__bynk_runtime/result.js";
 import { __bynkSettleAll, __bynkWithin, __bynkRace, __bynkDetach } from "./__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
@@ -14,8 +15,8 @@ export interface Box {
 
 export const Box = {
   async bump(self: Box, d: number, __exec: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<number> {
-    const r = await __bynkWithin(globalThis.Promise.resolve(self.n + d), 1000, __exec);
-    return self.n + d;
+    const r = await __bynkWithin(globalThis.Promise.resolve(__bynkIntAdd(self.n, d)), 1000, __exec);
+    return __bynkIntAdd(self.n, d);
   },
   async make(n: number, __exec: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<Box> {
     const __r0 = await __bynkWithin(globalThis.Promise.resolve(n), 1000, __exec);
@@ -29,19 +30,19 @@ export interface Dice {
 
 export const Dice = {
   race(self: Dice, other: number): number {
-    return self.n + other;
+    return __bynkIntAdd(self.n, other);
   },
 };
 
 export async function twice(f: (a0: number) => globalThis.Promise<void>, n: number, __exec: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<number> {
   await __bynkDetach(f(n), __exec, "src/shapes.bynk:27:5");
-  const __r0 = await f(n + 1);
+  const __r0 = await f(__bynkIntAdd(n, 1));
   return n;
 }
 
 export async function middle(f: (a0: number) => globalThis.Promise<void>, n: number, __exec: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<number> {
   const r = await twice(f, n, __exec);
-  return r + 1;
+  return __bynkIntAdd(r, 1);
 }
 
 export async function outer(f: (a0: number) => globalThis.Promise<void>, n: number, __exec: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<number> {
@@ -171,7 +172,7 @@ export const run = {
     const box = await Box.make(n, deps.__exec);
     const f = await Box.bump(box, 1, deps.__exec);
     const g = await __makeRoller("r").roll(deps);
-    return a + c + d + e + f + g;
+    return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(a, c), d), e), f), g);
   },
 };
 

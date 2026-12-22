@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, type Result } from "../__bynk_runtime/result.js";
 import { __bynkSettleAll } from "../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 export function positive(x: number): Result<number, string> {
   return (x > 0 ? Ok(x) : Err("not positive"));
@@ -74,7 +75,7 @@ export const board = {
 export const rebind = {
   async call(id: number, deps: { Orders: Orders }): globalThis.Promise<number> {
     const orders = await deps.Orders.forUser(id);
-    const [__r0, __r1] = await __bynkSettleAll([() => deps.Orders.forUser(orders + 1), () => deps.Orders.forUser(id)]);
+    const [__r0, __r1] = await __bynkSettleAll([() => deps.Orders.forUser(__bynkIntAdd(orders, 1)), () => deps.Orders.forUser(id)]);
     return __r0;
   },
 };
@@ -83,7 +84,7 @@ export const branch = {
   async call(id: number, deps: { Users: Users; Orders: Orders }): globalThis.Promise<number> {
     if (id > 0) {
       const [user, orders] = await __bynkSettleAll([() => deps.Users.get(id), () => deps.Orders.forUser(id)]);
-      return user.length + orders;
+      return __bynkIntAdd(user.length, orders);
     } else {
       return 0;
     }
@@ -92,7 +93,7 @@ export const branch = {
 
 export const shadow = {
   async call(id: number, deps: { Users: Users; Orders: Orders }): globalThis.Promise<number> {
-    const [user, n, m] = await __bynkSettleAll([() => deps.Users.get(id), () => deps.Orders.forUser((([1, 2]).map((__x: number) => ((user: number) => user + 1)(__x))).length), () => deps.Orders.forUser(((__d) => {
+    const [user, n, m] = await __bynkSettleAll([() => deps.Users.get(id), () => deps.Orders.forUser((([1, 2]).map((__x: number) => ((user: number) => __bynkIntAdd(user, 1))(__x))).length), () => deps.Orders.forUser(((__d) => {
       switch (__d.tag) {
         case "Some": {
           const user = __d.value;
@@ -104,7 +105,7 @@ export const shadow = {
       }
       throw new globalThis.Error("non-exhaustive match");
     })(Some(id)))]);
-    return user.length + n + m;
+    return __bynkIntAdd(__bynkIntAdd(user.length, n), m);
   },
 };
 
@@ -121,20 +122,20 @@ export const hoist = {
       }
       throw new globalThis.Error("non-exhaustive match");
     })(id))]);
-    return a + b;
+    return __bynkIntAdd(a, b);
   },
 };
 
 export const unwrap = {
   async call(id: number, deps: { Lookup: Lookup }): globalThis.Promise<Result<number, string>> {
-    const [aR, bR] = await __bynkSettleAll([() => deps.Lookup.find(id), () => deps.Lookup.find(id + 1)]);
+    const [aR, bR] = await __bynkSettleAll([() => deps.Lookup.find(id), () => deps.Lookup.find(__bynkIntAdd(id, 1))]);
     const __r0 = aR;
     if (__r0.tag === "Err") return __r0;
     const a = __r0.value;
     const __r1 = bR;
     if (__r1.tag === "Err") return __r1;
     const b = __r1.value;
-    return Ok(a + b);
+    return Ok(__bynkIntAdd(a, b));
   },
 };
 
@@ -143,8 +144,8 @@ export const hoisted = {
     const __r0 = positive(id);
     if (__r0.tag === "Err") return __r0;
     const key = __r0.value;
-    const [a, b] = await __bynkSettleAll([() => deps.Orders.forUser(key), () => deps.Orders.forUser(key + 1)]);
-    return Ok(a + b);
+    const [a, b] = await __bynkSettleAll([() => deps.Orders.forUser(key), () => deps.Orders.forUser(__bynkIntAdd(key, 1))]);
+    return Ok(__bynkIntAdd(a, b));
   },
 };
 

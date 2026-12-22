@@ -2,7 +2,7 @@
 // commons pricing
 
 import { Ok, Err, type Result } from "./__bynk_runtime/result.js";
-import { __bynkToInt } from "./__bynk_runtime/int.js";
+import { __bynkIntAdd, __bynkToInt } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 
 export type Price = number & { readonly __brand: "Price" };
@@ -48,7 +48,7 @@ export function fromCents(c: number): number {
 }
 
 export function roundings(f: number): number {
-  return __bynkToInt(globalThis.Math.round(f), "round") + __bynkToInt(globalThis.Math.floor(f), "floor") + __bynkToInt(globalThis.Math.ceil(f), "ceil") + __bynkToInt(globalThis.Math.trunc(f), "truncate");
+  return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkToInt(globalThis.Math.round(f), "round"), __bynkToInt(globalThis.Math.floor(f), "floor")), __bynkToInt(globalThis.Math.ceil(f), "ceil")), __bynkToInt(globalThis.Math.trunc(f), "truncate"));
 }
 
 export function mkPrice(raw: number): Result<Price, ValidationError> {

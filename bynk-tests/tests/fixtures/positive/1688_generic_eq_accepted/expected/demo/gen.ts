@@ -2,6 +2,7 @@
 // commons demo.gen
 
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntAdd, __bynkIntSub } from "../__bynk_runtime/int.js";
 
 /**
  * #1688: a comparing generic accepts every equality-supporting instantiation, and
@@ -33,7 +34,7 @@ export function countdown<T>(a: T, n: number): boolean {
       return same(a, a);
     } else {
       const __r0 = a;
-      const __r1 = n - 1;
+      const __r1 = __bynkIntSub(n, 1);
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
@@ -42,11 +43,11 @@ export function countdown<T>(a: T, n: number): boolean {
 }
 
 export function inc(n: number): number {
-  return n + 1;
+  return __bynkIntAdd(n, 1);
 }
 
 export function dec(n: number): number {
-  return n - 1;
+  return __bynkIntSub(n, 1);
 }
 
 export function applyTen(f: (a0: number) => number): number {

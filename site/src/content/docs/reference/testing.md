@@ -1108,7 +1108,7 @@ it got:
 ```text
 ✗ is reports actual
   expect r is Ok(_)
-  r was {"tag":"Err","error":"not a number: x"}
+  r was Err("not a number: x")
   at tests/t.test.bynk:4:12
 ```
 
@@ -1118,12 +1118,13 @@ arm and shows the value that was matched, when that is a name or a field path:
 ```text
 ✗ the greeting names the visitor
   expect false (in the `_` arm of `match r`)
-  r was {"tag":"NotFound"}
+  r was NotFound
   at tests/web.test.bynk:7:10
 ```
 
-The value is shown in the runtime's own tagged form (`{"tag":"Err","error":"…"}`),
-the same printer a comparison failure uses, and only when the claim fails. A subject
+The value is shown as Bynk writes it (`Err("…")`, `Circle(radius: 5)`, a record as
+`{ order: "o1", amount: 2500 }`), by the same printer every failure report uses, and only when
+the claim fails. A subject
 that is not plain data (a function, a stream, a held connection)
 shows its type instead (`r was an Option[Stream[Int]]`). A value of a redacted type
 (`SigningKey`, `VerifyKey`, `TokenClaims`) shows `<redacted>`. A `Duration` or `Instant` inside the
@@ -1224,7 +1225,7 @@ A `case` body returns no `Result`, so `?` has nowhere to propagate to. Instead,
 `?` **fails the case**: on a `Result`, when the operand is `Err`, whatever its error
 type; on an `Option`, when it is `None`. On `Ok` or `Some` it yields the value. The
 failure reports the `?` expression, what the operand was and the `?`'s
-`file:line:col`, as a failed `expect` does; an `Err` shows its error value (a string as itself, anything else as tagged JSON), and
+`file:line:col`, as a failed `expect` does; an `Err` shows its error value (a string as itself, anything else as Bynk writes it), and
 a `None` reports `the operand was None`.
 
 ```bynk,fragment
@@ -1240,7 +1241,7 @@ case "an order round-trips" {
 ```text
 ✗ an order round-trips
   saved?
-  the operand was Err: {"tag":"OutOfStock","sku":"w","left":0}
+  the operand was Err: OutOfStock(sku: "w", left: 0)
   at tests/orders.test.bynk:4:12
 ```
 
@@ -2508,7 +2509,10 @@ The plain types are **not** `Val` types: `Val[Bool]`, `Val[Bytes]`, `Val[Decimal
 (`bynk.val.unsupported_kind`), so write the value you mean. A refined or opaque
 type over one is fabricated as the rows above say. `Val` of a record or sum fills
 a plain `Int`, `String`, `Bool`, `Float` or `Decimal` field with `0`, `""`,
-`true`, `0.0` or `0` (scale 0).
+`true`, `0.0` or `0` (scale 0), a `Bytes` field with no bytes, a `Duration` with `0.seconds` and
+an `Instant` with `Instant.fromEpochMillis(0)`. A `File` is a whole, empty upload that a
+`@multipart` route accepts: `filename` `Some("file")`, `contentType`
+`"application/octet-stream"` and empty `bytes`.
 
 `Val[T]` is test-only (`bynk.val.outside_test`). A pin must be a compile-time
 literal (`bynk.val.pin_not_literal`), must satisfy the refinement
@@ -2579,6 +2583,12 @@ no draw satisfied the `where` in N attempts; one that lets some through but fewe
 draws" under its `✓` line. A failing property's shrink has a budget of 400 body runs; a
 whole-number binding shrinks by binary search to a local minimum, and the report says
 "(shrinking stopped at its budget)" when the budget ended first.
+A draw that makes the body or the `where` [overflow `Int`](/reference/operators/#int-overflow) is
+neither a pass nor a failure: it is set aside, another is drawn in its place, and the `✓` line
+says so, "passed after 100 cases; 1 draw overflowed `Int` and was set aside, the first with
+n = 9007199254740991". A property whose every draw overflows **fails**. The same goes for the
+calls `bynk test` generates to attack a [contract](#contracts), so a clause on a plain `Int` need
+not exclude the ends of the range. In a `case`, an overflow fails the case, as any fault does.
 The body is one or more `expect`s: the **same predicate surface** as a `case`, an
 `invariant`, or an `ensures`.
 
@@ -2764,7 +2774,8 @@ rarely or never bring to a change, so cover it with a `case`.
 
 Two or more handlers are named together (`` `Commit` or `Release` ``). A handler that cannot
 write state (a query) is never named, and a failing property prints no such line: the failure is
-the news. Under `--format json` a passing history property's case carries `"reached"`, one entry
+the news. A generated sequence that overflows `Int` is set aside and another drawn, and the same
+line counts them. Under `--format json` a passing history property's case carries `"reached"`, one entry
 per handler in declaration order with `"handler"`, `"steps"` (how many calls of it were
 generated, over every run) and `"changed"` (how many of those changed the state), after `"ran"`.
 A change to the stored layout version a fresh agent stamps on its first commit is not a change

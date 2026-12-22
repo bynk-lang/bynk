@@ -2,6 +2,7 @@
 // test target: demo.orders
 
 import { Some, None } from "../__bynk_runtime/result.js";
+import { __bynkIntSub } from "../__bynk_runtime/int.js";
 import * as __ns_demo_orders from "./../demo/orders.js";
 
 <<bynk-shared: testing/expectation>>
@@ -81,7 +82,7 @@ async function test_an_unreachable_branch_faults_on_an_invalid_input() {
     type Status = __ns_demo_orders.Status;
     if (!((await (async () => {
       try {
-        await (halves.call(0 - 1, deps));
+        await (halves.call(__bynkIntSub(0, 1), deps));
         return false;
       } catch (__e) {
         if (__e instanceof ExpectationError) {
@@ -224,7 +225,7 @@ async function test_a_faulting_guard_with_no_else() {
     if (!(n === 3)) { throw __bynkExpectFailure("tests/orders.test.bynk:44:12", 1035, 1041, "expect n == 3\n  expected: n == 3\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((3))); }
     if (!((await (async () => {
       try {
-        await (guards.call(0 - 1, deps));
+        await (guards.call(__bynkIntSub(0, 1), deps));
         return false;
       } catch (__e) {
         if (__e instanceof ExpectationError) {
@@ -328,7 +329,7 @@ async function test_a_faulting_guard_in_an_effectful_body() {
     if (!(n === 8)) { throw __bynkExpectFailure("tests/orders.test.bynk:66:12", 1537, 1543, "expect n == 8\n  expected: n == 8\n  actual:   " + __bynkShow((n)) + " == " + __bynkShow((8))); }
     if (!((await (async () => {
       try {
-        await (effectGuards.call(0 - 1, deps));
+        await (effectGuards.call(__bynkIntSub(0, 1), deps));
         return false;
       } catch (__e) {
         if (__e instanceof ExpectationError) {

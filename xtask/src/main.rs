@@ -16,6 +16,10 @@
 //! - `module-lines` (#4085) lists the back-half source files at or over 2,000 production
 //!   lines against their committed ceilings (the ratchet `xtask/tests/module_lines_ratchet.rs`
 //!   enforces); `--apply` rewrites `xtask/module-line-ceilings.txt`;
+//! - `unit-test-floors` (back-half paydown 3.4) prints each product crate's own unit tests
+//!   per 1,000 production lines against its floor (the ratchet
+//!   `xtask/tests/unit_test_floors_ratchet.rs` enforces); `--apply` raises the floors in
+//!   `xtask/unit-test-floors.txt`;
 //! - `fn-lengths` (#3167) lists the non-test functions over 300 lines against their
 //!   committed ceilings (the ratchet `xtask/tests/fn_length_ratchet.rs` enforces);
 //!   `--apply` rewrites `xtask/fn-length-ceilings.txt` from the tree.
@@ -150,6 +154,14 @@ fn main() -> ExitCode {
                 }
             }
             ExitCode::SUCCESS
+        }
+        Some("unit-test-floors") => {
+            if let Some(bad) = args[1..].iter().find(|a| *a != "--apply") {
+                eprintln!("xtask unit-test-floors: unknown argument {bad:?}");
+                usage();
+                return ExitCode::from(2);
+            }
+            unit_test_floors(args.iter().any(|a| a == "--apply"))
         }
         Some("stamp") => {
             // Reject unknown flags rather than silently dry-running — on a
@@ -618,6 +630,48 @@ fn gates_alert(args: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Prints each crate's reading against its floor, or with `apply` raises the floors.
+fn unit_test_floors(apply: bool) -> ExitCode {
+    let root = repo_root();
+    let measured = xtask::unit_test_floors::measure(&root);
+    let floors = match xtask::unit_test_floors::read_floors(&root) {
+        Ok(floors) => floors,
+        Err(e) => {
+            eprintln!("xtask unit-test-floors: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if apply {
+        let path = root.join(xtask::unit_test_floors::FLOORS_FILE);
+        let text = xtask::unit_test_floors::render_floors(&measured, &floors);
+        if let Err(e) = std::fs::write(&path, text) {
+            eprintln!(
+                "xtask unit-test-floors: cannot write {}: {e}",
+                path.display()
+            );
+            return ExitCode::FAILURE;
+        }
+        println!("wrote {} ({} crates)", path.display(), measured.len());
+        return ExitCode::SUCCESS;
+    }
+    for d in &measured {
+        let floor = floors
+            .iter()
+            .find(|(k, _)| *k == d.krate)
+            .map_or("none".to_string(), |(_, n)| {
+                xtask::unit_test_floors::show(*n)
+            });
+        println!(
+            "{:<20} {:>5} per 1,000  (floor {floor})  {} tests, {} lines",
+            d.krate,
+            xtask::unit_test_floors::show(d.tenths()),
+            d.tests,
+            d.lines
+        );
+    }
+    ExitCode::SUCCESS
 }
 
 fn stamp(apply: bool) -> ExitCode {
@@ -1649,7 +1703,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

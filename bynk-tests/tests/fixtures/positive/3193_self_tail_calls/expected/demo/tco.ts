@@ -2,7 +2,7 @@
 // context demo.tco
 
 import { Ok, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
-import { __bynkIntDiv, __bynkIntRem } from "../__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntAdd, __bynkIntSub, __bynkIntMul, __bynkIntRem } from "../__bynk_runtime/int.js";
 
 /**
  * #3193: a direct self call in tail position runs as a loop, in constant stack.
@@ -30,7 +30,7 @@ export const Chain = {
           const v = self.value;
           const rest = self.next;
           const __r0 = rest;
-          const __r1 = acc + v;
+          const __r1 = __bynkIntAdd(acc, v);
           __tco0 = __r0;
           __tco1 = __r1;
           continue __tco;
@@ -51,7 +51,7 @@ export const Chain = {
         case "Link": {
           const rest = self.next;
           const __r0 = rest;
-          const __r1 = acc + 1;
+          const __r1 = __bynkIntAdd(acc, 1);
           __tco0 = __r0;
           __tco1 = __r1;
           continue __tco;
@@ -68,7 +68,7 @@ export const Chain = {
       if (n === 0) {
         return acc;
       } else {
-        const __r0 = n - 1;
+        const __r0 = __bynkIntSub(n, 1);
         const __r1 = Chain.Link(n, acc);
         __tco0 = __r0;
         __tco1 = __r1;
@@ -86,8 +86,8 @@ export function count(n: number, acc: number): number {
     if (n === 0) {
       return acc;
     } else {
-      const __r0 = n - 1;
-      const __r1 = acc + 1;
+      const __r0 = __bynkIntSub(n, 1);
+      const __r1 = __bynkIntAdd(acc, 1);
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
@@ -104,9 +104,9 @@ export function fibLoop(n: number, a: number, b: number): number {
     if (n === 0) {
       return a;
     } else {
-      const __r0 = n - 1;
+      const __r0 = __bynkIntSub(n, 1);
       const __r1 = b;
-      const __r2 = a + b;
+      const __r2 = __bynkIntAdd(a, b);
       __tco0 = __r0;
       __tco1 = __r1;
       __tco2 = __r2;
@@ -123,8 +123,8 @@ export async function countE(n: number, acc: number): globalThis.Promise<number>
     if (n <= 0) {
       return acc;
     } else {
-      const __r0 = n - 1;
-      const __r1 = acc + 1;
+      const __r0 = __bynkIntSub(n, 1);
+      const __r1 = __bynkIntAdd(acc, 1);
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
@@ -141,7 +141,7 @@ export async function repeat(n: number, step: (a0: number) => globalThis.Promise
       return undefined;
     } else {
       await step(n);
-      const __r0 = n - 1;
+      const __r0 = __bynkIntSub(n, 1);
       const __r1 = step;
       __tco0 = __r0;
       __tco1 = __r1;
@@ -194,11 +194,11 @@ export function firstDiff(xs: readonly number[], ys: readonly number[], i: numbe
           case "Some": {
             const y = __r1.value;
             if (x !== y) {
-              return x - y;
+              return __bynkIntSub(x, y);
             } else {
               const __r2 = xs;
               const __r3 = ys;
-              const __r4 = i + 1;
+              const __r4 = __bynkIntAdd(i, 1);
               __tco0 = __r2;
               __tco1 = __r3;
               __tco2 = __r4;
@@ -226,7 +226,7 @@ export function drain(n: number, acc: number, xs: readonly number[]): number {
       }
       case "Some": {
         const __r1 = __r0.value;
-        const __r2 = n + 1;
+        const __r2 = __bynkIntAdd(n, 1);
         const __r3 = __r1;
         const __r4 = (xs).slice(globalThis.Math.max(0, 1));
         __tco0 = __r2;
@@ -255,9 +255,9 @@ export function countdown(n: number, steps: number, xs: readonly number[]): numb
         if (__r1 === 0) {
           return steps;
         } else {
-          const __r2 = __r1 - 1;
-          const __r3 = steps + 1;
-          const __r4 = [__r1 - 1];
+          const __r2 = __bynkIntSub(__r1, 1);
+          const __r3 = __bynkIntAdd(steps, 1);
+          const __r4 = [__bynkIntSub(__r1, 1)];
           __tco0 = __r2;
           __tco1 = __r3;
           __tco2 = __r4;
@@ -278,7 +278,7 @@ export function isDrain(n: number, acc: number, xs: readonly number[]): number {
     const head = ((__xs: readonly number[]) => __xs.length > 0 ? Some(__xs[0]) : None)(xs);
     if (((__c: boolean) => __c)(head.tag === "Some")) {
       const __r0 = (head as Extract<typeof head, { tag: "Some" }>).value;
-      const __r1 = n + 1;
+      const __r1 = __bynkIntAdd(n, 1);
       const __r2 = __r0;
       const __r3 = (xs).slice(globalThis.Math.max(0, 1));
       __tco0 = __r1;
@@ -303,7 +303,7 @@ export function nestedDrain(n: number, acc: number, xs: readonly Option<number>[
     }
     if (__r0.tag === "Some" && __r0.value.tag === "Some") {
       const __r1 = __r0.value.value;
-      const __r2 = n + 1;
+      const __r2 = __bynkIntAdd(n, 1);
       const __r3 = __r1;
       const __r4 = (xs).slice(globalThis.Math.max(0, 1));
       __tco0 = __r2;
@@ -312,7 +312,7 @@ export function nestedDrain(n: number, acc: number, xs: readonly Option<number>[
       continue __tco;
     }
     if (__r0.tag === "Some" && __r0.value.tag === "None") {
-      const __r5 = n + 1;
+      const __r5 = __bynkIntAdd(n, 1);
       const __r6 = acc;
       const __r7 = (xs).slice(globalThis.Math.max(0, 1));
       __tco0 = __r5;
@@ -335,15 +335,15 @@ export function collatz(n: number, steps: number): number {
     const m = n;
     if (__bynkIntRem(m, 2) === 0) {
       const __r0 = __bynkIntDiv(m, 2);
-      const __r1 = steps + 1;
+      const __r1 = __bynkIntAdd(steps, 1);
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
     }
     {
       const m = n;
-      const __r2 = 3 * m + 1;
-      const __r3 = steps + 1;
+      const __r2 = __bynkIntAdd(__bynkIntMul(3, m), 1);
+      const __r3 = __bynkIntAdd(steps, 1);
       __tco0 = __r2;
       __tco1 = __r3;
       continue __tco;
@@ -359,8 +359,8 @@ export function adders(n: number, acc: readonly ((a0: number) => number)[]): rea
     if (n === 0) {
       return acc;
     } else {
-      const __r0 = n - 1;
-      const __r1 = [...acc, (x: number) => x + n];
+      const __r0 = __bynkIntSub(n, 1);
+      const __r1 = [...acc, (x: number) => __bynkIntAdd(x, n)];
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
@@ -399,8 +399,8 @@ export function down(n: number, acc: number): number {
     if (n === 0) {
       return acc;
     } else {
-      const __r0 = n - 2;
-      const __r1 = acc + 1;
+      const __r0 = __bynkIntSub(n, 2);
+      const __r1 = __bynkIntAdd(acc, 1);
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
@@ -416,8 +416,8 @@ export async function downE(n: number, acc: number): globalThis.Promise<number> 
     if (n === 0) {
       return acc;
     } else {
-      const __r0 = n - 2;
-      const __r1 = acc + 1;
+      const __r0 = __bynkIntSub(n, 2);
+      const __r1 = __bynkIntAdd(acc, 1);
       __tco0 = __r0;
       __tco1 = __r1;
       continue __tco;
@@ -426,40 +426,40 @@ export async function downE(n: number, acc: number): globalThis.Promise<number> 
 }
 
 export function countEnsured(n: number, acc: number): number {
-  return (n === 0 ? acc : countEnsured(n - 1, acc + 1));
+  return (n === 0 ? acc : countEnsured(__bynkIntSub(n, 1), __bynkIntAdd(acc, 1)));
 }
 
 export function sumTo(n: number): number {
-  return (n === 0 ? 0 : n + sumTo(n - 1));
+  return (n === 0 ? 0 : __bynkIntAdd(n, sumTo(__bynkIntSub(n, 1))));
 }
 
 export function isEven(n: number): boolean {
-  return (n === 0 ? true : isOdd(n - 1));
+  return (n === 0 ? true : isOdd(__bynkIntSub(n, 1)));
 }
 
 export function isOdd(n: number): boolean {
-  return (n === 0 ? false : isEven(n - 1));
+  return (n === 0 ? false : isEven(__bynkIntSub(n, 1)));
 }
 
 export function nest<A>(n: number, x: A): number {
-  return (n === 0 ? 0 : 1 + nest(n - 1, [x]));
+  return (n === 0 ? 0 : __bynkIntAdd(1, nest(__bynkIntSub(n, 1), [x])));
 }
 
 export function nestTail<A>(n: number, x: A): number {
-  return (n === 0 ? 0 : nestTail(n - 1, [x]));
+  return (n === 0 ? 0 : nestTail(__bynkIntSub(n, 1), [x]));
 }
 
 export function wrapped(n: number): Option<number> {
-  return (n === 0 ? Some(0) : Some(((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(wrapped(n - 1), 0) + 1));
+  return (n === 0 ? Some(0) : Some(__bynkIntAdd(((__o: Option<number>, __d: number) => __o.tag === "Some" ? __o.value : __d)(wrapped(__bynkIntSub(n, 1)), 0), 1)));
 }
 
 export function tried(n: number): Result<number, string> {
   if (n === 0) {
     return Ok(0);
   } else {
-    const __r0 = tried(n - 1);
+    const __r0 = tried(__bynkIntSub(n, 1));
     if (__r0.tag === "Err") return __r0;
     const r = __r0.value;
-    return Ok(r + 1);
+    return Ok(__bynkIntAdd(r, 1));
   }
 }

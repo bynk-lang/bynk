@@ -148,16 +148,25 @@ function __bynkHistoryNote(spec: __BynkHistorySpec, reach: __BynkHistoryReach[])
 async function __bynkRunHistory(spec: __BynkHistorySpec): Promise<{ pass: boolean, note?: string, reached?: __BynkHistoryReach[], error?: { message: string, location: string, violation?: { kind: string, agent: string, name: string, location: string }, refusals?: Array<{ index: number, call: string, kind: string, agent: string, name: string, location: string }> }, kind?: string, seed?: string, counterexample?: string }> {
   const rng = __bynkRng(spec.seed);
   const reach: __BynkHistoryReach[] = spec.handlers.map((h) => ({ handler: h.tag, steps: 0, changed: 0 }));
+  // A sequence that overflows `Int` is set aside and another drawn, as a property's draw is; the
+  // bound keeps an agent that always overflows from running for ever.
+  let overflowed = 0;
+  let overflow = "";
+  const setAside = (seq: __BynkHistoryStep[]): boolean => {
+    if (overflowed++ === 0) overflow = __bynkShowHistory(spec, seq);
+    return overflowed <= spec.cases;
+  };
   for (let c = 0; c < spec.cases; c++) {
     const seq = __bynkGenHistory(rng, spec);
     let run: any[];
     try { run = await spec.drive(seq); } catch (e) {
+      if (__bynkIsOverflow(e) && setAside(seq)) { c--; continue; }
       return { pass: false, error: { message: String(e), location: spec.location }, kind: "history", seed: "0x" + (__bynkSeed >>> 0).toString(16) };
     }
-    __bynkHistoryReached(spec, seq, run, reach);
     try {
       await spec.body(run);
     } catch (e) {
+      if (__bynkIsOverflow(e) && setAside(seq)) { c--; continue; }
       if (!__bynkIsFailure(e)) {
         return { pass: false, error: { message: String(e), location: spec.location }, kind: "history", seed: "0x" + (__bynkSeed >>> 0).toString(16) };
       }
@@ -173,6 +182,10 @@ async function __bynkRunHistory(spec: __BynkHistorySpec): Promise<{ pass: boolea
       const message = `history property failed after ${c + 1} runs (seed ${seedHex})\n  shrunk sequence:  ${shown}\n  ${firstLine}\n  reproduce: bynk test ${spec.file} --seed ${seedHex}`;
       return { pass: false, error: { message, location: at, violation, refusals: __bynkRefusalsOf(spec, shrunk, finalRun) }, kind: "history", seed: seedHex, counterexample: shown };
     }
+    __bynkHistoryReached(spec, seq, run, reach);
   }
-  return { pass: true, note: __bynkHistoryNote(spec, reach), reached: reach };
+  const idle = __bynkHistoryNote(spec, reach);
+  const aside = overflowed > 0 ? __bynkOverflowNote(overflowed, "sequence", overflow) : undefined;
+  const note = aside === undefined ? idle : `${idle ?? `passed after ${__bynkGrouped(spec.cases)} runs`}; ${aside}`;
+  return { pass: true, note, reached: reach };
 }
