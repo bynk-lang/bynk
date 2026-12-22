@@ -2,6 +2,7 @@
 // context hooks.read
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export type Failure =
     { readonly tag: "MissingEvent" }
@@ -123,7 +124,7 @@ export function sumNested(a: Result<number, string>, b: Result<number, string>):
     }
     case "Ok": {
       const x = a.value;
-      const doubled = x * 2;
+      const doubled = __bynkIntMul(x, 2);
       switch (b.tag) {
         case "Err": {
           const why = b.error;
@@ -131,7 +132,7 @@ export function sumNested(a: Result<number, string>, b: Result<number, string>):
         }
         case "Ok": {
           const y = b.value;
-          return Ok(doubled + y);
+          return Ok(__bynkIntAdd(doubled, y));
         }
       }
       throw new globalThis.Error("non-exhaustive match");
@@ -145,12 +146,12 @@ export function sumFlat(a: Result<number, string>, b: Result<number, string>): R
   switch (__letElse1663.tag) {
     case "Ok": {
       const x = __letElse1663.value;
-      const doubled = x * 2;
+      const doubled = __bynkIntMul(x, 2);
       const __letElse1760 = b;
       switch (__letElse1760.tag) {
         case "Ok": {
           const y = __letElse1760.value;
-          return Ok(doubled + y);
+          return Ok(__bynkIntAdd(doubled, y));
         }
         case "Err": {
           const why = __letElse1760.error;

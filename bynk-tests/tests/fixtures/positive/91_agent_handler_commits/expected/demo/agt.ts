@@ -2,6 +2,7 @@
 // context demo.agt
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
@@ -75,8 +76,8 @@ export class Counter {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const cur = __state.n;
-      __state.n = cur + 1;
-      return cur + 1;
+      __state.n = __bynkIntAdd(cur, 1);
+      return __bynkIntAdd(cur, 1);
     })();
     await this.commitState(__state);
     return __result;

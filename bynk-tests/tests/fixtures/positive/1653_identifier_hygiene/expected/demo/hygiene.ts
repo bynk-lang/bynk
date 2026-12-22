@@ -3,7 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
-import { __bynkIntDiv } from "../__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { DecodeError } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreMap, __StoreSet, __fillMap, __fillSet, __wireEntries, __wireMap, __wireSet } from "../__bynk_runtime/store.js";
@@ -240,11 +240,11 @@ export const Keyword = {
 };
 
 export function console(x: number): number {
-  return x + 1;
+  return __bynkIntAdd(x, 1);
 }
 
 export function crypto(x: number): number {
-  return x * 2;
+  return __bynkIntMul(x, 2);
 }
 
 export function encodeURIComponent(s: string): string {
@@ -274,7 +274,7 @@ export function serialise_Labelled(l: Labelled): number {
 }
 
 export function require(x: number): number {
-  return x + 10;
+  return __bynkIntAdd(x, 10);
 }
 
 export function Set(x: number): number {
@@ -299,7 +299,7 @@ export function keywordSum(k: Keyword): number {
       const c = k.class;
       const a = k.arguments;
       const d = k.deps;
-      return c + a + d;
+      return __bynkIntAdd(__bynkIntAdd(c, a), d);
     }
     case "Bare": {
       return 0;
@@ -364,7 +364,7 @@ export function unwrapMatch(o: Option<number>): number {
 }
 
 export function rebind(x: number): number {
-  const __r0 = x + 5;
+  const __r0 = __bynkIntAdd(x, 5);
   return __r0;
 }
 

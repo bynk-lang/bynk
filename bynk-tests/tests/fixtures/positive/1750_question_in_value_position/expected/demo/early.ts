@@ -2,6 +2,7 @@
 // commons demo.early
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 /**
  * #1750: a `?` inside a value-position `if`, `match` or block propagates its
@@ -36,7 +37,7 @@ export function withBinding(a: Option<number>, r: Result<number, string>): Resul
       const v = (a as Extract<typeof a, { tag: "Some" }>).value;
       const __r1 = r;
       if (__r1.tag === "Err") return __r1;
-      __r0 = __r1.value + v;
+      __r0 = __bynkIntAdd(__r1.value, v);
       break __r0_out;
     } else {
       __r0 = 0;
@@ -54,7 +55,7 @@ export function withStatement(c: boolean, r: Result<number, string>): Result<num
       const __r1 = r;
       if (__r1.tag === "Err") return __r1;
       const x = __r1.value;
-      __r0 = x + 1;
+      __r0 = __bynkIntAdd(x, 1);
       break __r0_out;
     } else {
       __r0 = 0;
@@ -73,7 +74,7 @@ export function matchExpr(o: Option<number>, r: Result<number, string>): Result<
         const v = o.value;
         const __r1 = r;
         if (__r1.tag === "Err") return __r1;
-        __r0 = __r1.value + v;
+        __r0 = __bynkIntAdd(__r1.value, v);
         break __r0_out;
       }
       case "None": {
@@ -96,7 +97,7 @@ export function matchBlock(o: Option<number>, r: Result<number, string>): Result
         const __r1 = r;
         if (__r1.tag === "Err") return __r1;
         const x = __r1.value;
-        __r0 = x + v;
+        __r0 = __bynkIntAdd(x, v);
         break __r0_out;
       }
       case "None": {
@@ -120,7 +121,7 @@ export function nested(o: Option<number>, c: boolean, r: Result<number, string>)
         if (c) {
           const __r1 = r;
           if (__r1.tag === "Err") return __r1;
-          __r2 = __r1.value + v;
+          __r2 = __bynkIntAdd(__r1.value, v);
         } else {
           __r2 = v;
         }
@@ -178,7 +179,7 @@ export function inLambda(c: boolean, r: Result<number, string>): Result<number, 
         const __r0 = x;
         if (__r0.tag === "Err") return __r0;
         const y = __r0.value;
-        return Ok(y + k);
+        return Ok(__bynkIntAdd(y, k));
       }, r);
     } else {
       return Ok(0);
@@ -187,7 +188,7 @@ export function inLambda(c: boolean, r: Result<number, string>): Result<number, 
   switch (n.tag) {
     case "Ok": {
       const v = n.value;
-      return Ok(v * 10);
+      return Ok(__bynkIntMul(v, 10));
     }
     case "Err": {
       return Ok(-1);
@@ -209,7 +210,7 @@ export function embedded(o: Option<number>, fail: boolean): Result<number, AppEr
         const __r1 = risky(fail);
         if (__r1.tag === "Err") return Err(AppError.Io(__r1.error));
         const x = __r1.value;
-        __r0 = x + v;
+        __r0 = __bynkIntAdd(x, v);
         break __r0_out;
       }
       case "None": {

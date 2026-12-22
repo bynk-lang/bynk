@@ -2,6 +2,7 @@
 // context demo.desk
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 
 export const check = {
@@ -12,6 +13,6 @@ export const check = {
 
 export const local = {
   async call(n: number, deps: {}): globalThis.Promise<number> {
-    return n + 1;
+    return __bynkIntAdd(n, 1);
   },
 };

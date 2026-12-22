@@ -3,6 +3,7 @@
 
 import { Ok, Err, Some, None, type Result, type Option } from "./__bynk_runtime/result.js";
 import { __bynkSettleAll } from "./__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "./__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "./__bynk_runtime/entries.js";
@@ -57,7 +58,7 @@ export class Hits {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       await (() => {
-        __state.n = ((c: number) => c + amount)(__state.n);
+        __state.n = ((c: number) => __bynkIntAdd(c, amount))(__state.n);
         return undefined;
       })();
       return undefined;
@@ -158,7 +159,7 @@ export class Tally {
               if (!__p) {
                 throw new globalThis.Error("Map.update: key absent");
               }
-              return ((v: number) => v + 1)(__c!);
+              return ((v: number) => __bynkIntAdd(v, 1))(__c!);
             });
             return undefined;
           })())(__x);

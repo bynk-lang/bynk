@@ -2,6 +2,7 @@
 // context demo.desk
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 
 import type * as demo_vault from "../demo-vault/handlers.js";
@@ -25,7 +26,7 @@ export const total = {
     const w = await __callService(deps.env.DEMO_VAULT, "wrapPlain", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(n), __deserialise_Envelope_Plain, "demo.desk", "93e4a0f8e9768f44", deps.env, "demo.vault");
     const es = await __callService(deps.env.DEMO_VAULT, "many", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(n), __deserialise_List_Envelope_Int, "demo.desk", "2487ff1b622fbaa9", deps.env, "demo.vault");
     const count = (es).length;
-    return e.item + w.item.n + count;
+    return __bynkIntAdd(__bynkIntAdd(e.item, w.item.n), count);
   },
 };
 

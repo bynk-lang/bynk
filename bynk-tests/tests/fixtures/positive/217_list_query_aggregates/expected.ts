@@ -3,6 +3,7 @@
 
 import { Some, None, type Option } from "./__bynk_runtime/result.js";
 import { __bynkCmpString } from "./__bynk_runtime/compare.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export interface Item {
   readonly id: number;
@@ -44,7 +45,7 @@ export function ascending(xs: readonly number[]): readonly number[] {
 }
 
 export function totalId(items: readonly Item[]): number {
-  return (items).reduce((__s: number, __x: Item) => __s + ((i: Item) => i.id)(__x), 0);
+  return (items).reduce((__s: number, __x: Item) => __bynkIntAdd(__s, ((i: Item) => i.id)(__x)), 0);
 }
 
 export function smallestId(items: readonly Item[]): Option<number> {
@@ -84,7 +85,7 @@ export function meanDuration(ds: readonly number[]): Option<number> {
   return ((__xs: readonly number[]) => {
     if (__xs.length === 0) return None;
     let __s = 0;
-    for (const __x of __xs) __s += ((d: number) => d)(__x);
+    for (const __x of __xs) __s = __bynkIntAdd(__s, ((d: number) => d)(__x));
     return Some(globalThis.Math.round(__s / __xs.length));
   })(ds);
 }

@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { __bynkDetach } from "../../__bynk_runtime/settle.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 
 import type { Audit, Meter } from "./audit.js";
 
@@ -20,7 +21,7 @@ export async function announce(n: number, deps: { Audit: Audit }, __exec: { wait
 
 export async function positive(n: number, deps: { Audit: Audit }): globalThis.Promise<number> {
   const __r0 = await deps.Audit.note(n);
-  return n + 1;
+  return __bynkIntAdd(n, 1);
 }
 
 export async function ack(n: number, deps: { Audit: Audit }): globalThis.Promise<void> {

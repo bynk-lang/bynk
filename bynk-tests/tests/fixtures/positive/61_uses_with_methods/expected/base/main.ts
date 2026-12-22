@@ -2,6 +2,7 @@
 // commons base
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 export type Count = number & { readonly __brand: "Count" };
@@ -20,6 +21,6 @@ export const Count = {
     return Count.__bynkCheck(value);
   },
   successor(self: Count): Result<Count, ValidationError> {
-    return Count.of(self + 1);
+    return Count.of(__bynkIntAdd(self, 1));
   },
 };

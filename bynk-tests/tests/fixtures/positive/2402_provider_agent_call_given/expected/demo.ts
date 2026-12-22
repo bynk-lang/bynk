@@ -2,6 +2,7 @@
 // context demo
 
 import { Ok, Err } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import type { __DurableObjectState } from "./__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "./__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "./__bynk_runtime/boundary.js";
@@ -157,7 +158,7 @@ export const takedown = {
   async call(name: string, deps: { Takedown: Takedown }): globalThis.Promise<number> {
     const direct = await deps.Takedown.take(name);
     const via = await deps.Takedown.takeVia(name);
-    return direct + via;
+    return __bynkIntAdd(direct, via);
   },
 };
 

@@ -2,6 +2,7 @@
 // context demo.scan
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreLog, __StoreMap, __fillLog, __fillMap, __wireEntries, __wireLog, __wireMap, __wirePostings } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
@@ -188,13 +189,13 @@ export class Tally {
 
   async anyDoubled(n: number, deps: {}): globalThis.Promise<boolean> {
     const __state = await this.loadState();
-    return __scanAny(__scanMap(__scanFilter(__state.scores.lazyValues(), (__x) => ((s: number) => s > 1)(__x)), (__x) => ((s: number) => s * 2)(__x)), (__x) => ((s: number) => s === n)(__x));
+    return __scanAny(__scanMap(__scanFilter(__state.scores.lazyValues(), (__x) => ((s: number) => s > 1)(__x)), (__x) => ((s: number) => __bynkIntMul(s, 2))(__x)), (__x) => ((s: number) => s === n)(__x));
   }
 
   async anyDoubledWhole(n: number, deps: {}): globalThis.Promise<boolean> {
     const __state = await this.loadState();
     const all = await __bynkThen(__state.scores.values(), (__q) => __q);
-    return (((all).filter((__x: number) => ((s: number) => s > 1)(__x))).map((__x: number) => ((s: number) => s * 2)(__x))).some((__x: number) => ((s: number) => s === n)(__x));
+    return (((all).filter((__x: number) => ((s: number) => s > 1)(__x))).map((__x: number) => ((s: number) => __bynkIntMul(s, 2))(__x))).some((__x: number) => ((s: number) => s === n)(__x));
   }
 
   async anyLogged(n: number, deps: {}): globalThis.Promise<boolean> {
@@ -324,7 +325,7 @@ export class Tally {
 
   async anyDoubledWithStatus(status: string, n: number, deps: {}): globalThis.Promise<boolean> {
     const __state = await this.loadState();
-    return __scanAny(__scanMap(__state.orders.lazyByIndex("status", String(status)), (__x) => ((o: Order) => o.total * 2)(__x)), (__x) => ((t: number) => t > n)(__x));
+    return __scanAny(__scanMap(__state.orders.lazyByIndex("status", String(status)), (__x) => ((o: Order) => __bynkIntMul(o.total, 2))(__x)), (__x) => ((t: number) => t > n)(__x));
   }
 
   async anyBigWithStatus(status: string, n: number, deps: {}): globalThis.Promise<boolean> {

@@ -2,6 +2,7 @@
 // context sessions
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
 import { KvExpiration, KvKey, KvListing, KvTtl } from "../../bynk/cloudflare.js";
@@ -33,7 +34,7 @@ export const store = {
 
 export const expireSoon = {
   async call(id: string, seconds: number, deps: { Kv: bynk_cloudflare.Kv }): globalThis.Promise<boolean> {
-    const __r0 = KvTtl.of(seconds * 1000);
+    const __r0 = KvTtl.of(__bynkIntMul(seconds, 1000));
     switch (__r0.tag) {
       case "Ok": {
         const ttl = __r0.value;
@@ -51,7 +52,7 @@ export const expireSoon = {
 export const expireAt = {
   async call(id: string, inSeconds: number, deps: { Kv: bynk_cloudflare.Kv; Clock: bynk.Clock }): globalThis.Promise<void> {
     const now = await deps.Clock.now();
-    return deps.Kv.putWith(id, "body", { expiration: KvExpiration.At(now + inSeconds * 1000), metadata: new globalThis.Map<string, string>() });
+    return deps.Kv.putWith(id, "body", { expiration: KvExpiration.At(__bynkIntAdd(now, __bynkIntMul(inSeconds, 1000))), metadata: new globalThis.Map<string, string>() });
   },
 };
 

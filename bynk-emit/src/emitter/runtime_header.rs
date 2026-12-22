@@ -178,6 +178,9 @@ const ORDER: &[&str] = &[
     // Equality, `Int`, messages.
     "__bynkEq",
     "__bynkIntDiv",
+    "__bynkIntAdd",
+    "__bynkIntSub",
+    "__bynkIntMul",
     "__bynkToInt",
     "__bynkIntDivFloor",
     "__bynkIntRem",

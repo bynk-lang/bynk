@@ -2,7 +2,7 @@
 // context cr.jobs
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
-import { __bynkIntDiv } from "../../__bynk_runtime/int.js";
+import { __bynkIntDiv, __bynkIntAdd, __bynkIntMul } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -65,7 +65,7 @@ export class Counter {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.n = ((x: number) => x + amount)(__state.n);
+        __state.n = ((x: number) => __bynkIntAdd(x, amount))(__state.n);
         return undefined;
       })();
       return __state.n;
@@ -196,7 +196,7 @@ export const deliveries = {
     } else {
       const fresh = await __makeLedger(d.id, deps.env).first(deps);
       if (fresh) {
-        const __r0 = await __makeCounter("c", deps.env).bump(__bynkIntDiv(d.qty, d.qty) * d.qty, deps);
+        const __r0 = await __makeCounter("c", deps.env).bump(__bynkIntMul(__bynkIntDiv(d.qty, d.qty), d.qty), deps);
         return QueueResult.Ack;
       } else {
         return QueueResult.Ack;

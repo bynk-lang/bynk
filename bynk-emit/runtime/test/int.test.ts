@@ -1,16 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  __bynkIntAdd,
   __bynkIntAnd,
   __bynkIntAndNot,
   __bynkIntDiv,
   __bynkIntDivFloor,
   __bynkIntMod,
+  __bynkIntMul,
   __bynkIntOr,
   __bynkIntPow,
   __bynkIntRem,
   __bynkIntShl,
   __bynkIntShr,
+  __bynkIntSub,
   __bynkIntXor,
   __bynkRange,
   __bynkToInt,
@@ -147,4 +150,26 @@ test("#5158 __bynkRange faults on a count that is not a safe integer", () => {
     () => __bynkRange(-Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER),
     /more than 1000000 elements/,
   );
+});
+
+test("#5572 +, - and * are exact up to the edge of the range and fault past it", () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  assert.equal(__bynkIntAdd(max - 1, 1), max);
+  assert.equal(__bynkIntSub(1 - max, 1), -max);
+  assert.equal(__bynkIntMul(max, -1), -max);
+  assert.throws(() => __bynkIntAdd(max, 1), /^BynkIntOverflow: Int overflow: 9007199254740991 \+ 1 is past the safe Int range$/);
+  assert.throws(() => __bynkIntSub(-max, 1), /Int overflow: -9007199254740991 - 1/);
+  // 2^53 + 1 rounds to 2^53, which is still outside the range.
+  assert.throws(() => __bynkIntAdd(max, 2), /Int overflow/);
+  // In range again after a division, and wrong: the case no boundary catches.
+  assert.notEqual(Math.trunc((-471157297 * 19136945) / 19136945), -471157297);
+  assert.throws(() => __bynkIntMul(-471157297, 19136945), /Int overflow/);
+});
+
+test("#5572 pow and shl overflow with the same error, and other faults do not", () => {
+  const named = (name: string) => (e: any) => e.name === name;
+  assert.throws(() => __bynkIntPow(10, 16), named("BynkIntOverflow"));
+  assert.throws(() => __bynkIntShl(3, 52), named("BynkIntOverflow"));
+  assert.throws(() => __bynkIntPow(2, -1), named("Error"));
+  assert.throws(() => __bynkIntDiv(1, 0), named("Error"));
 });

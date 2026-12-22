@@ -2,6 +2,7 @@
 // context t.pay
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
@@ -42,7 +43,7 @@ export const total = {
     return ((__xs: readonly Cents[], __acc: number, __f: (acc: number, x: Cents) => number) => {
       for (const __x of __xs) __acc = __f(__acc, __x);
       return __acc;
-    })(all, 0, (acc: number, v: Cents) => acc + v);
+    })(all, 0, (acc: number, v: Cents) => __bynkIntAdd(acc, v));
   },
 };
 
@@ -63,7 +64,7 @@ export const settle = {
 
 export const many = {
   async call(all: readonly Cents[], one: Option<Cents>, by_name: ReadonlyMap<string, Cents>, deps: { identity: string }): globalThis.Promise<number> {
-    return (all).length + by_name.size;
+    return __bynkIntAdd((all).length, by_name.size);
   },
 };
 

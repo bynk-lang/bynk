@@ -2583,6 +2583,12 @@ no draw satisfied the `where` in N attempts; one that lets some through but fewe
 draws" under its `✓` line. A failing property's shrink has a budget of 400 body runs; a
 whole-number binding shrinks by binary search to a local minimum, and the report says
 "(shrinking stopped at its budget)" when the budget ended first.
+A draw that makes the body or the `where` [overflow `Int`](/reference/operators/#int-overflow) is
+neither a pass nor a failure: it is set aside, another is drawn in its place, and the `✓` line
+says so, "passed after 100 cases; 1 draw overflowed `Int` and was set aside, the first with
+n = 9007199254740991". A property whose every draw overflows **fails**. The same goes for the
+calls `bynk test` generates to attack a [contract](#contracts), so a clause on a plain `Int` need
+not exclude the ends of the range. In a `case`, an overflow fails the case, as any fault does.
 The body is one or more `expect`s: the **same predicate surface** as a `case`, an
 `invariant`, or an `ensures`.
 
@@ -2763,7 +2769,8 @@ style of the note a [`property`](#properties) gives when its `where` rejected dr
 
 Two or more handlers are named together (`` `Commit` or `Release` ``). A handler that cannot
 write state (a query) is never named, and a failing property prints no such line: the failure is
-the news. Under `--format json` a passing history property's case carries `"reached"`, one entry
+the news. A generated sequence that overflows `Int` is set aside and another drawn, and the same
+line counts them. Under `--format json` a passing history property's case carries `"reached"`, one entry
 per handler in declaration order with `"handler"`, `"steps"` (how many calls of it were
 generated, over every run) and `"changed"` (how many of those changed the state), after `"ran"`.
 A change to the stored layout version a fresh agent stamps on its first commit is not a change

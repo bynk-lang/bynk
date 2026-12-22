@@ -2,13 +2,14 @@
 // commons demo.fan
 
 import { __bynkSettleAll } from "../__bynk_runtime/settle.js";
+import { __bynkIntMul } from "../__bynk_runtime/int.js";
 
 /**
  * #3967: `parTraverse` returns the steps' values in input order; `parForEach` discards them.
  */
 
 export async function tenfold(ids: readonly number[]): globalThis.Promise<readonly number[]> {
-  return (async (__xs: readonly number[]) => await __bynkSettleAll(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(id * 10))(__x))))(ids);
+  return (async (__xs: readonly number[]) => await __bynkSettleAll(__xs.map((__x: number) => () => (async (id: number) => globalThis.Promise.resolve(__bynkIntMul(id, 10)))(__x))))(ids);
 }
 
 export async function touch(ids: readonly number[]): globalThis.Promise<void> {

@@ -2,6 +2,7 @@
 // context commerce.orders
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
@@ -129,7 +130,7 @@ export class Order {
           return Err(OrderError.TooManyItems);
         } else {
           const cur = __state.items;
-          __state.items = cur + quantity;
+          __state.items = __bynkIntAdd(cur, quantity);
           return Ok(undefined);
         }
       }

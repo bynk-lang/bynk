@@ -299,6 +299,9 @@ pub struct ProjectCheck {
     /// #3927: every `Html.unsafe` call the units hold, for `bynk check --unsafe-html`. Empty when
     /// the check stopped before the units ran.
     pub unsafe_html_sites: Vec<super::unsafe_html::UnsafeHtmlSite>,
+    /// #5572: the multiplications that can leave the `Int` range, for `bynk check --int-overflow`.
+    /// Empty when the check stopped before the units ran.
+    pub int_overflow_sites: Vec<super::int_overflow::IntOverflowSite>,
     /// #3927 (§12): what each `csp: computed` service's pages hold that its policy blocks, for the
     /// second section of `bynk check --unsafe-html`. Empty when the check stopped before the units ran.
     pub csp_blocked_sites: Vec<super::csp_blocked::CspBlockedSite>,
@@ -410,6 +413,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         d1_sql_sites,
         email_forwards,
         unsafe_html_sites,
+        int_overflow_sites,
         blocked,
     ) = match run {
         RunChecks::Bailed {
@@ -418,6 +422,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
             errors,
             snapshots,
             HashMap::new(),
+            Vec::new(),
             Vec::new(),
             Vec::new(),
             Vec::new(),
@@ -467,6 +472,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
             lits.dedup();
             let forwards = email_forwards_of(&parsed, &unit_callees);
             let unsafe_html = super::unsafe_html::unsafe_html_sites(&parsed, &unit_callees);
+            let int_overflow = super::int_overflow::int_overflow_sites(&parsed, &unit_callees);
             let blocked = super::csp_blocked::csp_blocked_sites(
                 &parsed,
                 &groups,
@@ -481,6 +487,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
                 lits,
                 forwards,
                 unsafe_html,
+                int_overflow,
                 blocked,
             )
         }
@@ -498,6 +505,7 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
         d1_sql_sites,
         email_forwards,
         unsafe_html_sites,
+        int_overflow_sites,
         csp_blocked_sites: blocked,
     }
 }

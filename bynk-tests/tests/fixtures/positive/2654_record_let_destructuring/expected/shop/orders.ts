@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err, type Result } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../__bynk_runtime/boundary.js";
@@ -59,7 +60,7 @@ export function label(item: Item): string {
 export function renamed(item: Item): number {
   const __letElse743 = item;
   const n = __letElse743.qty;
-  return n * 2;
+  return __bynkIntMul(n, 2);
 }
 
 /**
@@ -100,7 +101,7 @@ export function shadow(item: Item): number {
   const qty: number = 100;
   const __letElse1475 = item;
   const __r0 = __letElse1475.qty;
-  return __r0 + 1;
+  return __bynkIntAdd(__r0, 1);
 }
 
 export interface BasketState {

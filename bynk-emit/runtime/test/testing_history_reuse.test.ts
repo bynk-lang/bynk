@@ -5,6 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ExpectationError } from "../src/testing/expectation.ts";
 import { __bynkRng, __bynkShrinkInt } from "../src/testing/property.ts";
+import { __bynkIntAdd } from "../src/int.ts";
 import { __bynkGenHistory, __bynkRunHistory, __bynkShrinkHistory } from "../src/testing/history.ts";
 
 const word = (key: string | undefined) => ({
@@ -160,4 +161,26 @@ test("a failing history property has no note (the failure is the news)", async (
   }));
   assert.equal(r.pass, false);
   assert.equal((r as any).note, undefined);
+});
+
+const overflows = () => __bynkIntAdd(Number.MAX_SAFE_INTEGER, 1);
+
+test("a sequence that overflows `Int` is set aside, and the run still counts its cases (#5572)", async () => {
+  let runs = 0;
+  let bodies = 0;
+  const base = spec();
+  const r = await __bynkRunHistory({
+    ...base,
+    drive: async (seq: any[]) => { if (runs++ === 0) overflows(); return base.drive(seq); },
+    body: async () => { bodies++; },
+  });
+  assert.equal(r.pass, true);
+  assert.equal(bodies, 60);
+  assert.match(r.note!, /1 sequence overflowed `Int` and was set aside, the first with /);
+});
+
+test("an agent that always overflows fails rather than running for ever (#5572)", async () => {
+  const r = await __bynkRunHistory(spec({ drive: async () => { overflows(); return []; } }));
+  assert.equal(r.pass, false);
+  assert.match(r.error!.message, /Int overflow/);
 });

@@ -2,6 +2,7 @@
 // commons app.limits
 
 import { None, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 
 import { A, maybeOr } from "./a.js";
 
@@ -18,5 +19,5 @@ var __const_Nothing: { v: Option<number> } | undefined;
 export function Nothing(): Option<number> { return (__const_Nothing ??= { v: None }).v; }
 
 export function fromB(): number {
-  return A() + B() + maybeOr(Zero());
+  return __bynkIntAdd(__bynkIntAdd(A(), B()), maybeOr(Zero()));
 }

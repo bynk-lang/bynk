@@ -2,9 +2,10 @@
 // commons catalogue
 
 import { Some, None, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "./__bynk_runtime/int.js";
 
 export function bigDoubled(xs: readonly number[]): readonly number[] {
-  return ((xs).filter((__x: number) => ((x: number) => x > 2)(__x))).map((__x: number) => ((x: number) => x * 2)(__x));
+  return ((xs).filter((__x: number) => ((x: number) => x > 2)(__x))).map((__x: number) => ((x: number) => __bynkIntMul(x, 2))(__x));
 }
 
 export function fanOut(xs: readonly number[]): readonly number[] {
@@ -37,5 +38,5 @@ export function headOrZero(xs: readonly number[]): number {
 
 export function demo(): number {
   const xs = [1, 2, 3, 4];
-  return howMany(bigDoubled(xs)) + headOrZero(window(fanOut(xs)));
+  return __bynkIntAdd(howMany(bigDoubled(xs)), headOrZero(window(fanOut(xs))));
 }

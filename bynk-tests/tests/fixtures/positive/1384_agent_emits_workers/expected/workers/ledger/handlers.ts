@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result } from "../../__bynk_runtime/result.js";
 import { __currentTraceId } from "../../__bynk_runtime/traceparent.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -66,7 +67,7 @@ export class Ledger {
     const __state = { ...(await this.loadState()) };
     const __events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }> = [];
     const __result = await (async () => {
-      const next = __state.total + amount;
+      const next = __bynkIntAdd(__state.total, amount);
       __state.total = next;
       const __r0 = await (async () => {
         __events.push(__bynkMeasureEvent({ type: "Bumped", payload: __serialise_Bumped({ amount: amount }), envelope: { eventId: globalThis.crypto.randomUUID(), publisherId: "ledger", emittedAt: globalThis.Date.now(), schemaVersion: 1, trace: __currentTraceId() } }));

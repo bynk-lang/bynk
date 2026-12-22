@@ -2,9 +2,10 @@
 // commons nums
 
 import { Some, None, type Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub } from "./__bynk_runtime/int.js";
 
 export function distance(a: number, b: number): number {
-  return globalThis.Math.abs((a - b));
+  return globalThis.Math.abs((__bynkIntSub(a, b)));
 }
 
 export function bounded(x: number, lo: number, hi: number): number {
@@ -12,7 +13,7 @@ export function bounded(x: number, lo: number, hi: number): number {
 }
 
 export function extremes(a: number, b: number): number {
-  return globalThis.Math.min(a, b) + globalThis.Math.max(a, b);
+  return __bynkIntAdd(globalThis.Math.min(a, b), globalThis.Math.max(a, b));
 }
 
 export function safeRatio(a: number, b: number): Option<number> {

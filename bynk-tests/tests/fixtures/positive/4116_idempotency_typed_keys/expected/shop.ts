@@ -4,6 +4,7 @@
 import { Ok, Err, Some, None, type Result, type Option } from "./__bynk_runtime/result.js";
 import { __bynkIdempotencyKey } from "./__bynk_runtime/keys.js";
 import { __bynkCodePointLength } from "./__bynk_runtime/text.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 import type { ValidationError } from "./__bynk_runtime/errors.js";
 import type { __JsonValue, __BoundaryError } from "./__bynk_runtime/boundary.js";
 import { __bynkCapabilityReply } from "./__bynk_runtime/codec.js";
@@ -147,9 +148,9 @@ export const numbers = {
 export const contextual = {
   async call(n: number, deps: { Idempotency: bynk.Idempotency }): globalThis.Promise<number> {
     await deps.Idempotency.remember(`shop.contextual.call::${__bynkIdempotencyKey(n)}`, __serialise_List_Quote([]), 3600000);
-    await deps.Idempotency.remember(`shop.contextual.call::${__bynkIdempotencyKey(n + 1)}`, __serialise_Option_Quote(None), 3600000);
+    await deps.Idempotency.remember(`shop.contextual.call::${__bynkIdempotencyKey(__bynkIntAdd(n, 1))}`, __serialise_Option_Quote(None), 3600000);
     const empty = await __bynkCapabilityReply(deps.Idempotency.dedup(`shop.contextual.call::${__bynkIdempotencyKey(n)}`), { encode: __serialise_Option_List_Quote, decode: __deserialise_Option_List_Quote }, { capability: "Idempotency", operation: "dedup", type: "Option[List[Quote]]" }, "miss");
-    const none = await __bynkCapabilityReply(deps.Idempotency.dedup(`shop.contextual.call::${__bynkIdempotencyKey(n + 1)}`), { encode: __serialise_Option_Option_Quote, decode: __deserialise_Option_Option_Quote }, { capability: "Idempotency", operation: "dedup", type: "Option[Option[Quote]]" }, "miss");
+    const none = await __bynkCapabilityReply(deps.Idempotency.dedup(`shop.contextual.call::${__bynkIdempotencyKey(__bynkIntAdd(n, 1))}`), { encode: __serialise_Option_Option_Quote, decode: __deserialise_Option_Option_Quote }, { capability: "Idempotency", operation: "dedup", type: "Option[Option[Quote]]" }, "miss");
     switch (empty.tag) {
       case "Some": {
         return ((__d) => {

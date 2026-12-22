@@ -1209,7 +1209,7 @@ fetched into it. With `--locked` it fails instead of writing the lock, as
 instead of fetching.
 
 ```text
-bynk check [INPUT] [--format rich|short|json|ndjson] [--fix[=CODE,…]] [--emit] [--each] [--env NAME] [--locked] [--offline]
+bynk check [INPUT] [--format rich|short|json|ndjson] [--fix[=CODE,…]] [--emit] [--each] [--int-overflow] [--env NAME] [--locked] [--offline]
 ```
 
 | Argument | Default | Meaning |
@@ -1220,6 +1220,7 @@ bynk check [INPUT] [--format rich|short|json|ndjson] [--fix[=CODE,…]] [--emit]
 | `--fix[=CODE,…]` | off | Apply the machine-applicable fix suggestions to the sources, in place, before checking. With `=CODE` (comma-separated, or repeated), only those diagnostic codes' fixes. See [Applying fixes](#applying-fixes). |
 | `--emit` | off | After a passing check, generate the Workers TypeScript into a temporary directory and type-check it with `tsc`. See [Type-checking the generated code](#type-checking-the-generated-code). Needs a project directory, and `tsc` (with Node.js). |
 | `--each` | off | Check each project directly inside a directory that has no `bynk.toml`. See [A directory of projects](#a-directory-of-projects). |
+| `--int-overflow` | off | Also list the multiplications that can leave the `Int` range. See [Finding multiplications that can overflow](#finding-multiplications-that-can-overflow). Needs a project directory. |
 | `--env NAME` | `default` | The environment whose `[env.<name>.vars]` values the project's [`env(…)` constants](/reference/constants/#values-that-differ-per-environment) take: its own table, then `[vars]`, then each constant's default. |
 
 **Exit code** — `0` when the input type-checks (warnings are surfaced but do not
@@ -1371,6 +1372,39 @@ passing silently. The editor's checks never run it. `bynk test` reports the same
 diagnostic when its own `tsc` step fails. Please
 [report](https://github.com/bynk-lang/bynk/issues) any `bynk.codegen.tsc_failed`
 with its output.
+
+### Finding multiplications that can overflow
+
+A `*` on `Int` or `Duration` whose result is past ±(2^53 − 1)
+[faults](/reference/operators/#int-overflow). `bynk check --int-overflow` lists
+the ones whose operands' types do not rule that out, the project's own first and
+then each dependency's:
+
+```sh
+bynk check --int-overflow
+```
+
+```text
+1 multiplication whose operands' types allow a result past ±(2^53 − 1), which faults
+
+this project
+  src/reports.bynk:12:15: days * 86400000
+
+Refine an operand (`Int where InRange(0, 1000)`) to bound a product and take it off this list.
+Sums are not listed: check any that add up a very large number of large values.
+```
+
+A product is left out when literals, constants, refinements (`InRange`,
+`Positive`, `NonNegative`, `AtLeast`, `AtMost`), `length()` or `.mod(n)` by a
+positive number keep it in range. An entry is a place to look, not a problem:
+many are bounded by data the compiler cannot see. So the listing does not change
+the exit code, and an ordinary `bynk check` says nothing about them.
+
+`--format short` prints one `path:line:col: int-overflow: source` line for each,
+and `--format json` one document, whose `int_overflow` array holds an object with
+`package` (`null` for the project's own), `file`, `line`, `column` and `source`.
+The option does not combine with `--format ndjson`, `--fix`, `--emit`, `--each`
+or `--unsafe-html`.
 
 ### Applying fixes
 

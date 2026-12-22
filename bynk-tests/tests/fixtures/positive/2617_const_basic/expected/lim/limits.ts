@@ -2,6 +2,7 @@
 // commons lim.limits
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 /**
@@ -122,7 +123,7 @@ var __const_Admin: { v: UserId } | undefined;
 export function Admin(): UserId { return (__const_Admin ??= { v: UserId.unsafe("admin") }).v; }
 
 export function attempts(): number {
-  return MaxRetries() + 1;
+  return __bynkIntAdd(MaxRetries(), 1);
 }
 
 export function greet(name: string): string {
@@ -130,7 +131,7 @@ export function greet(name: string): string {
 }
 
 export function pageEnd(): number {
-  return DefaultPage().offset + DefaultPage().size;
+  return __bynkIntAdd(DefaultPage().offset, DefaultPage().size);
 }
 
 export function adminName(): string {

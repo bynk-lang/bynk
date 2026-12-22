@@ -2,6 +2,7 @@
 // context shop.basket
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __readStored, __commitStored } from "../../__bynk_runtime/entries.js";
 import { __rehydrationViolation, __reportUnknownStoredKeys, __checkStoredLayout, type __JsonValue, type __BoundaryError } from "../../__bynk_runtime/boundary.js";
@@ -55,7 +56,7 @@ export class Basket {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.total = ((t: number) => t + n)(__state.total);
+        __state.total = ((t: number) => __bynkIntAdd(t, n))(__state.total);
         return undefined;
       })();
       return __state.total;
@@ -133,7 +134,7 @@ export class Ledger {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
       const __r0 = await (() => {
-        __state.total = ((t: number) => t + n)(__state.total);
+        __state.total = ((t: number) => __bynkIntAdd(t, n))(__state.total);
         return undefined;
       })();
       return __state.total;

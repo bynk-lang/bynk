@@ -1,1 +1,1 @@
-<<bynk-shared: std/bynk/url.ts#boundary+result+url>>
+<<bynk-shared: std/bynk/url.ts#boundary+int+result+url>>

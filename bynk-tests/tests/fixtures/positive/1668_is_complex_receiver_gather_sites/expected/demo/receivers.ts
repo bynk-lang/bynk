@@ -2,6 +2,7 @@
 // commons demo.receivers
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 
 /**
@@ -159,7 +160,7 @@ export function negatedOr(a: Option<number>, b: Option<number>): number {
   } else {
     const x = (__r0 as Extract<typeof __r0, { tag: "Some" }>).value;
     const y = (__r1 as Extract<typeof __r1, { tag: "Some" }>).value;
-    return x + y;
+    return __bynkIntAdd(x, y);
   }
 }
 
@@ -172,7 +173,7 @@ export function negatedOrValue(a: Option<number>, b: Option<number>): number {
     } else {
       const x = (__r0 as Extract<typeof __r0, { tag: "Some" }>).value;
       const y = (__r1 as Extract<typeof __r1, { tag: "Some" }>).value;
-      return x + y;
+      return __bynkIntAdd(x, y);
     }
   })();
   return n;
@@ -188,7 +189,7 @@ export function negatedOrThree(a: Option<number>, b: Option<number>, c: Option<n
     const x = (__r0 as Extract<typeof __r0, { tag: "Some" }>).value;
     const y = (__r1 as Extract<typeof __r1, { tag: "Some" }>).value;
     const z = (__r2 as Extract<typeof __r2, { tag: "Some" }>).value;
-    return x + y + z;
+    return __bynkIntAdd(__bynkIntAdd(x, y), z);
   }
 }
 
@@ -202,7 +203,7 @@ export function negatedOrRightNested(a: Option<number>, b: Option<number>, c: Op
     const x = (__r0 as Extract<typeof __r0, { tag: "Some" }>).value;
     const y = (__r1 as Extract<typeof __r1, { tag: "Some" }>).value;
     const z = (__r2 as Extract<typeof __r2, { tag: "Some" }>).value;
-    return x + y + z;
+    return __bynkIntAdd(__bynkIntAdd(x, y), z);
   }
 }
 

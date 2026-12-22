@@ -2,6 +2,7 @@
 // context shop.api
 
 import type { Result } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 
@@ -28,7 +29,7 @@ export const api = {
     return HttpResult.Ok(Welcome());
   },
   async http_GET_pages(deps: {}): globalThis.Promise<HttpResult<number>> {
-    return HttpResult.Ok(pages() + DefaultPage().offset);
+    return HttpResult.Ok(__bynkIntAdd(pages(), DefaultPage().offset));
   },
   async http_GET_batch(deps: {}): globalThis.Promise<HttpResult<Quantity>> {
     return HttpResult.Ok(SmallBatch());

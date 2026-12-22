@@ -2,6 +2,7 @@
 // context shop.orders
 
 import { Ok, Err, type Result } from "../../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../../__bynk_runtime/boundary.js";
 import type { __DurableObjectNamespace } from "../../../__bynk_runtime/agent.js";
 
@@ -21,7 +22,7 @@ export const place = {
     const ok = await __callService(deps.env.SHOP_PAYMENT, "authorise", ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(line.qty), (__j: __JsonValue) => ((__v) => typeof __v === "boolean" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "boolean", actual: typeof __v } as __BoundaryError))(__j), "shop.orders", "b5e747de6448afda", deps.env, "shop.payment");
     const n = await __makeBook(line.sku, deps.env).add(line, deps);
     const h = await __makeTally("all", deps.env).hit(deps);
-    return (ok ? n + h : 0);
+    return (ok ? __bynkIntAdd(n, h) : 0);
   },
 };
 

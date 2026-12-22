@@ -2,6 +2,7 @@
 // commons demo.eff
 
 import { Some, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export async function wrap<T>(x: T): globalThis.Promise<T> {
   return x;
@@ -15,11 +16,11 @@ export async function first<A, B>(a: globalThis.Promise<A>, b: globalThis.Promis
 
 export async function sequenced(e: globalThis.Promise<number>): globalThis.Promise<number> {
   const n = await e;
-  return wrap(n + 1);
+  return wrap(__bynkIntAdd(n, 1));
 }
 
 export function effects(xs: readonly number[]): readonly globalThis.Promise<number>[] {
-  return (xs).map((__x: number) => (async (x: number) => globalThis.Promise.resolve(x * 2))(__x));
+  return (xs).map((__x: number) => (async (x: number) => globalThis.Promise.resolve(__bynkIntMul(x, 2)))(__x));
 }
 
 export function pairUp<T>(a: T, b: T): readonly T[] {
@@ -35,5 +36,5 @@ export function maybe(e: globalThis.Promise<number>): Option<globalThis.Promise<
 }
 
 export async function chained(e: globalThis.Promise<number>): globalThis.Promise<number> {
-  return (e).then(async (n: number) => wrap(n + 1));
+  return (e).then(async (n: number) => wrap(__bynkIntAdd(n, 1)));
 }

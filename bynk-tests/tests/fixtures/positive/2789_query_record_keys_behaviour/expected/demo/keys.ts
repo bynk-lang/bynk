@@ -3,6 +3,7 @@
 
 import { Ok, Err, type Result, type Option } from "../__bynk_runtime/result.js";
 import { __bynkDistinct, __bynkDistinctBy, __bynkGroupBy, __bynkJoinOn, __bynkLeftJoin } from "../__bynk_runtime/keys.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreLog, __StoreMap, __fillLog, __fillMap, __wireEntries, __wireLog, __wireMap } from "../__bynk_runtime/store.js";
 import { __readStored, __commitStored, __bynkThen, __readsLazily } from "../__bynk_runtime/entries.js";
@@ -242,12 +243,12 @@ export class Log {
 
   async totals(deps: {}): globalThis.Promise<readonly Tally[]> {
     const __state = await this.loadState();
-    return __bynkThen(((() => __bynkThen(__state.visits.values(), (__q) => __bynkGroupBy(__q, (v: Visit) => v.site, (s: Site, rows: readonly Visit[]) => ({ site: s, total: (rows).reduce((__s: number, __x: Visit) => __s + ((r: Visit) => r.n)(__x), 0) })))))(), (__q) => __q);
+    return __bynkThen(((() => __bynkThen(__state.visits.values(), (__q) => __bynkGroupBy(__q, (v: Visit) => v.site, (s: Site, rows: readonly Visit[]) => ({ site: s, total: (rows).reduce((__s: number, __x: Visit) => __bynkIntAdd(__s, ((r: Visit) => r.n)(__x)), 0) })))))(), (__q) => __q);
   }
 
   async joined(deps: {}): globalThis.Promise<number> {
     const __state = await this.loadState();
-    return __bynkThen(((() => __bynkThen(__state.visits.values(), async (__q) => __bynkJoinOn(__q, await ((() => __state.labels.values()))(), (v: Visit) => v.site, (l: Label) => l.site, (v: Visit, l: Label) => v.n))))(), (__q) => __q.reduce((__s: number, __x) => __s + ((x: number) => x)(__x), 0));
+    return __bynkThen(((() => __bynkThen(__state.visits.values(), async (__q) => __bynkJoinOn(__q, await ((() => __state.labels.values()))(), (v: Visit) => v.site, (l: Label) => l.site, (v: Visit, l: Label) => v.n))))(), (__q) => __q.reduce((__s: number, __x) => __bynkIntAdd(__s, ((x: number) => x)(__x)), 0));
   }
 
   async matchedTotal(deps: {}): globalThis.Promise<number> {
@@ -262,7 +263,7 @@ export class Log {
         }
       }
       throw new globalThis.Error("non-exhaustive match");
-    })(l)))))(), (__q) => __q.reduce((__s: number, __x) => __s + ((x: number) => x)(__x), 0));
+    })(l)))))(), (__q) => __q.reduce((__s: number, __x) => __bynkIntAdd(__s, ((x: number) => x)(__x)), 0));
   }
 
   async logSite(region: Region, code: number, deps: { Clock: Clock }): globalThis.Promise<void> {

@@ -2,9 +2,10 @@
 // commons demo.eff
 
 import { Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntMul } from "../__bynk_runtime/int.js";
 
 export async function twice(e: globalThis.Promise<number>): globalThis.Promise<number> {
-  return (e).then((n: number) => n * 2);
+  return (e).then((n: number) => __bynkIntMul(n, 2));
 }
 
 export async function lengthOr(e: globalThis.Promise<Option<string>>): globalThis.Promise<number> {
@@ -12,7 +13,7 @@ export async function lengthOr(e: globalThis.Promise<Option<string>>): globalThi
 }
 
 export async function plusOne(n: number): globalThis.Promise<number> {
-  return n + 1;
+  return __bynkIntAdd(n, 1);
 }
 
 export async function chained(e: globalThis.Promise<number>): globalThis.Promise<number> {
@@ -28,5 +29,5 @@ export async function okOrZero(e: globalThis.Promise<Result<number, string>>): g
 }
 
 export async function pipeline(e: globalThis.Promise<number>): globalThis.Promise<number> {
-  return (((e).then((n: number) => n * 2)).then(plusOne)).then((n: number) => n * 10);
+  return (((e).then((n: number) => __bynkIntMul(n, 2))).then(plusOne)).then((n: number) => __bynkIntMul(n, 10));
 }

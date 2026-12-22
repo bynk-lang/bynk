@@ -3,7 +3,7 @@
 
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import { __bynkSetOf, __bynkMapEntries, __bynkMapFilter, __bynkMapFold, __bynkMapMapValues, __bynkMapOf, __bynkMapRemove, __bynkSetDifference, __bynkSetFilter, __bynkSetFold, __bynkSetIntersect, __bynkSetIsSubsetOf, __bynkSetMap, __bynkSetUnion } from "../__bynk_runtime/keys.js";
-import { __bynkIntRem } from "../__bynk_runtime/int.js";
+import { __bynkIntAdd, __bynkIntMul, __bynkIntRem } from "../__bynk_runtime/int.js";
 import * as __ns_demo_coll from "./../demo/coll.js";
 
 <<bynk-shared: testing/expectation>>
@@ -100,7 +100,7 @@ async function test_Map_filter__mapValues_and_fold_keep_insertion_order() {
     type Region = __ns_demo_coll.Region;
     const m = new globalThis.Map(new globalThis.Map(new globalThis.Map(base()).set("a", 1)).set("b", 2)).set("c", 3);
     if (!(__bynkEq([...__bynkMapFilter(m, (k: string, v: number) => v !== 2).keys()], ["a", "c"]))) { throw __bynkExpectFailure("tests/demo/coll.bynk:38:9", 1181, 1228, "expect m.filter((k, v) => v != 2).keys() == [\"a\", \"c\"]\n  expected: m.filter((k, v) => v != 2).keys() == [\"a\", \"c\"]\n  actual:   " + __bynkShow(([...__bynkMapFilter(m, (k: string, v: number) => v !== 2).keys()])) + " == " + __bynkShow((["a", "c"]))); }
-    if (!(__bynkEq([...__bynkMapMapValues(m, (v: number) => v * 10).values()], [10, 20, 30]))) { throw __bynkExpectFailure("tests/demo/coll.bynk:39:9", 1237, 1288, "expect m.mapValues((v) => v * 10).values() == [10, 20, 30]\n  expected: m.mapValues((v) => v * 10).values() == [10, 20, 30]\n  actual:   " + __bynkShow(([...__bynkMapMapValues(m, (v: number) => v * 10).values()])) + " == " + __bynkShow(([10, 20, 30]))); }
+    if (!(__bynkEq([...__bynkMapMapValues(m, (v: number) => __bynkIntMul(v, 10)).values()], [10, 20, 30]))) { throw __bynkExpectFailure("tests/demo/coll.bynk:39:9", 1237, 1288, "expect m.mapValues((v) => v * 10).values() == [10, 20, 30]\n  expected: m.mapValues((v) => v * 10).values() == [10, 20, 30]\n  actual:   " + __bynkShow(([...__bynkMapMapValues(m, (v: number) => __bynkIntMul(v, 10)).values()])) + " == " + __bynkShow(([10, 20, 30]))); }
     if (!(__bynkMapFold(m, "", (acc: string, k: string, v: number) => acc.concat(k).concat(String(v))) === "a1b2c3")) { throw __bynkExpectFailure("tests/demo/coll.bynk:40:9", 1297, 1370, "expect m.fold(\"\", (acc, k, v) => acc.concat(k).concat(v.toString())) == \"a1b2c3\"\n  expected: m.fold(\"\", (acc, k, v) => acc.concat(k).concat(v.toString())) == \"a1b2c3\"\n  actual:   " + __bynkShow((__bynkMapFold(m, "", (acc: string, k: string, v: number) => acc.concat(k).concat(String(v))))) + " == " + __bynkShow(("a1b2c3"))); }
     const sessions = new globalThis.Map(new globalThis.Map(base()).set("x", 5)).set("y", 20);
     if (!(__bynkEq([...withoutExpired(sessions, 10).keys()], ["y"]))) { throw __bynkExpectFailure("tests/demo/coll.bynk:42:9", 1433, 1477, "expect withoutExpired(sessions, 10).keys() == [\"y\"]\n  expected: withoutExpired(sessions, 10).keys() == [\"y\"]\n  actual:   " + __bynkShow(([...withoutExpired(sessions, 10).keys()])) + " == " + __bynkShow((["y"]))); }
@@ -167,7 +167,7 @@ async function test_Set_filter__map_and_fold__map_merges_members_at_the_first_po
     const s = new globalThis.Set<number>([1, 2, 3, 4]);
     if (!(__bynkEq(([...__bynkSetFilter(s, (x: number) => __bynkIntRem(x, 2) === 0)] as readonly number[]), [2, 4]))) { throw __bynkExpectFailure("tests/demo/coll.bynk:68:9", 2269, 2318, "expect s.filter((x) => x.rem(2) == 0).toList() == [2, 4]\n  expected: s.filter((x) => x.rem(2) == 0).toList() == [2, 4]\n  actual:   " + __bynkShow((([...__bynkSetFilter(s, (x: number) => __bynkIntRem(x, 2) === 0)] as readonly number[]))) + " == " + __bynkShow(([2, 4]))); }
     if (!(__bynkEq(([...__bynkSetMap(s, (x: number) => __bynkIntRem(x, 2))] as readonly number[]), [1, 0]))) { throw __bynkExpectFailure("tests/demo/coll.bynk:69:9", 2327, 2368, "expect s.map((x) => x.rem(2)).toList() == [1, 0]\n  expected: s.map((x) => x.rem(2)).toList() == [1, 0]\n  actual:   " + __bynkShow((([...__bynkSetMap(s, (x: number) => __bynkIntRem(x, 2))] as readonly number[]))) + " == " + __bynkShow(([1, 0]))); }
-    if (!(__bynkSetFold(s, 0, (acc: number, x: number) => acc + x) === 10)) { throw __bynkExpectFailure("tests/demo/coll.bynk:70:9", 2377, 2413, "expect s.fold(0, (acc, x) => acc + x) == 10\n  expected: s.fold(0, (acc, x) => acc + x) == 10\n  actual:   " + __bynkShow((__bynkSetFold(s, 0, (acc: number, x: number) => acc + x))) + " == " + __bynkShow((10))); }
+    if (!(__bynkSetFold(s, 0, (acc: number, x: number) => __bynkIntAdd(acc, x)) === 10)) { throw __bynkExpectFailure("tests/demo/coll.bynk:70:9", 2377, 2413, "expect s.fold(0, (acc, x) => acc + x) == 10\n  expected: s.fold(0, (acc, x) => acc + x) == 10\n  actual:   " + __bynkShow((__bynkSetFold(s, 0, (acc: number, x: number) => __bynkIntAdd(acc, x)))) + " == " + __bynkShow((10))); }
     if (!(!((s).size === 0))) { throw __bynkExpectFailure("tests/demo/coll.bynk:71:9", 2422, 2434, "expect !s.isEmpty()"); }
     const none: ReadonlySet<number> = new globalThis.Set<number>();
     if (!((none).size === 0)) { throw __bynkExpectFailure("tests/demo/coll.bynk:73:9", 2477, 2491, "expect none.isEmpty()"); }

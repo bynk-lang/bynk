@@ -799,6 +799,8 @@ pub(super) fn check_unit_files(
                     bynk_check::checker::Callee::AnalyticsWrite { .. } => true,
                     // #3927: an `Html.unsafe` call, for `bynk check --unsafe-html`.
                     bynk_check::checker::Callee::HtmlUnsafe(_) => true,
+                    // #5572: a product that can overflow, for `bynk check --int-overflow`.
+                    bynk_check::checker::Callee::IntProduct(_) => true,
                     // `Events.emit`: whether the bundle has a composition
                     // root (`project_model::phase_bundle_composition_unprovided`),
                     // which `bynk check` decides as the build does.

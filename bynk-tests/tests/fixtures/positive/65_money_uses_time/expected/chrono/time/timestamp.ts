@@ -2,6 +2,7 @@
 // commons chrono.time
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd, __bynkIntSub } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 
 import { Span } from "./duration.js";
@@ -41,14 +42,14 @@ export const Timestamp = {
    * the second timestamp is after the first.
    */
   diff(self: Timestamp, later: Timestamp): Span {
-    return Span.unsafe((later as number) - (self as number));
+    return Span.unsafe(__bynkIntSub((later as number), (self as number)));
   },
   /**
    * Add a duration to a timestamp, producing a new timestamp.
    * Returns None if the result would be negative (before epoch).
    */
   add(self: Timestamp, delta: Span): Option<Timestamp> {
-    const result = (self as number) + (delta as number);
+    const result = __bynkIntAdd((self as number), (delta as number));
     return (result < 0 ? None : Some(Timestamp.unsafe(result)));
   },
 };

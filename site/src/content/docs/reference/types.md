@@ -28,7 +28,9 @@ result is not a safe integer); parse a string with `Int.parse(s)` /
 `Float.parse(s)`, each returning `Option` and accepting a strict full-string
 decimal only (`" 7 "`, `"0x10"` and, for `Int`, `"1e3"` are `None`). An `Int`
 is a JS safe integer at every entry point: a larger literal, a wire value, a
-parse result or a conversion is rejected, and `Int` division by zero faults.
+parse result or a conversion is rejected, and `Int` division by zero faults. A
+`+`, `-` or `*` whose result is past the range faults too, rather than rounding,
+as it does on `Duration` and `Instant`; use `Decimal` for a larger exact number.
 
 <!-- sorted: headings -->
 

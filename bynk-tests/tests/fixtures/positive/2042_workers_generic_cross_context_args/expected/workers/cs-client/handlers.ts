@@ -2,6 +2,7 @@
 // context cs.client
 
 import { Ok, Err, Some, None, type Result, type Option } from "../../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../../__bynk_runtime/int.js";
 import { type __JsonValue, type __BoundaryError, type __ServiceBinding, __callService } from "../../__bynk_runtime/boundary.js";
 
 import { Line as __CommonsLine, Page as __CommonsPage } from "../../cs/values.js";
@@ -24,7 +25,7 @@ export const go = {
     const d = await __callService(deps.env.CS_STORE, "counts", __serialise_List_Int([1, 2]), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "cs.client", "afabc437ee876960", deps.env, "cs.store");
     const e = await __callService(deps.env.CS_STORE, "paged", __serialise_Page_Line(page), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "cs.client", "3a90b5b16466e89c", deps.env, "cs.store");
     const f = await __callService(deps.env.CS_STORE, "paged", __serialise_Page_Line({ items: [] }), (__j: __JsonValue) => ((__v) => typeof __v !== "number" ? Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: typeof __v } as __BoundaryError) : globalThis.Number.isSafeInteger(__v) ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "safe integer", actual: globalThis.Number.isInteger(__v) ? "integer outside the safe range" : "non-integer number" } as __BoundaryError))(__j), "cs.client", "3a90b5b16466e89c", deps.env, "cs.store");
-    return a + b + c + d + e + f;
+    return __bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(__bynkIntAdd(a, b), c), d), e), f);
   },
 };
 

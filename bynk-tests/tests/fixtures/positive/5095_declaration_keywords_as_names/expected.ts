@@ -2,6 +2,7 @@
 // commons probe
 
 import type { Option } from "./__bynk_runtime/result.js";
+import { __bynkIntAdd } from "./__bynk_runtime/int.js";
 
 export interface Route {
   readonly service: string;
@@ -20,12 +21,12 @@ export function params(actor: string, capability: string, binding: number): stri
 export function locals(route: Route): string {
   const service = route.service;
   const agent = route.agent;
-  const queue = route.http + 1;
+  const queue = __bynkIntAdd(route.http, 1);
   return `${String(service)} ${String(agent)} ${String(queue)}`;
 }
 
 export function lambdas(xs: readonly number[]): readonly number[] {
-  return (xs).map((__x: number) => ((uses: number) => uses + 1)(__x));
+  return (xs).map((__x: number) => ((uses: number) => __bynkIntAdd(uses, 1))(__x));
 }
 
 export function patterns(o: Option<string>): string {
@@ -65,7 +66,7 @@ export function fields(route: Route): string {
 }
 
 export function transition(commons: number, exports: number): number {
-  return commons + exports;
+  return __bynkIntAdd(commons, exports);
 }
 
 export function callers(): number {

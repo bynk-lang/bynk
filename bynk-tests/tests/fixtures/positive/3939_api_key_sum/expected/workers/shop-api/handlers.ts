@@ -6,6 +6,7 @@ import { __bynkBytesToBase64, __bynkBytesFromBase64 } from "../../__bynk_runtime
 import { __bynkEq } from "../../__bynk_runtime/equality.js";
 import { __bynkMapOf } from "../../__bynk_runtime/keys.js";
 import { __bynkCodePointLength } from "../../__bynk_runtime/text.js";
+import { __bynkIntSub } from "../../__bynk_runtime/int.js";
 import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../../__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "../../__bynk_runtime/store.js";
@@ -466,7 +467,7 @@ export class ClientKeys {
       switch (__d.tag) {
         case "Some": {
           const t = __d.value;
-          return now - t >= 3600000;
+          return __bynkIntSub(now, t) >= 3600000;
         }
         case "None": {
           return true;
@@ -532,7 +533,7 @@ export class ClientKeys {
           switch (__d.tag) {
             case "Some": {
               const t = __d.value;
-              return now - t >= 3600000;
+              return __bynkIntSub(now, t) >= 3600000;
             }
             case "None": {
               return true;
@@ -1456,7 +1457,7 @@ export class RobotKeys {
       switch (__d.tag) {
         case "Some": {
           const t = __d.value;
-          return now - t >= 3600000;
+          return __bynkIntSub(now, t) >= 3600000;
         }
         case "None": {
           return true;
@@ -1522,7 +1523,7 @@ export class RobotKeys {
           switch (__d.tag) {
             case "Some": {
               const t = __d.value;
-              return now - t >= 3600000;
+              return __bynkIntSub(now, t) >= 3600000;
             }
             case "None": {
               return true;

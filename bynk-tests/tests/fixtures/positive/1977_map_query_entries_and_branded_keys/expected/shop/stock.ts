@@ -2,6 +2,7 @@
 // context shop.stock
 
 import { Ok, Err, Some, None, type Result, type Option } from "../__bynk_runtime/result.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 import type { ValidationError } from "../__bynk_runtime/errors.js";
 import type { __DurableObjectState } from "../__bynk_runtime/storage.js";
 import { __StoreMap, __fillMap, __wireEntries, __wireMap } from "../__bynk_runtime/store.js";
@@ -118,7 +119,7 @@ export class Box {
     return ((__xs: readonly { readonly key: string; readonly value: number }[], __acc: number, __f: (acc: number, x: { readonly key: string; readonly value: number }) => number) => {
       for (const __x of __xs) __acc = __f(__acc, __x);
       return __acc;
-    })(all, 0, (n: number, e: { readonly key: string; readonly value: number }) => n + e.value);
+    })(all, 0, (n: number, e: { readonly key: string; readonly value: number }) => __bynkIntAdd(n, e.value));
   }
 
   async totalEff(deps: {}): globalThis.Promise<number> {
@@ -127,7 +128,7 @@ export class Box {
     return (async (__xs: readonly { readonly key: string; readonly value: number }[], __acc: number, __f: (acc: number, x: { readonly key: string; readonly value: number }) => globalThis.Promise<number>) => {
       for (const __x of __xs) __acc = await __f(__acc, __x);
       return __acc;
-    })(all, 0, async (n: number, e: { readonly key: string; readonly value: number }) => globalThis.Promise.resolve(n + e.value));
+    })(all, 0, async (n: number, e: { readonly key: string; readonly value: number }) => globalThis.Promise.resolve(__bynkIntAdd(n, e.value)));
   }
 }
 
@@ -231,7 +232,7 @@ export class ByKey {
     return ((__xs: readonly Sku[], __acc: number, __f: (acc: number, x: Sku) => number) => {
       for (const __x of __xs) __acc = __f(__acc, __x);
       return __acc;
-    })(ks, 0, (n: number, k: Sku) => n + 1);
+    })(ks, 0, (n: number, k: Sku) => __bynkIntAdd(n, 1));
   }
 
   async has(k: string, deps: {}): globalThis.Promise<boolean> {
@@ -351,7 +352,7 @@ export class Ledger {
     return ((__xs: readonly { readonly key: Acct; readonly value: number }[], __acc: number, __f: (acc: number, x: { readonly key: Acct; readonly value: number }) => number) => {
       for (const __x of __xs) __acc = __f(__acc, __x);
       return __acc;
-    })(all, 0, (n: number, e: { readonly key: Acct; readonly value: number }) => n + e.key + e.value);
+    })(all, 0, (n: number, e: { readonly key: Acct; readonly value: number }) => __bynkIntAdd(__bynkIntAdd(n, e.key), e.value));
   }
 }
 

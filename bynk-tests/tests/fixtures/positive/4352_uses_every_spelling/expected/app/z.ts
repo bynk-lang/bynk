@@ -3,6 +3,7 @@
 
 import { Some, None, type Option } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
+import { __bynkIntAdd } from "../__bynk_runtime/int.js";
 
 import { Point, Status, describe } from "../lib/y.js";
 import * as Y from "../lib/y.js";
@@ -50,7 +51,7 @@ export function named(s: Y.Status): string {
 }
 
 export function limit(): number {
-  return Y.Limit() + __use_lib_y.Limit();
+  return __bynkIntAdd(Y.Limit(), __use_lib_y.Limit());
 }
 
 export function mk(s: Status): Pair {
