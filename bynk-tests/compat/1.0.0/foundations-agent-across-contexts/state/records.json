@@ -1,0 +1,27 @@
+{
+  "ag.web.Acc": {
+    "acc": {
+      "state": {
+        "total": 40,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "ag.web.Calls": {
+    "acc": {
+      "state": {
+        "n": 1,
+        "__v": 1,
+        "__layout": 2
+      }
+    },
+    "calls": {
+      "state": {
+        "n": 2,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+suite shop.inventory
+
+case "write Inventory" {
+	let _ <- Inventory(skuFrom("WDG-0001")).receive("d1", 10)
+	let held <- Inventory(skuFrom("WDG-0001")).reserve(orderIdFrom("o1"), 3)
+	expect held is Ok(_)
+}
+
+case "read Inventory" {
+	let level <- Inventory(skuFrom("WDG-0001")).level()
+	expect level == 7
+	let held <- Inventory(skuFrom("WDG-0001")).held()
+	expect held == 3
+	// The stored log still knows the delivery.
+	let again <- Inventory(skuFrom("WDG-0001")).receive("d1", 10)
+	expect again == 7
+	let back <- Inventory(skuFrom("WDG-0001")).release(orderIdFrom("o1"))
+	expect back == 10
+}
+
+case "write Catalogue" {
+	do Catalogue("catalogue").add(skuFrom("WDG-0001"))
+	do Catalogue("catalogue").add(skuFrom("WDG-0002"))
+}
+
+case "read Catalogue" {
+	let all <- Catalogue("catalogue").all()
+	expect all == [skuFrom("WDG-0001"), skuFrom("WDG-0002")]
+}

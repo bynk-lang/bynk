@@ -1,0 +1,36 @@
+suite shop.orders as system {
+	uses shop.values
+
+	env {
+		PAYMENTS_PROCESSOR = "fake"
+	}
+
+	// Against a deployment, state persists between runs: the order id is new
+	// for each run (`run.id` is "local" in process), and the stock is compared
+	// with what the restock left rather than with a fixed level. The sku is one
+	// no other suite uses, so no other case moves its stock.
+	case "an order is placed across three Workers" {
+		let w = skuFrom("TST-0018")
+		let stocked <- api.PUT("/stock/:sku", w, StockRequest { qty: 10 }) by Admin("root")
+		expect stocked is Ok(level)
+		expect Label.of("o1-\(run.id)") is Ok(text)
+		let r <- api.PUT("/orders/:id", orderIdFrom(text), OrderLine {
+			sku: w,
+			qty: 3,
+			cents: 2500,
+		}) by Customer("alice")
+		expect r is Created(_)
+		let left <- api.GET("/stock/:sku", w) by Customer("alice")
+		expect left == Ok(Left(level - 3))
+	}
+
+	case "a customer's route refuses no token, a forged one and an expired one" {
+		let id = orderIdFrom("o2")
+		let none <- api.GET("/orders/:id", id) by Nobody
+		let forged <- api.GET("/orders/:id", id) by Forged
+		let expired <- api.GET("/orders/:id", id) by Expired
+		expect none is Rejected(Unauthorized)
+		expect forged is Rejected(Unauthorized)
+		expect expired is Rejected(Unauthorized)
+	}
+}

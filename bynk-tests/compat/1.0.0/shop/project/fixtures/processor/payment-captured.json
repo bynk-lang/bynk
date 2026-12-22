@@ -1,0 +1,7 @@
+{
+  "id": "evt_1JZq8u2eZvKYlo2C",
+  "event": "payment.captured",
+  "payment": "auth_1",
+  "created": 1765180800,
+  "livemode": false
+}

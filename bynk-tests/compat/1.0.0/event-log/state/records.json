@@ -1,0 +1,31 @@
+{
+  "events.Activity": {
+    "team": {
+      "c/history": {
+        "size": 2,
+        "seq": 2,
+        "skew": 0
+      },
+      "l/history/0000000000000000-0000000000": {
+        "t": 0,
+        "v": {
+          "id": "e1",
+          "kind": "login",
+          "who": "ann"
+        }
+      },
+      "l/history/0000000000000000-0000000001": {
+        "t": 0,
+        "v": {
+          "id": "e2",
+          "kind": "edit",
+          "who": "bo"
+        }
+      },
+      "state": {
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

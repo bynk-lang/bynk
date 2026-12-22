@@ -1,0 +1,15 @@
+suite shop.payments
+
+case "write Payment" {
+	do Payment("a payment").authorised("o1", 2500)
+	let r <- Payment("a payment").notify(Notice { id: "n1", event: "payment.captured" })
+	expect r is Ok(_)
+}
+
+case "read Payment" {
+	let v <- Payment("a payment").view()
+	expect v == PaymentView { status: "captured", order: "o1", cents: 2500 }
+	// The stored history still answers a repeated notice, which would otherwise be refused.
+	let again <- Payment("a payment").notify(Notice { id: "n1", event: "payment.captured" })
+	expect again is Ok(_)
+}

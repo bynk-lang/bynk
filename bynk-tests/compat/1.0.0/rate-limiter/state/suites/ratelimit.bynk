@@ -1,0 +1,12 @@
+suite ratelimit
+
+case "write Limiter" {
+	let _ <- Limiter("client").hit(100000, 60000, 3)
+	let second <- Limiter("client").hit(101000, 60000, 3)
+	expect second.remaining == 1
+}
+
+case "read Limiter" {
+	let third <- Limiter("client").hit(102000, 60000, 3)
+	expect third == RateView { allowed: true, remaining: 0, resetAt: 160000 }
+}

@@ -1,0 +1,172 @@
+suite shop.payments
+
+consumes shop.gateway { GatewayError, Gateway }
+consumes bynk { Secret, Secrets }
+
+// A notice as the processor sends it, with fields the shop does not read.
+fixture captured = "fixtures/processor/payment-captured.json"
+
+// The fake processor: what `bynk dev` and the end-to-end scenarios run with.
+
+case "a charge within the limit is approved" {
+	stub Secrets.get("PAYMENTS_PROCESSOR") returns Some(Secret.of("fake"))
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Ok("fake_o1")
+	expect Gateway.authorise never called
+}
+
+case "a charge over 1,000.00 is declined" {
+	stub Secrets.get("PAYMENTS_PROCESSOR") returns Some(Secret.of("fake"))
+	let r <- authorise.call(orderIdFrom("o1"), 100001) by Caller("shop.orders")
+	expect r is Err(Declined)
+}
+
+case "the limit itself is approved" {
+	stub Secrets.get("PAYMENTS_PROCESSOR") returns Some(Secret.of("fake"))
+	let r <- authorise.call(orderIdFrom("o1"), 100000) by Caller("shop.orders")
+	expect r is Ok(_)
+}
+
+// No caller can charge nothing: `authorise` takes `Cents`, which starts
+// at 1. The provider takes a plain `Int`, so this reaches it directly, and
+// the fake's `requires` refuses the charge, and the case names that refusal.
+case "the fake refuses a charge of nothing" {
+	stub Secrets.get("PAYMENTS_PROCESSOR") returns Some(Secret.of("fake"))
+	expect Processor.charge("o1", 0) violates fakeCharge.a_charge_is_positive
+}
+
+// The real processor, through the `shop.gateway` adapter, stubbed at its seam.
+
+case "without the fake, a charge goes to the gateway with the order as its reference" {
+	stub Gateway.authorise(_, _) returns Ok("auth_123")
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Ok("auth_123")
+	expect Gateway.authorise called once with reference == "o1" && cents == 2500
+}
+
+case "a card the processor declines is declined" {
+	stub Gateway.authorise(_, _) returns Err(GatewayError.Declined)
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Err(PayError.Declined)
+}
+
+case "a processor that cannot be reached is unavailable, not declined" {
+	stub Gateway.authorise(_, _) returns Err(GatewayError.Unavailable)
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Err(PayError.Unavailable)
+	expect Logger.error called once
+	expect Logger.error called with msg == "processor unavailable for o1"
+}
+
+case "an authorised payment is recorded against its order" {
+	stub Gateway.authorise(_, _) returns Ok("auth_123")
+	let _ <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	let p <- Payment("auth_123").view()
+	expect p.status == "authorised"
+	expect p.order == "o1"
+	expect p.cents == 2500
+}
+
+case "a declined payment records nothing" {
+	stub Gateway.authorise(_, _) returns Err(GatewayError.Declined)
+	let _ <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	let p <- Payment("auth_123").view()
+	expect p.status == "unknown"
+}
+
+// The processor's webhooks. At this tier the signature is given, not checked;
+// e2e/scenarios.sh signs real requests, and sends forged and stale ones.
+
+case "a capture notice moves an authorised payment on" {
+	let _ <- Payment("auth_1").authorised("o1", 2500)
+	let r <- webhooks.POST("/webhooks/processor", WebhookEvent {
+		id: "evt_1",
+		event: "payment.captured",
+		payment: "auth_1",
+	}) by ProcessorHook
+	expect r is Ok("captured")
+}
+
+case "a notice delivered twice is applied once" {
+	let _ <- Payment("auth_1").authorised("o1", 2500)
+	let n = Notice {
+		id: "evt_1",
+		event: "payment.captured",
+	}
+	let first <- Payment("auth_1").notify(n)
+	expect first is Ok(Captured)
+	let again <- Payment("auth_1").notify(n)
+	expect again is Ok(Captured)
+	let refunded <- Payment("auth_1").notify(Notice { id: "evt_2", event: "payment.refunded" })
+	expect refunded is Ok(Refunded)
+	let late <- Payment("auth_1").notify(n)
+	expect late is Ok(Refunded)
+}
+
+case "a notice that does not follow from the status is refused" {
+	let _ <- Payment("auth_1").authorised("o1", 2500)
+	let r <- webhooks.POST("/webhooks/processor", WebhookEvent {
+		id: "evt_1",
+		event: "payment.refunded",
+		payment: "auth_1",
+	}) by ProcessorHook
+	expect r is Conflict(_)
+	let p <- Payment("auth_1").view()
+	expect p.status == "authorised"
+}
+
+case "a notice for a payment the shop never recorded is refused" {
+	let r <- webhooks.POST("/webhooks/processor", WebhookEvent {
+		id: "evt_1",
+		event: "payment.captured",
+		payment: "auth_404",
+	}) by ProcessorHook
+	expect r is Conflict(_)
+}
+
+case "a notice as the processor sends it is read and applied" {
+	let _ <- Payment("auth_1").authorised("o1", 2500)
+	let n = Json.decode[WebhookEvent](captured)?
+	expect n.event == "payment.captured"
+	let r <- webhooks.POST("/webhooks/processor", n) by ProcessorHook
+	expect r is Ok("captured")
+}
+
+// The charge is bounded by `chargeFor`. The stubs take virtual time, so these
+// cases wait for nothing.
+
+case "a processor that does not answer in time is unavailable" {
+	stub Gateway.authorise(_, _) returns Ok("auth_late") after 30.seconds
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Err(PayError.Unavailable)
+	expect Logger.error called once with msg == "processor timed out for o1"
+	let p <- Payment("auth_late").view()
+	expect p.status == "unknown"
+}
+
+case "a processor that answers on the deadline is in time" {
+	stub Gateway.authorise(_, _) returns Ok("auth_slow") after 10.seconds
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Ok("auth_slow")
+}
+
+case "a processor that never answers is unavailable" {
+	stub Gateway.authorise(_, _) never
+	let r <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect r is Err(PayError.Unavailable)
+}
+
+case "a gateway that faults faults the charge, and records nothing" {
+	stub Gateway.authorise(_, _) fails
+	expect authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders") faults
+	expect Logger.error never called
+}
+
+case "a second attempt at an order sends the same reference, so it cannot charge twice" {
+	stub Gateway.authorise(_, _) returns each [Err(GatewayError.Unavailable), Ok("auth_2")]
+	let first <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect first is Err(PayError.Unavailable)
+	let second <- authorise.call(orderIdFrom("o1"), 2500) by Caller("shop.orders")
+	expect second is Ok("auth_2")
+	expect Gateway.authorise called 2 times with reference == "o1"
+}

@@ -1,0 +1,301 @@
+suite shop.orders
+
+consumes shop.inventory { HoldError, StockError }
+consumes shop.payments { PayError }
+
+// The other contexts, stubbed for every case in this file: each call the `api`
+// service can make to them is answered here, as a sold-through order would
+// be, and a case that needs another answer stubs it again.
+stub Stock.reserve(_, _, _) returns Ok(())
+
+stub Stock.commit(_, _) returns Ok(())
+
+stub Stock.release(_, _) returns 10
+
+stub Stock.restock(_, _) returns 10
+
+stub Stock.level(_) returns 10
+
+stub Pay.authorise(_, _) returns Ok("auth_1")
+
+// The order's state machine, driven directly. The `api` service coordinates
+// the other contexts around it; that flow is covered by orders_system.bynk
+// and e2e/scenarios.sh.
+//
+// Each case starts with no agents, so a state-machine case with one order
+// doesn't care what its id is, and says so with `Val[OrderId]`. A case with
+// two orders names two ids, because `Val` gives the same value every time.
+
+case "a new order is pending" {
+	let v <- Order(Val[OrderId]).view()
+	expect v.status == Pending
+	expect v.line is None
+}
+
+case "opening an order records it and moves it to opened" {
+	let id = Val[OrderId]
+	let line = OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 3,
+		cents: 2500,
+	}
+	let r <- Order(id).open("alice", line)
+	expect r is Ok(_)
+	let v <- Order(id).view()
+	expect v.status == Opened
+	expect v.owner == "alice"
+	expect v.line == Some(line)
+}
+
+case "an order is decided once: opening it again is refused" {
+	let id = Val[OrderId]
+	let _ <- Order(id).open("alice", OrderLine { sku: skuFrom("WDG-0001"), qty: 3, cents: 2500 })
+	let again <- Order(id).open("bob", OrderLine { sku: skuFrom("WDG-0001"), qty: 1, cents: 100 })
+	expect again is Err(_)
+	let v <- Order(id).view()
+	expect v.owner == "alice"
+}
+
+case "a confirmed order is placed, and can be cancelled once" {
+	let id = Val[OrderId]
+	let _ <- Order(id).open("alice", OrderLine { sku: skuFrom("WDG-0001"), qty: 3, cents: 2500 })
+	let _ <- Order(id).confirm()
+	let placed <- Order(id).view()
+	expect placed.status == Placed
+	let first <- Order(id).cancel()
+	expect first is Ok(_)
+	let second <- Order(id).cancel()
+	expect second is Err(_)
+}
+
+case "a rejected order cannot be cancelled" {
+	let id = Val[OrderId]
+	let _ <- Order(id).open("alice", OrderLine { sku: skuFrom("WDG-0001"), qty: 3, cents: 2500 })
+	let _ <- Order(id).reject()
+	let r <- Order(id).cancel()
+	expect r is Err(_)
+	let v <- Order(id).view()
+	expect v.status == Rejected
+}
+
+case "a final order stays final: confirming or rejecting it does nothing" {
+	let cancelled = orderIdFrom("o9")
+	let _ <- Order(cancelled).open("alice", OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 3,
+		cents: 2500,
+	})
+	let _ <- Order(cancelled).confirm()
+	let _ <- Order(cancelled).cancel()
+	let _ <- Order(cancelled).confirm()
+	let _ <- Order(cancelled).reject()
+	let c <- Order(cancelled).view()
+	expect c.status == Cancelled
+	let rejected = orderIdFrom("o10")
+	let _ <- Order(rejected).open("alice", OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 3,
+		cents: 2500,
+	})
+	let _ <- Order(rejected).reject()
+	let _ <- Order(rejected).confirm()
+	let r <- Order(rejected).view()
+	expect r.status == Rejected
+}
+
+case "an order that was never placed cannot be cancelled" {
+	let r <- Order(Val[OrderId]).cancel()
+	expect r is Err(_)
+}
+
+case "an opened order that was never placed cannot be cancelled" {
+	let id = orderIdFrom("o9")
+	let _ <- Order(id).open("alice", OrderLine { sku: skuFrom("WDG-0001"), qty: 1, cents: 100 })
+	let r <- Order(id).cancel()
+	expect r is Err(NotPlaced)
+	let o <- Order(id).view()
+	expect o.status is Opened
+}
+
+case "someone else's order is not shown, nor is one never opened" {
+	let id = orderIdFrom("o7")
+	let line = OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 3,
+		cents: 2500,
+	}
+	let _ <- Order(id).open("alice", line)
+	let o <- Order(id).view()
+	expect shown(id, o, "alice") is Some(_)
+	expect shown(id, o, "bob") is None
+	let fresh <- Order(orderIdFrom("o8")).view()
+	expect shown(id, fresh, "alice") is None
+}
+
+// The `api` service at `unit`, with the inventory and payments contexts
+// stubbed at their seams. The same flow runs for real across the Workers in
+// orders_system.bynk and e2e/scenarios.sh; here each answer from the other
+// contexts can be chosen, and the calls the handler makes observed.
+
+fn widgets() -> OrderLine {
+	OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 3,
+		cents: 2500,
+	}
+}
+
+case "a placed order reserves the stock, charges the total, then commits" {
+	let r <- api.PUT("/orders/:id", orderIdFrom("o1"), widgets()) by Customer("alice")
+	expect r is Created(v)
+	expect v matches snapshot "the placed order"
+	expect Stock.reserve before Pay.authorise
+	expect Pay.authorise before Stock.commit
+	expect Pay.authorise called once with amount == 7500
+	expect Stock.release never called
+	expect Events.emit[OrderPlaced] called once
+}
+
+case "a declined card releases the stock and rejects the order" {
+	stub Pay.authorise(_, _) returns Err(Declined)
+	let r <- api.PUT("/orders/:id", orderIdFrom("o2"), widgets()) by Customer("alice")
+	expect r is UnprocessableEntity(_)
+	expect Stock.release called once
+	expect Stock.commit never called
+	expect Events.emit[OrderPlaced] never called
+	let o <- Order(orderIdFrom("o2")).view()
+	expect o.status == Rejected
+}
+
+case "a processor that cannot be asked is a 503, and the stock goes back" {
+	stub Pay.authorise(_, _) returns Err(Unavailable)
+	let r <- api.PUT("/orders/:id", orderIdFrom("o3"), widgets()) by Customer("alice")
+	expect r is ServiceUnavailable(_)
+	expect Stock.release called once
+}
+
+case "out of stock is a 409, and no card is charged" {
+	stub Stock.reserve(_, _, _) returns Err(Insufficient)
+	let r <- api.PUT("/orders/:id", orderIdFrom("o4"), widgets()) by Customer("alice")
+	expect r is Conflict(_)
+	expect Pay.authorise never called
+	let o <- Order(orderIdFrom("o4")).view()
+	expect o.status == Rejected
+}
+
+case "a hold the sweeper released rejects the order rather than oversell" {
+	stub Pay.authorise(_, _) returns Ok("auth_5")
+	stub Stock.commit(_, _) returns Err(NoHold)
+	let r <- api.PUT("/orders/:id", orderIdFrom("o5"), widgets()) by Customer("alice")
+	expect r is Conflict("reservation expired")
+	expect Events.emit[OrderPlaced] never called
+	let o <- Order(orderIdFrom("o5")).view()
+	expect o.status == Rejected
+}
+
+case "an order over 100,000.00 is refused before any stock is touched" {
+	let big = OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 1000,
+		cents: 20000,
+	}
+	let r <- api.PUT("/orders/:id", orderIdFrom("o6"), big) by Customer("alice")
+	expect r is UnprocessableEntity(_)
+	expect Stock.reserve never called
+	expect Pay.authorise never called
+}
+
+case "a busy order faults the request before any stock is reserved" {
+	stub Order.open(_, _) unreachable
+	expect api.PUT("/orders/:id", orderIdFrom("o7"), widgets()) by Customer("alice") faults
+	expect Stock.reserve never called
+}
+
+case "each order is charged its own total" {
+	let _ <- api.PUT("/orders/:id", orderIdFrom("o8"), widgets()) by Customer("alice")
+	let _ <- api.PUT("/orders/:id", orderIdFrom("o9"), OrderLine {
+		sku: skuFrom("WDG-0001"),
+		qty: 1,
+		cents: 100,
+	}) by Customer("bob")
+	let charges = trace(Pay.authorise)
+	expect charges.length() == 2
+	expect charges.any((c) => c.order == orderIdFrom("o8") && c.amount == 7500)
+	expect charges.any((c) => c.order == orderIdFrom("o9") && c.amount == 100)
+}
+
+case "an order id already used is refused, and nothing is reserved again" {
+	let _ <- api.PUT("/orders/:id", orderIdFrom("o10"), widgets()) by Customer("alice")
+	let again <- api.PUT("/orders/:id", orderIdFrom("o10"), widgets()) by Customer("alice")
+	expect again is Conflict(_)
+	expect Stock.reserve called once
+	expect Pay.authorise called once
+}
+
+case "the customer who placed an order sees it, and can cancel it once" {
+	let _ <- api.PUT("/orders/:id", orderIdFrom("o11"), widgets()) by Customer("alice")
+	let seen <- api.GET("/orders/:id", orderIdFrom("o11")) by Customer("alice")
+	expect seen is Ok(v)
+	expect v.status == "placed"
+	let r <- api.POST("/orders/:id/cancel", orderIdFrom("o11")) by Customer("alice")
+	expect r is Ok(c)
+	expect c.status == "cancelled"
+	expect Stock.restock called once with qty == 3
+	expect Events.emit[OrderCancelled] called once
+	let again <- api.POST("/orders/:id/cancel", orderIdFrom("o11")) by Customer("alice")
+	expect again is Conflict(_)
+	expect Stock.restock called once
+}
+
+case "someone else's order can't be cancelled, and its stock stays sold" {
+	let _ <- api.PUT("/orders/:id", orderIdFrom("o12"), widgets()) by Customer("alice")
+	let r <- api.POST("/orders/:id/cancel", orderIdFrom("o12")) by Customer("bob")
+	expect r is NotFound
+	expect Stock.restock never called
+	expect Events.emit[OrderCancelled] never called
+}
+
+case "an admin restocks a sku" {
+	let r <- api.PUT("/stock/:sku", skuFrom("WDG-0001"), StockRequest { qty: 5 }) by Admin("root")
+	expect r is Ok(10)
+	expect Stock.restock called once with qty == 5
+}
+
+case "a visitor sees only whether a product is in stock" {
+	let some <- api.GET("/stock/:sku", skuFrom("WDG-0001")) by Visitor
+	expect some is Ok(InStock)
+	let mine <- api.GET("/stock/:sku", skuFrom("WDG-0001")) by Customer("alice")
+	expect mine is Ok(Left(10))
+}
+
+case "a visitor sees a product with none left as sold out" {
+	stub Stock.level(_) returns 0
+	let none <- api.GET("/stock/:sku", skuFrom("WDG-0001")) by Visitor
+	expect none is Ok(SoldOut)
+}
+
+case "a sku from a request is checked, and the line built from it is valid" {
+	let sku = Sku.of("WDG-0042")?
+	let line = OrderLine {
+		sku: sku,
+		qty: 2,
+		cents: 150,
+	}
+	let t = total(line)?
+	expect t == 300
+	expect Sku.of("widget") is Err(_)
+}
+
+// Claims over every order line, not one.
+
+property "a smaller order is accepted whenever a larger one is" {
+	for all l: OrderLine, more: Quantity where more >= l.qty {
+		expect total({ ...l, qty: more }) is Ok(_) implies total(l) is Ok(_)
+	}
+}
+
+property "the total does not depend on the sku" {
+	for all l: OrderLine, other: Sku {
+		expect total(l) == total({ ...l, sku: other })
+	}
+}

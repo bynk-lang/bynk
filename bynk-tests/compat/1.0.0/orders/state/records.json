@@ -1,0 +1,64 @@
+{
+  "orders.Book": {
+    "web": {
+      "c/lines": {
+        "size": 3,
+        "seq": 3,
+        "skew": 0,
+        "ix": "orderId:i"
+      },
+      "c/orders": {
+        "size": 2,
+        "seq": 2
+      },
+      "i/lines/orderId/gone/l3": 1,
+      "i/lines/orderId/o%2F2%25/l2": 1,
+      "i/lines/orderId/o1/l1": 1,
+      "m/lines/l1": {
+        "i": 0,
+        "v": {
+          "id": "l1",
+          "orderId": "o1",
+          "sku": "tea",
+          "qty": 3
+        }
+      },
+      "m/lines/l2": {
+        "i": 1,
+        "v": {
+          "id": "l2",
+          "orderId": "o/2%",
+          "sku": "cup",
+          "qty": 1
+        }
+      },
+      "m/lines/l3": {
+        "i": 2,
+        "v": {
+          "id": "l3",
+          "orderId": "gone",
+          "sku": "jug",
+          "qty": 2
+        }
+      },
+      "m/orders/o%2F2%25": {
+        "i": 1,
+        "v": {
+          "id": "o/2%",
+          "customer": "bo"
+        }
+      },
+      "m/orders/o1": {
+        "i": 0,
+        "v": {
+          "id": "o1",
+          "customer": "ann"
+        }
+      },
+      "state": {
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

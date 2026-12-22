@@ -1,0 +1,439 @@
+version = 2
+
+[events."shop.orders.OrderCancelled"]
+schema = 1
+
+[[events."shop.orders.OrderCancelled".fields]]
+name = "cents"
+type = "Cents"
+default = false
+
+[[events."shop.orders.OrderCancelled".fields]]
+name = "orderId"
+type = "OrderId"
+default = false
+
+[[events."shop.orders.OrderCancelled".fields]]
+name = "qty"
+type = "Quantity"
+default = false
+
+[[events."shop.orders.OrderCancelled".fields]]
+name = "sku"
+type = "Sku"
+default = false
+
+[events."shop.orders.OrderPlaced"]
+schema = 2
+
+[[events."shop.orders.OrderPlaced".fields]]
+name = "cents"
+type = "Cents"
+default = false
+
+[[events."shop.orders.OrderPlaced".fields]]
+name = "customer"
+type = "String"
+default = true
+
+[[events."shop.orders.OrderPlaced".fields]]
+name = "orderId"
+type = "OrderId"
+default = false
+
+[[events."shop.orders.OrderPlaced".fields]]
+name = "qty"
+type = "Quantity"
+default = false
+
+[[events."shop.orders.OrderPlaced".fields]]
+name = "sku"
+type = "Sku"
+default = false
+
+[agents."shop.inventory.Catalogue"]
+version = 2
+floor = 1
+
+[[agents."shop.inventory.Catalogue".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.inventory.Catalogue".shapes.fields]]
+name = "skus"
+kind = "Map"
+type = "String, String"
+refinement = "String, String where MinLength(1)"
+
+[[agents."shop.inventory.Catalogue".shapes.fields.paths]]
+path = "skus#0"
+type = "String"
+
+[[agents."shop.inventory.Catalogue".shapes.fields.paths]]
+path = "skus#1"
+type = "String"
+refinement = "String where MinLength(1)"
+
+[[agents."shop.inventory.Catalogue".shapes]]
+version = 2
+additive = true
+
+[[agents."shop.inventory.Catalogue".shapes.fields]]
+name = "skus"
+kind = "Map"
+type = "String, String"
+refinement = 'String, String where Matches("[A-Z]{3}-[0-9]{4}")'
+
+[[agents."shop.inventory.Catalogue".shapes.fields.paths]]
+path = "skus#0"
+type = "String"
+
+[[agents."shop.inventory.Catalogue".shapes.fields.paths]]
+path = "skus#1"
+type = "String"
+refinement = 'String where Matches("[A-Z]{3}-[0-9]{4}")'
+
+[agents."shop.inventory.Inventory"]
+version = 1
+floor = 1
+
+[[agents."shop.inventory.Inventory".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.inventory.Inventory".shapes.fields]]
+name = "available"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "available"
+type = "Int"
+
+[[agents."shop.inventory.Inventory".shapes.fields]]
+name = "holds"
+kind = "Map"
+type = "String, {at: Instant, order: String, qty: Int}"
+refinement = "String, {at: Instant, order: String where MinLength(1), qty: Int}"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "holds#0"
+type = "String"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "holds#1"
+type = "{}"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "holds#1.at"
+type = "Instant"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "holds#1.order"
+type = "String"
+refinement = "String where MinLength(1)"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "holds#1.qty"
+type = "Int"
+
+[[agents."shop.inventory.Inventory".shapes.fields]]
+name = "received"
+kind = "Log"
+type = "String"
+refinement = "String"
+
+[[agents."shop.inventory.Inventory".shapes.fields.paths]]
+path = "received"
+type = "String"
+
+[agents."shop.ledger.Books"]
+version = 2
+floor = 1
+
+[[agents."shop.ledger.Books".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.ledger.Books".shapes.fields]]
+name = "cents"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "cents"
+type = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields]]
+name = "orders"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "orders"
+type = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields]]
+name = "units"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "units"
+type = "Int"
+
+[[agents."shop.ledger.Books".shapes]]
+version = 2
+additive = false
+
+[[agents."shop.ledger.Books".shapes.fields]]
+name = "totals"
+kind = "Cell"
+type = "{cents: Int, orders: Int, units: Int}"
+refinement = "{cents: Int, orders: Int, units: Int}"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "totals"
+type = "{}"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "totals.cents"
+type = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "totals.orders"
+type = "Int"
+
+[[agents."shop.ledger.Books".shapes.fields.paths]]
+path = "totals.units"
+type = "Int"
+
+[agents."shop.orders.Order"]
+version = 2
+floor = 1
+
+[[agents."shop.orders.Order".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.orders.Order".shapes.fields]]
+name = "line"
+kind = "Cell"
+type = "Option[{cents: Int, qty: Int, sku: String}]"
+refinement = "Option[{cents: Int where InRange(1, 10000000), qty: Int where InRange(1, 1000), sku: String where MinLength(1)}]"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line"
+type = "Option"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?"
+type = "{}"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?.cents"
+type = "Int"
+refinement = "Int where InRange(1, 10000000)"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?.qty"
+type = "Int"
+refinement = "Int where InRange(1, 1000)"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?.sku"
+type = "String"
+refinement = "String where MinLength(1)"
+
+[[agents."shop.orders.Order".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "owner"
+type = "String"
+
+[[agents."shop.orders.Order".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Cancelled|Opened|Pending|Placed|Rejected"
+refinement = "|Cancelled|Opened|Pending|Placed|Rejected"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Cancelled"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Opened"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Pending"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Placed"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Rejected"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes]]
+version = 2
+additive = true
+
+[[agents."shop.orders.Order".shapes.fields]]
+name = "line"
+kind = "Cell"
+type = "Option[{cents: Int, qty: Int, sku: String}]"
+refinement = 'Option[{cents: Int where InRange(1, 10000000), qty: Int where InRange(1, 1000), sku: String where Matches("[A-Z]{3}-[0-9]{4}")}]'
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line"
+type = "Option"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?"
+type = "{}"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?.cents"
+type = "Int"
+refinement = "Int where InRange(1, 10000000)"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?.qty"
+type = "Int"
+refinement = "Int where InRange(1, 1000)"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "line?.sku"
+type = "String"
+refinement = 'String where Matches("[A-Z]{3}-[0-9]{4}")'
+
+[[agents."shop.orders.Order".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "owner"
+type = "String"
+
+[[agents."shop.orders.Order".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Cancelled|Opened|Pending|Placed|Rejected"
+refinement = "|Cancelled|Opened|Pending|Placed|Rejected"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Cancelled"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Opened"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Pending"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Placed"
+type = "variant"
+
+[[agents."shop.orders.Order".shapes.fields.paths]]
+path = "status|Rejected"
+type = "variant"
+
+[agents."shop.payments.Payment"]
+version = 1
+floor = 1
+
+[[agents."shop.payments.Payment".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.payments.Payment".shapes.fields]]
+name = "cents"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "cents"
+type = "Int"
+
+[[agents."shop.payments.Payment".shapes.fields]]
+name = "notices"
+kind = "Log"
+type = "{event: String, id: String}"
+refinement = "{event: String, id: String}"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "notices"
+type = "{}"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "notices.event"
+type = "String"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "notices.id"
+type = "String"
+
+[[agents."shop.payments.Payment".shapes.fields]]
+name = "order"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "order"
+type = "String"
+
+[[agents."shop.payments.Payment".shapes.fields]]
+name = "status"
+kind = "Cell"
+type = "|Authorised|Captured|Failed|Refunded|Unknown"
+refinement = "|Authorised|Captured|Failed|Refunded|Unknown"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "status"
+type = "|"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "status|Authorised"
+type = "variant"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "status|Captured"
+type = "variant"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "status|Failed"
+type = "variant"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "status|Refunded"
+type = "variant"
+
+[[agents."shop.payments.Payment".shapes.fields.paths]]
+path = "status|Unknown"
+type = "variant"

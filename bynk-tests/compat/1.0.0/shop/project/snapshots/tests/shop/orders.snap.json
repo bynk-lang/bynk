@@ -1,0 +1,12 @@
+{
+  "a placed order reserves the stock, charges the total, then commits": {
+    "the placed order": {
+      "cents": 2500,
+      "id": "o1",
+      "owner": "alice",
+      "qty": 3,
+      "sku": "WDG-0001",
+      "status": "placed"
+    }
+  }
+}

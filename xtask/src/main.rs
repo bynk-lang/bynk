@@ -5,6 +5,8 @@
 //!   them, and fails if `cargo package --list` would not; run it before `cargo publish -p bynk`.
 //! - `check-pending` (Slice 0) validates the files under `design/pending/`, and holds each to the
 //!   tiers of the 1.0 promise it declares; `--base REV` adds the check that needs a diff.
+//! - `compat` (#5573) keeps the compatibility corpus: `run` holds a build to it, `snapshot`
+//!   writes a release's directory, `check --base REV` refuses a change to a released one.
 //! - `stamp` (Slice 1) assigns the version(s) + ADR number(s) for the pending
 //!   files and materialises them; dry-run by default, `--apply` to write.
 //! - `bench` (#3168) measures compile time and editor latency on a synthetic
@@ -51,6 +53,7 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("check-pending") => check_pending(&args[1..]),
+        Some("compat") => compat(&args[1..]),
         Some("stage-crate-assets") => match xtask::crate_assets::run(&repo_root()) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
@@ -489,6 +492,78 @@ fn editor_contract(args: &[String]) -> ExitCode {
 
 /// `check-pending [--base REV]`: every pending file is valid and allowed by the 1.0 promise. With
 /// `--base`, a wire-format break must also move the format's version since that revision.
+/// `compat run`, `compat snapshot X.Y.Z` and `compat check --base REV`.
+fn compat(args: &[String]) -> ExitCode {
+    let root = xtask::repo_root();
+    let misuse = |why: &str| {
+        eprintln!("xtask compat: {why}");
+        usage();
+        ExitCode::from(2)
+    };
+    let mut bynk = root.join("target/debug/bynk");
+    let mut base = None;
+    let mut checkouts = std::collections::BTreeMap::new();
+    let mut words = Vec::new();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--bynk" | "--base" | "--checkout" => {
+                let Some(value) = rest.next() else {
+                    return misuse(&format!("{arg} needs a value"));
+                };
+                match arg.as_str() {
+                    "--bynk" => bynk = PathBuf::from(value),
+                    "--base" => base = Some(value.clone()),
+                    _ => match value.split_once('=') {
+                        Some((repo, dir)) => {
+                            checkouts.insert(repo.to_string(), PathBuf::from(dir));
+                        }
+                        None => return misuse("--checkout takes OWNER/REPO=DIR"),
+                    },
+                }
+            }
+            _ => words.push(arg.as_str()),
+        }
+    }
+    let scratch = root.join("target/compat");
+    let done = match (words.as_slice(), base) {
+        (["run"], None) => xtask::compat::run(&root, &bynk, &scratch).and_then(|(n, problems)| {
+            if problems.is_empty() {
+                Ok(format!("{n} frozen project(s) hold"))
+            } else {
+                Err(problems.join("\n\n"))
+            }
+        }),
+        (["snapshot", version], None) => {
+            let Some(version) = xtask::stamp::Version::parse(version) else {
+                return misuse(&format!("{version:?} is not a version"));
+            };
+            xtask::compat::snapshot(&root, version, &bynk, &checkouts, &scratch)
+                .map(|n| format!("wrote {}/{version}, {n} project(s)", xtask::compat::DIR))
+        }
+        (["check"], Some(base)) => {
+            xtask::compat::frozen_problems(&root, &base).and_then(|problems| {
+                if problems.is_empty() {
+                    Ok("no released snapshot changed".to_string())
+                } else {
+                    Err(problems.join("\n"))
+                }
+            })
+        }
+        _ => return misuse("takes `run`, `snapshot X.Y.Z` or `check --base REV`"),
+    };
+    match done {
+        Ok(said) => {
+            println!("compat: {said}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn check_pending(args: &[String]) -> ExitCode {
     let base = match args {
         [] => None,
@@ -1723,7 +1798,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending [--base REV] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending [--base REV] | compat (run | snapshot X.Y.Z [--checkout OWNER/REPO=DIR]… | check --base REV) [--bynk PATH] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

@@ -1,0 +1,43 @@
+{
+  "library.Book": {
+    "the book": {
+      "c/loans": {
+        "size": 1,
+        "seq": 1,
+        "skew": 0
+      },
+      "m/loans/a reader": {
+        "i": 0,
+        "v": {
+          "member": "a reader",
+          "copies": 2
+        }
+      },
+      "state": {
+        "free": 3,
+        "lastTo": {
+          "kind": "Some",
+          "value": "a reader"
+        },
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  },
+  "library.Member": {
+    "a reader": {
+      "state": {
+        "holding": 2,
+        "__v": 1,
+        "__layout": 2
+      }
+    },
+    "the member": {
+      "state": {
+        "holding": 3,
+        "__v": 1,
+        "__layout": 2
+      }
+    }
+  }
+}

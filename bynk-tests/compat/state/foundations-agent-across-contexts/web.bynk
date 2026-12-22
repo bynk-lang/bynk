@@ -1,0 +1,24 @@
+suite ag.web
+
+case "write Calls" {
+	let _ <- Calls("calls").bump()
+	let n <- Calls("calls").bump()
+	expect n == 2
+}
+
+case "read Calls" {
+	let n <- Calls("calls").bump()
+	expect n == 3
+}
+
+case "write Acc" {
+	stub Doubler.double(_) returns 40
+	let n <- Acc("acc").add(20)
+	expect n == 40
+}
+
+case "read Acc" {
+	stub Doubler.double(_) returns 2
+	let n <- Acc("acc").add(1)
+	expect n == 42
+}
