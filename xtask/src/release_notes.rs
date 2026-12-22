@@ -3,7 +3,8 @@
 //! `design/bynk-release-discipline.md` promises each release an upgrade note:
 //! what breaks, and how to move. It is assembled, not remembered. An increment
 //! declares `breaking:` in its pending file; the stamp ([`crate::stamp`]) writes
-//! it under the increment's version into the Book page [`UPGRADING_PAGE`]; and
+//! it under **Unreleased** on the Book page [`UPGRADING_PAGE`]; the release cut
+//! renames that heading to the release ([`name_unreleased`]); and
 //! [`release_section`] — behind `cargo xtask release-notes` — reads that page to
 //! build the "Upgrading from vPREV" section of a release body, covering every
 //! version after the previous release up to and including this one.
@@ -16,30 +17,63 @@ use crate::stamp::Version;
 /// The Book's upgrading page, relative to the repo root.
 pub const UPGRADING_PAGE: &str = "site/src/content/docs/reference/upgrading.md";
 
-/// The marker the stamp inserts new entries after (newest first). It is an HTML
+/// The marker the entries follow (newest first). It is an HTML
 /// comment so it is invisible in the rendered page.
 pub const ENTRIES_MARKER: &str = "<!-- stamp:breaking-entries -->";
 
-/// One page entry: a `## vX.Y.Z` heading and the note.
-pub fn upgrading_entry(version: Version, note: &str) -> String {
-    format!("## v{version}\n\n{note}\n\n")
+/// The heading the notes of merged but unreleased increments sit under, first on the page.
+pub const UNRELEASED_HEADING: &str = "## Unreleased";
+
+/// One increment's note, ending with what names the increment (`#5567`). A note that ends in a code
+/// block has that on a line of its own, since nothing may follow the closing fence.
+pub fn unreleased_note(note: &str, label: &str) -> String {
+    let gap = if note.ends_with("```") { "\n\n" } else { " " };
+    format!("{note}{gap}({label})\n\n")
 }
 
-/// Insert `entries` (already newest-first) straight after [`ENTRIES_MARKER`].
-pub fn insert_upgrading_entries(page: &str, entries: &[String]) -> Result<String, String> {
+/// Add `notes` (oldest first) at the end of the Unreleased section, which is started straight after
+/// [`ENTRIES_MARKER`] when the page has none. Within one release the notes read in the order the
+/// changes merged, which is the order to apply them in.
+pub fn add_unreleased_notes(page: &str, notes: &[String]) -> Result<String, String> {
     let Some(at) = page.find(ENTRIES_MARKER) else {
         return Err(format!(
             "{UPGRADING_PAGE} has no `{ENTRIES_MARKER}` line to insert breaking-change \
              entries after"
         ));
     };
-    let split = at + ENTRIES_MARKER.len();
-    let (head, tail) = page.split_at(split);
+    let (head, tail) = page.split_at(at + ENTRIES_MARKER.len());
     let tail = tail.trim_start_matches('\n');
-    Ok(format!("{head}\n\n{}{tail}", entries.concat()))
+    let (existing, released) = match tail.strip_prefix(UNRELEASED_HEADING) {
+        Some(rest) => rest.split_at(rest.find("\n## ").map_or(rest.len(), |i| i + 1)),
+        None => ("", tail),
+    };
+    let existing = match existing.trim() {
+        "" => String::new(),
+        text => format!("{text}\n\n"),
+    };
+    Ok(format!(
+        "{head}\n\n{UNRELEASED_HEADING}\n\n{existing}{}{released}",
+        notes.concat()
+    ))
 }
 
-/// Every `(version, note)` entry on the page, in page order (newest first).
+/// Whether the page has notes that no release carries yet.
+pub fn has_unreleased(page: &str) -> bool {
+    page.lines().any(|l| l == UNRELEASED_HEADING)
+}
+
+/// The page with its Unreleased section named for the release that ships it. A page with none is
+/// returned as it is: nothing in the release breaks a program.
+pub fn name_unreleased(page: &str, version: Version) -> String {
+    page.replacen(
+        &format!("\n{UNRELEASED_HEADING}\n"),
+        &format!("\n## v{version}\n"),
+        1,
+    )
+}
+
+/// Every released `(version, note)` entry on the page, in page order (newest first). The Unreleased
+/// section comes before them all and is not one of them.
 pub fn parse_entries(page: &str) -> Vec<(Version, String)> {
     let Some(at) = page.find(ENTRIES_MARKER) else {
         return Vec::new();
@@ -64,9 +98,9 @@ pub fn parse_entries(page: &str) -> Vec<(Version, String)> {
 
 /// The version a release tag names: `vX.Y.Z`, or `vX.Y.Z-rc.N` for a release candidate (#5346). A
 /// candidate keeps its suffix, so `v1.0.0-rc.1` and `v1.0.0` are different releases with different
-/// notes. Any other suffix is not a release tag.
+/// notes. Any other suffix is not a release tag, a development version's included.
 pub fn parse_release_tag(tag: &str) -> Option<Version> {
-    Version::parse(tag.strip_prefix('v')?)
+    Version::parse(tag.strip_prefix('v')?).filter(|v| !v.dev)
 }
 
 /// The release before `current` among `tags`, the base its notes cover since
@@ -127,6 +161,8 @@ pub fn release_section(page: &str, prev: Option<Version>, tag: Version) -> Strin
     }
     let mut out = format!("{heading}\n\n");
     for (v, note) in entries {
+        // The note's later lines are indented to stay in its list item.
+        let note = note.replace('\n', "\n  ").replace("\n  \n", "\n\n");
         out.push_str(&format!("- **v{v}** — {note}\n"));
     }
     out.push_str(
@@ -140,10 +176,11 @@ pub fn release_section(page: &str, prev: Option<Version>, tag: Version) -> Strin
 ///
 /// The stamp writes the page, so these only fire on a hand edit or a stamp bug:
 /// the marker is missing, a `## v…` heading does not parse, versions are not
-/// strictly newest-first, an entry has no note, or a version has no row in the
-/// changelog (`changelog`, the changelog page's text) — an entry for an
-/// increment that never shipped.
-pub fn check_page(page: &str, changelog: &str) -> Vec<String> {
+/// strictly newest-first, an entry has no note, the Unreleased section is not
+/// first, or a version is not in `versions`
+/// ([`version_names`](crate::release_pages::version_names)) — an entry for
+/// something that never shipped.
+pub fn check_page(page: &str, versions: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let Some(at) = page.find(ENTRIES_MARKER) else {
         return vec![format!("{UPGRADING_PAGE}: missing `{ENTRIES_MARKER}`")];
@@ -152,6 +189,15 @@ pub fn check_page(page: &str, changelog: &str) -> Vec<String> {
         .lines()
         .filter(|l| l.starts_with("## "))
         .collect::<Vec<_>>();
+    if headings.iter().skip(1).any(|h| *h == UNRELEASED_HEADING) {
+        problems.push(format!(
+            "{UPGRADING_PAGE}: `{UNRELEASED_HEADING}` must be the first entry, and only once"
+        ));
+    }
+    let headings: Vec<_> = headings
+        .into_iter()
+        .filter(|h| *h != UNRELEASED_HEADING)
+        .collect();
     let entries = parse_entries(page);
     if headings.len() != entries.len() {
         problems.push(format!(
@@ -172,9 +218,9 @@ pub fn check_page(page: &str, changelog: &str) -> Vec<String> {
         if note.is_empty() {
             problems.push(format!("{UPGRADING_PAGE}: v{version} has no note"));
         }
-        if !changelog.contains(&format!("**v{version}**")) {
+        if !versions.contains(&format!("**v{version}**")) {
             problems.push(format!(
-                "{UPGRADING_PAGE}: v{version} has no row in the changelog"
+                "{UPGRADING_PAGE}: v{version} has no release page or changelog row"
             ));
         }
     }
@@ -200,18 +246,51 @@ mod tests {
     }
 
     #[test]
-    fn insertion_puts_new_entries_above_old_ones() {
-        let new = vec![upgrading_entry(v("0.4.0"), "Four breaks `d`.")];
-        let out = insert_upgrading_entries(PAGE, &new).unwrap();
-        let es = parse_entries(&out);
-        assert_eq!(es.len(), 4);
-        assert_eq!(es[0].0, v("0.4.0"));
-        assert!(out.starts_with("# Upgrading\n\nIntro."));
+    fn unreleased_notes_gather_in_merge_order_until_a_release_names_them() {
+        let one = [unreleased_note("Four breaks `d`.", "#4")];
+        let page = add_unreleased_notes(PAGE, &one).unwrap();
+        let two = [
+            unreleased_note("Five:\n\n```\ne\n```", "#5"),
+            unreleased_note("Six breaks `f`.", "#6"),
+        ];
+        let page = add_unreleased_notes(&page, &two).unwrap();
+        assert!(
+            page.contains(
+                "entries -->\n\n## Unreleased\n\nFour breaks `d`. (#4)\n\nFive:\n\n```\ne\n```\n\n\
+                 (#5)\n\nSix breaks `f`. (#6)\n\n## v0.3.0\n"
+            ),
+            "{page}"
+        );
+        // Not a release yet, and no release's notes carry it.
+        assert!(has_unreleased(&page) && !has_unreleased(PAGE));
+        assert_eq!(parse_entries(&page), parse_entries(PAGE));
+        assert_eq!(check_page(&page, LOG), Vec::<String>::new());
+
+        let cut = name_unreleased(&page, v("0.4.0"));
+        assert!(!has_unreleased(&cut));
+        let entries = parse_entries(&cut);
+        assert_eq!((entries.len(), entries[0].0), (4, v("0.4.0")));
+        let body = release_section(&cut, Some(v("0.3.0")), v("0.4.0"));
+        assert!(
+            body.contains("- **v0.4.0** — Four breaks `d`. (#4)\n\n  Five:\n\n  ```\n  e\n"),
+            "{body}"
+        );
+        assert_eq!(name_unreleased(PAGE, v("0.4.0")), PAGE);
+    }
+
+    #[test]
+    fn the_unreleased_section_comes_first_and_once() {
+        let late = PAGE.replace("## v0.2.1", "## Unreleased");
+        assert!(
+            check_page(&late, LOG)
+                .iter()
+                .any(|p| p.contains("first entry"))
+        );
     }
 
     #[test]
     fn insertion_needs_the_marker() {
-        assert!(insert_upgrading_entries("# no marker\n", &[]).is_err());
+        assert!(add_unreleased_notes("# no marker\n", &[]).is_err());
     }
 
     #[test]
@@ -230,6 +309,8 @@ mod tests {
             "v1.0.0-rc",
             "v1.0.0-beta.1",
             "v1.0.0-rc.0",
+            "v1.1.0-dev",
+            "v1.0.0-rc.1.dev",
         ] {
             assert_eq!(parse_release_tag(bad), None, "{bad}");
         }
@@ -368,6 +449,10 @@ mod tests {
                 .iter()
                 .any(|p| p.contains("no note"))
         );
-        assert!(check_page(PAGE, "").iter().any(|p| p.contains("no row")));
+        assert!(
+            check_page(PAGE, "")
+                .iter()
+                .any(|p| p.contains("no release page"))
+        );
     }
 }

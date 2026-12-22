@@ -17,7 +17,7 @@ commit the result.
 
 The [releases](/reference/releases/) are the history of *every* increment;
 this page is only the ones that break something. A breaking change is added here
-when it merges, so the page is up to date even when its newest entry is several
+soon after it merges, under **Unreleased** until a release carries it, so the page is up to date even when its newest entry is several
 releases old. **If there is no entry between your two versions, there is nothing to
 change.** [`bynk upgrade-notes`](/reference/tooling/bynk-cli/#bynk-upgrade-notes) does that
 check for you. If something broke and it isn't here, please

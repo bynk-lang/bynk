@@ -87,7 +87,7 @@ fn scratch_for(tag: &str, version: &str) -> PathBuf {
     fs::write(
         root.join(UNRELEASED_PAGE),
         "---\ntitle: Unreleased\ndescription: x\n---\nSince v0.1.0.\n\n\
-         | Version | Highlights |\n|---|---|\n| **v{version}** | A scratch increment. |\n"
+         | Change | Highlights |\n|---|---|\n| **v{version}** | A scratch increment. |\n"
             .replace("{version}", version),
     )
     .unwrap();
@@ -277,57 +277,31 @@ fn unreleased_rows(root: &Path) -> Vec<String> {
     fs::read_to_string(root.join(UNRELEASED_PAGE))
         .unwrap()
         .lines()
-        .filter(|l| l.starts_with("| **v"))
-        .map(|l| {
-            l.split("** |")
-                .next()
-                .unwrap()
-                .trim_start_matches("| **v")
-                .to_string()
-        })
+        .filter_map(|l| Some(l.strip_prefix("| **")?.split_once("** |")?.0.to_string()))
         .collect()
 }
 
-/// #5346: the real path to a release candidate and then to the release, end to end.
+/// #5346 and the release-versioning track's D1: the real path to a release candidate, on to the
+/// next increment, and then to the release, end to end.
 ///
-/// `bump-version.sh` in a PR of its own writes the row for the version it sets, because
-/// `release-page --apply` needs the newest Unreleased row to be the workspace version and only the
-/// stamp wrote rows before, which never yields `1.0.0-rc.1` or `1.0.0`. The stamp, with nothing
-/// pending, leaves that row and the version alone. The next increment is `rc.2`, and `1.0.0` after
-/// it is cut the same way. Each cut makes the page of its own version.
+/// `bump-version.sh` sets the version in the release's own pull request and `release-page` cuts it;
+/// the next pull request moves `main` to its development version. An increment merged after that is
+/// stamped without moving anything, and the next release is cut the same way. Each cut makes the
+/// page of its own version.
 #[test]
 fn a_candidate_and_then_the_release_are_cut_by_the_real_path() {
     if !have_node() {
         return;
     }
     let root = cut_tree("path");
-    let path_env = format!(
-        "{}:{}",
-        root.join("bin").display(),
-        std::env::var("PATH").unwrap_or_default()
-    );
     let rc1 = Version::parse("1.0.0-rc.1").unwrap();
-
-    // Before the bump the cut refuses: Unreleased ends at 0.936.0, the workspace says 1.0.0-rc.1.
-    // (The refusal the reviewer found: nothing wrote the row.)
     bump(&root, "1.0.0-rc.1").unwrap();
     assert_eq!(workspace_version(&root), "1.0.0-rc.1");
-    assert_eq!(unreleased_rows(&root), ["1.0.0-rc.1", "0.936.0"]);
-    let page = fs::read_to_string(root.join(UNRELEASED_PAGE)).unwrap();
-    assert!(
-        page.contains("| **v1.0.0-rc.1** | Release cut: 1.0.0-rc.1 |"),
-        "{page}"
+    assert_eq!(
+        unreleased_rows(&root),
+        ["v0.936.0"],
+        "a bump is not an increment, so it has no row"
     );
-    // Running it again adds no second row.
-    bump(&root, "1.0.0-rc.1").unwrap();
-    assert_eq!(unreleased_rows(&root), ["1.0.0-rc.1", "0.936.0"]);
-
-    // The stamp, with nothing pending, leaves the row and the version as they are.
-    let plan = xtask::stamp::plan(&root).expect("plan");
-    assert!(plan.has_nothing(), "nothing is pending");
-    xtask::stamp::apply(&root, &plan, None, |_| unreachable!("nothing to bump")).unwrap();
-    assert_eq!(workspace_version(&root), "1.0.0-rc.1");
-    assert_eq!(unreleased_rows(&root), ["1.0.0-rc.1", "0.936.0"]);
 
     // The cut: its own page, sidebar entry and route.
     apply_cut(&root, rc1, "2026-12-20", &[]).unwrap();
@@ -361,35 +335,33 @@ fn a_candidate_and_then_the_release_are_cut_by_the_real_path() {
     // The candidate's page is not the release's.
     assert!(!check_version(&root, "1.0.0").status.success());
 
-    // An increment after the cut is the next candidate; the real script runs under the stamp and
-    // finds the stamp's own row, so nothing is written twice.
+    // Main moves on to the candidate's development version, and the Book keeps naming the release.
+    let book = || fs::read_to_string(root.join("site/src/content/docs/book/index.md")).unwrap();
+    let released_book = book();
+    bump(&root, &rc1.development().to_string()).unwrap();
+    assert_eq!(workspace_version(&root), "1.0.0-rc.1.dev");
+    assert_eq!(book(), released_book);
+    let dev = Version::parse("1.0.0-rc.1.dev").unwrap();
+    let err = apply_cut(&root, dev, "2026-12-21", &[]).unwrap_err();
+    assert!(err.contains("a development version"), "{err}");
+
+    // An increment after the cut leaves the version alone, and makes the next candidate due.
     fs::write(
         root.join("design/pending/after-cut.md"),
         "---\nlevel: minor\nsurface: internal\nchangelog: Something after the cut\n---\n",
     )
     .unwrap();
     let plan = xtask::stamp::plan(&root).expect("plan");
-    xtask::stamp::apply(&root, &plan, None, |v| {
-        let out = Command::new("bash")
-            .args(["scripts/bump-version.sh", &v.to_string()])
-            .current_dir(&root)
-            .env("PATH", &path_env)
-            .output()?;
-        out.status
-            .success()
-            .then_some(())
-            .ok_or_else(|| std::io::Error::other(String::from_utf8_lossy(&out.stderr).into_owned()))
-    })
-    .unwrap();
-    assert_eq!(workspace_version(&root), "1.0.0-rc.2");
-    assert_eq!(unreleased_rows(&root), ["1.0.0-rc.2"]);
+    xtask::stamp::apply(&root, &plan, Some(20)).unwrap();
+    assert_eq!(workspace_version(&root), "1.0.0-rc.1.dev");
+    assert_eq!(unreleased_rows(&root), ["#20"]);
+    let ledger = fs::read_to_string(root.join(xtask::stamped::LEDGER_PATH)).unwrap();
+    let next = xtask::stamp::next_release(dev, None, &xtask::stamped::since("", &ledger));
+    assert_eq!(next.unwrap().to_string(), "1.0.0-rc.2");
 
-    // Then the release: bump to 1.0.0 in its own PR, and cut it.
+    // The maintainer decides it is the release: bump to 1.0.0 in its own PR, and cut it.
     bump(&root, "1.0.0").unwrap();
     assert_eq!(workspace_version(&root), "1.0.0");
-    assert_eq!(unreleased_rows(&root), ["1.0.0", "1.0.0-rc.2"]);
-    let plan = xtask::stamp::plan(&root).expect("plan");
-    assert!(plan.has_nothing());
     let release = Version::parse("1.0.0").unwrap();
     apply_cut(&root, release, "2026-12-27", &[]).unwrap();
     assert!(
@@ -406,18 +378,12 @@ fn a_candidate_and_then_the_release_are_cut_by_the_real_path() {
     let book = fs::read_to_string(root.join("site/src/content/docs/book/index.md")).unwrap();
     assert!(book.contains("currently v1.0)"), "{book}");
     assert!(!book.contains("release candidate"), "{book}");
-
-    // And the old failure: with the row missing, the cut still refuses.
-    let bare = scratch_for("bare", "0.936.0");
-    let err = apply_cut(&bare, rc1, "2026-12-20", &[]).unwrap_err();
-    assert!(err.contains("newest increment is v0.936.0"), "{err}");
     let _ = fs::remove_dir_all(&root);
-    let _ = fs::remove_dir_all(&bare);
 }
 
 /// #5346 review: `1.0.0` straight after `rc.1` was cut (Unreleased is empty, nothing since the
-/// candidate): the bump writes the release's own row, so the cut has a newest row to match and
-/// `check-release-cut.mjs 1.0.0` passes. The page is `v1-0-0.md`, not the candidate's.
+/// candidate). The cut allows it for a release that ends a series, and `check-release-cut.mjs 1.0.0`
+/// passes. The page is `v1-0-0.md`, not the candidate's.
 #[test]
 fn the_release_is_cut_straight_after_its_last_candidate() {
     if !have_node() {
@@ -433,7 +399,6 @@ fn the_release_is_cut_straight_after_its_last_candidate() {
     );
 
     bump(&root, "1.0.0").unwrap();
-    assert_eq!(unreleased_rows(&root), ["1.0.0"]);
     let plan = xtask::stamp::plan(&root).expect("plan");
     assert!(plan.has_nothing());
     let release = Version::parse("1.0.0").unwrap();

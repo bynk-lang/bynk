@@ -1,10 +1,11 @@
 //! `bynk upgrade-notes --from <version>` — the Upgrading entries between a version and this
-//! toolchain (#5367).
+//! toolchain (#5367), and on a build of `main` the Unreleased ones too: that build has those
+//! changes, though no release carries them yet.
 //!
 //! The entries are the `## vX.Y.Z` sections of the Upgrading page
 //! (`site/src/content/docs/reference/upgrading.md`), embedded at build time by `build.rs`
-//! together with the list of every released version (the `| **vX** |` rows of the release
-//! pages). The page is what the release stamp edits, so the embedded copy is never a second
+//! together with the list of every released version (from the release pages). The page is what
+//! the stamp and the release cut edit, so the embedded copy is never a second
 //! source. Versions are ordered by semver, so `1.0.0-rc.2` sits before `1.0.0` and after
 //! `1.0.0-rc.1`.
 
@@ -68,6 +69,13 @@ pub fn parse_entries(page: &str) -> Vec<Entry> {
     entries
 }
 
+/// The notes under `## Unreleased`, which only a page between releases has.
+pub fn unreleased(page: &str) -> Option<&str> {
+    let (_, rest) = page.split_once("\n## Unreleased\n")?;
+    let body = rest.split("\n## ").next().unwrap_or(rest).trim();
+    (!body.is_empty()).then_some(body)
+}
+
 /// Check `from` against the running version and the known releases.
 pub fn check_from(
     from: &str,
@@ -103,19 +111,27 @@ pub fn between<'a>(entries: &'a [Entry], from: &Version, running: &Version) -> V
 }
 
 /// The text `bynk upgrade-notes` prints.
-pub fn render(from: &Version, running: &Version, chosen: &[&Entry]) -> String {
+pub fn render(
+    from: &Version,
+    running: &Version,
+    chosen: &[&Entry],
+    unreleased: Option<&str>,
+) -> String {
     let mut out = format!("# Upgrading from v{from} to v{running}\n\n");
-    if chosen.is_empty() {
+    if chosen.is_empty() && unreleased.is_none() {
         out.push_str("No breaking changes are recorded between these versions.\n");
         return out;
     }
-    let count = chosen.len();
+    let count = chosen.len() + usize::from(unreleased.is_some());
     out.push_str(&format!(
         "{count} {} to read, oldest first.\n",
         if count == 1 { "entry" } else { "entries" }
     ));
     for entry in chosen {
         out.push_str(&format!("\n## v{}\n\n{}\n", entry.version, entry.body));
+    }
+    if let Some(body) = unreleased {
+        out.push_str(&format!("\n## Unreleased\n\n{body}\n"));
     }
     out
 }
@@ -135,7 +151,13 @@ pub fn run(from: &str) -> ExitCode {
         Ok(version) => {
             print!(
                 "{}",
-                render(&version, &running, &between(&entries, &version, &running))
+                render(
+                    &version,
+                    &running,
+                    &between(&entries, &version, &running),
+                    // Nothing to do for a project already on this build.
+                    unreleased(PAGE).filter(|_| version < running)
+                )
             );
             ExitCode::SUCCESS
         }
@@ -225,13 +247,37 @@ mod tests {
             &v("1.0.0"),
             &v("1.0.0"),
             &between(&e, &v("1.0.0"), &v("1.0.0")),
+            None,
         );
         assert!(none.contains("No breaking changes"));
         let some = render(
             &v("0.9.0"),
             &v("1.0.0-rc.2"),
             &between(&e, &v("0.9.0"), &v("1.0.0-rc.2")),
+            None,
         );
         assert!(some.contains("2 entries") && some.contains("## v1.0.0-rc.1\n\nfirst"));
+    }
+
+    #[test]
+    fn a_development_build_prints_the_unreleased_notes_last() {
+        assert_eq!(unreleased(PAGE), None);
+        let page = PAGE.replace("<!-- m -->\n", "<!-- m -->\n\n## Unreleased\n\nnew (#7)\n");
+        assert_eq!(unreleased(&page), Some("new (#7)"));
+        let entries = parse_entries(&page);
+        assert_eq!(entries, parse_entries(PAGE));
+        let (from, running) = (v("1.0.0-rc.2"), v("1.0.0-rc.2.dev"));
+        assert_eq!(
+            check_from("1.0.0-rc.2", &running, "", &entries),
+            Ok(from.clone())
+        );
+        let text = render(
+            &from,
+            &running,
+            &between(&entries, &from, &running),
+            unreleased(&page),
+        );
+        assert!(text.contains("1 entry to read"), "{text}");
+        assert!(text.ends_with("\n## Unreleased\n\nnew (#7)\n"), "{text}");
     }
 }

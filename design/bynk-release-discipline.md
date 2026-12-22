@@ -347,17 +347,24 @@ every channel:
 - `scripts/bump-version.sh` takes `X.Y.Z-rc.N`, and `scripts/ci/release-version.sh` holds the
   version rules (parse, whole-tag check, page stem, npm dist-tag, pre-release flag) that
   both it and `release.yml` use.
-- `cargo xtask stamp` counts candidates: while the workspace version is `1.0.0-rc.N`, each
-  merged increment, whatever its level, becomes `rc.N+1`. Cutting the release itself
-  (`rc.N` to `1.0.0`) is not an increment: it is `scripts/bump-version.sh 1.0.0`.
-- A deliberate cut writes its own Unreleased row. `release-page --apply` needs the newest
-  Unreleased row to be the workspace version, and only the stamp writes rows, which never
-  yields `1.0.0-rc.1` or `1.0.0` (from 0.x it gives 0.x, from `rc.N` it gives `rc.N+1`). So
-  `scripts/bump-version.sh <ver>` is run **in a PR of its own, with no `design/pending/`
-  file**, and adds the row "Release cut: <ver>" for exactly that version. The stamp, with
-  nothing pending, leaves the row and the version as they are; then `release-page --apply`
-  cuts it and the tag goes on that merge. After the cut the next increment stamps `rc.N+1` as
-  before (or `1.0.1`/`1.1.0` after `1.0.0`). The same holds for `1.0.0` after `rc.N`.
+- Merging an increment does not move the version (ADR `versions-are-assigned-at-releases`).
+  Between candidates `main` reads the last one with a `.dev` suffix, `1.0.0-rc.27.dev`.
+- **To cut a release**, in a PR of its own with no `design/pending/` file, once the stamp has
+  consumed the pending files it should ship:
+  1. `cargo xtask release-version` names the next candidate. The release that ends the series
+     (`1.0.0`) is a decision, so it is named by hand.
+  2. `scripts/bump-version.sh <ver>` sets it in the manifests, the Book's banners and the crate
+     READMEs.
+  3. `cargo xtask release-page --apply` cuts the page, and renames the Upgrading page's
+     **Unreleased** heading to the release.
+
+  Nothing else merges between that PR and the tag, which goes on its merge commit.
+- **After the tag**, a second PR runs `scripts/bump-version.sh` with what
+  `cargo xtask release-version --dev` prints: `1.0.0-rc.27.dev`, or `1.1.0-dev` after `1.0.0`.
+  Until it merges the stamp refuses to run, so that nothing is recorded against a release that
+  does not hold it.
+- A development version can't be released: `release.yml` refuses one as a tag and as a manifest
+  version.
 - Before the PR that cuts `1.0.0`, the compatibility corpus is taken again with
   `cargo xtask compat snapshot 1.0.0` (`bynk-tests/compat/README.md`), so what is frozen is what
   ships. The tag freezes it.
@@ -410,8 +417,8 @@ over a range, and the range depends on the release:
 `cargo xtask release-notes` picks those bases: the last stable release for `rc.1` and
 for `1.0.0`, and the previous candidate (the greatest earlier `v1.0.0-rc.M` tag) for each later
 candidate, falling back to the last stable release when no earlier candidate was tagged.
-Candidates are counted by merged increments, so a tagged `rc.K` may skip numbers, and the
-note for it covers everything after the previous tag. A breaking change between candidates is recorded as a `breaking:`
+Until rc.26, candidates were counted by merged increments, so the tagged numbers skip; a
+note covers everything after the previous tag. A breaking change between candidates is recorded as a `breaking:`
 line in its increment's pending file, as it is today, and that line is what the note is
 built from.
 

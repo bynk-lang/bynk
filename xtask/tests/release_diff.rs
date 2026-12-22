@@ -89,7 +89,7 @@ fn base(tag: &str) -> PathBuf {
     .unwrap();
     fs::write(
         root.join("Cargo.toml"),
-        "[workspace.package]\nversion = \"9.9.8\"\n",
+        "[workspace.package]\nversion = \"9.9.0-dev\"\n",
     )
     .unwrap();
     git(&root, &["init", "-q", "-b", "main"]);
@@ -98,19 +98,18 @@ fn base(tag: &str) -> PathBuf {
     root
 }
 
-/// What a hand release does to `root`: the stamp, with its version bump on `Cargo.toml` alone (the
-/// real bump script also edits the lockfiles and banners, which the allowlist lists by name), then
-/// the release cut.
+/// What a hand release does to `root`: the stamp, the version on `Cargo.toml` alone (the real bump
+/// script also edits the lockfiles and banners, which the allowlist lists by name), then the
+/// release cut.
 fn cut_release(root: &Path) -> Version {
     let plan = stamp::plan(root).expect("plan");
-    let version = plan.final_version();
-    stamp::apply(root, &plan, None, |v| {
-        fs::write(
-            root.join("Cargo.toml"),
-            format!("[workspace.package]\nversion = \"{v}\"\n"),
-        )
-    })
-    .expect("stamp");
+    stamp::apply(root, &plan, None).expect("stamp");
+    let version = Version::parse("9.9.9").unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        format!("[workspace.package]\nversion = \"{version}\"\n"),
+    )
+    .unwrap();
     apply_cut(root, version, "2026-12-02", &["bynk.test.new_code"]).expect("cut");
     version
 }

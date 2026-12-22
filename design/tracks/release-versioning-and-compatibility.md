@@ -107,8 +107,10 @@ Every reader of `CARGO_PKG_VERSION` must accept `1.N.0-dev`. Known readers:
 | `bynk/src/book.rs` | names the Book version in output and the MCP tool | prints as is |
 | `bynk/src/deploy/move_apply.rs` | records the `bynk` version in the deploy ledger | prints as is |
 | `bynk/src/build_id.rs` | hashes it into the build id | none |
-| `scripts/ci/release-version.sh`, `xtask/tests/docs_consistency/doc_version.rs` | parse versions; banners keep `MAJOR.MINOR` | accept `-dev`; a `-dev` banner reads "v1.1, in development" |
-| `vscode-bynk` `bynkServerMinVersion` and its too-old prompt | compares a server's version | treat a `-dev` server as its release, or warn once |
+| `scripts/ci/release-version.sh`, `xtask/tests/docs_consistency/doc_version.rs` | parse versions; banners keep `MAJOR.MINOR` | accept `-dev`; the banners stay on the last release, because the site deploys from `main` (S1) |
+| `bynk/src/registry/select.rs` | skips a registry version whose minimum `toolchain` is newer | as `packages.rs` |
+| `bynk/src/upgrade_notes.rs` | prints the Upgrading entries up to the running version | adds the Unreleased entries, which a `-dev` build has |
+| `vscode-bynk` `bynkServerMinVersion` and its too-old prompt | compares a server's version | none: it compares `MAJOR.MINOR.PATCH` and ignores a suffix |
 
 Slice S1 searches for any other reader before it changes the stamp.
 

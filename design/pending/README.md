@@ -5,15 +5,17 @@ summary in [`../archive/retired-tracks.md`](../archive/retired-tracks.md), spine
 [#685](https://github.com/accuser/bynk/issues/685)); the load-bearing decision is
 [ADR 0206](../decisions/0206-allocation-on-main.md).
 
-A feature PR does **not** choose its version or its ADR number. Both are
-strictly-increasing counters, and a value picked while a PR is open races every
-other open PR — the merge order that alone can assign them correctly is not yet
-known, so two parallel increments conflict and the loser silently ships a
-number another increment already took.
+A feature PR does **not** choose its ADR number. It is a strictly-increasing
+counter, and a value picked while a PR is open races every other open PR — the
+merge order that alone can assign it correctly is not yet known, so two parallel
+increments conflict and the loser silently ships a number another increment
+already took. Nor does it have a version: only a release has one, and the
+increment is known by its PR number until then (ADR
+`versions-are-assigned-at-releases`).
 
-Instead, a feature PR declares its **intent** in one file here, and a merge-time
-stamp (a later slice) assigns the numbers in merge order. Because each pending
-file is uniquely named per branch and touches none of the shared version/ADR
+Instead, a feature PR declares its **intent** in one file here, and the stamp
+assigns the numbers in merge order. Because each pending
+file is uniquely named per branch and touches none of the shared ADR and changelog
 files, two parallel PRs have no shared line to conflict on.
 
 ## The file
@@ -41,11 +43,12 @@ summary: How a case addresses a handler and names its principal
 
 ### Frontmatter (required)
 
-- **`level`** — `minor` (a language increment) or `patch` (non-language). The
-  stamp turns this into the next `X.Y.Z`. `major` is refused until there is a 2.0
+- **`level`** — `minor` (a language increment) or `patch` (non-language). It
+  decides the next release's number: any `minor` increment in it makes a minor
+  release, and none makes a patch. `major` is refused until there is a 2.0
   development line.
-- **`changelog`** — the changelog row, on one line, **without** a version number
-  (the stamp prepends it). It lands verbatim in the table on the Book's
+- **`changelog`** — the changelog row, on one line, **without** a version or PR number
+  (the stamp prepends the PR). It lands verbatim in the table on the Book's
   `reference/releases/unreleased.md` (cut into a release's page when the
   release is cut), so it is **Markdown**, not YAML: do not wrap
   it in quotes (they would appear in the changelog, and the stamp rejects them).
@@ -127,7 +130,7 @@ summary: How a case addresses a handler and names its principal
   committed row's and fails on a rise unless a pending file raises that probe.
   A raise therefore needs both keys: `probes:` for the exact-match gate and
   `raises:` for the direction gate. The stamp appends one row per raise (probe,
-  from, to, version, PR, reason) to `design/greenfield-status-raises.md`, where
+  from, to, PR, reason) to `design/greenfield-status-raises.md`, where
   *from* is the committed count before the stamp and *to* the live count it
   commits. The pending file is deleted at stamp, so that ledger is what keeps the
   reason.
@@ -163,8 +166,9 @@ summary: How a case addresses a handler and names its principal
   (`bynk check --fix` where it is machine-applicable). A change to the layout `bynk fmt` writes breaks
   `bynk fmt --check` on unchanged source, so it needs a `breaking:` note that says to run `bynk fmt`
   (#5358). Omit it when nothing
-  breaks. The stamp writes it under the increment's version into the Book's
-  `reference/upgrading.md` (the canonical record, newest first), and the release
+  breaks. The stamp writes it under **Unreleased**, with the PR number, into the Book's
+  `reference/upgrading.md` (the canonical record, newest first), the release cut
+  renames that heading to the release, and the release
   workflow assembles each release's **Upgrading from vX** section from that page
   with `cargo xtask release-notes <tag>`. Like `changelog`, it must not start
   with a version number and must not contain a relative Markdown link. Pending
@@ -213,26 +217,30 @@ break moves the wire-format version.
 
 ## The stamp
 
-`cargo xtask stamp` reads the pending files, assigns each its next version (in
-filename order) and the next ADR number(s), and — with `--apply` — runs
-`scripts/bump-version.sh`, prepends the changelog row(s), writes the ADR file(s)
+`cargo xtask stamp` reads the pending files in merge order, assigns the next ADR
+number(s), and — with `--apply` — prepends the changelog row(s), writes the ADR file(s)
 and index row(s), and **deletes** the consumed pending file(s). Without
 `--apply` it prints the plan and changes nothing. Deleting what it consumes is
 what makes a re-run a no-op, and the **ledger** is what makes it safe when a file
 comes back (below). An increment with `breaking:` also gets an entry on
 the Book's upgrading page.
 
+The stamp does not move the workspace version. It refuses to run while that names a
+release that has been cut, because what merged since is not in it: `main` first moves to
+its development version (Part 4 of the [release discipline](../bynk-release-discipline.md)).
+
 ## The ledger: a stamped file is never stamped twice
 
 `design/stamped.txt` records each file the stamp has consumed: its slug, a hash of its
-bytes, the version it got, any ADR numbers, and the `level` and `surface` it declared. Only the stamp writes it, so no pull request
+bytes, its PR number (a version, on a line from before ADR
+`versions-are-assigned-at-releases`), any ADR numbers, and the `level` and `surface` it declared. Only the stamp writes it, so no pull request
 touches it and it cannot conflict. A pending file whose slug **and** hash are on it is
 *already stamped*:
 
-- the stamp deletes it and assigns nothing (no version, no changelog row, no ADR), saying
-  which file and which version it got;
+- the stamp deletes it and assigns nothing (no changelog row, no ADR), saying
+  which file and which PR it came from;
 - `cargo xtask check-pending`, which CI runs on the pull request's merge result and in the
-  merge queue, fails a branch that carries one, naming the slug and version.
+  merge queue, fails a branch that carries one, naming the slug and PR.
 
 This is what makes it safe to merge `main` into a branch at any commit, including one where
 another increment's file is still pending and about to be consumed: a stale copy that merges
@@ -252,9 +260,8 @@ history of deleted pending files, with the versions the stamp gave them.
 
 ## Lifecycle
 
-On merge to `main`, the **stamp workflow** (`.github/workflows/stamp.yml`) runs
-`cargo xtask stamp --apply` automatically: it assigns the version and ADR
-number(s) in merge order, materialises them, and deletes this file — so a merged
-pending file becomes a stamp commit on `main` with the bump, the changelog row,
-and the numbered ADR(s). `cargo xtask stamp --apply` also remains a manual/local
+Every three hours the **stamp workflow** (`.github/workflows/stamp-batch.yml`) runs
+`cargo xtask stamp --apply` over what has merged to `main` since: it assigns the ADR
+number(s) in merge order, materialises them, deletes the pending files, and lands the
+result as one pull request with the changelog rows and the numbered ADR(s). `cargo xtask stamp --apply` also remains a manual/local
 run for recovery. See [ADR 0206](../decisions/0206-allocation-on-main.md).

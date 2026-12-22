@@ -2,8 +2,9 @@ name: Release dry run
 
 # S5.1 (#4908; D1 of design/tracks/ci-cd-redesign.md): what a release would do to the tree, on a
 # throwaway branch inside the runner, and NOTHING that leaves it. It stamps the pending increments
-# (`cargo xtask stamp --apply`), cuts the release page (`cargo xtask release-page --apply`, which
-# also writes the sidebar entry and the route), commits that on a local branch, refuses the diff if
+# (`cargo xtask stamp --apply`), sets the version `cargo xtask release-version` names
+# (`scripts/bump-version.sh`), cuts the release page (`cargo xtask release-page --apply`, which
+# also writes the sidebar entry, the route and the Upgrading heading), commits that on a local branch, refuses the diff if
 # it touches anything the stamp and the cut do not write (`cargo xtask release-diff`, the allowlist in
 # xtask/src/release_allowlist.rs), and runs the stamp's own validation (`cargo test --package xtask`,
 # the drift guards over the pages and ledgers) on the result, then the release-time checks D7.2
@@ -49,7 +50,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
-      # bump-version.sh (which the stamp shells out to) runs `npm install --package-lock-only`.
+      # bump-version.sh runs `npm install --package-lock-only`, and the cut runs the site's scripts.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
@@ -67,13 +68,21 @@ jobs:
           printf '%s\n' "${pending:-(none)}" | tee -a "$GITHUB_STEP_SUMMARY"
           # Nothing to release: no pending file and no row on Unreleased (the stamp batch may
           # already have stamped the increments, in which case only the cut remains).
-          if [ -z "$pending" ] && ! grep -q '^| \*\*v' site/src/content/docs/reference/releases/unreleased.md; then
+          if [ -z "$pending" ] && ! grep -q '^| \*\*' site/src/content/docs/reference/releases/unreleased.md; then
             echo "::error::Nothing to release: no pending increment and no row on the Unreleased page."
             exit 1
           fi
 
       - name: Stamp the pending increments
         run: cargo run --quiet --locked --package xtask -- stamp --apply
+
+      # The number is read from what the ledger gained since the previous tag. The last candidate's
+      # step to the release itself is the maintainer's to name, so a dry run is never of `1.0.0`.
+      - name: Set the version the release takes
+        run: |
+          ver="$(cargo run --quiet --locked --package xtask -- release-version)"
+          echo "This release would be v$ver." | tee -a "$GITHUB_STEP_SUMMARY"
+          scripts/bump-version.sh "$ver"
 
       - name: Cut the release page
         run: cargo run --quiet --locked --package xtask -- release-page --apply

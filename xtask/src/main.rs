@@ -181,6 +181,15 @@ fn main() -> ExitCode {
         Some("bench") => bench(&args[1..]),
         Some("release-notes") => release_notes(&args[1..]),
         Some("release-diff") => release_diff(&args[1..]),
+        Some("release-version") => match &args[1..] {
+            [] => release_version(false),
+            [flag] if flag == "--dev" => release_version(true),
+            _ => {
+                eprintln!("xtask release-version: takes `--dev` or nothing");
+                usage();
+                ExitCode::from(2)
+            }
+        },
         Some("release-page") => {
             // Dry-run by default, like `stamp`: a typo'd flag must not read as
             // "no --apply given" when the maintainer meant to write.
@@ -789,8 +798,9 @@ fn stamp(apply: bool) -> ExitCode {
 
     for stale in &plan.already_stamped {
         println!(
-            "stamp: {} was already stamped as v{} — it gets no new version",
-            stale.file, stale.entry.version
+            "stamp: {} was already stamped as {} — nothing is assigned to it",
+            stale.file,
+            stale.entry.name()
         );
     }
     if plan.is_empty() {
@@ -799,7 +809,7 @@ fn stamp(apply: bool) -> ExitCode {
             println!("stamp: dry run — pass --apply to delete the stale copies");
             return ExitCode::SUCCESS;
         }
-        return match xtask::stamp::apply(&root, &plan, None, |_| Ok(())) {
+        return match xtask::stamp::apply(&root, &plan, None) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("stamp: apply failed: {e}");
@@ -808,13 +818,9 @@ fn stamp(apply: bool) -> ExitCode {
         };
     }
 
-    println!("stamp: from v{}", plan.base_version);
     let mut adr_number = plan.first_adr_number;
     for inc in &plan.increments {
-        match inc.pr {
-            Some(pr) => println!("  {} (#{pr})  →  v{}", inc.file, inc.version),
-            None => println!("  {}  →  v{}", inc.file, inc.version),
-        }
+        println!("  {}  →  {}", inc.file, inc.label(inc.pr));
         println!("      changelog: {}", inc.changelog);
         for adr in &inc.adrs {
             println!("      ADR {adr_number:04}-{}: {}", adr.slug, adr.title);
@@ -823,19 +829,14 @@ fn stamp(apply: bool) -> ExitCode {
     }
 
     if !apply {
-        println!(
-            "stamp: dry run — pass --apply to write (manifests would end on v{})",
-            plan.final_version()
-        );
+        println!("stamp: dry run — pass --apply to write");
         return ExitCode::SUCCESS;
     }
 
     // `--apply` edits tracked files in place. Refuse on a dirty worktree so the
-    // debris of an earlier failed run (a half-written changelog, an orphaned ADR,
-    // a partial `bump-version.sh`) is resolved first — otherwise a retry could
-    // compound it. `apply` itself unwinds its own writes on failure, but a bump
-    // script that dies mid-edit is outside its reach; this is the belt to that
-    // rollback's suspenders.
+    // debris of an earlier failed run (a half-written changelog, an orphaned ADR)
+    // is resolved first — otherwise a retry could compound it. `apply` unwinds
+    // its own writes on failure; this is the belt to that rollback's suspenders.
     if let Err(e) = ensure_clean_worktree(&root) {
         eprintln!("stamp: {e}");
         return ExitCode::FAILURE;
@@ -883,9 +884,9 @@ fn stamp(apply: bool) -> ExitCode {
         ),
     }
 
-    match xtask::stamp::apply(&root, &plan, pr_number, |v| run_bump_version(&root, v)) {
+    match xtask::stamp::apply(&root, &plan, pr_number) {
         Ok(()) => {
-            println!("stamp: applied — manifests on v{}", plan.final_version());
+            println!("stamp: applied {} increment(s)", plan.increments.len());
             if let Err(e) = std::fs::write(&table_path, refreshed_table) {
                 eprintln!("stamp: failed to rewrite {}: {e}", table_path.display());
                 return ExitCode::FAILURE;
@@ -952,24 +953,6 @@ fn pr_number_from_head(root: &Path) -> Option<u32> {
     }
     let subject = String::from_utf8_lossy(&out.stdout);
     xtask::pr_number_from_subject(subject.trim())
-}
-
-/// Run `scripts/bump-version.sh <version>` at the repo root (an absolute path so
-/// child-cwd resolution is not a factor).
-fn run_bump_version(root: &Path, v: xtask::stamp::Version) -> std::io::Result<()> {
-    let script = root.join("scripts/bump-version.sh");
-    let status = Command::new(&script)
-        .arg(v.to_string())
-        .current_dir(root)
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other(format!(
-            "{} exited with {status}",
-            script.display()
-        )))
-    }
 }
 
 /// Refuse to `--apply` unless the worktree is clean. Runs `git status
@@ -1622,6 +1605,65 @@ fn release_diff(args: &[String]) -> ExitCode {
     }
 }
 
+/// `release-version [--dev]`: print the version to release next, from the increments the ledger
+/// gained since the previous tag; or with `--dev`, the version `main` takes after the release the
+/// workspace version names. `scripts/bump-version.sh` sets either.
+fn release_version(dev: bool) -> ExitCode {
+    let root = repo_root();
+    let git = |args: &[&str]| -> Result<String, String> {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(&root)
+            .output()
+            .map_err(|e| format!("cannot run git: {e}"))?;
+        if !out.status.success() {
+            return Err(format!(
+                "`git {}` failed: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let result = (|| -> Result<xtask::stamp::Version, String> {
+        let read = |rel: &str| {
+            std::fs::read_to_string(root.join(rel)).map_err(|e| format!("cannot read {rel}: {e}"))
+        };
+        let workspace = xtask::stamp::parse_workspace_version(&read("Cargo.toml")?)
+            .ok_or("Cargo.toml has no [workspace.package] version")?;
+        if dev {
+            return if workspace.dev {
+                Err(format!("the workspace version is already v{workspace}"))
+            } else {
+                Ok(workspace.development())
+            };
+        }
+        let tags: Vec<String> = git(&["tag", "--list", "v[0-9]*"])?
+            .lines()
+            .map(str::to_string)
+            .collect();
+        let previous = xtask::release_notes::previous_tag_name(&tags, workspace)
+            .ok_or("no earlier release is tagged here; fetch the tags")?;
+        let ledger = xtask::stamped::LEDGER_PATH;
+        let since = xtask::stamped::since(
+            &git(&["show", &format!("{previous}:{ledger}")])?,
+            &read(ledger)?,
+        );
+        let last_stable = xtask::release_notes::previous_tag(&tags, workspace.release());
+        xtask::stamp::next_release(workspace, last_stable, &since)
+    })();
+    match result {
+        Ok(version) => {
+            println!("{version}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("release-version: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// `release-page [--apply]`: cut the Book's Unreleased page into the page for
 /// the workspace's current version, before that version is tagged (#3868).
 /// Without `--apply`, says what it would write.
@@ -1798,7 +1840,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending [--base REV] | compat (run | snapshot X.Y.Z [--checkout OWNER/REPO=DIR]… | check --base REV) [--bynk PATH] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending [--base REV] | compat (run | snapshot X.Y.Z [--checkout OWNER/REPO=DIR]… | check --base REV) [--bynk PATH] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-version [--dev] | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 
