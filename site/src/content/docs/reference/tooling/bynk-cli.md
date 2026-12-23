@@ -3024,7 +3024,7 @@ with `bynk login`.
 
 | Subcommand | What it does |
 |---|---|
-| `claim` | Claims a free name, first come: you become its owner and first member. `--block` holds the name without publishing. A reserved name is refused; an operator claims it for someone with `--owner`. |
+| `claim` | Claims a free name: you become its owner and first member. The registry decides who may claim which name; the first-party one takes [your GitHub login or an organisation you own](/book/guides/projects-build-and-deployment/publish-a-package/#claim-your-organisation). `--block` holds the name without publishing. A reserved name is refused; an operator claims it for someone with `--owner`. |
 | `show` | Prints the owner, the members (GitHub login and id), whether the organisation is blocked, and its publish tokens: id, capabilities, expiry, who minted it and its note. Never the tokens themselves. `--format json` prints the registry's answer. |
 | `block`, `unblock` | Blocks or unblocks the organisation (the owner only). A blocked organisation refuses every publish. |
 | `member add` | Adds a GitHub user as a member (the owner only); they may mint publish tokens. |

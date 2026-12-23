@@ -68,10 +68,19 @@ your credentials file, apart from publish tokens. `bynk logout` ends it.
 bynk org claim acme --registry hosted
 ```
 
-Names are first come, first served, and you become the owner and first member.
-Some names are reserved for the toolchain and platform (`bynk` itself, and
-names like `bynk-*`). A reserved name is refused; an operator can claim it
-for an owner they choose.
+You become the owner and first member. Which names you may claim is the
+registry's policy. On the first-party registry a name comes from GitHub, in
+lower case:
+
+- **Your own login.** Signed in as `Ann`, you can claim `ann`.
+- **A GitHub organisation you own.** First install the registry's GitHub App on
+  it, which lets the registry read the organisation's members and nothing else.
+  If the App is missing, the refusal says so. Being a member isn't enough.
+
+A GitHub account holds one name on the registry. Some names are reserved for the
+toolchain and platform (`bynk` itself, and names like `bynk-*`). For a reserved
+name, or one that matches no GitHub account of yours, ask the registry's
+operators: they can claim it for an owner they choose.
 
 To hold a name you aren't publishing under yet, claim it with `--block`. A
 blocked organisation serves no packages and refuses every publish, so nobody
@@ -113,7 +122,7 @@ same version is refused.
 
 A registry can require that everything a package depends on can be resolved
 on that same registry, so a dependency can never be redirected to a stranger's
-package of the same name. The first-party registry will apply such a rule: each
+package of the same name. The first-party registry applies such a rule: each
 registry dependency must have a valid `org/package` name, in an organisation
 that is claimed and not blocked, and the package must have at least one
 version in the dependency's range that is not withdrawn. A yanked version
@@ -128,9 +137,9 @@ that the dependency's range still admits a version that isn't yanked.
 
 ## Publish from CI
 
-The first-party registry, once it is live, will let a GitHub Actions job
-publish with no long-lived secret in CI. The job's OIDC token is exchanged for
-a publish token that lasts 15 minutes. Only GitHub Actions is supported.
+The first-party registry lets a GitHub Actions job publish with no long-lived
+secret in CI. The job's OIDC token is exchanged for a publish token that lasts
+15 minutes. Only GitHub Actions is supported.
 
 **Register the publisher.** The organisation's owner, signed in with their
 account token, registers the repository and workflow that may publish. The
@@ -155,9 +164,9 @@ the organisation, or the organisation is blocked (`403`), or the audience is
 wrong or the token has expired (`401`). Each OIDC token can be exchanged once,
 and a repository is limited to 10 exchanges a minute (`429`).
 
-Until the first-party registry is live, or for a registry without trusted
-publishing, mint a token with `bynk org token mint` and store it as a CI
-secret in the same variable, which overrides any saved token.
+For a registry without trusted publishing, mint a token with `bynk org token
+mint` and store it as a CI secret in the same variable, which overrides any
+saved token.
 
 ## Yank, and what a takedown does to your users
 

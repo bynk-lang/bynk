@@ -295,7 +295,7 @@ pub(crate) fn poll(
 // Organisations, members and tokens
 // ---------------------------------------------------------------------------
 
-/// Claim `org`, first come (`block` holds it without publishing; an operator
+/// Claim `org` (`block` holds it without publishing; an operator
 /// names the `owner`).
 pub fn claim(
     target: &Target,
