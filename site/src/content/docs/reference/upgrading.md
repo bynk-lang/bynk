@@ -28,6 +28,12 @@ not break.
 
 <!-- stamp:breaking-entries -->
 
+## v1.0.0-rc.28
+
+Not a break, but a step to hold back until you are on this release: if a `migrate from` step reads a `Map` and the step's old type gives that field no default, don't run the step on v1.0.0-rc.27 or earlier. A record whose map was empty when it was written fails to load there, with a `TypeError`. This release reads the missing map as empty. A default you added to avoid the fault (`= Map.empty()`) keeps working, and you can leave it in (#5599)
+
+The same goes for a step that reads an old `store Map` whose keys are a `Bool`, `Instant`, `Duration`, `Decimal`, `Bytes`, `Option`, `List`, record or sum: before this release, a record with an entry in that map fails to load with `RehydrationViolation`. No default avoids that one (#5603)
+
 ## v1.0.0-rc.27
 
 `+`, `-` and `*` on `Int`, `Duration` and `Instant`, and `sum`, now fault with `Int overflow: … is past the safe Int range` when the result is past ±(2^53 − 1), where they silently gave a rounded number. No diagnostic reports this, because it depends on the values: run `bynk check --int-overflow` once after upgrading, which lists every multiplication whose operands' types allow it, your dependencies' included. For each entry that real data could reach, give an operand a bounded type (`Int where InRange(0, 1000)`), take `.mod(m)` after each step of a hash, or use `Decimal` for a number that is really that large. Leave an entry that real data can't reach as it is: the listing is not a warning and does not fail the check, and [the reference](/reference/tooling/bynk-cli/#finding-multiplications-that-can-overflow) says how to read it. Most programs need no change.
