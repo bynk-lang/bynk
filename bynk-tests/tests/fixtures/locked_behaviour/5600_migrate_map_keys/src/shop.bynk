@@ -1,0 +1,110 @@
+---
+#5600: a `migrate` step reads version-1 `store Map`s keyed by types that are not a `String` or an
+`Int`. Their entries are stored under the key's canonical encoding; the record in the suite holds the
+encodings a version-1 build wrote.
+---
+context shop
+
+type Money = {
+	amount: Decimal,
+	currency: String,
+}
+
+type Method =
+	| Cash
+	| Card(last: String, hash: Bytes)
+
+type Size = enum { Small, Large }
+
+type Pair[T] = {
+	a: T,
+	b: T,
+}
+
+type Tree = {
+	price: Decimal,
+	kids: List[Tree],
+}
+
+type Price = opaque Decimal
+
+type CartV1 = {
+	flag: Map[Bool, Int],
+	at: Map[Instant, Int],
+	span: Map[Duration, Int],
+	price: Map[Decimal, Int],
+	raw: Map[Bytes, Int],
+	money: Map[Money, Int],
+	method: Map[Method, Int],
+	size: Map[Size, Int],
+	maybe: Map[Option[Decimal], Int],
+	list: Map[List[Int], Int],
+	pair: Map[Pair[Decimal], Int],
+	tree: Map[Tree, Int],
+	worth: Map[Price, Int],
+}
+
+agent Cart {
+	key id: String
+
+	store flag: Map[Bool, String]
+	store at: Map[Instant, String]
+	store span: Map[Duration, String]
+	store price: Map[Decimal, String]
+	store raw: Map[Bytes, String]
+	store money: Map[Money, String]
+	store method: Map[Method, String]
+	store size: Map[Size, String]
+	store maybe: Map[Option[Decimal], String]
+	store list: Map[List[Int], String]
+	store pair: Map[Pair[Decimal], String]
+	store tree: Map[Tree, String]
+	store worth: Map[Price, String]
+
+	migrate from 1 (old: CartV1) {
+		flag := old.flag.mapValues((v) => "\(v)")
+		at := old.at.mapValues((v) => "\(v)")
+		span := old.span.mapValues((v) => "\(v)")
+		price := old.price.mapValues((v) => "\(v)")
+		raw := old.raw.mapValues((v) => "\(v)")
+		money := old.money.mapValues((v) => "\(v)")
+		method := old.method.mapValues((v) => "\(v)")
+		size := old.size.mapValues((v) => "\(v)")
+		maybe := old.maybe.mapValues((v) => "\(v)")
+		list := old.list.mapValues((v) => "\(v)")
+		pair := old.pair.mapValues((v) => "\(v)")
+		tree := old.tree.mapValues((v) => "\(v)")
+		worth := old.worth.mapValues((v) => "\(v)")
+	}
+
+	on call found() -> Effect[List[Option[String]]] {
+		let flagV <- flag.get(true)
+		let atV <- at.get(Instant.fromEpochMillis(1790000000000))
+		let spanV <- span.get(5.minutes)
+		let priceV <- price.get(1.20d)
+		let rawV <- raw.get(Bytes.fromUtf8("hi"))
+		let moneyV <- money.get(Money { amount: 9.50d, currency: "d:1" })
+		let methodV <- method.get(Card("42", Bytes.fromUtf8("k")))
+		let sizeV <- size.get(Large)
+		let maybeV <- maybe.get(Some(2.5d))
+		let listV <- list.get([1, 2])
+		let pairV <- pair.get(Pair { a: 1d, b: 2d })
+		let treeV <- tree.get(Tree { price: 1d, kids: [Tree { price: 2d, kids: [] }] })
+		let worthV <- worth.get(Price.unsafe(3d))
+		[
+			flagV,
+			atV,
+			spanV,
+			priceV,
+			rawV,
+			moneyV,
+			methodV,
+			sizeV,
+			maybeV,
+			listV,
+			pairV,
+			treeV,
+			worthV,
+		]
+	}
+}

@@ -55,6 +55,7 @@ const MODULES = [
   "scan",
   "traceparent",
   "boundary",
+  "storekey",
   "yaml",
   "codec",
   "httpresult",
