@@ -8,3 +8,4 @@ soon after it merges.
 
 | Change | Highlights |
 |---|---|
+| **#5607** | An `Email` attachment reaches the recipient as its own bytes; it was delivered as base64 text, so an image or a PDF could not be opened |

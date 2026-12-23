@@ -1,12 +1,6 @@
----
-level: patch
-surface: experimental
-changelog: An `Email` attachment reaches the recipient as its own bytes; it was delivered as base64 text, so an image or a PDF could not be opened
----
+# 1272 — An email attachment goes to the platform as bytes
 
-## ADR: email-attachment-bytes
-title: An email attachment goes to the platform as bytes
-summary: The platform delivers a string attachment undecoded, so `WorkersEmail` passes the bytes; amends ADR 0804
+- **Status:** Accepted (#5607)
 
 **Context.** ADR 0804 sends an attachment's `content` to `send_email` as a base64
 string, because the local simulator could not then serialise an `ArrayBuffer`, and
