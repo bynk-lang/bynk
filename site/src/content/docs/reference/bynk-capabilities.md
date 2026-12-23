@@ -1939,9 +1939,11 @@ and naming every offender, when the domain has no Email Sending enabled; see
 Without `@allowedSenders`, an unverified `from` surfaces at run time as
 `SenderNotVerified`.
 
-Attachments reach the platform as base64 text, not as an `ArrayBuffer`: the
-local simulator under `bynk dev` cannot serialise a buffer, and accepts the text,
-so an attachment works locally and `--remote` is not needed for one.
+Attachments reach the platform as bytes, not as base64 text, which it would
+deliver undecoded. The local simulator under `bynk dev` accepts bytes too, so an
+attachment works locally and `--remote` is not needed for one. Cloudflare is
+reported to add a line break to the end of a `text/*` attachment, so its size or
+checksum may differ on arrival.
 
 A handler that sends mail is a spam relay if anyone can call it: put a
 [`RateLimit`](#rate-limiting-ratelimit) in front of it.

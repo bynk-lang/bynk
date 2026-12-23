@@ -2445,7 +2445,7 @@ t("WorkersEmail.send: builds the platform's builder and returns the message id",
   ]);
 });
 
-t("WorkersEmail.send: an attachment goes as base64 text, with its disposition and content id", async () => {
+t("WorkersEmail.send: an attachment goes as its bytes, with its disposition and content id", async () => {
   const { env, sent } = emailEnv();
   const bytes = new Uint8Array([0, 1, 2, 250, 255]);
   await new WorkersEmail(env, "EMAIL_MAIL").send(
@@ -2456,13 +2456,12 @@ t("WorkersEmail.send: an attachment goes as base64 text, with its disposition an
       ],
     }),
   );
-  const b64 = Buffer.from(bytes).toString("base64");
   assert.deepEqual(sent[0].attachments, [
-    { content: b64, filename: "a.pdf", type: "application/pdf", disposition: "attachment" },
-    { content: b64, filename: "logo.png", type: "image/png", disposition: "inline", contentId: "logo.png" },
+    { content: bytes, filename: "a.pdf", type: "application/pdf", disposition: "attachment" },
+    { content: bytes, filename: "logo.png", type: "image/png", disposition: "inline", contentId: "logo.png" },
   ]);
-  // Never an ArrayBuffer or a view: the local simulator cannot serialise one.
-  assert.equal(typeof sent[0].attachments[0].content, "string");
+  // Never base64 text: the platform delivers a string undecoded.
+  assert.ok(sent[0].attachments.every((a) => a.content instanceof Uint8Array));
 });
 
 t("WorkersEmail.send: each platform error code maps to its variant, any other to SendFailed", async () => {
