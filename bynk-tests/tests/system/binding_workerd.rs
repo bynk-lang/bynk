@@ -1629,8 +1629,7 @@ fn workers_analytics_writes_on_workerd() {
     //
     // #3302: and an `Email`. Under `wrangler dev` the `[[send_email]]` binding
     // is simulated locally: it answers a message id and writes nothing out. A
-    // `Bytes` attachment goes to it as base64 text, which the simulator takes
-    // (an `ArrayBuffer` it cannot serialise). The log is checked not to hold a
+    // `Bytes` attachment goes to it as bytes, which the simulator takes. The log is checked not to hold a
     // body or an attachment's content.
     let Some((failures, log)) = run_smoke_with(
         "a-smoke",
@@ -1650,8 +1649,8 @@ fn workers_analytics_writes_on_workerd() {
                     ("/secret", 200, r#""matched""#),
                     ("/missing", 500, ""),
                     // #3302: `[[send_email]]` binds under `wrangler dev`, a
-                    // send answers a message id, an attachment (as base64
-                    // text) is accepted by the local simulator, and a message
+                    // send answers a message id, an attachment (as
+                    // bytes) is accepted by the local simulator, and a message
                     // with neither text nor html faults before the platform.
                     ("/mail", 200, r#""sent""#),
                     ("/mail-attached", 200, r#""sent""#),

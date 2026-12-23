@@ -2379,8 +2379,9 @@ export class WorkersStoredSecret implements StoredSecret {
 // call, so a breach faults this call and nothing is sent. A message body, a
 // header value and an attachment's content are never logged, stored or put in
 // a fault message: a fault names the limit and the count, not the content.
-// Attachments go to the platform as base64 text, not as `ArrayBuffer`s: the
-// local simulator cannot serialise a buffer, and the platform accepts either.
+// Attachments go to the platform as bytes, never as base64 text: the platform
+// delivers a string as it stands, without decoding it, so the recipient's file
+// would hold the base64 instead of the content.
 export class WorkersEmail implements Email {
   private env?: unknown;
   private binding: string;
@@ -2456,7 +2457,7 @@ export class WorkersEmail implements Email {
     let total = bytes(m.subject);
     if (m.text.tag === "Some") total += bytes(m.text.value);
     if (m.html.tag === "Some") total += bytes(m.html.value);
-    // Measured as sent: attachments travel as base64 text (4 bytes per 3),
+    // Measured as sent: attachments travel as base64 in the mail (4 bytes per 3),
     // and the custom headers count too.
     for (const a of m.attachments) total += Math.ceil(a.content.byteLength / 3) * 4;
     for (const [name, value] of m.headers) total += bytes(name) + bytes(value);
@@ -2464,14 +2465,6 @@ export class WorkersEmail implements Email {
       WorkersEmail.fault(`a message totals at most 25 MiB as sent (attachments as base64), not ${total} bytes`);
     }
     WorkersEmail.checkHeaders(m.headers);
-  }
-
-  private static base64(bytes: Uint8Array): string {
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    }
-    return btoa(binary);
   }
 
   // The platform's error `code`, never its message text beyond `Failed`.
@@ -2507,7 +2500,7 @@ export class WorkersEmail implements Email {
     if (message.headers.size > 0) builder.headers = Object.fromEntries(message.headers);
     if (message.attachments.length > 0) {
       builder.attachments = message.attachments.map((a) => ({
-        content: WorkersEmail.base64(a.content),
+        content: a.content,
         filename: a.filename,
         type: a.contentType,
         disposition: a.inline ? "inline" : "attachment",
