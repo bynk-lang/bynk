@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1272](1272-email-attachment-bytes.md) | **An email attachment goes to the platform as bytes** (#5607) — The platform delivers a string attachment undecoded, so `WorkersEmail` passes the bytes; amends ADR 0804 | Accepted (#5607) |
 | [1271](1271-versions-are-assigned-at-releases.md) | **Versions are assigned at releases, not at merges** (#5586) — The stamp no longer moves the version; `main` reads a development version, and `cargo xtask release-version` picks the next release's number | Accepted (#5586) |
 | [1270](1270-migrate-sweep-per-account.md) | **`bynk migrate sweep` sweeps each environment on its own account, and raises no floor over an unknown one** (#5585) — The ledger records the account each Worker was pushed to; a floor rises only when every environment's account is recorded or given | Accepted (#5585) |
 | [1269](1269-frozen-compatibility-corpus.md) | **A frozen corpus of programs and stored state holds every 1.x build to the 1.0 promise** (#5583) — `bynk-tests/compat/<version>/` is never edited after its release; an allowed change is listed beside it, not made in it | Accepted (#5583) |
