@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "run_id": 51287806749,
+  "run_attempt": 1,
+  "event": "push",
+  "conclusion": null,
+  "head_branch": "main",
+  "head_sha": "3fc2995ed140938df91de1eeadec89082562266d",
+  "fork": false,
+  "created_at": "2026-12-23T08:34:00Z",
+  "run_started_at": "2026-12-23T09:09:36Z",
+  "updated_at": "2026-12-23T09:09:36Z",
+  "duration_s": 0,
+  "pr": null,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": {
+    "number": 5599,
+    "opened_at": "2026-12-23T07:42:56Z",
+    "ready_at": "2026-12-23T07:45:06Z",
+    "merged_at": "2026-12-23T08:33:58Z",
+    "time_to_merge_s": 2932
+  },
+  "junit": {
+    "available": true,
+    "artifacts": [
+      "nextest-junit-windows-latest",
+      "nextest-junit-system"
+    ],
+    "unreadable": [],
+    "testcases": 10816,
+    "flaky_tests": 0,
+    "flaky": [],
+    "failed_tests": 0,
+    "failed": [],
+    "os_tier": []
+  }
+}
