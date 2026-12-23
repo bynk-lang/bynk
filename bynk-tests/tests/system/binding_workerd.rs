@@ -1609,6 +1609,24 @@ service api from http {
 }
 ";
 
+/// The contents of every attachment the local `send_email` simulator saved
+/// below `dir` (each in a file of its own, in an `email-attachment` directory).
+fn saved_attachments(dir: &Path) -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(at) = pending.pop() {
+        for entry in fs::read_dir(&at).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                pending.push(path);
+            } else if at.ends_with("email-attachment") {
+                found.push(fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
+}
+
 #[test]
 fn workers_analytics_writes_on_workerd() {
     // P3b (#2582): `wrangler dev` binds `[[analytics_engine_datasets]]` and
@@ -1628,19 +1646,25 @@ fn workers_analytics_writes_on_workerd() {
     // checker's `String` (not `Option`) result stands on.
     //
     // #3302: and an `Email`. Under `wrangler dev` the `[[send_email]]` binding
-    // is simulated locally: it answers a message id and writes nothing out. A
-    // `Bytes` attachment goes to it as bytes, which the simulator takes. The log is checked not to hold a
-    // body or an attachment's content.
+    // is simulated locally: it answers a message id, saves the bodies and each
+    // attachment to files under `.wrangler/tmp/email`, and logs their paths. It
+    // accepts a base64 string as an attachment and saves the text undecoded, as
+    // the platform delivers it, so the saved file is compared with the content.
+    // The log is checked not to hold a body or an attachment's content.
+    let project = std::cell::RefCell::new(std::path::PathBuf::new());
     let Some((failures, log)) = run_smoke_with(
         "a-smoke",
         "a",
         ANALYTICS_SOURCE,
         &[],
-        &seed_local_secret,
+        &|dir| {
+            *project.borrow_mut() = dir.to_path_buf();
+            seed_local_secret(dir)
+        },
         "/bare",
         &[],
         &|port| {
-            check_steps(
+            let mut failures = check_steps(
                 port,
                 &[
                     ("/write/pro", 200, r#""written""#),
@@ -1657,7 +1681,24 @@ fn workers_analytics_writes_on_workerd() {
                     ("/mail-empty", 500, ""),
                     ("/wide", 500, ""),
                 ],
-            )
+            );
+            // The simulator saves the file after it has answered the send.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut saved = saved_attachments(&project.borrow());
+            while saved.iter().all(Vec::is_empty) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(100));
+                saved = saved_attachments(&project.borrow());
+            }
+            if saved != [b"smoke-file-secret".to_vec()] {
+                failures.push(format!(
+                    "the simulator saved these attachments: {:?}",
+                    saved
+                        .iter()
+                        .map(|b| String::from_utf8_lossy(b))
+                        .collect::<Vec<_>>()
+                ));
+            }
+            failures
         },
     ) else {
         return;

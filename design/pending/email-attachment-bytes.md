@@ -19,9 +19,11 @@ accepted the send, so no test saw it.
 **Decision.** `WorkersEmail` passes `content` as the `Uint8Array` it already is.
 This amends the "Attachments" point of ADR 0804 and its rejection of buffers; the
 limits, the content id and the disposition stay as they were. The simulator of
-Wrangler 4.112.0 and 4.173.1 accepts a `Uint8Array` and an `ArrayBuffer`.
+Wrangler 4.162.0 (the oldest supported) and 4.176.0 (the pinned one) saves the
+exact bytes of either binary form.
 
 **Consequences.** An image or a PDF arrives as the file it is. Cloudflare has
-been reported to append a line break to a `text/*` attachment, which Bynk does not
-work around. The size check still counts
-an attachment as base64, which is how mail carries it.
+been reported to append a line break to a `text/*` attachment, which Bynk does
+not work around. The size check still counts an attachment as base64, which is
+how mail carries it. The workerd smoke now reads back the file the simulator
+saves, so a send that is accepted with the wrong content fails.
