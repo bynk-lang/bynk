@@ -2826,7 +2826,12 @@ current version. An instance already current is read and not written.
 - **The run's key.** Each Worker gets a temporary secret, `BYNK_MIGRATE_KEY`, set
   before its first wake and deleted after its last. That includes when the sweep
   fails or you press Ctrl-C. Setting and deleting it each create a Worker version.
-  Without the secret, the wake route answers `404`.
+  Without the secret, the wake route answers `404`. A new secret takes a moment to reach
+  every copy of the Worker, so the sweep waits up to 30 seconds for it, before a class's
+  first wake and again if a later batch meets a copy without it.
+- **Faults.** An instance that can't load is listed with the kind of its fault, such as
+  `MigrationFailed`. `Fault` is an error of no known kind: the line names the error's class,
+  and the Worker's log ([`bynk tail`](#bynk-tail)) has the error itself.
 - **The floor.** A class's floor rises only when one run completed every
   environment the ledger records its Worker in. It rises to the oldest version
   any of them holds or writes. The account of each environment must be known

@@ -557,8 +557,12 @@ agent Cart {
 - **Coverage.** A step must account for every change from version `N` to now: read
   or drop each removed field, and assign each retyped one.
 - **Older versions.** A step also covers older versions whose changes up to `N`
-  were all additive. A field of `old` missing from such a record takes `T`'s field
-  default, or its type's zero.
+  were all additive.
+- **Missing fields.** A field of `old` missing from the stored record takes `T`'s field
+  default, or its type's zero, where a `List`, `Map` or `Set` is empty. A `store Map` that
+  was empty when the record was written is always missing from it. A missing field with
+  neither (a sum other than `Option`, a `Decimal`, or a refinement that excludes the zero)
+  faults with `RehydrationViolation`, so give it a default in `T` if an older record can lack it.
 - **At load.** A record is migrated when it is next loaded, and written back in the
   new shape on its next commit.
 - **Faults.** A step that throws faults as `RehydrationViolation` with detail
