@@ -339,6 +339,25 @@ test("wakeForMigration: no record, and a fault reported by kind only", async () 
   assert.deepEqual(await faulted.json(), { before: 1, layoutBefore: 1, fault: "NoMigrationPath" });
 });
 
+test("wakeForMigration: a fault of no known kind names its error's class and is logged (#5597)", async () => {
+  const logged: unknown[][] = [];
+  const quiet = globalThis.console.error;
+  globalThis.console.error = (...args: unknown[]) => void logged.push(args);
+  try {
+    const r = await wakeForMigration({ __v: 1 }, 2, async () => {
+      throw new TypeError("a stored value");
+    }, async () => {});
+    const text = await r.text();
+    assert.deepEqual(JSON.parse(text), { before: 1, layoutBefore: 1, fault: "Fault", error: "TypeError" });
+    assert.equal(text.includes("a stored value"), false, "the answer never carries the message");
+    assert.equal(logged.length, 1);
+    assert.equal(logged[0]?.[0], "MigrationWakeFaulted");
+    assert.match(String(logged[0]?.[1]), /TypeError: a stored value/);
+  } finally {
+    globalThis.console.error = quiet;
+  }
+});
+
 test("wakeForMigration: reports the layout a record was in and the one this build writes", async () => {
   // A build writing layout 2 wakes a wholesale record: `load` upgrades it.
   const up = await wakeForMigration({ __v: 3, n: 1 }, 3, async () => ({}), async () => {}, 2);

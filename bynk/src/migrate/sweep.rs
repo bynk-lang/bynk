@@ -391,7 +391,9 @@ impl ClassResult {
     }
 }
 
-/// How long the sweep waits for a freshly set key to reach the Worker.
+/// How long the sweep waits for a freshly set key to reach the Worker: before a
+/// class's first wake, and again for a batch that meets a copy of the Worker
+/// still without it (#5598).
 pub(crate) struct Timing {
     pub ready_attempts: u32,
     pub ready_pause: std::time::Duration,
@@ -554,11 +556,15 @@ fn wake_class(
 ) -> ClassResult {
     let path = format!("{}{}", wf::MIGRATE_PATH_PREFIX, target.agent);
     let context = target.class.rsplit_once('.').map_or("", |(u, _)| u);
-    let call = |body: &str| -> Result<Answer, String> {
+    let call = |body: &str| -> Result<Answer, Refused> {
         let headers = signed_headers(key, context, &path, body, unix_now());
-        match wake.post(&format!("{url}{path}"), &headers, body)? {
-            (200, text) => parse_answer(&text),
-            (status, _) => Err(format!("the Worker answered {status}")),
+        match wake
+            .post(&format!("{url}{path}"), &headers, body)
+            .map_err(Refused::Other)?
+        {
+            (200, text) => parse_answer(&text).map_err(Refused::Other),
+            (status @ (401 | 404), _) => Err(Refused::Key(status)),
+            (status, _) => Err(Refused::Other(format!("the Worker answered {status}"))),
         }
     };
     let mut result = ClassResult {
@@ -576,7 +582,7 @@ fn wake_class(
         pending_rows: 0,
         error: None,
     };
-    let mut ready = Err("not tried".to_string());
+    let mut ready = Err(Refused::Other("not tried".to_string()));
     for attempt in 0..timing.ready_attempts.max(1) {
         if attempt > 0 {
             std::thread::sleep(timing.ready_pause);
@@ -594,7 +600,7 @@ fn wake_class(
         Err(e) => {
             // A Worker built before this class existed (or before the lock was
             // in use) has no route for it.
-            let hint = if e.ends_with("answered 404") {
+            let hint = if matches!(e, Refused::Key(404)) {
                 format!(
                     "; the deployed Worker has no wake route for `{}`: redeploy the `{}` \
                      environment first",
@@ -603,10 +609,42 @@ fn wake_class(
             } else {
                 String::new()
             };
+            let e = match e {
+                Refused::Key(status) => format!("the Worker answered {status}"),
+                Refused::Other(e) => e,
+            };
             result.error = Some(format!("the wake route did not answer: {e}{hint}"));
             return result;
         }
     }
+    // The class's first answer proves one copy of the Worker has the key, not all of them: a
+    // batch can still meet one that does not (#5598). Waking is idempotent, so such a batch is
+    // asked again until the key has had its time to arrive. A batch that never gets through
+    // spends the wait for the rest of the class, so a key that is really gone costs it once.
+    let mut waits = timing.ready_attempts;
+    let mut wake_batch = |body: &str| -> Result<Answer, String> {
+        let mut retried = false;
+        loop {
+            match call(body) {
+                Ok(a) => {
+                    waits = timing.ready_attempts;
+                    return Ok(a);
+                }
+                Err(Refused::Key(_)) if waits > 0 && !stopped() => {
+                    waits -= 1;
+                    std::thread::sleep(timing.ready_pause);
+                }
+                Err(Refused::Key(status)) => {
+                    return Err(format!(
+                        "the Worker had not picked up the sweep's key yet (it answered {status}); \
+                         sweep again"
+                    ));
+                }
+                Err(Refused::Other(_)) if !retried => retried = true,
+                Err(Refused::Other(e)) => return Err(e),
+            }
+        }
+    };
     let mut retry: Vec<String> = Vec::new();
     let absorb = |result: &mut ClassResult, answer: Answer, retry: Option<&mut Vec<String>>| {
         let mut retry = retry;
@@ -649,7 +687,7 @@ fn wake_class(
             return result;
         }
         let body = ids_body(chunk);
-        match call(&body).or_else(|_| call(&body)) {
+        match wake_batch(&body) {
             Ok(a) => absorb(&mut result, a, Some(&mut retry)),
             Err(e) => result
                 .failed
@@ -658,7 +696,7 @@ fn wake_class(
     }
     for chunk in std::mem::take(&mut retry).chunks(batch.max(1)) {
         let body = ids_body(chunk);
-        match call(&body) {
+        match wake_batch(&body) {
             Ok(a) => absorb(&mut result, a, None),
             Err(e) => result
                 .failed
@@ -674,6 +712,15 @@ fn is_transient(fault: &str) -> bool {
 
 fn ids_body(ids: &[String]) -> String {
     serde_json::json!({ "ids": ids }).to_string()
+}
+
+/// Why a wake got no answer to read.
+#[derive(Debug)]
+enum Refused {
+    /// The copy of the Worker that took the call does not hold the run's key: `404` when it
+    /// holds none (or has no such route), `401` when it holds another run's.
+    Key(u16),
+    Other(String),
 }
 
 /// The Worker's answer to one wake.
@@ -722,7 +769,12 @@ fn parse_answer(text: &str) -> Result<Answer, String> {
                 .unwrap_or_default()
                 .to_string();
             let outcome = match r.get("fault").and_then(serde_json::Value::as_str) {
-                Some(f) => Outcome::Fault(f.to_string()),
+                // A fault of no known kind names its error's class (#5597); the Worker's log has
+                // the rest, which can carry stored data.
+                Some(f) => Outcome::Fault(match r.get("error").and_then(|e| e.as_str()) {
+                    Some(error) => format!("{f} ({error}; the Worker's log has the error)"),
+                    None => f.to_string(),
+                }),
                 None => Outcome::Woke {
                     after: r.get("after").and_then(serde_json::Value::as_i64),
                     layout_before: r.get("layoutBefore").and_then(serde_json::Value::as_i64),
@@ -1268,6 +1320,8 @@ mod tests {
         broken: Vec<String>,
         calls: RefCell<Vec<usize>>,
         not_ready: RefCell<u32>,
+        /// How each call that carries ids is refused first: a status per refusal, in order.
+        lagging: RefCell<Vec<u16>>,
         /// The layout the Worker writes and the one its instances start in;
         /// `None` is a Worker that reports no layout at all.
         layouts: Option<(i64, i64)>,
@@ -1284,6 +1338,7 @@ mod tests {
                 broken: Vec::new(),
                 calls: RefCell::new(Vec::new()),
                 not_ready: RefCell::new(0),
+                lagging: RefCell::new(Vec::new()),
                 layouts: None,
                 answers: Vec::new(),
             }
@@ -1310,6 +1365,11 @@ mod tests {
                 .iter()
                 .map(|i| i.as_str().unwrap().to_string())
                 .collect();
+            if !ids.is_empty()
+                && let Some(status) = self.lagging.borrow_mut().pop()
+            {
+                return Ok((status, String::new()));
+            }
             self.calls.borrow_mut().push(ids.len());
             let results: Vec<serde_json::Value> = ids
                 .iter()
@@ -1409,6 +1469,64 @@ mod tests {
             out.contains(
                 "shop (default): Cart  5 with stored data, woke 5 (0 failed); deployed at 3"
             ),
+            "{out}"
+        );
+    }
+
+    /// #5598: the class's first answer came from a copy of the Worker with the key; a batch then
+    /// meets copies without it (`404`) or still on the last run's (`401`).
+    #[test]
+    fn a_batch_that_meets_a_worker_without_the_key_yet_waits_and_asks_again() {
+        let secrets = FakeSecrets::default();
+        let worker = FakeWorker::new(3, 2);
+        *worker.lagging.borrow_mut() = vec![404, 401, 404];
+        let (results, out) = run(&one_plan(3), &secrets, &worker, false);
+        assert!(results[0].complete(), "{:?}", results[0]);
+        assert_eq!(results[0].woke, 3);
+        assert_eq!(*worker.calls.borrow(), vec![0, 2, 1]);
+        assert!(out.contains("woke 3 (0 failed)"), "{out}");
+    }
+
+    #[test]
+    fn a_key_that_never_arrives_is_said_so_and_waited_for_once() {
+        let secrets = FakeSecrets::default();
+        let worker = FakeWorker::new(3, 2);
+        *worker.lagging.borrow_mut() = vec![404; 50];
+        let (results, out) = run(&one_plan(6), &secrets, &worker, false);
+        assert!(!results[0].complete());
+        assert_eq!(results[0].failed.len(), 6);
+        assert!(
+            out.contains("id0: the Worker had not picked up the sweep's key yet (it answered 404)"),
+            "{out}"
+        );
+        // The first batch: one call and three waited retries. The other two: one call each.
+        assert_eq!(worker.lagging.borrow().len(), 50 - 6);
+        assert_eq!(secrets.log.borrow().len(), 2, "the key is still deleted");
+    }
+
+    /// Any other refusal keeps its one immediate retry.
+    #[test]
+    fn a_batch_refused_for_another_reason_is_retried_once() {
+        let secrets = FakeSecrets::default();
+        let worker = FakeWorker::new(3, 2);
+        *worker.lagging.borrow_mut() = vec![500];
+        assert!(run(&one_plan(2), &secrets, &worker, false).0[0].complete());
+        *worker.lagging.borrow_mut() = vec![500, 500];
+        let (results, _) = run(&one_plan(2), &secrets, &worker, false);
+        assert_eq!(results[0].failed[0].1, "the Worker answered 500");
+    }
+
+    #[test]
+    fn a_fault_of_no_known_kind_names_its_error() {
+        let secrets = FakeSecrets::default();
+        let mut worker = FakeWorker::new(3, 3);
+        worker.answers = vec![(
+            "id0".into(),
+            serde_json::json!({ "id": "id0", "before": 1, "fault": "Fault", "error": "TypeError" }),
+        )];
+        let (_, out) = run(&one_plan(1), &secrets, &worker, false);
+        assert!(
+            out.contains("id0: Fault (TypeError; the Worker's log has the error)"),
             "{out}"
         );
     }

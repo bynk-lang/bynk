@@ -1,0 +1,327 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 2
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "byNumber"
+kind = "Map"
+type = "Int, String"
+refinement = "Int, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "byNumber#0"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "byNumber#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "byPoint"
+kind = "Map"
+type = "{x: Int, y: Int}, String"
+refinement = "{x: Int, y: Int}, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "byPoint#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "byPoint#0.x"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "byPoint#0.y"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "byPoint#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "costs"
+kind = "Cell"
+type = "Map[String, Int]"
+refinement = "Map[String, Int]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "costs"
+type = "Map[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "costs{}"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "few"
+kind = "Cell"
+type = "List[String]"
+refinement = "List[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "few"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "few[]"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "kept"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "kept#0"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "kept#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "lines"
+kind = "Map"
+type = "String, {name: String, qty: Int}"
+refinement = "String, {name: String, qty: Int}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines#0"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines#1"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines#1.name"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lines#1.qty"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "marks"
+kind = "Cell"
+type = "List[Int]"
+refinement = "List[Int]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "marks"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "marks[]"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "names"
+kind = "Cell"
+type = "List[String]"
+refinement = "List[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "names"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "names[]"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "notes"
+kind = "Map"
+type = "String, String"
+refinement = "String, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "notes#0"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "notes#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "prefs"
+kind = "Cell"
+type = "{pins: List[String], theme: String}"
+refinement = "{pins: List[String], theme: String}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "prefs"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "prefs.pins"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "prefs.pins[]"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "prefs.theme"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tags"
+kind = "Cell"
+type = "Set[String]"
+refinement = "Set[String]"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags"
+type = "Set"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tags[]"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "total"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "total"
+type = "Int"
+
+[[agents."shop.Cart".shapes]]
+version = 2
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "cents"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "cents"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "costCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "costCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "fewCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "fewCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "kept"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "kept#0"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "kept#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "lineCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "lineCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "markCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "markCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "nameCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "nameCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "noteCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "noteCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "numbers"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "numbers"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "pinCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pinCount"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "points"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "points"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tagCount"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tagCount"
+type = "Int"

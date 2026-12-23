@@ -231,11 +231,13 @@ fn migrate_reads(target: &Target, version: i64) -> HashMap<String, String> {
         return out;
     };
     for field in &record.fields {
-        if !super::refinements::is_zeroable(
+        if super::refinements::absent_field_value(
             &field.type_ref,
             field.refinement.as_ref(),
             &target.types,
-        ) {
+        )
+        .is_none()
+        {
             out.insert(
                 field.name.name.clone(),
                 format!(

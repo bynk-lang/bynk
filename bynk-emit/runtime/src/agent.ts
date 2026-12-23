@@ -388,7 +388,10 @@ export async function sweepAgentInstances(
 // is the class's `loadState`, which checks the marker and runs any step;
 // `commit` is its `commitState`, which runs the invariant gate and stamps
 // `current`. A record already at `current` is read and not written. A fault
-// is reported by kind only: never its detail, which can carry stored data.
+// is reported by kind only: never its detail, which can carry stored data. One
+// with no kind of its own (`Fault`) also names its error's class, and is logged
+// here as the Worker entry logs a handler's (#5597): the wake catches it, so
+// nothing else would. The kinds were logged where they were raised.
 export async function wakeForMigration<S>(
   stored: unknown,
   current: number,
@@ -458,7 +461,10 @@ export async function wakeForMigration<S>(
       ...(await pendingOf()),
     });
   } catch (e) {
-    return json({ before, layoutBefore, fault: migrationFaultKind(e) });
+    const fault = migrationFaultKind(e);
+    if (fault !== "Fault") return json({ before, layoutBefore, fault });
+    globalThis.console.error("MigrationWakeFaulted", e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e);
+    return json({ before, layoutBefore, fault, ...(e instanceof globalThis.Error ? { error: e.name } : {}) });
   }
 }
 

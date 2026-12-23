@@ -1367,6 +1367,12 @@ pub enum ZeroValue {
     EmptyBytes,
     /// An `Option`'s zero, `None`, whatever its inner type.
     None,
+    /// The empty `List`. Only [`absent_field_value`] yields it, as with the two below.
+    EmptyList,
+    /// The empty `Map`.
+    EmptyMap,
+    /// The empty `Set`.
+    EmptySet,
     /// A record's zero: each field's zero, in declaration order.
     Record(Vec<(String, ZeroValue)>),
 }
@@ -1378,7 +1384,20 @@ pub fn zero_value(
     inline: Option<&Refinement>,
     types: &HashMap<String, Arc<TypeDecl>>,
 ) -> Option<ZeroValue> {
-    zero_value_inner(type_ref, inline, types, &mut Vec::new())
+    zero_value_inner(type_ref, inline, types, false, &mut Vec::new())
+}
+
+/// What a migration step reads for an old field the stored record lacks (#5597): the type's zero
+/// value, where a collection is empty. A collection has no [`zero_value`], so a state field of one
+/// still needs an initialiser; but an old record says nothing of a `store Map` that was empty when it
+/// was written, so there an absent collection *is* the empty one. `None` when the type has no such
+/// value, or its refinement refuses it.
+pub fn absent_field_value(
+    type_ref: &TypeRef,
+    inline: Option<&Refinement>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> Option<ZeroValue> {
+    zero_value_inner(type_ref, inline, types, true, &mut Vec::new())
 }
 
 /// Whether `type_ref` has a zero value.
@@ -1394,9 +1413,13 @@ fn zero_value_inner(
     type_ref: &TypeRef,
     inline: Option<&Refinement>,
     types: &HashMap<String, Arc<TypeDecl>>,
+    empty_collections: bool,
     visiting: &mut Vec<String>,
 ) -> Option<ZeroValue> {
     match type_ref {
+        TypeRef::List(..) | TypeRef::Map(..) | TypeRef::Set(..) if empty_collections => {
+            empty_collection(type_ref, inline)
+        }
         TypeRef::Base(b, _) => {
             if refinement_admits_zero(*b, inline) {
                 zero_of_base(*b)
@@ -1418,6 +1441,9 @@ fn zero_value_inner(
                         None
                     }
                 }
+                TypeBody::RefinedCollection {
+                    shape, refinement, ..
+                } if empty_collections => empty_collection(shape, refinement.as_ref()),
                 // #3806: a refined collection has no zero value yet (slice 2 gives it one).
                 TypeBody::RefinedCollection { .. } => None,
                 TypeBody::Record(rec) => {
@@ -1430,7 +1456,8 @@ fn zero_value_inner(
                         return None;
                     }
                     visiting.push(id.name.clone());
-                    let z = agent_state_zero_record(&rec.fields, types, visiting);
+                    let z =
+                        agent_state_zero_record(&rec.fields, types, empty_collections, visiting);
                     visiting.pop();
                     z
                 }
@@ -1449,14 +1476,43 @@ fn zero_value_inner(
 fn agent_state_zero_record(
     fields: &[RecordField],
     types: &HashMap<String, Arc<TypeDecl>>,
+    empty_collections: bool,
     visiting: &mut Vec<String>,
 ) -> Option<ZeroValue> {
     let mut parts = Vec::new();
     for f in fields {
-        let z = zero_value_inner(&f.type_ref, f.refinement.as_ref(), types, visiting)?;
+        let z = zero_value_inner(
+            &f.type_ref,
+            f.refinement.as_ref(),
+            types,
+            empty_collections,
+            visiting,
+        )?;
         parts.push((f.name.name.clone(), z));
     }
     Some(ZeroValue::Record(parts))
+}
+
+/// The empty collection of `shape`, unless a predicate refuses it. As in [`refinement_admits_zero`],
+/// a predicate not known to admit the empty collection refuses it.
+fn empty_collection(shape: &TypeRef, refinement: Option<&Refinement>) -> Option<ZeroValue> {
+    let admitted = refinement.is_none_or(|r| {
+        r.predicates.iter().all(|p| match &p.kind {
+            PredKind::MinLength(n) => *n <= 0,
+            PredKind::MaxLength(n) => *n >= 0,
+            PredKind::Length(n) => *n == 0,
+            _ => false,
+        })
+    });
+    if !admitted {
+        return None;
+    }
+    match shape {
+        TypeRef::List(..) => Some(ZeroValue::EmptyList),
+        TypeRef::Map(..) => Some(ZeroValue::EmptyMap),
+        TypeRef::Set(..) => Some(ZeroValue::EmptySet),
+        _ => None,
+    }
 }
 
 fn zero_of_base(b: BaseType) -> Option<ZeroValue> {
