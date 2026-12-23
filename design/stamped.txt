@@ -2148,3 +2148,5 @@ claude-project-thread-cexcsi-sweep-accounts 2008b780bb5785b7 #5585 adr:1270 leve
 claude-versions-at-releases 6d167c232460352c #5586 adr:1271 level=minor surface=tooling
 back-half-paydown-wildcard-arms 60b3f85744454695 #5584 level=patch surface=internal
 claude-l56-refuse-unlisted-cut 6e7b8d140438ca40 #5589 level=patch surface=internal
+claude-5597-5598-migrate-absent-and-rollout 9e4a7ad2bb67ea18 #5599 level=patch surface=foundations,tooling
+claude-5600-migrate-map-keys 4868cc5b501f1c4c #5603 level=patch surface=foundations
