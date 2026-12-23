@@ -1,0 +1,501 @@
+version = 2
+
+[events]
+
+[agents."shop.Cart"]
+version = 2
+floor = 1
+
+[[agents."shop.Cart".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "at"
+kind = "Map"
+type = "Instant, Int"
+refinement = "Instant, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "at#0"
+type = "Instant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "at#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "flag"
+kind = "Map"
+type = "Bool, Int"
+refinement = "Bool, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "flag#0"
+type = "Bool"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "flag#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "list"
+kind = "Map"
+type = "List[Int], Int"
+refinement = "List[Int], Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "list#0"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "list#0[]"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "list#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "maybe"
+kind = "Map"
+type = "Option[Decimal], Int"
+refinement = "Option[Decimal], Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "maybe#0"
+type = "Option"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "maybe#0?"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "maybe#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "method"
+kind = "Map"
+type = "|Card(hash: Bytes, last: String)|Cash, Int"
+refinement = "|Card(hash: Bytes, last: String)|Cash, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Card"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Card.hash"
+type = "Bytes"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Card.last"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Cash"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "money"
+kind = "Map"
+type = "{amount: Decimal, currency: String}, Int"
+refinement = "{amount: Decimal, currency: String}, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#0.amount"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#0.currency"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "pair"
+kind = "Map"
+type = "{a: Decimal, b: Decimal}[Decimal], Int"
+refinement = "{a: Decimal, b: Decimal}[Decimal], Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#0.a"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#0.b"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "price"
+kind = "Map"
+type = "Decimal, Int"
+refinement = "Decimal, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "price#0"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "price#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "raw"
+kind = "Map"
+type = "Bytes, Int"
+refinement = "Bytes, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "raw#0"
+type = "Bytes"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "raw#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "size"
+kind = "Map"
+type = "|Large|Small, Int"
+refinement = "|Large|Small, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#0"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#0|Large"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#0|Small"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "span"
+kind = "Map"
+type = "Duration, Int"
+refinement = "Duration, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "span#0"
+type = "Duration"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "span#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tree"
+kind = "Map"
+type = "{kids: List[@1], price: Decimal}, Int"
+refinement = "{kids: List[@1], price: Decimal}, Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0.kids"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0.kids[]"
+type = "@1"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0.price"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "worth"
+kind = "Map"
+type = "Decimal, Int"
+refinement = "Decimal , Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "worth#0"
+type = "Decimal"
+refinement = "Decimal "
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "worth#1"
+type = "Int"
+
+[[agents."shop.Cart".shapes]]
+version = 2
+additive = false
+
+[[agents."shop.Cart".shapes.fields]]
+name = "at"
+kind = "Map"
+type = "Instant, String"
+refinement = "Instant, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "at#0"
+type = "Instant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "at#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "flag"
+kind = "Map"
+type = "Bool, String"
+refinement = "Bool, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "flag#0"
+type = "Bool"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "flag#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "list"
+kind = "Map"
+type = "List[Int], String"
+refinement = "List[Int], String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "list#0"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "list#0[]"
+type = "Int"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "list#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "maybe"
+kind = "Map"
+type = "Option[Decimal], String"
+refinement = "Option[Decimal], String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "maybe#0"
+type = "Option"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "maybe#0?"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "maybe#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "method"
+kind = "Map"
+type = "|Card(hash: Bytes, last: String)|Cash, String"
+refinement = "|Card(hash: Bytes, last: String)|Cash, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Card"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Card.hash"
+type = "Bytes"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Card.last"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#0|Cash"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "method#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "money"
+kind = "Map"
+type = "{amount: Decimal, currency: String}, String"
+refinement = "{amount: Decimal, currency: String}, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#0.amount"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#0.currency"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "money#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "pair"
+kind = "Map"
+type = "{a: Decimal, b: Decimal}[Decimal], String"
+refinement = "{a: Decimal, b: Decimal}[Decimal], String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#0.a"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#0.b"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "pair#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "price"
+kind = "Map"
+type = "Decimal, String"
+refinement = "Decimal, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "price#0"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "price#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "raw"
+kind = "Map"
+type = "Bytes, String"
+refinement = "Bytes, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "raw#0"
+type = "Bytes"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "raw#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "size"
+kind = "Map"
+type = "|Large|Small, String"
+refinement = "|Large|Small, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#0"
+type = "|"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#0|Large"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#0|Small"
+type = "variant"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "size#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "span"
+kind = "Map"
+type = "Duration, String"
+refinement = "Duration, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "span#0"
+type = "Duration"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "span#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "tree"
+kind = "Map"
+type = "{kids: List[@1], price: Decimal}, String"
+refinement = "{kids: List[@1], price: Decimal}, String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0"
+type = "{}"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0.kids"
+type = "List"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0.kids[]"
+type = "@1"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#0.price"
+type = "Decimal"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "tree#1"
+type = "String"
+
+[[agents."shop.Cart".shapes.fields]]
+name = "worth"
+kind = "Map"
+type = "Decimal, String"
+refinement = "Decimal , String"
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "worth#0"
+type = "Decimal"
+refinement = "Decimal "
+
+[[agents."shop.Cart".shapes.fields.paths]]
+path = "worth#1"
+type = "String"

@@ -1,6 +1,7 @@
 //! Agent migration: the `migrate from N` step functions and the dispatcher that runs them
 //! (`migrate_step_dispatch`, `migrate_dispatcher_decl`, `migration_step_decl`).
 
+use super::agent_migrate_key::stored_key_wire;
 use super::{
     persist_global, persist_present, persist_recast, persist_record_ty, type_base_is_string,
     wire_record_ty,
@@ -160,8 +161,11 @@ fn migrate_old_field_entry(
         // A store `Map` is a `Record<string, V>`; a `Map` value's wire form is an entries
         // array. A `Cell` holding a map is already in that wire form.
         TypeRef::Map(k, _, _) if plan.store_maps.contains(n) => {
-            let key = if type_base_is_string(k, &commons.types) {
+            let types = &commons.types;
+            let key = if type_base_is_string(k, types) {
                 ident("__k")
+            } else if !bynk_check::context_checks::type_ref_is_scalar_store_key(k, types) {
+                stored_key_wire(k, ident("__k"), types, &ctx.runtime_use)
             } else {
                 call(persist_global("Number"), vec![ident("__k")])
             };

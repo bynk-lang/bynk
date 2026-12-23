@@ -1,0 +1,26 @@
+suite shop
+
+case "each key reads back as the key that was stored" {
+	seed Cart("a") raw "{\"__v\":1,\"flag\":{\"true\":1},\"at\":{\"1790000000000\":2},\"span\":{\"300000\":3},\"price\":{\"\\\"d:1.2\\\"\":4},\"raw\":{\"\\\"6869\\\"\":5},\"money\":{\"{\\\"amount\\\":\\\"d:9.5\\\",\\\"currency\\\":\\\"d:1\\\"}\":6},\"method\":{\"{\\\"hash\\\":\\\"6b\\\",\\\"last\\\":\\\"42\\\",\\\"tag\\\":\\\"Card\\\"}\":7},\"size\":{\"{\\\"tag\\\":\\\"Large\\\"}\":8},\"maybe\":{\"{\\\"tag\\\":\\\"Some\\\",\\\"value\\\":\\\"d:2.5\\\"}\":9},\"list\":{\"[1,2]\":10},\"pair\":{\"{\\\"a\\\":\\\"d:1\\\",\\\"b\\\":\\\"d:2\\\"}\":11},\"tree\":{\"{\\\"kids\\\":[{\\\"kids\\\":[],\\\"price\\\":\\\"d:2\\\"}],\\\"price\\\":\\\"d:1\\\"}\":12},\"worth\":{\"\\\"d:3\\\"\":13}}"
+	let n <- Cart("a").found()
+	expect n == [
+		Some("1"),
+		Some("2"),
+		Some("3"),
+		Some("4"),
+		Some("5"),
+		Some("6"),
+		Some("7"),
+		Some("8"),
+		Some("9"),
+		Some("10"),
+		Some("11"),
+		Some("12"),
+		Some("13"),
+	]
+}
+
+case "a key that is not of its type faults the load" {
+	seed Cart("b") raw "{\"__v\":1,\"price\":{\"\\\"zz\\\"\":1}}"
+	expect Cart("b").found() faults
+}
