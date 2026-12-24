@@ -520,6 +520,16 @@ pub enum ProviderNamespaces<'a> {
     },
 }
 
+impl ProviderNamespaces<'_> {
+    /// A Worker's `compose.ts`, where `env` is the Worker's typed `Env`.
+    pub fn worker_compose(harness_clock: bool) -> Self {
+        ProviderNamespaces::Workers {
+            harness_clock,
+            env_is_record: false,
+        }
+    }
+}
+
 /// #3300: how [`ProviderNamespaces::BareResources`]' walk records reaching
 /// one-per-Worker capability `cap` of `unit` in its `referenced_units`:
 /// `bynk.cloudflare#Version`. No unit is named with a `#`, so the marker never
