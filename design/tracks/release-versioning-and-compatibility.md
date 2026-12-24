@@ -222,8 +222,7 @@ to produce in the PR instead.
 ### D4.1 The key
 
 `[project]` and `[package]` both accept `edition`, a string. From 1.0.0 until a second edition is
-decided, the toolchain knows one value, `"2027"` (the 1.0 edition, named by the year 1.0.0 ships,
-§9 Q5), and treats an absent key as that value. Any other
+decided, the toolchain knows one value, `"2027"` (the 1.0 edition, §9 Q5), and treats an absent key as that value. Any other
 value is refused, with a message that names the editions this toolchain knows. `bynk new` writes the
 key, so new projects declare it from the start.
 
@@ -305,7 +304,9 @@ All six were decided by the maintainer on 12 December 2026, as recommended.
 - **Q5. The 1.0 edition's name.** Options: the year 1.0.0 ships (`"2027"`), or the major (`"1"`).
   **Decided (12 December 2026): the year.** S3 lands before 1.0.0 and writes the literal, so it is
   fixed now as `"2027"`: the eight-week candidate window from `rc.1` (11 December 2026) runs into
-  February 2027. If 1.0.0 is tagged in 2026 after all, S3's proposal renames it before the tag. Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
+  February 2027. *Amended 24 December 2026:* 1.0.0 was tagged and published on that day, before the
+  year in its edition's name, and was not renamed first. The maintainer decided to keep `"2027"`: it is
+  a label, and changing it now would break every manifest that declares it. Editions are meant to outlive majors (a 2.0 can still accept the `"2027"`
   edition), and naming them by major would suggest otherwise.
 - **Q6. How much of the positive fixtures goes into the corpus?** All of them would freeze
   thousands of files and slow every PR. One fixture per Foundations construct the 1.0
