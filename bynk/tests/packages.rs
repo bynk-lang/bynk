@@ -385,7 +385,8 @@ fn conflicting_and_unpinned_ranges_across_packages_are_refused() {
 #[test]
 fn a_first_party_npm_package_is_a_lock_row_that_needs_no_approval() {
     let root = scratch("npm-first-party");
-    let shop = money_workspace(&root, SHOP);
+    let manifest = format!("{SHOP}\n[unstable]\nallow = [\"bynk.email\"]\n");
+    let shop = money_workspace(&root, &manifest);
     let (code, out) = short(&shop);
     assert_eq!(code, 0, "{out}");
     assert!(

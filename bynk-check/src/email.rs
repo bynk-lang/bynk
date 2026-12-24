@@ -19,12 +19,17 @@ use bynk_syntax::span::Span;
 
 use crate::context_checks::ts_type_ref_display;
 use crate::project_model::ErrorSink;
+use crate::stability::StabilityPolicy;
 use bynk_project::{ParsedFile, UnitKind};
 
 /// The first-party type a `from email` handler receives.
 pub const INBOUND_EMAIL: &str = "InboundEmail";
 /// The first-party verdict a `from email` handler returns.
 pub const EMAIL_VERDICT: &str = "EmailVerdict";
+
+/// The synthetic path the `from email` service header is gated under: the gate (`bynk.email`) covers
+/// it (`bynk_std::BUILTIN_GATED`), so a project lists `"bynk.email"` under `[unstable] allow`.
+pub const SERVICE_GATE_PATH: &str = "bynk.email.service";
 
 /// Why an address is not a claimable recipient, or `None` if it is.
 ///
@@ -71,9 +76,13 @@ fn claim_key(address: &str) -> String {
     address.to_ascii_lowercase()
 }
 
-/// Check every `from email` service of one context: address, handler shape and
-/// the one-service-per-address rule.
-pub fn check_email_services(table: &crate::symbols::UnitTable, errors: &mut Vec<CompileError>) {
+/// Check every `from email` service of one context: the experimental gate, address, handler shape
+/// and the one-service-per-address rule.
+pub fn check_email_services(
+    table: &crate::symbols::UnitTable,
+    policy: &StabilityPolicy,
+    errors: &mut Vec<CompileError>,
+) {
     let services = &table.services;
     let mut first_claim: HashMap<String, Span> = HashMap::new();
     // Source order, so "first claimed here" is the earlier declaration.
@@ -87,6 +96,9 @@ pub fn check_email_services(table: &crate::symbols::UnitTable, errors: &mut Vec<
         else {
             continue;
         };
+        if let Some(e) = policy.check(SERVICE_GATE_PATH, service.name.span) {
+            errors.push(e);
+        }
         // #3889: a constant that does not denote an address is reported once, and the
         // empty address it left is not checked again.
         if let Some(ac) = address_const
@@ -176,12 +188,13 @@ fn refused_address_const(
 pub(crate) fn check_service_protocols_and_email(
     table: &crate::symbols::UnitTable,
     types: &HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
+    policy: &StabilityPolicy,
     errors: &mut Vec<CompileError>,
     tys: &std::sync::Arc<crate::checker::Types>,
 ) {
     crate::context_checks::check_service_protocols(table, types, errors, tys);
     crate::context_checks::check_one_call_handler(table, errors);
-    check_email_services(table, errors);
+    check_email_services(table, policy, errors);
     for service in table.services.values() {
         crate::email_fallback::validate_fallback(service, errors);
         crate::email_route::check_route_tags(service, &table.fns, errors);

@@ -116,9 +116,9 @@ fn the_build_and_the_editor_refuse_the_same_members() {
     let _ = fs::remove_dir_all(&root);
 }
 
-const UNSTABLE_R2: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\"]\n\n";
+const UNSTABLE_R2: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\", \"bynk.email\"]\n\n";
 
-const WORKERS_TARGET: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\"]\n\n[build]\ntarget = \"workers\"\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.payment\"]\n";
+const WORKERS_TARGET: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\", \"bynk.email\"]\n\n[build]\ntarget = \"workers\"\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.payment\"]\n";
 
 fn archive_context(name: &str, options: &str) -> String {
     let service = format!("probe_{}", name.replace('.', "_"));

@@ -204,13 +204,6 @@ pub(super) fn compile_fixture_with(
     };
     let bynk_toml = fixture_root.join("bynk.toml");
     if bynk_toml.exists() {
-        // Split-paths mode compiles at the default platform — a bynk.toml
-        // fixture with a platform.txt would silently ignore it.
-        assert!(
-            !fixture_root.join("platform.txt").exists(),
-            "{}: platform.txt is not supported in bynk.toml fixtures",
-            fixture_root.display()
-        );
         let paths = bynk_driver::project::try_read_project_paths(fixture_root)
             .expect("well-formed fixture manifest");
         // #1890: a fixture's `[workers] compatibility_flags` reaches its
@@ -220,6 +213,7 @@ pub(super) fn compile_fixture_with(
         bynk_driver::project::compile_project(&with_schema(
             bynk_testkit::compile_options_split(fixture_root.to_path_buf(), paths)
                 .target(target)
+                .platform(fixture_platform(fixture_root))
                 .compatibility_flags(workers.compatibility_flags)
                 .observability(workers.observability)
                 .tuning(workers.tuning),
@@ -255,6 +249,7 @@ pub(super) fn check_fixture_with(
         bynk_driver::project::check_project(&with_schema(
             bynk_testkit::compile_options_split(fixture_root.to_path_buf(), paths)
                 .target(target)
+                .platform(fixture_platform(fixture_root))
                 .compatibility_flags(workers.compatibility_flags)
                 .observability(workers.observability)
                 .tuning(workers.tuning),

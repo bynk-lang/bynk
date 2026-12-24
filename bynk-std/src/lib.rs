@@ -1707,6 +1707,8 @@ pub fn stability_of(path: &str) -> Option<Stability> {
 pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.RequestHeaders.entries",
     "bynk.actor.ApiKey",
+    // #3328 (inbound email): the `from email` service and the types it uses are one feature.
+    "bynk.email",
     "bynk.given.parameters",
     "bynk.html.typed",
     "bynk.http.ANY",
@@ -1730,6 +1732,17 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.ApiKeySweep", "bynk.actor.ApiKey"),
     ("bynk.ApiKeyValue", "bynk.actor.ApiKey"),
     ("bynk.TooManyKeys", "bynk.actor.ApiKey"),
+    // #3328: `from email` and the types only it uses are one feature behind `bynk.email`, promoted
+    // as a unit. The service header is checked under the synthetic path `bynk.email.service`.
+    ("bynk.email.service", "bynk.email"),
+    ("bynk.cloudflare.InboundEmail", "bynk.email"),
+    ("bynk.cloudflare.InboundAttachment", "bynk.email"),
+    ("bynk.cloudflare.EmailHeader", "bynk.email"),
+    ("bynk.cloudflare.EmailReply", "bynk.email"),
+    ("bynk.cloudflare.EmailActions", "bynk.email"),
+    ("bynk.cloudflare.EmailVerdict", "bynk.email"),
+    ("bynk.cloudflare.DmarcVerdict", "bynk.email"),
+    ("bynk.cloudflare.SenderIdentity", "bynk.email"),
     // #3927 (typed HTML, §14): `Html` and the forms that make one are one feature behind
     // `bynk.html.typed`, promoted as a unit. The `template` declaration is checked under the
     // synthetic path `bynk.html.typed.template`, which the gate covers.
@@ -2516,6 +2529,8 @@ mod tests {
                 "bynk.RequestHeaders.entries",
                 // #3939: the `ApiKey` scheme, with its types and members behind it.
                 "bynk.actor.ApiKey",
+                // #3328: `from email` and its types.
+                "bynk.email",
                 // #3959: capability parameters, a language form with no unit.
                 "bynk.given.parameters",
                 "bynk.html.typed",

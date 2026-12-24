@@ -1,0 +1,9 @@
+[project]
+name = "3888-dmarc-over-bearer"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.email"]

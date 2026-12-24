@@ -5,7 +5,12 @@ title: Receive email
 accept it, reject it, forward it to a person, or reply.
 
 :::note
-Receiving email is **experimental**.
+Receiving email is **experimental**, so a project opts in to it in `bynk.toml`:
+
+```toml
+[unstable]
+allow = ["bynk.email"]
+```
 :::
 
 An email service goes in a `service` inside a `context`. The address is bound

@@ -1484,7 +1484,7 @@ The optional fallback of a `from email` service, in header position after
 elsewhere.
 
 **Example.**
-```bynk
+```bynk,allow=bynk.email
 context shop.support
 
 consumes bynk.cloudflare { InboundEmail, EmailVerdict }
@@ -1501,7 +1501,8 @@ service support from email("support@shop.example") {
 ```
 
 The checker validates the closed key set (`forward`), that its value is an address and
-that the section is on a `from email` service.
+that the section is on a `from email` service. Experimental behind `bynk.email`, as the
+service is.
 
 ### fallback_field {#rule-fallback_field}
 

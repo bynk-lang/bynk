@@ -4083,9 +4083,10 @@ fn check_service_decls(
 ) {
     // v0.44: a service is one protocol adapter — every handler's form must
     // match the service's `from <protocol>` header.
-    crate::email::check_service_protocols_and_email(table, &typed.types, errors, tys);
+    let policy = &resolved.stability.policy;
+    crate::email::check_service_protocols_and_email(table, &typed.types, policy, errors, tys);
     // #3517: the `from tail` services' gate, one-per-context rule and handler shape.
-    crate::tail::check_tail_services(table, &resolved.stability.policy, errors);
+    crate::tail::check_tail_services(table, policy, errors);
 
     // v0.45: actor-contract well-formedness and the handler `by`-clause checks.
     check_actor_contracts(table, resolved, refs, errors);

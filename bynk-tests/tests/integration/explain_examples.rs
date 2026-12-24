@@ -87,8 +87,7 @@
 //! bundle target, with no recorded schema history. Two files at the side's own
 //! root (`bad/`, `good/`; each side has its own) change that, as a negative
 //! fixture's do: `target.txt` holding `workers` compiles it for the Workers
-//! target, `platform.txt` (`node` or `browser`, a fixture with no `bynk.toml`
-//! only) for another platform, and a `bynk.schema.lock` is read as the project's
+//! target, `platform.txt` (`node` or `browser`) for another platform, and a `bynk.schema.lock` is read as the project's
 //! recorded schema history, so the schema-evolution rules can fire. A code whose
 //! rule needs one of these gives both sides the same file, unless the fix is the default one
 //! (`bynk.target.vendor_required`: only `bad/` names a platform and the good side builds for the

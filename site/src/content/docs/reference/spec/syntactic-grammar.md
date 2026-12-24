@@ -725,7 +725,7 @@ One `name: value` field of an `errors` policy.
 
 The `from <protocol>` clause: `from http`, `from cron`, `from queue("name")`
 , `from websocket(in: I, out: O)`, `from email("address")` (or `from email(Name)`
-naming a `String` constant; `email` is a contextual word, not a reserved one), `from tail` (experimental behind `bynk.tail`; `tail` is a contextual word), or `from Events(E)`,
+naming a `String` constant; experimental behind `bynk.email`; `email` is a contextual word, not a reserved one), `from tail` (experimental behind `bynk.tail`; `tail` is a contextual word), or `from Events(E)`,
 whose event may carry a delivery pattern and a `via schema(N)` clause
 ([§4.4.7b](#447b-events-subscriptions-v0238)). Absent ⇒ the contract-mediated
 default, which admits only `on call`. Well-formedness: §5.

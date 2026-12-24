@@ -1,0 +1,9 @@
+[project]
+name = "3887-route-bad-tag-value"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.email"]

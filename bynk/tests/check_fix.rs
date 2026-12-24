@@ -811,6 +811,10 @@ service support from email(\"support@shop.example\") {
   }
 }
 ";
+    write(
+        &root.join("bynk.toml"),
+        "[project]\nname = \"mail\"\n\n[unstable]\nallow = [\"bynk.email\"]\n",
+    );
     write(&root.join("src/app/mail.bynk"), source);
     let (code, err) = run(
         &bynk(),

@@ -1,0 +1,7 @@
+context shop.support
+
+service support from email("support@shop.example") {
+	on message(mail: String) -> Effect[String] by Sender {
+		mail
+	}
+}

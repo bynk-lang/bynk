@@ -461,6 +461,7 @@ mod tests {
                 "bynk.html.rewriter",
                 "bynk.RequestHeaders.entries",
                 "bynk.actor.ApiKey",
+                "bynk.email",
                 "bynk.given.parameters",
                 "bynk.html.typed",
                 "bynk.http.ANY",
@@ -516,6 +517,13 @@ mod tests {
         // #3300: the capability and its operation; its record is stable.
         assert!(p.blocks("bynk.cloudflare.Version.current"));
         assert!(!p.blocks("bynk.cloudflare.WorkerVersion"));
+        // #3328: inbound email, its service header and its types behind one name; the outbound
+        // `EmailAttachment` is not one of them.
+        assert!(p.blocks("bynk.email.service"));
+        assert!(p.blocks("bynk.cloudflare.InboundEmail"));
+        assert!(p.blocks("bynk.cloudflare.SenderIdentity"));
+        assert!(!p.blocks("bynk.cloudflare.EmailAttachment"));
+        assert!(firstparty::names_first_party_item("bynk.email"));
         // #3301: the capability and its operation.
         assert!(p.blocks("bynk.cloudflare.StoredSecret.get"));
         // #3302: the capability and its operation; its records are stable.
