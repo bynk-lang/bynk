@@ -23,7 +23,9 @@ pub fn run(prog: &str, target: &Path, form: Form, environment: &str) -> ExitCode
 }
 
 /// Check `target` for the listing `flag` asks for: report the check's diagnostics on stderr, then
-/// print what `render` makes of the check on stdout. Only the diagnostics fail the run.
+/// print what `render` makes of the check on stdout. Only the diagnostics fail the run, and a run
+/// they fail prints no listing (#5595): the check has not looked at every expression, so an empty or
+/// short listing would read as a clean one.
 pub(crate) fn list(
     prog: &str,
     flag: &str,
@@ -56,10 +58,12 @@ pub(crate) fn list(
     } else {
         crate::print_project_check(&check);
     }
-    print!("{}", render(&check));
     if check.has_errors() {
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+        crate::emsg!(
+            "{prog}: error: the check failed, so `{flag}` has no listing to print: fix the errors above and run it again"
+        );
+        return ExitCode::FAILURE;
     }
+    print!("{}", render(&check));
+    ExitCode::SUCCESS
 }

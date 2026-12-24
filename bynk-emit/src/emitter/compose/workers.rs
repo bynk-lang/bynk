@@ -330,7 +330,10 @@ pub fn emit_worker_compose(
             unit_consumes,
             unit_consumes_aliases,
             unit_flattened,
-            crate::emit_model::ProviderNamespaces::Workers { harness_clock },
+            crate::emit_model::ProviderNamespaces::Workers {
+                harness_clock,
+                env_is_record: false,
+            },
             Some("env"),
             locale_negotiation_args.as_ref(),
             &mut referenced_units,
@@ -348,7 +351,10 @@ pub fn emit_worker_compose(
             unit_consumes,
             unit_consumes_aliases,
             unit_flattened,
-            crate::emit_model::ProviderNamespaces::Workers { harness_clock },
+            crate::emit_model::ProviderNamespaces::Workers {
+                harness_clock,
+                env_is_record: false,
+            },
             Some("env"),
             locale_negotiation_args.as_ref(),
             &mut referenced_units,

@@ -527,6 +527,10 @@ fn prepare_offering_approval(input: &Path, opts: bynk::fetch::FetchOptions) -> b
     match bynk::fetch::prepare(&project_root, &opts) {
         Ok(done) => {
             report_prepared(&done);
+            if let Some(why) = &done.invalid_manifest {
+                emsg!("bynk: error: {why}");
+                return false;
+            }
             bynk::approve::after_write(&project_root, &done.pending);
             true
         }
@@ -550,6 +554,10 @@ fn fetch_json(input: &Path, opts: bynk::fetch::FetchOptions) -> ExitCode {
     match bynk::fetch::prepare(&project_root, &opts) {
         Ok(done) => {
             report_prepared(&done);
+            if let Some(why) = &done.invalid_manifest {
+                emsg!("bynk: error: {why}");
+                return ExitCode::FAILURE;
+            }
             bynk::approve::after_write(&project_root, &done.pending);
             println!("{}", bynk::registry::query::fetched_json(&done));
             ExitCode::SUCCESS

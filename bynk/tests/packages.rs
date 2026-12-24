@@ -494,6 +494,73 @@ fn an_unused_dependency_changes_nothing_emitted() {
     );
 }
 
+/// #5616: an invalid manifest is not one with no dependencies. No command touches `bynk.lock` while
+/// the project's manifest or a path dependency's can't be read, and the commands that exist to change
+/// the lock fail with the reason.
+#[test]
+fn an_invalid_manifest_leaves_the_lock_alone_and_fails_fetch() {
+    let root = scratch("invalid-manifest");
+    let shop = money_workspace(&root, SHOP);
+    write(
+        &shop.join("src/books.bynk"),
+        "commons books\n\nfn one() -> Int {\n  1\n}\n",
+    );
+    let (code, _, err) = bynk_in(&shop, &["fetch"]);
+    assert_eq!(code, 0, "{err}");
+    let lock = root.join("bynk.lock");
+    let locked = std::fs::read_to_string(&lock).unwrap();
+    assert!(locked.contains("acme-labs/money"), "{locked}");
+
+    let money = root.join("packages/money/bynk.toml");
+    let money_manifest = std::fs::read_to_string(&money).unwrap();
+    let bad_version = "bad = { package = \"acme/bad\", version = \"not a version\" }\n";
+    let elsewhere = SHOP.replace("packages/money", "packages/nowhere");
+    // The shop's manifest, the money package's, and what the reason names.
+    for (own, dependency, reason) in [
+        (
+            format!("{SHOP}{bad_version}"),
+            money_manifest.clone(),
+            "`bad`",
+        ),
+        (
+            format!("{SHOP}[oops\n"),
+            money_manifest.clone(),
+            "not valid TOML",
+        ),
+        (elsewhere, money_manifest.clone(), "no readable `bynk.toml`"),
+        (
+            SHOP.to_string(),
+            format!("{money_manifest}\n[dependencies]\n{bad_version}"),
+            "`bad`",
+        ),
+    ] {
+        write(&shop.join("bynk.toml"), &own);
+        write(&money, &dependency);
+        for args in [
+            &["fetch"][..],
+            &["fetch", "--locked"],
+            &["fetch", "--format", "json"],
+            &["update"],
+            &["check"],
+        ] {
+            let (code, out, err) = bynk_in(&shop, args);
+            assert_ne!(code, 0, "{args:?} with {reason}: {out}{err}");
+            assert_eq!(out, "", "{args:?} with {reason}");
+            assert!(err.contains(reason), "{args:?} names {reason}: {err}");
+            assert_eq!(
+                std::fs::read_to_string(&lock).unwrap(),
+                locked,
+                "{args:?} with {reason} left the lock alone"
+            );
+        }
+    }
+    // `deps` lists what the manifest says, so it can't answer from an invalid table.
+    write(&shop.join("bynk.toml"), &format!("{SHOP}{bad_version}"));
+    let (code, out, err) = bynk_in(&shop, &["deps"]);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("`bad`"), "{err}");
+}
+
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for entry in std::fs::read_dir(dir).unwrap() {

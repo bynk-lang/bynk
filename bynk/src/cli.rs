@@ -925,8 +925,8 @@ pub enum Command {
     },
     /// Add a registry dependency to `bynk.toml`.
     ///
-    /// Adds (#2274) the highest version its registry offers (or one matching
-    /// `@<range>`), written as `<alias> = { package = "…", version = "^…" }`,
+    /// Adds (#2274) the highest release its registry offers (or a version
+    /// matching `@<range>`), written as `<alias> = { package = "…", version = "^…" }`,
     /// then resolved and locked.
     Add {
         /// `org/package`, optionally `@<range>` (`acme/money@^1.4`).

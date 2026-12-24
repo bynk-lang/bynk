@@ -129,7 +129,10 @@ pub(super) fn plan_agent_given_deps(
                     &unit_consumes,
                     &unit_consumes_aliases,
                     &unit_flattened,
-                    ProviderNamespaces::Workers { harness_clock },
+                    ProviderNamespaces::Workers {
+                        harness_clock,
+                        env_is_record: true,
+                    },
                     Some("env"),
                     None,
                     &mut agent_referenced,

@@ -448,3 +448,63 @@ fn publish_dry_run_reports_the_plan_as_json() {
     assert_eq!(doc["dry_run"], false);
     assert!(index_text(&reg, "money").contains("\"1.0.0\""));
 }
+
+/// #5610: with no range, `add` takes the version `search` calls the latest, not a newer pre-release.
+#[test]
+fn add_without_a_range_takes_the_latest_release_over_a_pre_release() {
+    let root = scratch("add-pre-release");
+    let (reg, key) = registry(&root);
+    let t = token(&root, &["acme"], "publish,yank");
+    let server = Server::start(&root, &reg, &key);
+    publish_versions(&root, &server, &t, &["1.0.0", "1.2.0", "2.0.0-beta.1"]);
+    let home = root.join("home");
+    let app = app(&root, &server);
+
+    let search = ["search", "acme/money", "--format", "json"];
+    let (code, out, err) = bynk(&app, &home, &search, &[]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json(&out)["latest"], "1.2.0");
+    let (code, out, err) = bynk(&app, &home, &["add", "acme/money", "--format", "json"], &[]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json(&out)["added"]["version"], "^1.2.0");
+
+    // Naming the pre-release still takes it.
+    let named = [
+        "add",
+        "acme/money@^2.0.0-beta.1",
+        "--as",
+        "next",
+        "--format",
+        "json",
+    ];
+    let other = root.join("other");
+    write(
+        &other.join("bynk.toml"),
+        std::fs::read_to_string(app.join("bynk.toml"))
+            .unwrap()
+            .split("[dependencies]")
+            .next()
+            .unwrap(),
+    );
+    let (code, out, err) = bynk(&other, &home, &named, &[]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(json(&out)["added"]["version"], "^2.0.0-beta.1");
+}
+
+/// #5616: `add` refuses an invalid manifest before it looks anything up or writes: an invalid
+/// `[registries]` would otherwise send the lookup to the default registry.
+#[test]
+fn add_refuses_an_invalid_manifest_and_leaves_it_alone() {
+    let root = scratch("add-invalid");
+    let app = root.join("app");
+    let manifest =
+        "[project]\nname = \"app\"\n\n[registries.acme-internal]\nindx = \"http://localhost:1\"\n";
+    write(&app.join("bynk.toml"), manifest);
+    let (code, out, err) = bynk(&app, &root.join("home"), &["add", "acme/money"], &[]);
+    assert_eq!((code, out.as_str()), (1, ""), "{err}");
+    assert!(err.contains("indx"), "{err}");
+    assert_eq!(
+        std::fs::read_to_string(app.join("bynk.toml")).unwrap(),
+        manifest
+    );
+}

@@ -1,0 +1,52 @@
+context shop
+
+// #5601: `Order` is given `Notes`, whose provider calls the agent `Tally`. At the system tier
+// `Order` rebuilds that provider inside its own Durable Object, from the object's `env`.
+
+agent Tally {
+	key name: String
+
+	store count: Cell[Int] = 0
+
+	on call bump() -> Effect[()] {
+		let _ <- count.update((c) => c + 1)
+		Effect.pure(())
+	}
+
+	on call total() -> Effect[Int] {
+		count
+	}
+}
+
+capability Notes {
+	fn note(name: String) -> Effect[()]
+}
+
+provides Notes = TallyNotes {
+	fn note(name: String) -> Effect[()] {
+		Tally(name).bump()
+	}
+}
+
+agent Order {
+	key id: String
+
+	store total: Cell[Int] = 0
+
+	on call add() -> Effect[()] given Notes {
+		let _ <- total.update((t) => t + 1)
+		Notes.note("orders")
+	}
+}
+
+service api from http {
+	on POST("/orders/:id") (id: String) -> Effect[HttpResult[()]] by v: Visitor {
+		let _ <- Order(id).add()
+		NoContent
+	}
+
+	on GET("/tally") () -> Effect[HttpResult[Int]] by v: Visitor {
+		let n <- Tally("orders").total()
+		Ok(n)
+	}
+}

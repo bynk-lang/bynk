@@ -488,7 +488,15 @@ pub enum ProviderNamespaces<'a> {
     /// harness clock the test module puts on `env.__bynkClock`, falling back to
     /// the real provider; a deployable build carries no suites, so it never
     /// sets it.
-    Workers { harness_clock: bool },
+    ///
+    /// #5601: `env_is_record` is set where the expression runs inside an agent's
+    /// Durable Object. Its `env` there is a `Record<string, unknown>`, not the
+    /// Worker's typed `Env`, so a provider whose `deps` names bindings takes it
+    /// through a cast.
+    Workers {
+        harness_clock: bool,
+        env_is_record: bool,
+    },
     /// A test module (#1863): `__ns_{ns}`, the test scaffold's own.
     ///
     /// `prebuilt` names, by `(unit, capability)`, the local that holds a
@@ -968,14 +976,11 @@ pub fn instantiate_provider_ts_expr(
             Some(other) => unreachable!("a provider's deps is an object literal: {other:?}"),
             None => Vec::new(),
         };
-        if matches!(namespaces, ProviderNamespaces::Workers { .. }) {
+        if let ProviderNamespaces::Workers { env_is_record, .. } = namespaces {
             // Every Workers composer has the Worker's `env` in scope; leaving it
             // out would fault at `this.deps.env` at runtime instead.
             let env = env_ident.expect("a Workers composer passes its `env`");
-            entries.push(bynk_ts::TsObjectEntry::prop(
-                "env".to_string(),
-                bynk_ts::TsExpr::Ident(env.to_string()),
-            ));
+            entries.push(provider_env_entry(env, env_is_record));
         }
         Some(bynk_ts::TsExpr::object_entries(entries))
     } else {
@@ -1017,6 +1022,7 @@ pub fn instantiate_provider_ts_expr(
         if let (
             ProviderNamespaces::Workers {
                 harness_clock: true,
+                ..
             },
             Some(env),
         ) = (namespaces, env_ident)
@@ -1028,6 +1034,21 @@ pub fn instantiate_provider_ts_expr(
     } else {
         new_call_ts_expr(&bodied_ns, class, args)
     }
+}
+
+/// `env: <env>` in a provider's `deps`; `env: <env> as never` where `env` is a plain record, which
+/// lacks the bindings the provider's `deps` type names (#5601).
+fn provider_env_entry(env: &str, env_is_record: bool) -> bynk_ts::TsObjectEntry {
+    let env = bynk_ts::TsExpr::Ident(env.to_string());
+    let env = if env_is_record {
+        bynk_ts::TsExpr::As {
+            expr: Box::new(env),
+            ty: bynk_ts::TsType::named("never"),
+        }
+    } else {
+        env
+    };
+    bynk_ts::TsObjectEntry::prop("env".to_string(), env)
 }
 
 /// #2137: `(env as unknown as { __bynkClock?: <class> }).__bynkClock ?? <built>`

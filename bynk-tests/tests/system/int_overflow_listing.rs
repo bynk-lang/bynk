@@ -214,3 +214,24 @@ fn a_plain_check_prints_no_listing() {
     assert!(!stdout.contains("a * b"), "{stdout}");
     assert!(!stderr.contains("a * b"), "{stderr}");
 }
+
+/// #5595: a failing check has not looked at every expression, so it prints no listing in any form:
+/// an empty one would read as a clean answer.
+#[test]
+fn a_failing_check_prints_no_listing() {
+    let project = Project::new(
+        "failing",
+        &format!("{SOURCE}\nfn bad() -> Int {{\n\t\"x\"\n}}\n"),
+    );
+    for flag in ["--int-overflow", "--unsafe-html"] {
+        for form in ["rich", "short", "json"] {
+            let (ok, stdout, stderr) = project.check(&[flag, "--format", form]);
+            assert!(!ok, "{flag} {form}: the check fails");
+            assert_eq!(stdout, "", "{flag} {form}");
+            assert!(
+                stderr.contains("mismatch") && stderr.contains(&format!("`{flag}` has no listing")),
+                "{flag} {form}: {stderr}"
+            );
+        }
+    }
+}
