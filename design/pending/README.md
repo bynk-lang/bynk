@@ -212,8 +212,9 @@ prose is reviewed **here**, in the feature PR, exactly as an ADR is today.
 it — via the main test job on a code-touching PR, and via the `drift` job on a
 `design/pending/`-only PR. The validator lives in the unpublished `xtask` crate
 (`xtask/src/lib.rs`, and `xtask/src/surface.rs` for the promise's rules). CI also
-runs it with `--base <rev>`, which adds the one rule that needs a diff: a `wire`
-break moves the wire-format version.
+runs it with `--base <rev>`, which adds the two rules that need a diff: a `wire`
+break moves the wire-format version, and a change that cuts a release leaves no
+pending file, since the release would ship that increment unlisted.
 
 ## The stamp
 

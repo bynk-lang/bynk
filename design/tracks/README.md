@@ -70,8 +70,17 @@ slices land.
    spec-in-place.
 6. **Release.** Before 1.0, a track's retirement is the release trigger
    ([`../bynk-release-discipline.md`](../bynk-release-discipline.md), #1673):
-   once the retirement PR merges and `main` is green, the maintainer tags the
-   version on `main` (`vX.Y.Z`), and `release.yml` ships it.
+   once the retirement PR merges and `main` is green, a release is cut. From 1.0
+   releases follow their own cadence, and a track may ship over several.
+
+### Three tracks in build at once
+
+At most **three** tracks are in build at a time (the maintainer's direction, 12
+December 2026). A track is in build from its first slice's proposal being accepted
+until its last slice merges. One that is settling, that has settled and is waiting,
+or that has only a live check or its retirement left does not count. When three are in
+build, the next waits for one of them to finish, and a track that is put aside to make
+room says so on its spine.
 
 ## Active tracks
 
@@ -81,7 +90,6 @@ each track's spine issue; this table is deliberately just the map.
 | Track doc | Spine issue | Phase | Theme |
 |---|---|---|---|
 | [`agent-capability-encapsulation.md`](agent-capability-encapsulation.md) | [#5543](https://github.com/bynk-lang/bynk/issues/5543) | Settled (21 December 2026): the maintainer accepted Q1 to Q8 as recommended; nothing is built | Agent capability encapsulation: the boundary rule, `fn` reach (unblocks #5534 S1 and S3) and the Workers wire; the original `tsc` bug no longer reproduces |
-| [`back-half-paydown.md`](back-half-paydown.md) | [#3676](https://github.com/bynk-lang/bynk/issues/3676) | Settled; Phases 0 to 2 complete (24 November 2026). Phase 3, test rebalancing, is what remains, and the maintainer ruled that it lands before 1.0 | Back-half paydown: restore the debt gauges as ratchets, tree-native lowering, one compose model, code generation out of the driver, one binding model, a deploy resource model; then module splitting and test rebalancing. Evidence: [`../reviews/2026-11-17-back-half-debt-review.md`](../reviews/2026-11-17-back-half-debt-review.md) |
 | [`ci-cd-redesign.md`](ci-cd-redesign.md) | [#4824](https://github.com/bynk-lang/bynk/issues/4824) | Settled (2 December 2026); slices are being built, and their state is on the spine | CI/CD redesign: a one-action release, a Linux-first merge path with a tagged OS tier, and no dependence on GitHub's cron (audit: `../reviews/2026-12-01-ci-cd-audit.md`) |
 | [`envelope-refinement.md`](envelope-refinement.md) | [#918](https://github.com/bynk-lang/bynk/issues/918) | Settled (2 December 2026). S0 to S4 shipped, including the breaking removal of `hasClaim` and `claimEquals`; S5 to S9 are additive and come after 1.0 | Envelope refinement: admission as one predicate over verified identity and claims and declared request facts, route-level discrimination for webhooks, and retirement of the closed claim catalogue |
 | [`fn-agent-calls.md`](fn-agent-calls.md) | [#5534](https://github.com/bynk-lang/bynk/issues/5534) | Settled (21 December 2026): the maintainer accepted Q1 to Q8 as recommended; nothing is built | Calling an agent from a `fn`: a `given` entry naming the agent (recommended), a handle passed as a value, or handler-only; sequenced after agent capability encapsulation |

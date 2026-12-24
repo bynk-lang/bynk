@@ -268,11 +268,11 @@ release procedure calls by hand.
 | Slice | What | Depends on |
 |---|---|---|
 | S0 | The ADRs: D1 (versions at releases), D2 (surface classification and its rules), D3 (the frozen corpus), D4 (the edition key) | this doc merged |
-| S1 | Stamp without bumping; `-dev` versions on `main`; every `CARGO_PKG_VERSION` reader accepts them; the number-picking command | S0 |
+| S1 (#5577, done) | Stamp without bumping; `-dev` versions on `main`; every `CARGO_PKG_VERSION` reader accepts them; the number-picking command | S0 |
 | S2 (#5568, done) | `surface:` in pending files, the `check-pending` rules, `level: major` refused, the PR template and proposal template updated | S0 |
 | S3 (#5565, done) | The edition key in `[project]` and `[package]`, written by `bynk new`, documented in the manifest reference | S0 |
 | S4 (#5573, done but for the final snapshot) | The compatibility corpus: the generation step, the 1.0.0 snapshot (taken from the last candidate and re-taken at 1.0.0 if anything moved), the immutability check, the CI job | S0; snapshot at 1.0.0 |
-| S5 | Docs: release discipline Parts 1 and 4 rewritten for directions 1 to 3, `design/README.md`'s "Versioning & release", CONTRIBUTING's "pre-1.0" wording, and the three-tracks-in-build rule in `tracks/README.md` | S1, S2 |
+| S5 (done) | Docs: release discipline Parts 1 and 4 rewritten for directions 1 to 3, `design/README.md`'s "Versioning & release", CONTRIBUTING's "pre-1.0" wording, and the three-tracks-in-build rule in `tracks/README.md` | S1, S2 |
 
 S0 does not ship on its own: each ADR lands with the slice that needs it (D1 with S1, D2 with S2,
 D3 with S4, D4 with S3), as ADR 0076 allows.

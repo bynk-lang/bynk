@@ -1,12 +1,6 @@
----
-level: patch
-surface: internal
-changelog: Every change is now tested against a frozen set of programs and stored agent data, so a 1.x release that would break either is caught before it merges
----
+# 1269 — A frozen corpus of programs and stored state holds every 1.x build to the 1.0 promise
 
-## ADR: frozen-compatibility-corpus
-title: A frozen corpus of programs and stored state holds every 1.x build to the 1.0 promise
-summary: `bynk-tests/compat/<version>/` is never edited after its release; an allowed change is listed beside it, not made in it
+- **Status:** Accepted (#5583)
 
 **Context.** The repository's fixtures and examples move with the language: a
 change that breaks one also updates it, in the same pull request. That is right

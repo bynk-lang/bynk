@@ -556,7 +556,12 @@ fn relay(mut client: TcpStream, upstream: u16, fault: Fault) -> std::io::Result<
                 String::from_utf8_lossy(&response.body).replace("\"sig\":\"", "\"sig\":\"AAAA");
             response.body = text.into_bytes();
         }
-        _ => {}
+        Fault::None
+        | Fault::RetryConflicts
+        | Fault::PlainRefusals
+        | Fault::LyingCreated
+        | Fault::BadSignature
+        | Fault::SwapsTree => {}
     }
     write_message(&mut client, &response)
 }

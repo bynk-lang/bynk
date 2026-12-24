@@ -1,0 +1,19 @@
+suite shop
+
+case "a record that lacks every old field reads each as its default or zero" {
+	seed Cart("a") raw "{\"__v\":1}"
+	let n <- Cart("a").counts()
+	expect n == [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]
+}
+
+case "so does one written in the per-entry layout" {
+	seed Cart("b") raw "{\"__v\":1,\"__layout\":2,\"total\":3}"
+	let n <- Cart("b").counts()
+	expect n == [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 300, 0]
+}
+
+case "a record that holds them reads what it holds" {
+	seed Cart("c") raw "{\"__v\":1,\"lines\":{\"x\":{\"name\":\"n\",\"qty\":1}},\"byNumber\":{\"4\":\"four\"},\"names\":[\"a\"],\"costs\":[[\"a\",1]],\"tags\":[\"t\"],\"prefs\":{\"theme\":\"d\",\"pins\":[\"p\"]},\"few\":[\"f\"],\"notes\":{\"n\":\"v\"},\"marks\":[1,2],\"total\":2,\"kept\":{\"k\":1}}"
+	let n <- Cart("c").counts()
+	expect n == [1, 1, 0, 1, 1, 1, 1, 1, 1, 2, 200, 1]
+}

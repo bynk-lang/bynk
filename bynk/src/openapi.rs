@@ -523,7 +523,7 @@ fn sorted(v: Value) -> Value {
             Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
         }
         Value::Array(a) => Value::Array(a.into_iter().map(sorted).collect()),
-        other => other,
+        other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => other,
     }
 }
 
@@ -691,10 +691,12 @@ fn query_parameters(
         .fields
         .iter()
         .map(|f| {
-            let (inner, list, optional) = match &f.type_ref {
-                TypeRef::List(inner, _) => (inner.as_ref(), true, false),
-                TypeRef::Option(inner, _) => (inner.as_ref(), false, true),
-                other => (other, false, false),
+            let (inner, list, optional) = if let TypeRef::List(inner, _) = &f.type_ref {
+                (inner.as_ref(), true, false)
+            } else if let TypeRef::Option(inner, _) = &f.type_ref {
+                (inner.as_ref(), false, true)
+            } else {
+                (&f.type_ref, false, false)
             };
             let item = r.parameter_schema(components, inner);
             let schema = if list {
@@ -806,16 +808,19 @@ fn renamed_form_schema(r: &Renderer, components: &mut Components, ty: &TypeRef) 
     let mut properties = Map::new();
     let mut required = Vec::new();
     for f in &record.fields {
-        let (inner, list, optional) = match &f.type_ref {
-            TypeRef::List(inner, _) => (inner.as_ref(), true, false),
-            TypeRef::Option(inner, _) => (inner.as_ref(), false, true),
-            other => (other, false, false),
+        let (inner, list, optional) = if let TypeRef::List(inner, _) = &f.type_ref {
+            (inner.as_ref(), true, false)
+        } else if let TypeRef::Option(inner, _) = &f.type_ref {
+            (inner.as_ref(), false, true)
+        } else {
+            (&f.type_ref, false, false)
         };
-        let item = match inner {
-            TypeRef::Named(n) if n.name == "File" => {
-                json!({ "type": "string", "format": "binary" })
-            }
-            other => r.parameter_schema(components, other),
+        let item = if let TypeRef::Named(n) = inner
+            && n.name == "File"
+        {
+            json!({ "type": "string", "format": "binary" })
+        } else {
+            r.parameter_schema(components, inner)
         };
         let mut schema = if list {
             json!({ "type": "array", "items": item })
@@ -1367,7 +1372,12 @@ pub fn to_yaml(v: &Value) -> String {
     match v {
         Value::Object(m) if !m.is_empty() => yaml_map(m, 0, &mut out),
         Value::Array(a) if !a.is_empty() => yaml_seq(a, 0, &mut out),
-        other => {
+        other @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::String(_)
+        | Value::Array(_)
+        | Value::Object(_)) => {
             out.push_str(&yaml_scalar(other));
             out.push('\n');
         }
@@ -1435,7 +1445,12 @@ fn yaml_seq(a: &[Value], indent: usize, out: &mut String) {
                 out.push('\n');
                 yaml_seq(inner, indent + 2, out);
             }
-            other => {
+            other @ (Value::Null
+            | Value::Bool(_)
+            | Value::Number(_)
+            | Value::String(_)
+            | Value::Array(_)
+            | Value::Object(_)) => {
                 out.push(' ');
                 out.push_str(&yaml_scalar(other));
                 out.push('\n');
@@ -1450,7 +1465,7 @@ fn yaml_value(v: &Value, indent: usize, out: &mut String) {
         match v {
             Value::Object(m) => yaml_map(m, indent + 2, out),
             Value::Array(a) => yaml_seq(a, indent + 2, out),
-            _ => unreachable!(),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => unreachable!(),
         }
     } else {
         out.push(' ');

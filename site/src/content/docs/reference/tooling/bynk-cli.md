@@ -1398,7 +1398,23 @@ A product is left out when literals, constants, refinements (`InRange`,
 `Positive`, `NonNegative`, `AtLeast`, `AtMost`), `length()` or `.mod(n)` by a
 positive number keep it in range. An entry is a place to look, not a problem:
 many are bounded by data the compiler cannot see. So the listing does not change
-the exit code, and an ordinary `bynk check` says nothing about them.
+the exit code, and an ordinary `bynk check` says nothing about them. Leave a product
+that real data can't take past the range as it is. There is nothing to mark, and it
+stays on the list the next time you ask.
+
+These are in range and still listed, because the listing does not follow the value.
+Each can be written so that it does:
+
+| Listed | Not listed |
+|---|---|
+| `365 * dayMs`, where `dayMs` is a local `let` | the same with `dayMs` a [constant](/reference/constants/) |
+| `[7, 30, 90].map((days) => days * 86_400_000)` | the same over a `List` of a bounded type, such as `Int where InRange(1, 365)` |
+| `at.toEpochMillis() / 86_400_000 * 86_400_000` | none: a division's result counts as any `Int`, so judge it by eye |
+
+The listing goes to stdout and the check's own warnings and errors to stderr, so in a
+project with many warnings `bynk check --int-overflow > products.txt` keeps the two
+apart. Read it only when the check passes: one that fails has not looked at the whole
+project, so its listing can be short or empty.
 
 `--format short` prints one `path:line:col: int-overflow: source` line for each,
 and `--format json` one document, whose `int_overflow` array holds an object with
@@ -2810,7 +2826,12 @@ current version. An instance already current is read and not written.
 - **The run's key.** Each Worker gets a temporary secret, `BYNK_MIGRATE_KEY`, set
   before its first wake and deleted after its last. That includes when the sweep
   fails or you press Ctrl-C. Setting and deleting it each create a Worker version.
-  Without the secret, the wake route answers `404`.
+  Without the secret, the wake route answers `404`. A new secret takes a moment to reach
+  every copy of the Worker, so the sweep waits up to 30 seconds for it, before a class's
+  first wake and again if a later batch meets a copy without it.
+- **Faults.** An instance that can't load is listed with the kind of its fault, such as
+  `MigrationFailed`. `Fault` is an error of no known kind: the line names the error's class,
+  and the Worker's log ([`bynk tail`](#bynk-tail)) has the error itself.
 - **The floor.** A class's floor rises only when one run completed every
   environment the ledger records its Worker in. It rises to the oldest version
   any of them holds or writes. The account of each environment must be known

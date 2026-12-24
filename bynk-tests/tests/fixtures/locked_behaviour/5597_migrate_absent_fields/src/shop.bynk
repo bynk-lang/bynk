@@ -1,0 +1,87 @@
+---
+#5597: a `migrate` step reads version-1 fields the stored record lacks. Per-entry storage writes no
+key for an empty `store Map`, so a record says nothing of one that was empty; an older record may
+lack any other field too. Each reads as its type's zero, a collection as empty, unless the old type
+declares a default.
+---
+context shop
+
+type Item = {
+	name: String,
+	qty: Int,
+}
+
+type Prefs = {
+	theme: String,
+	pins: List[String],
+}
+
+type Few = List[String] where MaxLength(3)
+
+type Point = {
+	x: Int,
+	y: Int,
+}
+
+type CartV1 = {
+	lines: Map[String, Item],
+	byNumber: Map[Int, String],
+	byPoint: Map[Point, String],
+	names: List[String],
+	costs: Map[String, Int],
+	tags: Set[String],
+	prefs: Prefs,
+	few: Few,
+	notes: Map[String, String] = Map.empty(),
+	marks: List[Int] = [7],
+	total: Int,
+}
+
+agent Cart {
+	key id: String
+
+	store lineCount: Cell[Int]
+	store numbers: Cell[Int]
+	store points: Cell[Int]
+	store kept: Map[String, Int]
+	store nameCount: Cell[Int]
+	store costCount: Cell[Int]
+	store tagCount: Cell[Int]
+	store pinCount: Cell[Int]
+	store fewCount: Cell[Int]
+	store noteCount: Cell[Int]
+	store markCount: Cell[Int]
+	store cents: Cell[Int]
+
+	migrate from 1 (old: CartV1) {
+		lineCount := old.lines.length()
+		numbers := old.byNumber.length()
+		points := old.byPoint.length()
+		nameCount := old.names.length()
+		costCount := old.costs.length()
+		tagCount := old.tags.length()
+		pinCount := old.prefs.pins.length()
+		fewCount := old.few.length()
+		noteCount := old.notes.length()
+		markCount := old.marks.length()
+		cents := old.total * 100
+	}
+
+	on call counts() -> Effect[List[Int]] {
+		let k <- kept.size()
+		[
+			lineCount,
+			numbers,
+			points,
+			nameCount,
+			costCount,
+			tagCount,
+			pinCount,
+			fewCount,
+			noteCount,
+			markCount,
+			cents,
+			k,
+		]
+	}
+}

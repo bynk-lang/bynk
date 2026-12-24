@@ -1,6 +1,7 @@
 //! Agent migration: the `migrate from N` step functions and the dispatcher that runs them
 //! (`migrate_step_dispatch`, `migrate_dispatcher_decl`, `migration_step_decl`).
 
+use super::agent_migrate_key::stored_key_wire;
 use super::{
     persist_global, persist_present, persist_recast, persist_record_ty, type_base_is_string,
     wire_record_ty,
@@ -160,8 +161,11 @@ fn migrate_old_field_entry(
         // A store `Map` is a `Record<string, V>`; a `Map` value's wire form is an entries
         // array. A `Cell` holding a map is already in that wire form.
         TypeRef::Map(k, _, _) if plan.store_maps.contains(n) => {
-            let key = if type_base_is_string(k, &commons.types) {
+            let types = &commons.types;
+            let key = if type_base_is_string(k, types) {
                 ident("__k")
+            } else if !bynk_check::context_checks::type_ref_is_scalar_store_key(k, types) {
+                stored_key_wire(k, ident("__k"), types, &ctx.runtime_use)
             } else {
                 call(persist_global("Number"), vec![ident("__k")])
             };
@@ -212,7 +216,8 @@ fn migrate_old_field_entry(
         | TypeRef::App { .. } => stored_at(str_lit(n)),
     };
     // A field the stored record lacks (an additive predecessor, Decision C) takes the old
-    // type's declared default (the record decoder applies it), or else its type's zero.
+    // type's declared default (the record decoder applies it), or else its type's zero, a
+    // collection's being empty: per-entry storage writes no key for an empty `store Map` (#5597).
     if f.init.is_some() {
         return bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Paren(Box::new(
             bynk_ts::TsExpr::Conditional {
@@ -222,17 +227,39 @@ fn migrate_old_field_entry(
             },
         )));
     }
-    match bynk_check::checker::zero_value(&f.type_ref, f.refinement.as_ref(), &commons.types) {
-        Some(z) => bynk_ts::TsObjectEntry::prop(
+    match bynk_check::checker::absent_field_value(
+        &f.type_ref,
+        f.refinement.as_ref(),
+        &commons.types,
+    ) {
+        Some(z) => {
+            // A named type may be branded, which a bare literal is not.
+            let zero = if matches!(f.type_ref, TypeRef::Named(_)) {
+                as_expr(zero_value_expr(&z), bynk_ts::TsType::named("never"))
+            } else {
+                zero_value_expr(&z)
+            };
+            bynk_ts::TsObjectEntry::prop(
+                n.clone(),
+                bynk_ts::TsExpr::Conditional {
+                    test: Box::new(persist_present(n)),
+                    consequent: Box::new(raw),
+                    alternate: Box::new(serialisation::serialise_expr(
+                        &f.type_ref,
+                        &zero,
+                        &ctx.runtime_use,
+                    )),
+                },
+            )
+        }
+        // A `store Map` always reads: absent, its entries are none, and the decoder says whether the
+        // old type's refinement allows that.
+        None if plan.store_maps.contains(n) => bynk_ts::TsObjectEntry::prop(
             n.clone(),
             bynk_ts::TsExpr::Conditional {
                 test: Box::new(persist_present(n)),
                 consequent: Box::new(raw),
-                alternate: Box::new(serialisation::serialise_expr(
-                    &f.type_ref,
-                    &zero_value_expr(&z),
-                    &ctx.runtime_use,
-                )),
+                alternate: Box::new(bynk_ts::TsExpr::array(Vec::new())),
             },
         ),
         None => bynk_ts::TsObjectEntry::prop(n.clone(), raw),

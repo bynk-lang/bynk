@@ -1,8 +1,8 @@
-# Bynk — Release Discipline: Milestone Cadence, Doc-Truth Guards & the Compatibility Date
+# Bynk — Release Discipline: Release Cadence, Doc-Truth Guards & the Compatibility Date
 
 *Decision record for [#540](https://github.com/accuser/bynk/issues/540) §7(4), the
-two bullets left after the [1.0 definition](bynk-1.0-definition.md): **monthly
-milestone cadence** (from 1.0; Part 1 records the pre-1.0 trigger, #1673) and
+two bullets left after the [1.0 definition](bynk-1.0-definition.md): the **release
+cadence** (Part 1; its monthly milestones were replaced on 12 December 2026) and
 **README/about drift guards**. Fourth of the strategy
 records. A strategy record, not a language-defining call. With this, §7(4) is
 closed. Part 3, the Workers compatibility-date policy, was added later for
@@ -17,7 +17,7 @@ same releases. Part 4, the release-candidate phase, was added for
 The [1.0 definition](bynk-1.0-definition.md) makes a **stability promise**. A
 promise is only worth what the discipline behind it can *keep* and *prove*:
 
-- **Keep it** — batch the daily breaking increments into a form an outside
+- **Keep it** — batch the merged increments into releases an outside
   upgrader can actually follow, with the migration written down (the *cadence*).
 - **Prove it** — never let the docs claim something the compiler does not do,
   because *for a spec-first project, doc truth is the brand* (the *drift guards*).
@@ -26,54 +26,56 @@ Both are the release-discipline layer under the 1.0 definition: the machinery th
 turns "Foundations is stable" from an intention into something a user can rely on
 and verify.
 
-## Part 1 — Monthly milestone cadence
+## Part 1 — Release cadence
+
+*Rewritten for the maintainer's directions of 12 December 2026
+([track](tracks/release-versioning-and-compatibility.md), §2). It was a monthly
+milestone that rolled up a version for each increment.*
 
 ### The bind
 
-Bynk ships **daily breaking increments**, each cutting its own version
-(`v0.142`, `v0.143`, …) with themed changelog sections and a per-increment ADR +
-spec delta. That granularity is right for *building* the language and fine while
-the only consumer is this repo's own corpus. But it is unusable as an **upgrade
-path** for anyone outside: no one can be asked to read thirty daily changelog
-entries and thread thirty separate migrations to move up a month.
+Increments merge many times a day. That is the right grain for building the
+language, and useless as an upgrade path: no one outside can read every merge
+and thread every migration to move up. A long wait between releases is no better,
+because a fix then sits on `main` where no adopter has it.
 
 ### The decision
 
-**Batch the daily increments into named monthly milestones.** A milestone is a
-**rollup** over that month's increment-versions — the per-increment version, ADR,
-and spec discipline underneath is unchanged; the milestone sits on top of it and
-carries the two things an upgrader needs:
+**From 1.0, release from `main` whenever it is green and holds something worth
+shipping, and at least every two weeks.** There is no release branch.
 
-1. **A cumulative migration note** — the *net* delta to move from the previous
-   milestone to this one, written as one coherent upgrade, not the day-by-day
-   play-by-play. If a surface was added and then refined across three increments,
-   the milestone note describes the surface as it lands, once.
-   *How it is built today:* an increment's `breaking:` pending field is stamped into
-   the Book's [Upgrading](../site/src/content/docs/reference/upgrading.md) page,
-   and `cargo xtask release-notes` assembles each release body's "Upgrading from vX"
-   section from it (#3178); a test keeps the page ordered and matched to the changelog.
-2. **Codemods, post-1.0** — the automation for the mechanical part of a breaking
-   change. [ADR 0123](decisions/0123-state-block-cutover-and-codemod.md) is the
-   per-cutover template: it settled that *pre-1.0*, with the corpus the only Bynk
-   source in existence, a shipped codemod would "parse a retired surface forever
-   for no caller," so migration is a one-time in-repo hand rewrite. *Post-1.0*,
-   when external code exists, that calculus flips: a Foundations-affecting change
-   (rare, by the 1.0 definition) is expected to ship a codemod, and the milestone
-   bundles it.
+- **Only a release has a version** (ADR `versions-are-assigned-at-releases`).
+  An increment is known by its pull request until a release carries it.
+- **The increments decide the number.** Any `level: minor` makes the release a
+  minor, and none makes it a patch. `cargo xtask release-version` reads it from
+  the ledger.
+- **A minor that touches a promised surface ships a candidate first.** That is one
+  with an increment whose `surface:` is `foundations`, `stable-core`,
+  `stable-platform` or `state`, and `cargo xtask release-version` then names
+  `1.N.0-rc.1`. Every other release ships directly.
+- **Each release carries what an upgrader needs:**
+  1. *A cumulative migration note*, the net change from the previous release. An
+     increment's `breaking:` note is stamped onto the Book's
+     [Upgrading](../site/src/content/docs/reference/upgrading.md) page, the cut
+     names its section for the release, and `cargo xtask release-notes` builds the
+     release body's "Upgrading from vX" section from it (#3178).
+  2. *A codemod, for the mechanical part of a breaking change.* Before 1.0, with
+     the corpus the only Bynk source in existence, a codemod would "parse a retired
+     surface forever for no caller"
+     ([ADR 0123](decisions/0123-state-block-cutover-and-codemod.md)). With code
+     outside the repository that flips: a change that breaks Foundations (rare, by
+     the 1.0 definition) is expected to ship one.
 
-### Why monthly, and what it changes
+How to cut one is in Part 4, "Versioning and publication". The steps are the same
+for a release and for a candidate.
 
-Monthly is the grain that keeps the migration note **accurate** (a month's changes
-are still small enough to describe honestly) while being **coarse enough** that an
-outside upgrader reads *milestones*, not increments. It changes nothing about how
-increments are built, versioned, or reviewed — the ADR-per-call and
-spec-updated-in-place discipline stands. It adds one artefact: the monthly
-milestone rollup with its cumulative migration note (and, post-1.0, codemods).
+### Why at least every two weeks
 
-This is exactly the cadence the [1.0 definition](bynk-1.0-definition.md) leans on
-— "named milestones with cumulative migration notes" — and it is what keeps the
-1.0 stability promise *legible*: a 1.x user upgrades milestone to milestone, reads
-one migration note, and (for anything mechanical) runs one codemod.
+Two weeks of changes are few enough to describe honestly, and a fix reaches
+adopters without a special release. How increments are built and reviewed does not
+change: an ADR for each call, and the spec updated in place. The release is what
+keeps the 1.0 promise legible, because an adopter reads one note for each step and
+runs one codemod for anything mechanical.
 
 ### Before 1.0: a release at each track retirement (#1673)
 
@@ -83,8 +85,8 @@ moved on by more than a dozen versions.
 [#1673](https://github.com/accuser/bynk/issues/1673) asked for the cadence to
 be reaffirmed or replaced in writing.
 
-**Monthly milestones are the cadence from 1.0.** Before 1.0 a calendar trigger
-doesn't fit. The month is the right grain for an *outside* upgrader, and before
+**A calendar cadence is for 1.0 and after.** Before 1.0 it
+doesn't fit. It serves an *outside* upgrader, and before
 1.0 the only Bynk source is this repo's own corpus (the reasoning ADR 0123
 applied to codemods). Work also lands in tracks, not months, and a release cut
 partway through a track ships half of a change. **So before 1.0, a release is
@@ -97,8 +99,7 @@ cut when the work it ships is whole:**
    page for the current version (#3868), adds its entry to the generated
    Reference sidebar and its route to the published-routes list (#4805), the
    other two things the site build needs for a new page. The cut's PR carries no
-   `design/pending/` file, so the stamp doesn't bump the version when it
-   merges; and nothing else merges between it and the tag. Then tag the merge
+   `design/pending/` file, and nothing else merges between it and the tag. Then tag the merge
    commit (`git tag vX.Y.Z` on a commit whose CI is green and whose
    `Cargo.toml` version is the cut version). `release.yml` refuses a tag whose
    page, sidebar entry or route is missing (`site/scripts/check-release-cut.mjs`).
@@ -127,7 +128,7 @@ cut when the work it ships is whole:**
    the increments since the previous release, and the Workers
    compatibility-date review (Part 3).
 
-At 1.0 this section gives way to the monthly cadence above, unchanged.
+At 1.0 this section gives way to the cadence above.
 
 **What still depends on the cadence.** The extension's server pin used to: it
 was rewritten to the workspace version on every increment, so between releases
@@ -210,8 +211,7 @@ to `2026-07-01`; the review at the Hyperdrive H0 work ([#3317](https://github.co
 
 ### The decision
 
-**Review the date at each release (Part 1: a track retirement before 1.0, a
-monthly milestone from 1.0), and move it only once the workerd smokes pass on
+**Review the date at each release (Part 1), and move it only once the workerd smokes pass on
 the new date.** The recommended option of #1677's Decision A.
 
 1. **Trigger.** Each release reviews the date. A review may keep the date when
@@ -309,7 +309,7 @@ older toolchain, so a floor that moves with the ecosystem costs less than
 supporting a window of old versions. The toolchain tracks the latest because it
 does not ship into users' Workers; the first-party runtime dependencies do, so
 they get a cooling-off period and the toolchain does not. From v1.0.0 a floor
-change follows the milestone's stability promise instead, and this section gives
+change follows the 1.0 stability promise instead, and this section gives
 way to it.
 
 The compatibility date does not follow the same rule: it still moves only by the
@@ -335,7 +335,7 @@ external bar is met on a series of candidates, is in
 The phase starts at `1.0.0-rc.1`, which is cut once the pre-1.0 programme
 ([#4093](https://github.com/bynk-lang/bynk/issues/4093)) and the three gates are done,
 and ends only when 1.0.0 is tagged. At the 8-week limit the maintainer rules. If the evidence the 1.0 definition names is complete and accepted, 1.0.0 is cut. If not, the candidate series continues, and the maintainer records what is still required and sets the next review date. It sits
-between Part 1's pre-1.0 releases and its monthly cadence from 1.0.
+between Part 1's pre-1.0 releases and its cadence from 1.0.
 
 ### Versioning and publication
 
@@ -349,8 +349,8 @@ every channel:
   both it and `release.yml` use.
 - Merging an increment does not move the version (ADR `versions-are-assigned-at-releases`).
   Between candidates `main` reads the last one with a `.dev` suffix, `1.0.0-rc.27.dev`.
-- **To cut a release**, in a PR of its own with no `design/pending/` file, once the stamp has
-  consumed the pending files it should ship:
+- **To cut a release**, in a PR of its own once the stamp has consumed every `design/pending/`
+  file (CI and the merge queue refuse the cut while one remains, because everything merged ships):
   1. `cargo xtask release-version` names the next candidate. The release that ends the series
      (`1.0.0`) is a decision, so it is named by hand.
   2. `scripts/bump-version.sh <ver>` sets it in the manifests, the Book's banners and the crate
@@ -361,6 +361,8 @@ every channel:
   Nothing else merges between that PR and the tag, which goes on its merge commit.
 - **After the tag**, a second PR runs `scripts/bump-version.sh` with what
   `cargo xtask release-version --dev` prints: `1.0.0-rc.27.dev`, or `1.1.0-dev` after `1.0.0`.
+  Merge it once the tagged commit's own CI run on `main` has started. A run still waiting is
+  cancelled by the next merge, and the release then repeats the Windows and macOS suites itself.
   Until it merges the stamp refuses to run, so that nothing is recorded against a release that
   does not hold it.
 - A development version can't be released: `release.yml` refuses one as a tag and as a manifest
@@ -456,9 +458,10 @@ and the freedom above ends:
   Stable capabilities and platform adapters become additive-only.
 - **The stored-state encoding**: changed in a 1.x release only by shipping the
   generated step that re-encodes stored data.
-- **The monthly milestone cadence** (Part 1) replaces release-when-whole, with its
-  cumulative migration note and, for a mechanical Foundations change, a codemod.
-- **"Dependencies until v1.0.0"** gives way to the milestone's stability promise, as
+- **The release cadence** (Part 1) replaces release-when-whole: at least every two
+  weeks, with a cumulative migration note and, for a mechanical Foundations change, a
+  codemod.
+- **"Dependencies until v1.0.0"** gives way to the 1.0 stability promise, as
   Part 3 says.
 
 The published cross-context wire format keeps following its own version, and the
@@ -469,19 +472,19 @@ means another candidate: 1.0.0 is cut from a tree that has already been a candid
 ## Interlocks
 
 - **With the 1.0 definition (§7(4)).** The cadence keeps the stability promise
-  *legible* (milestone-to-milestone upgrades with one migration note); the drift
+  *legible* (release-to-release upgrades with one migration note); the drift
   guards keep the doc-truth-is-brand promise *honest*. Together they are the
   discipline that makes 1.0 credible.
 - **With the sequencing decision (§7(2)).** The tooling freeze there and the
   doc-delta discipline here are the same instinct — spend effort on truth and
   adoption, not on surface the project cannot yet back.
-- **With the §7(5) validation bar.** The cumulative migration note per milestone is
+- **With the §7(5) validation bar.** The cumulative migration note per release is
   exactly what the two proposed external deployments would be "carried through" to
   prove the promise holds. §7(5) is tracked on [#3055](https://github.com/bynk-lang/bynk/issues/3055).
 
 ## Out of scope here
 
-This closes §7(4) (the 1.0 definition, the milestone cadence, and the drift
+This closes §7(4) (the 1.0 definition, the release cadence, and the drift
 guards). The remaining §7 calls — the honest **comparison page** (§7(3)) and the
 **two-production-deployment validation bar** (§7(5)). The comparison page has since
 been written; §7(5) is tracked on [#3055](https://github.com/bynk-lang/bynk/issues/3055).

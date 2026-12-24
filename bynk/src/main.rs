@@ -757,7 +757,7 @@ impl Prepared {
     fn finish(self, code: ExitCode) -> ExitCode {
         match self {
             Self::RunThenFail => ExitCode::FAILURE,
-            _ => code,
+            Self::Run | Self::Stop => code,
         }
     }
 }

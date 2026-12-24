@@ -1335,7 +1335,9 @@ between its `store` fields and its handlers.
   the nearest such step: the step with the smallest `N` at or above the stored
   version. A step takes precedence over the zero-merge.
   - The declared old fields are decoded through `T`. A field the record lacks takes
-    `T`'s field default, or else its type's zero.
+    `T`'s field default, or else its type's zero, where a `List`, `Map` or `Set` is empty.
+    A `store Map` that was empty when the record was written is a field the record lacks. A
+    missing field with neither faults as `RehydrationViolation`.
   - The fields whose structure is unchanged carry over, and the body's assignments
     replace fields.
   - Keys version `N` did not record are kept.

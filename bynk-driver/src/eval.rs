@@ -1061,7 +1061,10 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
     fn value(outcome: EvalOutcome) -> (Value, String) {
         match outcome {
             EvalOutcome::Value { value, ty } => (value, ty),
-            other => panic!("expected a value, got {other:?}"),
+            other @ (EvalOutcome::Diagnostics(_)
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected a value, got {other:?}"),
         }
     }
 
@@ -1100,7 +1103,10 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             EvalOutcome::Failed(message) => {
                 assert!(message.contains("`Fetch.send` is not stubbed"), "{message}");
             }
-            other => panic!("expected a refusal, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected a refusal, got {other:?}"),
         }
         // Stubbed in the preamble, it answers.
         let stubbed = format!(
@@ -1124,7 +1130,10 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
                 assert_eq!((d.file.as_deref(), d.line, d.col), (None, 1, 14));
                 assert_eq!(d.severity, "error");
             }
-            other => panic!("expected diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected diagnostics, got {other:?}"),
         }
     }
 
@@ -1220,7 +1229,10 @@ let res <- Fetch.send(Request { method: Get, url: \"https://example.com\", conte
             EvalOutcome::Failed(message) => {
                 assert!(message.contains("no wire shape"), "{message}");
             }
-            other => panic!("expected a report of no wire shape, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected a report of no wire shape, got {other:?}"),
         }
     }
 
@@ -1341,7 +1353,10 @@ suite demo {
                     "{d:?}"
                 );
             }
-            other => panic!("expected the suite's diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected the suite's diagnostics, got {other:?}"),
         }
     }
 
@@ -1854,7 +1869,10 @@ service api from http {
                     "{d:?}"
                 );
             }
-            other => panic!("expected the refusal, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected the refusal, got {other:?}"),
         }
     }
 
@@ -1874,7 +1892,10 @@ service api from http {
             ..request(&root, snippet, &["demo"])
         }) {
             EvalOutcome::Error(m) => assert!(m.contains("no system suite"), "{m}"),
-            other => panic!("expected the refusal, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)) => panic!("expected the refusal, got {other:?}"),
         }
         std::fs::write(
             root.join("tests/demo.bynk"),
@@ -1930,7 +1951,10 @@ service api from http {
                     "{d:?}"
                 );
             }
-            other => panic!("expected diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected diagnostics, got {other:?}"),
         }
     }
 
@@ -1958,7 +1982,10 @@ service api from http {
         // No suite at all.
         match evaluate(&request(&root, "1", &["demo"])) {
             EvalOutcome::Error(m) => assert!(m.contains("no suite for `demo`"), "{m}"),
-            other => panic!("{other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)) => panic!("{other:?}"),
         }
         // Only another tier's.
         std::fs::create_dir_all(root.join("tests")).unwrap();
@@ -1969,12 +1996,18 @@ service api from http {
         .unwrap();
         match evaluate(&request(&root, "1", &["demo"])) {
             EvalOutcome::Error(m) => assert!(m.contains("another tier"), "{m}"),
-            other => panic!("{other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)) => panic!("{other:?}"),
         }
         // A suite that is not the unit's.
         match evaluate(&request(&root, "1", &["other"])) {
             EvalOutcome::Error(m) => assert!(m.contains("not the unit being evaluated"), "{m}"),
-            other => panic!("{other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)) => panic!("{other:?}"),
         }
     }
 
@@ -2183,7 +2216,10 @@ service api from http {
                     diags[1].message
                 );
             }
-            other => panic!("expected diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected diagnostics, got {other:?}"),
         }
     }
 
@@ -2208,7 +2244,10 @@ type S = enum { open, cancelled }
                     "{diags:?}"
                 );
             }
-            other => panic!("expected parse diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected parse diagnostics, got {other:?}"),
         }
 
         // Unrecoverable header typo so no unit header parses cleanly.
@@ -2223,7 +2262,10 @@ type S = enum { open, cancelled }
                     "{diags:?}"
                 );
             }
-            other => panic!("expected parse diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected parse diagnostics, got {other:?}"),
         }
 
         // Lex error inside the target unit.
@@ -2235,7 +2277,10 @@ type S = enum { open, cancelled }
             EvalOutcome::Diagnostics(diags) => {
                 assert!(!diags.is_empty(), "{diags:?}");
             }
-            other => panic!("expected lex diagnostics, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)
+            | EvalOutcome::Error(_)) => panic!("expected lex diagnostics, got {other:?}"),
         }
 
         // Mistyped `--unit` still reports missing unit even if another unit has a parse error.
@@ -2256,7 +2301,12 @@ type S = enum { open, cancelled }
                     "{msg}"
                 );
             }
-            other => panic!("expected missing-unit error for mistyped --unit, got {other:?}"),
+            other @ (EvalOutcome::Value { .. }
+            | EvalOutcome::Diagnostics(_)
+            | EvalOutcome::Failed(_)
+            | EvalOutcome::TimedOut(_)) => {
+                panic!("expected missing-unit error for mistyped --unit, got {other:?}")
+            }
         }
     }
 }

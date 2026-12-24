@@ -245,9 +245,12 @@ pub(crate) mod tests {
     fn secrets_go_through_wrangler_by_worker_name_on_stdin() {
         use crate::cloudflare::Op;
         use crate::cloudflare::fake::{Recording, failed};
-        let api = Recording::new(|op| match op {
-            Op::NamedSecret { name: "BAD", .. } => Err(failed(op, "", "nope\n")),
-            _ => Ok(String::new()),
+        let api = Recording::new(|op| {
+            if let Op::NamedSecret { name: "BAD", .. } = op {
+                Err(failed(op, "", "nope\n"))
+            } else {
+                Ok(String::new())
+            }
         });
         let secrets = WranglerSecrets {
             api: &api,

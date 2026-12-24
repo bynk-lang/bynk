@@ -459,12 +459,12 @@ mod tests {
         use crate::cloudflare::{CloudflareError, Op, RestError};
         let run = |create: (u16, &'static str), owned: &'static str| {
             let api = Recording::new(move |op| -> Result<String, CloudflareError> {
-                match op {
-                    Op::R2Create { .. } => {
-                        Err(RestError::answered("POST", "/r2/buckets", create.0, create.1).into())
-                    }
-                    Op::R2Owned { .. } => Ok(owned.to_string()),
-                    _ => Ok(String::new()),
+                if let Op::R2Create { .. } = op {
+                    Err(RestError::answered("POST", "/r2/buckets", create.0, create.1).into())
+                } else if let Op::R2Owned { .. } = op {
+                    Ok(owned.to_string())
+                } else {
+                    Ok(String::new())
                 }
             });
             (
@@ -501,14 +501,10 @@ mod tests {
         // An ownership check that fails says so, after the create's own error, rather than
         // reading as another account's bucket.
         let api = Recording::new(|op| -> Result<String, CloudflareError> {
-            match op {
-                Op::R2Create { .. } => {
-                    Err(
-                        RestError::answered("POST", "/r2/buckets", 409, r#"[{"code":10004}]"#)
-                            .into(),
-                    )
-                }
-                _ => Err(RestError::answered("GET", "/r2/buckets/shop-files", 500, "[]").into()),
+            if let Op::R2Create { .. } = op {
+                Err(RestError::answered("POST", "/r2/buckets", 409, r#"[{"code":10004}]"#).into())
+            } else {
+                Err(RestError::answered("GET", "/r2/buckets/shop-files", 500, "[]").into())
             }
         });
         assert_eq!(

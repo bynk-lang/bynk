@@ -382,7 +382,9 @@ impl ProjectOptionsError {
             Self::NestedProjects { root, projects } => {
                 nested_projects_message(root, projects, each_applies)
             }
-            other => other.to_string(),
+            other @ (Self::Paths(_) | Self::Discovery(_) | Self::ContractsLock(_)) => {
+                other.to_string()
+            }
         }
     }
 }
@@ -599,7 +601,7 @@ fn print_attributed(
                 identity_path,
                 source,
             } => Some(((*identity_path).to_string(), *source)),
-            _ => None,
+            project::LabelFile::Primary | project::LabelFile::Unavailable => None,
         })
         .collect();
     let homes: Vec<LabelHome<'_>> = others
@@ -795,7 +797,7 @@ fn collect_project_check(check: &project::ProjectCheck, out: &mut Vec<check_json
                     identity_path,
                     source,
                 } => Some(((*identity_path).to_string(), *source)),
-                _ => None,
+                project::LabelFile::Primary | project::LabelFile::Unavailable => None,
             })
             .collect();
         let primary = attributed_snapshot(ae, &check.snapshots, &check.display_root);
@@ -807,7 +809,9 @@ fn collect_project_check(check: &project::ProjectCheck, out: &mut Vec<check_json
         let labels: Vec<Option<&Home<'_>>> = (0..ae.error.labels.len())
             .map(|i| match ae.label_file(i) {
                 project::LabelFile::Primary => primary.as_ref(),
-                _ => others[i].as_ref(),
+                project::LabelFile::Other(_)
+                | project::LabelFile::FirstParty { .. }
+                | project::LabelFile::Unavailable => others[i].as_ref(),
             })
             .collect();
         out.push(diagnostic(&ae.error, primary.as_ref(), &labels));
@@ -1529,7 +1533,9 @@ fn emit_collected(output: CheckOutput, collected: Option<check_json::Collector>)
     let diagnostics = collected.diagnostics;
     match output {
         CheckOutput::Ndjson => print!("{}", check_json::render_ndjson(diagnostics)),
-        _ => print!("{}", check_json::render_json(diagnostics)),
+        CheckOutput::Rich | CheckOutput::Short | CheckOutput::Json => {
+            print!("{}", check_json::render_json(diagnostics))
+        }
     }
 }
 

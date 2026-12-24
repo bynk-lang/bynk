@@ -205,12 +205,17 @@ impl Smoke {
         let services: Vec<&ServiceDecl> = context
             .items
             .iter()
-            .filter_map(|item| match item {
-                // M-1's domain clause (ADR 0735, #2999 DECISION B): `collect` reads a
-                // recovering parse before `settle` checks the project, so it holds no
-                // `TypedCommons` for `bynk_model::lower_protocol_ir_from_commons`.
-                CommonsItem::Service(s) if matches!(s.protocol, ServiceProtocol::Http) => Some(s),
-                _ => None,
+            .filter_map(|item| {
+                if let CommonsItem::Service(s) = item
+                    && matches!(s.protocol, ServiceProtocol::Http)
+                {
+                    // M-1's domain clause (ADR 0735, #2999 DECISION B): `collect` reads a
+                    // recovering parse before `settle` checks the project, so it holds no
+                    // `TypedCommons` for `bynk_model::lower_protocol_ir_from_commons`.
+                    Some(s)
+                } else {
+                    None
+                }
             })
             .collect();
         if services.is_empty() {

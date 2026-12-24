@@ -34,7 +34,7 @@ resolver = "3"
 
 [workspace.package]
 edition = "2024"
-version = "1.0.0-rc.26.dev"
+version = "1.0.0-rc.28.dev"
 # Minimum supported Rust version. Edition 2024 floors it at 1.85, but `oxc`
 # (the TS→JS stripper behind `bynk-strip`, in-browser track slice 1) sets the
 # effective floor: 1.94 when it came in, and 1.98 from `oxc` 0.159 (#3636). It is set
@@ -52,9 +52,10 @@ homepage = "https://github.com/bynk-lang/bynk"
 # rather than a hand-rolled scan. `warn`, not `deny`: CI runs `cargo clippy --workspace
 # --all-targets -- -D warnings`, so for a crate that opts in with `[lints] workspace =
 # true` the lint is effectively deny. `bynk-ts` and `bynk-model` have opted in (P0.4,
-# #3685), and `bynk-emit` with them (1A.37b, per design/tracks/back-half-paydown.md);
-# the other crates opt in as each is cleaned, because opting in a crate that still has
-# violations would turn every one into a build failure. Track slice T0.3
+# #3685), and `bynk-emit` with them (1A.37b, in the back-half paydown track, #3676);
+# `bynk-driver` and `bynk` followed at that track's exit. The other crates opt in as
+# each is cleaned, because opting in a crate that still has violations would turn every
+# one into a build failure. Track slice T0.3
 # (design/tracks/compiler-architecture.md); the 296-violation inventory is recorded on
 # the spine, #996.
 # Note for future edits to this comment block: the `workspace_lints` probe (xtask)
@@ -70,18 +71,18 @@ oxc = "0.163"
 # version is required alongside path so the published crates carry a crates.io
 # dependency requirement; path is used for in-workspace builds. The one
 # exception is bynk-testkit at the bottom of this table — see its own entry.
-bynk-syntax = { path = "bynk-syntax", version = "1.0.0-rc.26.dev" }
-bynk-std = { path = "bynk-std", version = "1.0.0-rc.26.dev" }
-bynk-ts = { path = "bynk-ts", version = "1.0.0-rc.26.dev" }
-bynk-check = { path = "bynk-check", version = "1.0.0-rc.26.dev" }
-bynk-model = { path = "bynk-model", version = "1.0.0-rc.26.dev" }
-bynk-project = { path = "bynk-project", version = "1.0.0-rc.26.dev" }
-bynk-registry-core = { path = "bynk-registry-core", version = "1.0.0-rc.26.dev" }
-bynk-emit = { path = "bynk-emit", version = "1.0.0-rc.26.dev" }
-bynk-driver = { path = "bynk-driver", version = "1.0.0-rc.26.dev" }
-bynk-strip = { path = "bynk-strip", version = "1.0.0-rc.26.dev" }
-bynk-ide = { path = "bynk-ide", version = "1.0.0-rc.26.dev" }
-bynk-fmt = { path = "bynk-fmt", version = "1.0.0-rc.26.dev" }
+bynk-syntax = { path = "bynk-syntax", version = "1.0.0-rc.28.dev" }
+bynk-std = { path = "bynk-std", version = "1.0.0-rc.28.dev" }
+bynk-ts = { path = "bynk-ts", version = "1.0.0-rc.28.dev" }
+bynk-check = { path = "bynk-check", version = "1.0.0-rc.28.dev" }
+bynk-model = { path = "bynk-model", version = "1.0.0-rc.28.dev" }
+bynk-project = { path = "bynk-project", version = "1.0.0-rc.28.dev" }
+bynk-registry-core = { path = "bynk-registry-core", version = "1.0.0-rc.28.dev" }
+bynk-emit = { path = "bynk-emit", version = "1.0.0-rc.28.dev" }
+bynk-driver = { path = "bynk-driver", version = "1.0.0-rc.28.dev" }
+bynk-strip = { path = "bynk-strip", version = "1.0.0-rc.28.dev" }
+bynk-ide = { path = "bynk-ide", version = "1.0.0-rc.28.dev" }
+bynk-fmt = { path = "bynk-fmt", version = "1.0.0-rc.28.dev" }
 # #1560: no `version` here, unlike every entry above — `bynk-testkit` is
 # `publish = false` (never on crates.io) and only ever a dev-dependency of
 # `bynk`/`bynk-lsp`. A `version` alongside `path` makes `cargo publish`

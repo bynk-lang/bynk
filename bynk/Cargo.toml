@@ -110,3 +110,6 @@ bynk = { path = ".", features = ["test-first-party"] }
 # Content-ownership track (#1086) slice 4: the CompileOptions::single/::split
 # bare-call replacement for this crate's own integration-test fixtures.
 bynk-testkit.workspace = true
+
+[lints]
+workspace = true

@@ -1306,9 +1306,10 @@ mod tests {
         env.queues = BTreeSet::from(["clean".to_string(), "theirs".to_string()]);
         let api = Recording::new(|op: &Op<'_>| {
             Ok::<_, crate::cloudflare::CloudflareError>(
-                match op {
-                    Op::QueueConsumers { name: "theirs" } => "c1=billing",
-                    _ => "",
+                if let Op::QueueConsumers { name: "theirs" } = op {
+                    "c1=billing"
+                } else {
+                    ""
                 }
                 .to_string(),
             )

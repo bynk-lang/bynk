@@ -22,6 +22,7 @@ import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStag
 import { handleTail } from "./tail.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
 import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
+import { storeKeyWire } from "./storekey.ts";
 import { attachLazy } from "./lazy.ts";
 import { scanAll, scanAny, scanFilter, scanFirst, scanFirstOrElse, scanFlatMap, scanMap, scanSkip, scanTake } from "./scan.ts";
 import { fault, invariantViolation } from "./errors.ts";
@@ -98,6 +99,7 @@ export {
   checkUnique as __checkUnique,
   committedSize as __committedSize,
   storeKey as __bynkStoreKey,
+  storeKeyWire as __bynkStoreKeyWire,
   checkStoredLayout as __checkStoredLayout,
   checkStoredSchemaVersion as __checkStoredSchemaVersion,
   connIdOf as __connIdOf,

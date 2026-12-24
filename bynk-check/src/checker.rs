@@ -151,7 +151,9 @@ pub use calls::{
 };
 pub(crate) use d1::{is_sql_statement_type, statement_at_boundary};
 pub use d1::{row_base_fields, row_bool_fields};
-pub use refinements::{ZeroValue, is_zeroable, locale_tag_accepts, locale_tag_pattern, zero_value};
+pub use refinements::{
+    ZeroValue, absent_field_value, is_zeroable, locale_tag_accepts, locale_tag_pattern, zero_value,
+};
 
 // ==== Type representation ====
 

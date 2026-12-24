@@ -30,6 +30,7 @@ mod agent;
 mod agent_dispatch;
 mod agent_history;
 mod agent_migrate;
+mod agent_migrate_key;
 mod agent_state;
 mod agent_store;
 mod capability;

@@ -710,7 +710,7 @@ pub fn add_dependency(
             super::select::NoVersion::UnreadableToolchain(raw) => format!(
                 "a version of `{package}` states the minimum bynk `{raw}`, which isn't a version this bynk can read, so it is not chosen: upgrade bynk, or choose a version whose minimum this bynk can read (bynk.package.toolchain_too_old)"
             ),
-            _ => match &range {
+            super::select::NoVersion::Conflict | super::select::NoVersion::Withdrawn(..) => match &range {
                 Some(r) => format!("registry `{registry}` has no `{package}` matching `{r}`"),
                 None => format!("registry `{registry}` has no usable version of `{package}`"),
             },

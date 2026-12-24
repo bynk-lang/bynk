@@ -205,7 +205,11 @@ pub(crate) fn percent_encode(s: &str) -> String {
 pub fn key_matches(key: &Value, typed: &str) -> bool {
     match key {
         Value::String(s) => s == typed,
-        other => serde_json::from_str::<Value>(typed).is_ok_and(|v| &v == other),
+        other @ (Value::Null
+        | Value::Bool(_)
+        | Value::Number(_)
+        | Value::Array(_)
+        | Value::Object(_)) => serde_json::from_str::<Value>(typed).is_ok_and(|v| &v == other),
     }
 }
 

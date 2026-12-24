@@ -592,12 +592,12 @@ mod tests {
         use crate::cloudflare::{CloudflareError, Op, RestError};
         let run = |create: (u16, &'static str), found: &'static str| {
             let api = Recording::new(move |op| -> Result<String, CloudflareError> {
-                match op {
-                    Op::D1Create { .. } => {
-                        Err(RestError::answered("POST", "/d1/database", create.0, create.1).into())
-                    }
-                    Op::D1List => Ok(found.to_string()),
-                    _ => Ok(String::new()),
+                if let Op::D1Create { .. } = op {
+                    Err(RestError::answered("POST", "/d1/database", create.0, create.1).into())
+                } else if let Op::D1List = op {
+                    Ok(found.to_string())
+                } else {
+                    Ok(String::new())
                 }
             });
             (create_d1(&api, "shop-orders", None), api.calls())
@@ -630,11 +630,10 @@ mod tests {
         }
         // A lookup that fails says so, after the create's own error.
         let api = Recording::new(|op| -> Result<String, CloudflareError> {
-            match op {
-                Op::D1Create { .. } => {
-                    Err(RestError::answered("POST", "/d1/database", 400, "[]").into())
-                }
-                _ => Err(RestError::answered("GET", "/d1/database?name=x", 500, "[]").into()),
+            if let Op::D1Create { .. } = op {
+                Err(RestError::answered("POST", "/d1/database", 400, "[]").into())
+            } else {
+                Err(RestError::answered("GET", "/d1/database?name=x", 500, "[]").into())
             }
         });
         assert_eq!(
@@ -915,13 +914,14 @@ mod tests {
     fn an_adopted_database_is_never_recorded_as_pinned() {
         // #3820: `d1 create` says it already exists, so nothing was created in the jurisdiction.
         let adopting = || {
-            crate::cloudflare::fake::Recording::new(|op| match op {
-                crate::cloudflare::Op::D1Create { .. } => {
+            crate::cloudflare::fake::Recording::new(|op| {
+                if let crate::cloudflare::Op::D1Create { .. } = op {
                     Err(crate::cloudflare::CloudflareError::from(
                         crate::cloudflare::RestError::answered("POST", "/d1/database", 400, "[]"),
                     ))
+                } else {
+                    Ok("u-1".to_string())
                 }
-                _ => Ok("u-1".to_string()),
             })
         };
         assert_eq!(

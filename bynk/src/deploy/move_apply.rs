@@ -885,7 +885,7 @@ impl MoveRun<'_> {
                             .insert(class.clone(), self.deployed(&m.to_script));
                     }
                 }
-                _ => {}
+                Phase::Receive | Phase::Commit | Phase::GoLive | Phase::Cancel => {}
             }
         }
         transfer

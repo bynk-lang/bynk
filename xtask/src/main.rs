@@ -499,8 +499,6 @@ fn editor_contract(args: &[String]) -> ExitCode {
     }
 }
 
-/// `check-pending [--base REV]`: every pending file is valid and allowed by the 1.0 promise. With
-/// `--base`, a wire-format break must also move the format's version since that revision.
 /// `compat run`, `compat snapshot X.Y.Z` and `compat check --base REV`.
 fn compat(args: &[String]) -> ExitCode {
     let root = xtask::repo_root();
@@ -573,6 +571,9 @@ fn compat(args: &[String]) -> ExitCode {
     }
 }
 
+/// `check-pending [--base REV]`: every pending file is valid and allowed by the 1.0 promise. With
+/// `--base`, a wire-format break must also move the format's version since that revision, and a
+/// change that cuts a release must leave no pending file.
 fn check_pending(args: &[String]) -> ExitCode {
     let base = match args {
         [] => None,
@@ -583,13 +584,16 @@ fn check_pending(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if let Some(base) = base
-        && let Err(errors) = xtask::surface::check_wire_against(&xtask::repo_root(), base)
-    {
-        for e in &errors {
-            eprintln!("{e}");
+    if let Some(base) = base {
+        let root = xtask::repo_root();
+        let checked = xtask::surface::check_wire_against(&root, base)
+            .and_then(|()| xtask::release_pages::check_cut_against(&root, base));
+        if let Err(errors) = checked {
+            for e in &errors {
+                eprintln!("{e}");
+            }
+            return ExitCode::FAILURE;
         }
-        return ExitCode::FAILURE;
     }
     for warning in xtask::check_warnings_in(&xtask::repo_root()) {
         eprintln!("{warning}");

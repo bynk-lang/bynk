@@ -570,7 +570,11 @@ fn api_keys_of(
         .flatten()
         .filter_map(|m| match m.seam {
             SumMemberSeam::ApiKey(seam) => Some(of(&seam)),
-            _ => None,
+            SumMemberSeam::None
+            | SumMemberSeam::Bearer { .. }
+            | SumMemberSeam::Signature(_)
+            | SumMemberSeam::Oidc(_)
+            | SumMemberSeam::SignedCookie(_) => None,
         })
         .collect()
 }
@@ -620,13 +624,15 @@ fn body_kind(h: &Handler) -> BodyKind {
 
 /// `Effect[HttpResult[T]]` or `HttpResult[T]` to `T`.
 fn success_of(h: &Handler) -> Option<&TypeRef> {
-    let t = match &h.return_type {
-        TypeRef::Effect(inner, _) => inner.as_ref(),
-        other => other,
+    let t = if let TypeRef::Effect(inner, _) = &h.return_type {
+        inner.as_ref()
+    } else {
+        &h.return_type
     };
-    match t {
-        TypeRef::HttpResult(inner, _, _) => Some(inner.as_ref()),
-        _ => None,
+    if let TypeRef::HttpResult(inner, _, _) = t {
+        Some(inner.as_ref())
+    } else {
+        None
     }
 }
 

@@ -655,14 +655,18 @@ mod tests {
     fn an_event_queue_is_made_with_fourteen_days_of_retention_or_adopted() {
         let mut made = false;
         let absent = Recording::new(move |op: &Op<'_>| {
-            Ok::<_, CloudflareError>(match op {
-                Op::QueueInfo { .. } if !made => "absent".to_string(),
-                Op::EventQueueCreate { .. } => {
+            Ok::<_, CloudflareError>(
+                if let Op::QueueInfo { .. } = op
+                    && !made
+                {
+                    "absent".to_string()
+                } else if let Op::EventQueueCreate { .. } = op {
                     made = true;
                     String::new()
-                }
-                _ => String::new(),
-            })
+                } else {
+                    String::new()
+                },
+            )
         });
         provision_event_queue(&absent, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
         assert_eq!(
@@ -687,9 +691,10 @@ mod tests {
     #[test]
     fn a_made_event_queue_the_listing_never_shows_fails_as_made() {
         let api = Recording::new(|op: &Op<'_>| {
-            Ok::<_, CloudflareError>(match op {
-                Op::QueueInfo { .. } => "absent".to_string(),
-                _ => String::new(),
+            Ok::<_, CloudflareError>(if let Op::QueueInfo { .. } = op {
+                "absent".to_string()
+            } else {
+                String::new()
             })
         });
         let failed =
@@ -745,12 +750,16 @@ mod tests {
     /// consumes is kept for the prune.
     #[test]
     fn a_forced_prune_refuses_an_event_queue_a_foreign_worker_consumes() {
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueConsumers { name } if name.contains("-ours-") => {
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueConsumers { name } = op
+                && name.contains("-ours-")
+            {
                 Ok::<_, CloudflareError>("c1=shop-jobs-staging".to_string())
+            } else if let Op::QueueConsumers { .. } = op {
+                Ok("c2=billing".to_string())
+            } else {
+                panic!("vetting only reads consumers, not {op:?}")
             }
-            Op::QueueConsumers { .. } => Ok("c2=billing".to_string()),
-            other => panic!("vetting only reads consumers, not {other:?}"),
         });
         let mut lock = DeployLock::default();
         lock.record_deployed("staging", "shop-jobs", None);
@@ -768,12 +777,16 @@ mod tests {
     /// one is kept for the prune, and `--prune-backlog` deletes the first anyway, saying so.
     #[test]
     fn an_event_queue_with_a_backlog_is_refused_unless_prune_backlog() {
-        let reply = |op: &Op<'_>| match op {
-            Op::QueueBacklog { name } if name.contains("-busy-") => {
+        let reply = |op: &Op<'_>| {
+            if let Op::QueueBacklog { name } = op
+                && name.contains("-busy-")
+            {
                 Ok::<_, CloudflareError>("3 21".to_string())
+            } else if let Op::QueueBacklog { .. } = op {
+                Ok(String::new())
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
             }
-            Op::QueueBacklog { .. } => Ok(String::new()),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
         };
         let orphans = Orphans {
             event_queues: names(&["bynk-ev-shop-busy-0123abcd", "bynk-ev-shop-idle-0123abcd"]),
@@ -806,12 +819,16 @@ mod tests {
     /// queue too, and a dead-letter queue of an idle delivery queue is still deleted.
     #[test]
     fn a_kept_delivery_queue_keeps_its_dead_letter_queue() {
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueBacklog { name } if name.starts_with("bynk-ev-shop-busy-") => {
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueBacklog { name } = op
+                && name.starts_with("bynk-ev-shop-busy-")
+            {
                 Ok::<_, CloudflareError>("1 7".to_string())
+            } else if let Op::QueueBacklog { .. } = op {
+                Ok(String::new())
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
             }
-            Op::QueueBacklog { .. } => Ok(String::new()),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
         });
         let orphans = Orphans {
             event_queues: names(&[
@@ -841,14 +858,17 @@ mod tests {
     /// names the token permission, and only `--prune-backlog` deletes it.
     #[test]
     fn an_unreadable_backlog_fails_closed_and_names_the_permission() {
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueBacklog { .. } => Err(crate::cloudflare::RestError::answered(
-                "POST",
-                "/graphql",
-                200,
-                r#"[{"message":"not authorized"}]"#,
-            )),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueBacklog { .. } = op {
+                Err(crate::cloudflare::RestError::answered(
+                    "POST",
+                    "/graphql",
+                    200,
+                    r#"[{"message":"not authorized"}]"#,
+                ))
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
+            }
         });
         let orphans = Orphans {
             event_queues: names(&["bynk-ev-shop-a-0123abcd"]),
@@ -873,15 +893,18 @@ mod tests {
     /// never retried.
     #[test]
     fn a_refused_event_queue_create_fails_with_cloudflares_message_and_no_retry() {
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::EventQueueCreate { .. } => Err(crate::cloudflare::RestError::answered(
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::EventQueueCreate { .. } = op {
+                Err(crate::cloudflare::RestError::answered(
                 "POST",
                 "/queues",
                 400,
                 r#"[{"code":11010,"message":"message_retention_period exceeds the plan's limit"}]"#,
             )
-            .into()),
-            _ => Ok::<_, CloudflareError>("absent".to_string()),
+            .into())
+            } else {
+                Ok::<_, CloudflareError>("absent".to_string())
+            }
         });
         let failed =
             provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
@@ -903,17 +926,23 @@ mod tests {
     #[test]
     fn a_free_plan_refusal_of_fourteen_days_is_made_with_one_day() {
         let mut made = false;
-        let api = Recording::new(move |op: &Op<'_>| match op {
-            Op::QueueInfo { .. } if !made => Ok::<_, CloudflareError>("absent".to_string()),
-            Op::EventQueueCreate {
+        let api = Recording::new(move |op: &Op<'_>| {
+            if let Op::QueueInfo { .. } = op
+                && !made
+            {
+                Ok::<_, CloudflareError>("absent".to_string())
+            } else if let Op::EventQueueCreate {
                 retention_seconds: 1_209_600,
                 ..
-            } => Err(free_plan_refusal()),
-            Op::EventQueueCreate { .. } => {
+            } = op
+            {
+                Err(free_plan_refusal())
+            } else if let Op::EventQueueCreate { .. } = op {
                 made = true;
                 Ok(String::new())
+            } else {
+                Ok(String::new())
             }
-            _ => Ok(String::new()),
         });
         let made = provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap();
         assert_eq!(made, Some(86_400));
@@ -932,9 +961,12 @@ mod tests {
     /// Cloudflare's, and nothing is asked a third time.
     #[test]
     fn a_refusal_of_one_day_too_fails_readably() {
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::EventQueueCreate { .. } => Err(free_plan_refusal()),
-            _ => Ok::<_, CloudflareError>("absent".to_string()),
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::EventQueueCreate { .. } = op {
+                Err(free_plan_refusal())
+            } else {
+                Ok::<_, CloudflareError>("absent".to_string())
+            }
         });
         let failed =
             provision_event_queue(&api, "bynk-ev-shop-onplaced-0123abcd", NO_WAIT).unwrap_err();
@@ -986,19 +1018,23 @@ mod tests {
         };
         // On Free: both queues are made with 1 day, and the note is said once.
         let mut made = BTreeSet::new();
-        let free = Recording::new(move |op: &Op<'_>| match op {
-            Op::QueueInfo { name } if !made.contains(*name) => {
+        let free = Recording::new(move |op: &Op<'_>| {
+            if let Op::QueueInfo { name } = op
+                && !made.contains(*name)
+            {
                 Ok::<_, CloudflareError>("absent".to_string())
-            }
-            Op::EventQueueCreate {
+            } else if let Op::EventQueueCreate {
                 retention_seconds: 1_209_600,
                 ..
-            } => Err(free_plan_refusal()),
-            Op::EventQueueCreate { name, .. } => {
+            } = op
+            {
+                Err(free_plan_refusal())
+            } else if let Op::EventQueueCreate { name, .. } = op {
                 made.insert(name.to_string());
                 Ok(String::new())
+            } else {
+                Ok(String::new())
             }
-            _ => Ok(String::new()),
         });
         let done = apply(&free, &DeployLock::default());
         assert!(done.stopped.is_none(), "{:?}", done.stopped);

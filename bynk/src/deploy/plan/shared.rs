@@ -80,7 +80,25 @@ pub(crate) fn has_comparable_bindings(
             allowed_recipients,
             ..
         } => to.is_some() || !allowed_recipients.is_empty(),
-        _ => false,
+        BindingSource::Service { .. }
+        | BindingSource::Kv
+        | BindingSource::KvInstance { .. }
+        | BindingSource::R2Instance { .. }
+        | BindingSource::RateLimitInstance { .. }
+        | BindingSource::QueueProducer { .. }
+        | BindingSource::QueueDeadLetter { .. }
+        | BindingSource::EventQueueProducer { .. }
+        | BindingSource::AnalyticsDataset { .. }
+        | BindingSource::D1Database { .. }
+        | BindingSource::StoredSecret { .. }
+        | BindingSource::Postgres { .. }
+        | BindingSource::MySql { .. }
+        | BindingSource::VectorizeIndex { .. }
+        | BindingSource::ContainerInstance { .. }
+        | BindingSource::AiSearchInstance { .. }
+        | BindingSource::MtlsCertificate { .. }
+        | BindingSource::Singleton { .. }
+        | BindingSource::Agent { .. } => false,
     })
 }
 

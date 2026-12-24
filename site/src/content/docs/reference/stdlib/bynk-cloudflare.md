@@ -2399,12 +2399,14 @@ refused.
 outcome a handler acts on. A call that breaks a documented limit is a
 programming error and faults before it reaches the platform: more than
 50 recipients across `to`, `cc` and `bcc`, more than 32 attachments,
-more than 25 MiB in total (attachments counted as base64, as sent), no
-recipient at all, neither `text` nor
+more than 25 MiB in total (attachments counted as base64, as the mail
+carries them), no recipient at all, neither `text` nor
 `html`, a reserved header (see `EmailMessage`) or a line break in a header's
-name or value. Attachments go to the platform as base64 text, which both
-the platform and `wrangler dev` accept; message bodies and attachment
-content are never logged by Bynk.
+name or value. Attachments go to the platform as bytes, not as base64
+text, which it would deliver undecoded. Cloudflare is reported to add a
+line break to the end of a `text/*` attachment, so its size or checksum
+may differ on arrival. Message bodies and attachment content are never
+logged by Bynk.
 
 `bynk deploy` checks, for each `@allowedSenders` address, that its domain
 has Email Sending enabled on the account, and fails naming the domain
@@ -2414,9 +2416,7 @@ when it does not; it never configures a domain. It needs
 `SenderNotVerified`.
 
 A handler that sends mail is a spam relay if anyone can call it: put a
-`RateLimit` in front of it. Under `bynk dev`, a message with an
-attachment the local simulator cannot serialise should be tried with
-`--remote`. A test records every sent `EmailMessage` without a stub, so
+`RateLimit` in front of it. A test records every sent `EmailMessage` without a stub, so
 `expect Mail.send called with …` works, and a stub can force an
 `EmailError`.
 

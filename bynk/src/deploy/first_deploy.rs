@@ -202,7 +202,9 @@ pub(crate) fn deploy_triggers(
             Failure::Exit { status, .. } => {
                 Some(format!("`wrangler triggers deploy` exited {status}"))
             }
-            _ => Some(format!("could not run `wrangler triggers deploy`: {e}")),
+            Failure::Start(_) | Failure::Wait(_) | Failure::Io(_) | Failure::Pipe(_) => {
+                Some(format!("could not run `wrangler triggers deploy`: {e}"))
+            }
         })
 }
 

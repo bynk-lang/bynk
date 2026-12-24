@@ -42,7 +42,7 @@ pub fn run(project: &Path, mode: &Mode) -> Result<(), String> {
             println!("{}", list_json(&lock, &pending));
             return Ok(());
         }
-        _ => {}
+        Mode::Ask | Mode::Package(_) | Mode::All => {}
     }
     let chosen: Vec<usize> = match mode {
         Mode::All => pending.clone(),

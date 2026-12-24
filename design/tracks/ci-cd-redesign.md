@@ -9,7 +9,7 @@
   reference of the form "audit §4.3" is to that document. Its measurements cover 10 November to 1
   December 2026 and are not repeated here beyond what a decision rests on.
 - **Theme:** engineering infrastructure, not language surface. It continues
-  [`back-half-paydown.md`](back-half-paydown.md)'s 1D.3 and 1D.5 (one module for external-tool
+  the retired [back-half paydown track](../archive/retired-tracks.md)'s 1D.3 and 1D.5 (one module for external-tool
   versions and spawning, and the parallel `npx` race). It replaces the release procedure described
   in `release.yml`'s header and `design/README.md`'s "Versioning & release" (a hand-cut page and a
   hand-pushed tag).

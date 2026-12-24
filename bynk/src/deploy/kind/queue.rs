@@ -875,12 +875,16 @@ mod tests {
     /// any is refused, an idle one is kept for the prune, and `--prune-backlog` deletes both.
     #[test]
     fn an_orphaned_queue_with_a_backlog_is_refused_unless_prune_backlog() {
-        let reply = |op: &Op<'_>| match op {
-            Op::QueueBacklog { name } if *name == "busy-staging" => {
+        let reply = |op: &Op<'_>| {
+            if let Op::QueueBacklog { name } = op
+                && *name == "busy-staging"
+            {
                 Ok::<_, CloudflareError>("2 14".to_string())
+            } else if let Op::QueueBacklog { .. } = op {
+                Ok(String::new())
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
             }
-            Op::QueueBacklog { .. } => Ok(String::new()),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
         };
         let orphans = Orphans {
             queues: vec!["busy".to_string(), "idle".to_string()],
@@ -916,14 +920,17 @@ mod tests {
     /// #4680: a user queue whose backlog cannot be read fails closed, naming the permission.
     #[test]
     fn an_orphaned_queue_whose_backlog_cannot_be_read_is_refused() {
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueBacklog { .. } => Err(crate::cloudflare::RestError::answered(
-                "POST",
-                "/graphql",
-                200,
-                r#"[{"message":"not authorized"}]"#,
-            )),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueBacklog { .. } = op {
+                Err(crate::cloudflare::RestError::answered(
+                    "POST",
+                    "/graphql",
+                    200,
+                    r#"[{"message":"not authorized"}]"#,
+                ))
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
+            }
         });
         let orphans = Orphans {
             queues: vec!["jobs".to_string()],
@@ -951,14 +958,17 @@ mod tests {
             queues: vec!["jobs".to_string()],
             ..Orphans::default()
         };
-        let api = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueBacklog { .. } => Err(crate::cloudflare::RestError::answered(
-                "POST",
-                "/graphql",
-                503,
-                r#"[{"message":"upstream unavailable"}]"#,
-            )),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
+        let api = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueBacklog { .. } = op {
+                Err(crate::cloudflare::RestError::answered(
+                    "POST",
+                    "/graphql",
+                    503,
+                    r#"[{"message":"upstream unavailable"}]"#,
+                ))
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
+            }
         });
         let (_, refused, _) = vet_orphan_queue_backlog(&api, "default", &orphans, false);
         assert!(refused[0].contains("could not be read"), "{}", refused[0]);
@@ -967,9 +977,12 @@ mod tests {
             "a 503 is no reason to change the token: {}",
             refused[0]
         );
-        let gone = Recording::new(|op: &Op<'_>| match op {
-            Op::QueueBacklog { .. } => Ok::<_, CloudflareError>("absent".to_string()),
-            other => panic!("vetting reads only backlogs, not {other:?}"),
+        let gone = Recording::new(|op: &Op<'_>| {
+            if let Op::QueueBacklog { .. } = op {
+                Ok::<_, CloudflareError>("absent".to_string())
+            } else {
+                panic!("vetting reads only backlogs, not {op:?}")
+            }
         });
         let (vetted, refused, notes) = vet_orphan_queue_backlog(&gone, "default", &orphans, false);
         assert_eq!(vetted.queues, ["jobs"]);
@@ -1032,9 +1045,10 @@ mod tests {
         let lock = kept("default", None, &["feed", "jobs", "mail"], &["shared"]);
         let api = Recording::new(|op: &Op<'_>| {
             Ok::<_, CloudflareError>(
-                match op {
-                    Op::QueueDetach { name: "jobs", .. } => "detached",
-                    _ => "",
+                if let Op::QueueDetach { name: "jobs", .. } = op {
+                    "detached"
+                } else {
+                    ""
                 }
                 .to_string(),
             )
@@ -1146,15 +1160,16 @@ mod tests {
         use std::cell::Cell;
         let run = |taken_in_race: bool, listed_first: bool| {
             let lookups = Cell::new(0);
-            let api = Recording::new(move |op: &Op<'_>| match op {
-                Op::QueueInfo { .. } => {
+            let api = Recording::new(move |op: &Op<'_>| {
+                if let Op::QueueInfo { .. } = op {
                     lookups.set(lookups.get() + 1);
                     // The first lookup is the "is it there" check; a later one follows a refusal,
                     // or is #4098's wait for a queue made cleanly, and either way finds it.
                     let there = listed_first || lookups.get() > 1;
                     Ok::<_, CloudflareError>(if there { "" } else { "absent" }.to_string())
-                }
-                Op::QueueCreate { .. } if taken_in_race => {
+                } else if let Op::QueueCreate { .. } = op
+                    && taken_in_race
+                {
                     Err(crate::cloudflare::RestError::answered(
                         "POST",
                         "/queues",
@@ -1162,8 +1177,9 @@ mod tests {
                         r#"[{"code":11009,"message":"stand-in"}]"#,
                     )
                     .into())
+                } else {
+                    Ok(String::new())
                 }
-                _ => Ok(String::new()),
             });
             let tools = Tools {
                 api: &api,
@@ -1219,19 +1235,21 @@ mod tests {
         let declared = Resources::default().consumes(&["jobs"]);
         let run = |lock_path: &Path| {
             let lookups = std::cell::Cell::new(0);
-            let api = Recording::new(move |op: &Op<'_>| match op {
-                Op::QueueInfo { .. } => {
+            let api = Recording::new(move |op: &Op<'_>| {
+                if let Op::QueueInfo { .. } = op {
                     lookups.set(lookups.get() + 1);
                     Ok::<_, CloudflareError>(if lookups.get() > 1 { "" } else { "absent" }.into())
+                } else if let Op::QueueCreate { .. } = op {
+                    Err(crate::cloudflare::RestError::answered(
+                        "POST",
+                        "/queues",
+                        409,
+                        r#"[{"code":11009,"message":"stand-in"}]"#,
+                    )
+                    .into())
+                } else {
+                    Ok(String::new())
                 }
-                Op::QueueCreate { .. } => Err(crate::cloudflare::RestError::answered(
-                    "POST",
-                    "/queues",
-                    409,
-                    r#"[{"code":11009,"message":"stand-in"}]"#,
-                )
-                .into()),
-                _ => Ok(String::new()),
             });
             let project = BTreeMap::new();
             let site = Site {
@@ -1451,15 +1469,18 @@ mod tests {
 
     /// The fake account: each orphan's consumers, as [`Recording`]'s `queue_consumers` reads them.
     fn consumers_by_queue(by_queue: &'static [(&'static str, &'static str)]) -> Recording {
-        Recording::new(move |op: &Op<'_>| match op {
-            Op::QueueConsumers { name } => Ok::<_, CloudflareError>(
-                by_queue
-                    .iter()
-                    .find(|(q, _)| q == name)
-                    .map_or("absent", |(_, c)| c)
-                    .to_string(),
-            ),
-            other => panic!("vetting only reads consumers, not {other:?}"),
+        Recording::new(move |op: &Op<'_>| {
+            if let Op::QueueConsumers { name } = op {
+                Ok::<_, CloudflareError>(
+                    by_queue
+                        .iter()
+                        .find(|(q, _)| q == name)
+                        .map_or("absent", |(_, c)| c)
+                        .to_string(),
+                )
+            } else {
+                panic!("vetting only reads consumers, not {op:?}")
+            }
         })
     }
 
@@ -1574,17 +1595,23 @@ mod tests {
         let declared = Resources::default().consumes(&["a-jobs", "b-jobs", "c-jobs"]);
         // The account lists what it was made to create (#4098 waits for that).
         let made = std::cell::RefCell::new(BTreeSet::<String>::new());
-        let api = Recording::new(move |op: &Op<'_>| match op {
-            Op::QueueInfo { name } if made.borrow().contains(*name) => Ok(String::new()),
-            Op::QueueInfo { .. } => Ok("absent".to_string()),
-            Op::QueueCreate { name: "b-jobs" } => Err(CloudflareError::from(
-                crate::cloudflare::rest::RestError::answered("POST", "/queues", 500, "[]"),
-            )),
-            Op::QueueCreate { name } => {
+        let api = Recording::new(move |op: &Op<'_>| {
+            if let Op::QueueInfo { name } = op
+                && made.borrow().contains(*name)
+            {
+                Ok(String::new())
+            } else if let Op::QueueInfo { .. } = op {
+                Ok("absent".to_string())
+            } else if let Op::QueueCreate { name: "b-jobs" } = op {
+                Err(CloudflareError::from(
+                    crate::cloudflare::rest::RestError::answered("POST", "/queues", 500, "[]"),
+                ))
+            } else if let Op::QueueCreate { name } = op {
                 made.borrow_mut().insert(name.to_string());
                 Ok(String::new())
+            } else {
+                Ok(String::new())
             }
-            _ => Ok(String::new()),
         });
         let project = BTreeMap::new();
         let dir = std::env::temp_dir().join(format!("bynk-queue-3999-{}", std::process::id()));
@@ -1645,17 +1672,23 @@ mod tests {
         let declared = Resources::default().consumes(&["a-jobs", "b-jobs"]);
         // The account lists what it was made to create (#4098 waits for that).
         let made = std::cell::RefCell::new(BTreeSet::<String>::new());
-        let api = Recording::new(move |op: &Op<'_>| match op {
-            Op::QueueInfo { name } if made.borrow().contains(*name) => Ok(String::new()),
-            Op::QueueInfo { .. } => Ok("absent".to_string()),
-            Op::QueueCreate { name: "b-jobs" } => Err(CloudflareError::from(
-                crate::cloudflare::rest::RestError::answered("POST", "/queues", 500, "[]"),
-            )),
-            Op::QueueCreate { name } => {
+        let api = Recording::new(move |op: &Op<'_>| {
+            if let Op::QueueInfo { name } = op
+                && made.borrow().contains(*name)
+            {
+                Ok(String::new())
+            } else if let Op::QueueInfo { .. } = op {
+                Ok("absent".to_string())
+            } else if let Op::QueueCreate { name: "b-jobs" } = op {
+                Err(CloudflareError::from(
+                    crate::cloudflare::rest::RestError::answered("POST", "/queues", 500, "[]"),
+                ))
+            } else if let Op::QueueCreate { name } = op {
                 made.borrow_mut().insert(name.to_string());
                 Ok(String::new())
+            } else {
+                Ok(String::new())
             }
-            _ => Ok(String::new()),
         });
         let project = BTreeMap::new();
         // A lock file in a directory that does not exist: every write fails.
@@ -1707,17 +1740,24 @@ mod tests {
             let declared = Resources::default().consumes(&["a-jobs", "b-jobs"]);
             let created = std::cell::Cell::new(false);
             // `b-jobs` is made, then the listing never shows it (or refuses to be read).
-            let api = Recording::new(move |op: &Op<'_>| match op {
-                Op::QueueInfo { name: "a-jobs" } => Ok(String::new()),
-                Op::QueueInfo { .. } if created.get() && denied => Err(CloudflareError::from(
-                    crate::cloudflare::rest::RestError::answered("GET", "/queues", 403, "[]"),
-                )),
-                Op::QueueInfo { .. } => Ok("absent".to_string()),
-                Op::QueueCreate { .. } => {
+            let api = Recording::new(move |op: &Op<'_>| {
+                if let Op::QueueInfo { name: "a-jobs" } = op {
+                    Ok(String::new())
+                } else if let Op::QueueInfo { .. } = op
+                    && created.get()
+                    && denied
+                {
+                    Err(CloudflareError::from(
+                        crate::cloudflare::rest::RestError::answered("GET", "/queues", 403, "[]"),
+                    ))
+                } else if let Op::QueueInfo { .. } = op {
+                    Ok("absent".to_string())
+                } else if let Op::QueueCreate { .. } = op {
                     created.set(true);
                     Ok(String::new())
+                } else {
+                    Ok(String::new())
                 }
-                _ => Ok(String::new()),
             });
             let project = BTreeMap::new();
             let dir = std::env::temp_dir()

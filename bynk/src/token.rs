@@ -302,7 +302,7 @@ fn collect_actors(root: &Path, analysis: &bynk_ide::ProjectDiagnostics) -> Vec<F
             let items = match parsed {
                 SourceUnit::Context(c) => c.items,
                 SourceUnit::Commons(c) => c.items,
-                _ => continue,
+                SourceUnit::Suite(_) | SourceUnit::Adapter(_) => continue,
             };
             let entry = own.entry(unit.clone()).or_default();
             for item in items {
@@ -311,7 +311,16 @@ fn collect_actors(root: &Path, analysis: &bynk_ide::ProjectDiagnostics) -> Vec<F
                     CommonsItem::Type(t) => {
                         entry.1.insert(t.name.name.clone(), t);
                     }
-                    _ => {}
+                    CommonsItem::Fn(_)
+                    | CommonsItem::Capability(_)
+                    | CommonsItem::Provider(_)
+                    | CommonsItem::Service(_)
+                    | CommonsItem::Agent(_)
+                    | CommonsItem::Messages(_)
+                    | CommonsItem::Event(_)
+                    | CommonsItem::Asset(_)
+                    | CommonsItem::Embed(_)
+                    | CommonsItem::Const(_) => {}
                 }
             }
         }

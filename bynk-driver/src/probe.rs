@@ -173,7 +173,7 @@ impl Provenance {
     pub fn runner_label(&self) -> Option<&'static str> {
         match self {
             Provenance::Runner(m) => m.runner_label().or(Some("npx")),
-            _ => None,
+            Provenance::Path(_) | Provenance::ProjectLocal(_) | Provenance::Missing => None,
         }
     }
 
@@ -181,7 +181,7 @@ impl Provenance {
     pub fn path(&self) -> Option<&Path> {
         match self {
             Provenance::Path(p) | Provenance::ProjectLocal(p) => Some(p),
-            _ => None,
+            Provenance::Runner(_) | Provenance::Missing => None,
         }
     }
 }

@@ -124,9 +124,12 @@ fn ai_schemas() -> BTreeMap<String, Value> {
     let types: std::collections::HashMap<String, Arc<TypeDecl>> = c
         .items
         .iter()
-        .filter_map(|i| match i {
-            CommonsItem::Type(t) => Some((t.name.name.clone(), Arc::new(t.clone()))),
-            _ => None,
+        .filter_map(|i| {
+            if let CommonsItem::Type(t) = i {
+                Some((t.name.name.clone(), Arc::new(t.clone())))
+            } else {
+                None
+            }
         })
         .collect();
     NAMES
@@ -158,7 +161,9 @@ fn inline(v: &Value, components: &Value) -> Value {
             )
         }
         Value::Array(a) => Value::Array(a.iter().map(|v| inline(v, components)).collect()),
-        other => other.clone(),
+        other @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_)) => {
+            other.clone()
+        }
     }
 }
 

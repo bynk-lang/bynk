@@ -451,12 +451,12 @@ pub fn check_project(options: &CompileOptions) -> ProjectCheck {
                 .iter()
                 .flat_map(|(unit, m)| m.values().map(move |c| (unit, c)))
                 .filter_map(|(unit, c)| {
-                    let (site, konst) = match c {
-                        bynk_check::checker::Callee::D1Sql(site) => (site, None),
-                        bynk_check::checker::Callee::Const(name, Some(site)) => {
-                            (&**site, Some(name.clone()))
-                        }
-                        _ => return None,
+                    let (site, konst) = if let bynk_check::checker::Callee::D1Sql(site) = c {
+                        (site, None)
+                    } else if let bynk_check::checker::Callee::Const(name, Some(site)) = c {
+                        (&**site, Some(name.clone()))
+                    } else {
+                        return None;
                     };
                     let path = paths.get(&site.span.file)?;
                     Some(D1SqlRef {
@@ -534,9 +534,12 @@ fn email_forwards_of(
         let helpers: Vec<Option<String>> = ctx
             .items
             .iter()
-            .filter_map(|item| match item {
-                CommonsItem::Fn(f) => Some(forwards_in(&f.body, unit_callees)),
-                _ => None,
+            .filter_map(|item| {
+                if let CommonsItem::Fn(f) = item {
+                    Some(forwards_in(&f.body, unit_callees))
+                } else {
+                    None
+                }
             })
             .flatten()
             .collect();
@@ -618,9 +621,10 @@ fn forwards_in(
             match forward.value.as_ref().map(|v| &v.kind) {
                 Some(ExprKind::ListLit(items, ..)) => {
                     for item in items {
-                        found.push(match &item.kind {
-                            ExprKind::StrLit(s, ..) => Some(s.clone()),
-                            _ => None,
+                        found.push(if let ExprKind::StrLit(s, ..) = &item.kind {
+                            Some(s.clone())
+                        } else {
+                            None
                         });
                     }
                 }

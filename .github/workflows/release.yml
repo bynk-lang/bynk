@@ -119,7 +119,7 @@ jobs:
           if [ -f "$page" ]; then
             echo "::notice::$page is present"
           else
-            echo "::error::$page is missing. Cut the release before tagging: run \`cargo xtask release-page --apply\` and merge it in a PR with no design/pending/ file (so the stamp doesn't bump the version), then tag that merge commit v${ver}."
+            echo "::error::$page is missing. Cut the release before tagging: run \`cargo xtask release-page --apply\` and merge it in a PR of its own once the stamp has consumed every design/pending/ file, then tag that merge commit v${ver}."
             exit 1
           fi
       - name: The release's sidebar entry and route are in the tree
