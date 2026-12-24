@@ -956,45 +956,71 @@ fn js_artefact_strips_every_fixture_to_js_shape() {
     let dirs = fixture_dirs("positive");
     assert!(!dirs.is_empty(), "no positive fixtures found");
 
-    let mut checked = 0usize;
-    let mut failures: Vec<String> = Vec::new();
-    for dir in &dirs {
-        if !dir.join("src").is_dir() {
-            continue;
-        }
-        let name = dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("fixture")
-            .to_string();
-        let target = fixture_target(dir);
-        // Compile failures are the TS tests' concern, not this one.
-        let Ok(out) = compile_fixture(dir, target) else {
-            continue;
-        };
-        match bynk_driver::strip::strip_project_to_js(out) {
-            Ok(js_out) => {
-                checked += 1;
-                let mut js_count = 0;
-                for path in js_out.artefacts.docs.keys() {
-                    let p = path.to_string_lossy();
-                    if p.ends_with(".ts") {
-                        failures.push(format!("{name}: a .ts file survived JS emission: {p}"));
+    // On a small worker pool, as `emitted_javascript_is_valid_under_node` below. Serially this
+    // passed nextest's 10-minute limit on the release's Intel macOS runner, and failed the first
+    // v1.0.0 release run. The fixtures share nothing: each is compiled and checked in memory.
+    let project_dirs: Vec<&PathBuf> = dirs.iter().filter(|d| d.join("src").is_dir()).collect();
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 8);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let checked_count = std::sync::atomic::AtomicUsize::new(0);
+    let failures_shared: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(dir) = project_dirs.get(i) else {
+                        break;
+                    };
+                    let name = dir
+                        .file_name()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("fixture")
+                        .to_string();
+                    let target = fixture_target(dir);
+                    // Compile failures are the TS tests' concern, not this one.
+                    let Ok(out) = compile_fixture(dir, target) else {
+                        continue;
+                    };
+                    let js_out = match bynk_driver::strip::strip_project_to_js(out) {
+                        Ok(o) => o,
+                        Err(e) => {
+                            failures_shared
+                                .lock()
+                                .unwrap()
+                                .push(format!("{name}: strip failed: {e}"));
+                            continue;
+                        }
+                    };
+                    checked_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut found: Vec<String> = Vec::new();
+                    let mut js_count = 0;
+                    for path in js_out.artefacts.docs.keys() {
+                        let p = path.to_string_lossy();
+                        if p.ends_with(".ts") {
+                            found.push(format!("{name}: a .ts file survived JS emission: {p}"));
+                        }
+                        if path.file_name().and_then(|n| n.to_str()) == Some("tsconfig.json") {
+                            found.push(format!("{name}: tsconfig.json was not dropped"));
+                        }
+                        if p.ends_with(".js") {
+                            js_count += 1;
+                        }
                     }
-                    if path.file_name().and_then(|n| n.to_str()) == Some("tsconfig.json") {
-                        failures.push(format!("{name}: tsconfig.json was not dropped"));
+                    if js_count == 0 {
+                        found.push(format!("{name}: JS emission produced no .js modules"));
                     }
-                    if p.ends_with(".js") {
-                        js_count += 1;
-                    }
+                    failures_shared.lock().unwrap().append(&mut found);
                 }
-                if js_count == 0 {
-                    failures.push(format!("{name}: JS emission produced no .js modules"));
-                }
-            }
-            Err(e) => failures.push(format!("{name}: strip failed: {e}")),
+            });
         }
-    }
+    });
+    let checked = checked_count.into_inner();
+    let mut failures = failures_shared.into_inner().unwrap();
+    failures.sort();
 
     assert!(checked > 0, "no project-form fixtures were stripped");
     assert!(
