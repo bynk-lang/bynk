@@ -25,7 +25,7 @@
 //! playground read the lock and the store ([`bynk_driver::project`]'s graph
 //! resolution reports `not_fetched` for a missing entry).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -95,6 +95,20 @@ pub struct Prepared {
     /// #2296: the lock's npm requirements awaiting approval — each needed by
     /// a fetched package's adapter, and not yet approved.
     pub pending: Vec<LockedNpm>,
+    /// #5616: why the project's own manifests can't be resolved: one of them, or a path
+    /// dependency's, is missing or invalid. The lock is then left as it was, since a manifest that
+    /// can't be read would otherwise count as one with no dependencies. A command that compiles
+    /// goes on and reports this in its own words; one that exists to change the lock fails with it.
+    pub invalid_manifest: Option<String>,
+}
+
+impl Prepared {
+    fn invalid(why: String) -> Prepared {
+        Prepared {
+            invalid_manifest: Some(why),
+            ..Prepared::default()
+        }
+    }
 }
 
 /// Resolve, fetch and lock the dependencies of the project at `project_dir`
@@ -107,7 +121,7 @@ pub fn prepare(project_dir: &Path, opts: &FetchOptions) -> Result<Prepared, Fetc
         // the words it always has.
         match load_workspace(&root) {
             Ok(w) => w.members.iter().map(|m| root.join(m)).collect(),
-            Err(_) => return Ok(Prepared::default()),
+            Err(e) => return Ok(Prepared::invalid(e.to_string())),
         }
     } else {
         vec![project_dir.to_path_buf()]
@@ -124,6 +138,11 @@ pub fn prepare(project_dir: &Path, opts: &FetchOptions) -> Result<Prepared, Fetc
             ));
         }
     };
+    for member in &members {
+        if let Err(why) = check_manifest(member) {
+            return Ok(Prepared::invalid(why));
+        }
+    }
     // #2274: registry versions are chosen against every range that reaches a
     // package, and a choice's own dependencies add ranges — so resolution
     // repeats until no new range appears (decision C; no backtracking).
@@ -150,6 +169,7 @@ pub fn prepare(project_dir: &Path, opts: &FetchOptions) -> Result<Prepared, Fetc
             client,
             ranges,
             used_registries: BTreeSet::new(),
+            unreadable: None,
         };
         any = false;
         for member in &members {
@@ -162,6 +182,9 @@ pub fn prepare(project_dir: &Path, opts: &FetchOptions) -> Result<Prepared, Fetc
             for spec in declared {
                 walk.resolve(member, Declarer::Own, &spec)?;
             }
+        }
+        if let Some(why) = walk.unreadable {
+            return Ok(Prepared::invalid(why));
         }
         if walk.ranges == before || pass >= MAX_PASSES {
             break walk;
@@ -254,6 +277,8 @@ struct Walk<'o> {
     client: crate::registry::Client,
     ranges: BTreeMap<String, BTreeSet<(String, String)>>,
     used_registries: BTreeSet<String>,
+    /// #5616: the first path dependency whose manifest is missing or invalid.
+    unreadable: Option<String>,
 }
 
 /// #2274: resolution passes before a growing set of ranges is reported as is.
@@ -294,8 +319,24 @@ impl Walk<'_> {
                     ));
                 }
                 let target = dir.join(p);
-                let Some(doc) = read_manifest(&target) else {
-                    return Ok(()); // the graph reports a missing directory
+                let manifest = match read_manifest(&target) {
+                    None => Err(format!(
+                        "the dependency `{}` points at `{p}`, which has no readable `bynk.toml`",
+                        spec.alias
+                    )),
+                    Some(doc) => check_manifest(&target).map(|()| doc).map_err(|e| {
+                        format!(
+                            "dependency `{}`'s `bynk.toml` is invalid: {e}",
+                            spec.package
+                        )
+                    }),
+                };
+                let doc = match manifest {
+                    Ok(doc) => doc,
+                    Err(why) => {
+                        self.unreadable.get_or_insert(why);
+                        return Ok(());
+                    }
                 };
                 let source = path_source(&relative(&self.root, &target));
                 let version = package_version(&doc);
@@ -1167,6 +1208,17 @@ pub(crate) fn read_manifest(dir: &Path) -> Option<toml::Table> {
         .ok()?
         .parse()
         .ok()
+}
+
+/// #5616: `bynk.toml` in `dir` checked as the compile checks it. `Ok` when there is none.
+pub(crate) fn check_manifest(dir: &Path) -> Result<(), String> {
+    let path = dir.join("bynk.toml");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("could not read `{}`: {e}", path.display())),
+    };
+    bynk_project::check_manifest(dir, &HashMap::from([(path, text)])).map_err(|e| e.to_string())
 }
 
 pub(crate) fn specs(doc: &toml::Table, table: &'static str) -> Vec<DependencySpec> {

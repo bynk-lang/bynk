@@ -121,7 +121,12 @@ pub fn dependencies(project: &Path) -> Result<Vec<Dependency>, String> {
     let configs = super::commands::registries_of(&root);
     let mut out = Vec::new();
     for (table, dev) in [("dependencies", false), ("dev-dependencies", true)] {
-        for spec in crate::fetch::specs(&doc, table) {
+        let Some(entries) = doc.get(table).and_then(|v| v.as_table()) else {
+            continue;
+        };
+        let specs =
+            bynk_project::manifest::dependencies_from(table, entries).map_err(|e| e.to_string())?;
+        for spec in specs {
             let locked = lock.as_ref().and_then(|l| l.package(&spec.package));
             let (kind, requested, source) = match &spec.source {
                 DependencySource::Version(range) => {

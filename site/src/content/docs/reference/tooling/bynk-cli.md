@@ -1413,8 +1413,8 @@ Each can be written so that it does:
 
 The listing goes to stdout and the check's own warnings and errors to stderr, so in a
 project with many warnings `bynk check --int-overflow > products.txt` keeps the two
-apart. Read it only when the check passes: one that fails has not looked at the whole
-project, so its listing can be short or empty.
+apart. A check that fails prints no listing in any format, and exits non-zero: it has not
+looked at the whole project, so a listing could be short or empty when it should not be.
 
 `--format short` prints one `path:line:col: int-overflow: source` line for each,
 and `--format json` one document, whose `int_overflow` array holds an object with
@@ -2460,7 +2460,9 @@ bynk fetch [PATH] [--locked] [--offline] [--format short|json]
 Resolve, fetch and lock, and nothing else: warm the store before an
 `--offline` step, or update `bynk.lock` after editing `[dependencies]`. Prints
 each package it fetched and whether it wrote the lock. **Exit code** — `0` on
-success; non-zero on any resolution, fetch or checksum failure.
+success; non-zero on any resolution, fetch or checksum failure, and when
+`bynk.toml`, or a path dependency's, is missing or invalid. No command changes
+`bynk.lock` while one of those manifests can't be read.
 
 When the lock it writes has npm packages awaiting approval, `fetch` (like
 `add` and `update`) asks about each on a terminal, and otherwise lists them
@@ -2860,12 +2862,13 @@ current version. An instance already current is read and not written.
 bynk add <ORG/PACKAGE>[@RANGE] [--as ALIAS] [--path PATH] [--format short|json]
 ```
 
-Add a registry dependency: the highest version the package's registry offers
-(or one matching `RANGE`), written to `[dependencies]` as
+Add a registry dependency: the highest release the package's registry offers
+that this `bynk` can use (or the highest version matching `RANGE`), written to `[dependencies]` as
 `<alias> = { package = "…", version = "^<version>" }` without reformatting the
 rest of `bynk.toml`, then resolved and locked like `bynk fetch`. The alias
 defaults to the package segment; an alias already in `[dependencies]` is
-refused. With `--format json` it prints the entry it wrote on stdout:
+refused. Without a `RANGE`, a pre-release is taken only when the package has no
+release; to take one otherwise, name it, as in `acme/money@^2.0.0-beta.1`. With `--format json` it prints the entry it wrote on stdout:
 `{ "added": { "alias": "money", "package": "acme/money", "version": "^1.4" } }`.
 
 ## `bynk search`

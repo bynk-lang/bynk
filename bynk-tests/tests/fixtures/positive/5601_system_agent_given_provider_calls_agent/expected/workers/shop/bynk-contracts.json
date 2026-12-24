@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.Order": "cdd473b54aadf709",
+    "shop.Tally": "58b7aa51cca6391b"
+  }
+}

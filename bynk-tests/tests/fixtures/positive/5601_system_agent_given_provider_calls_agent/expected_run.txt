@@ -1,0 +1,2 @@
+# #5601: an agent handler given a capability whose provider calls an agent, over the real wire.
+passed=1 failed=0

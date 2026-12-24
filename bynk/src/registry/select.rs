@@ -82,6 +82,20 @@ pub(crate) fn choose<'l>(
     })
 }
 
+/// The line `bynk add` takes when it is given no range (#5610): the highest release this `bynk`
+/// can use, and a pre-release only when the package offers no release at all. The package having
+/// releases that all need a newer `bynk` is an error, not a reason to take a pre-release.
+pub(crate) fn choose_latest<'l>(
+    lines: &'l [IndexLine],
+    toolchain: &Version,
+) -> Result<&'l IndexLine, NoVersion> {
+    // `*` matches every release and no pre-release.
+    match choose(lines, &["*".to_string()], None, toolchain) {
+        Err(NoVersion::Conflict) => choose(lines, &[], None, toolchain),
+        chosen => chosen,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,6 +154,45 @@ mod tests {
             pick(&["=1.4.9"], None),
             Err(NoVersion::Toolchain("99.0.0".into()))
         );
+    }
+
+    #[test]
+    fn with_no_range_a_pre_release_is_taken_only_when_there_is_no_release() {
+        let tc = Version::parse("1.0.0").unwrap();
+        let pick = |lines: &[IndexLine]| choose_latest(lines, &tc).map(|l| l.version.clone());
+        let beta = || line("2.0.0-beta.1", false, None);
+        assert_eq!(
+            pick(&[
+                line("1.0.0", false, None),
+                line("1.1.0", true, None),
+                line("1.2.0", false, None),
+                beta(),
+            ]),
+            Ok("1.2.0".into())
+        );
+        // An older release this bynk can use comes before a newer one it can't.
+        assert_eq!(
+            pick(&[
+                line("1.0.0", false, None),
+                line("1.2.0", false, Some("9.0.0")),
+                beta(),
+            ]),
+            Ok("1.0.0".into())
+        );
+        assert_eq!(
+            pick(&[line("1.2.0", false, Some("9.0.0")), beta()]),
+            Err(NoVersion::Toolchain("9.0.0".into()))
+        );
+        // No release, or only a yanked one: the highest pre-release.
+        assert_eq!(
+            pick(&[line("2.0.0-alpha.1", false, None), beta()]),
+            Ok("2.0.0-beta.1".into())
+        );
+        assert_eq!(
+            pick(&[line("1.0.0", true, None), beta()]),
+            Ok("2.0.0-beta.1".into())
+        );
+        assert_eq!(pick(&[]), Err(NoVersion::Conflict));
     }
 
     #[test]

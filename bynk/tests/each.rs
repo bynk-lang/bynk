@@ -358,7 +358,12 @@ fn a_project_that_fails_to_prepare_does_not_stop_the_others() {
     let root = projects_dir("prepare", &["alpha", "gamma"]);
     write(
         &root.join("beta/bynk.toml"),
-        "[project]\nname = \"beta\"\n\n[dependencies]\nmissing = { package = \"acme/missing\", path = \"../nowhere\" }\n",
+        "[project]\nname = \"beta\"\n\n[dependencies]\ndep = { package = \"acme/dep\", path = \"vendor/dep\" }\n",
+    );
+    // A dependency that is there but not in the lock, which `--locked` refuses.
+    write(
+        &root.join("beta/vendor/dep/bynk.toml"),
+        "[package]\nname = \"acme/dep\"\nversion = \"1.0.0\"\n",
     );
     write(&root.join("beta/src/shared.bynk"), GOOD);
     let (code, _, err) = run(&root, &["check", "--each", "--locked"]);

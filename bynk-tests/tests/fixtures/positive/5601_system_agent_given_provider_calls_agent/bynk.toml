@@ -1,0 +1,6 @@
+[project]
+name = "5601-system-agent-given-provider-calls-agent"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

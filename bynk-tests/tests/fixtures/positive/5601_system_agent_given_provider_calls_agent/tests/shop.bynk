@@ -1,0 +1,10 @@
+suite shop as system {
+	case "an order's note reaches the tally" {
+		let first <- api.POST("/orders/:id", "a")
+		expect first is NoContent
+		let second <- api.POST("/orders/:id", "b")
+		expect second is NoContent
+		let tally <- api.GET("/tally")
+		expect tally is Ok(2)
+	}
+}

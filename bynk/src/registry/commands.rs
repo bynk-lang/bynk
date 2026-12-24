@@ -694,15 +694,23 @@ pub fn add_dependency(
         ));
     }
     let root = bynk_project::lock::lock_root(project);
+    // #5616: an invalid table reads as an absent one below, and without `[registries]` the package
+    // would be looked up on the wrong registry.
+    for dir in [project, root.as_path()] {
+        crate::fetch::check_manifest(dir)?;
+    }
     let configs = registries_of(&root);
     let mut client = super::Client::new(configs, None);
     let registry = client.route(org);
     let lines = client.lines(&registry, &package).map_err(|e| e.message)?;
     let toolchain =
         semver::Version::parse(crate::DRIVER_VERSION).unwrap_or(semver::Version::new(0, 0, 0));
-    let ranges: Vec<String> = range.iter().cloned().collect();
+    let found = match &range {
+        Some(range) => super::select::choose(&lines, std::slice::from_ref(range), None, &toolchain),
+        None => super::select::choose_latest(&lines, &toolchain),
+    };
     let chosen =
-        super::select::choose(&lines, &ranges, None, &toolchain).map_err(|why| match why {
+        found.map_err(|why| match why {
             super::select::NoVersion::Toolchain(min) => format!(
                 "every usable version of `{package}`{} needs bynk {min} or newer; this is bynk {toolchain}: upgrade bynk, or choose an older version (bynk.package.toolchain_too_old)",
                 range.as_ref().map_or(String::new(), |r| format!(" matching `{r}`")),
