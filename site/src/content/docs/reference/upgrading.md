@@ -27,7 +27,7 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
-## Unreleased
+## v1.1.0
 
 A project with a `from email` service, or one that names `InboundEmail`, `InboundAttachment`, `EmailHeader`, `EmailReply`, `EmailActions`, `EmailVerdict`, `DmarcVerdict` or `SenderIdentity` from `bynk.cloudflare`, is refused with `bynk.stability.experimental` until its `bynk.toml` opts in. Add `allow = ["bynk.email"]` under `[unstable]`, or `"bynk.email"` to the list already there; no source changes. A project that uses such a package adds it to its own `bynk.toml`. Sending email is not affected (#5619)
 
