@@ -243,7 +243,8 @@ A built-in constraint used in a `where` clause (`Positive`, `NonNegative`,
 A server, or a static file tree, that serves packages by
 `organisation/package`: signed index lines and checksummed archives. A project
 routes each organisation to one registry in `[registries]`, or to the
-first-party registry, `https://registry.bynk-lang.dev/`, by default.
+first-party registry, `https://registry.bynk-lang.dev/`, by default. Browse that
+one at [packages.bynk-lang.dev](https://packages.bynk-lang.dev).
 `bynk registry` builds one in
 a directory. See [Registry protocol](/reference/tooling/registry-protocol/) and
 [Run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/).

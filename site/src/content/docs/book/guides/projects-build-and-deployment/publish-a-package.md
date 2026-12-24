@@ -17,6 +17,11 @@ first-party registry serves beside its publish API.
 > accounts; for that, see
 > [Run a private registry](/book/guides/projects-build-and-deployment/run-a-private-registry/).
 
+For the first-party registry you can also do the account steps in a browser:
+[packages.bynk-lang.dev](https://packages.bynk-lang.dev) shows every package on
+it, and once you [sign in](https://packages.bynk-lang.dev/-/account) you can
+claim a name, add members, mint tokens and register trusted publishers there.
+
 ## Before you start
 
 The package needs a `[package]` table with its organisation and package name
@@ -148,9 +153,11 @@ transferring or recreating a repository doesn't inherit the trust. The
 workflow must be a file directly in `.github/workflows/` ending in `.yml` or
 `.yaml`, no longer than 200 characters. An optional GitHub environment narrows
 the trust further, and an environment-bound publisher wins over an
-any-environment one: protect that environment with required reviewers. The
-`bynk` CLI has no command for this yet; it is a call to the registry's account
-API, which that service documents.
+any-environment one: protect that environment with required reviewers. Do this
+on your organisation's page, from
+[your account](https://packages.bynk-lang.dev/-/account) on packages.bynk-lang.dev,
+which also gives you the workflow file to use. The `bynk` CLI has no command
+for it yet.
 
 **In the workflow.** Grant `id-token: write` and `contents: read`, request an
 OIDC token with the audience `bynk-registry`, and send it as a bearer token to
