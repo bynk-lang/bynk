@@ -1,0 +1,10 @@
+context app.store
+
+consumes bynk { BytesResponse }
+consumes bynk.cloudflare { KvEntry, KvPut, KvTtl, R2Object as Stored, SqlError }
+
+type Row = {
+	entry: KvEntry,
+	stored: Stored,
+	options: KvPut,
+}

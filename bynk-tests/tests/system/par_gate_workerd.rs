@@ -55,7 +55,7 @@ fn source(held_port: u16) -> String {
     format!(
         r#"context gate
 
-consumes bynk {{ Fetch, Request, Method, FetchOptions, Redirect, FetchError }}
+consumes bynk {{ Fetch, Request, Method, FetchError }}
 
 agent Room {{
   key id: String

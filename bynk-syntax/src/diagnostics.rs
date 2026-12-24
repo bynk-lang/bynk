@@ -5858,7 +5858,7 @@ let r <- Db.run(sql\"SELECT name FROM users WHERE id = \\(1)\")   // ✓ an `Int
     },
     Explain {
         code: "bynk.stability.experimental",
-        blurb: "Some standard-library items are experimental: they may change or disappear in any release, and the compatibility promise does not cover them. Using one is an error until the project opts in, so that relying on it is a choice someone made and can find. Add the item's path, as the error gives it, to `allow` under `[unstable]` in `bynk.toml`, or avoid the item. An entry that names no standard-library item is `bynk.project.unstable_unknown_item`.",
+        blurb: "Some standard-library items are experimental: they may change or disappear in any release, and the compatibility promise does not cover them. Using one is an error until the project opts in, so that relying on it is a choice someone made and can find. Add the item's path, as the error gives it, to `allow` under `[unstable]` in `bynk.toml`, or avoid the item. A type that only experimental items use needs the entry of an item that uses it. An entry that names no standard-library item is `bynk.project.unstable_unknown_item`.",
         example: "// demo.bynk\nconsumes bynk.cloudflare { Version }    // ✗ experimental\n\n// bynk.toml\n[unstable]\nallow = [\"bynk.cloudflare.Version\"]     // ✓",
     },
     Explain {
@@ -12043,7 +12043,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     warn(d(
         "bynk.project.unstable_not_experimental",
-        "`bynk.toml`'s `[unstable] allow` lists an item that nothing experimental lies in or under: it is stable now, so the entry can go (warning).",
+        "`bynk.toml`'s `[unstable] allow` lists an item that nothing experimental lies in or under: it is stable now or was removed, so the entry can go (warning).",
     )),
     d(
         "bynk.project.unstable_unknown_item",

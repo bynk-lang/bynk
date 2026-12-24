@@ -3444,8 +3444,11 @@ The experimental items today, each as `[unstable] allow` names it:
 
 <!-- /experimental-items -->
 
-An entry covers everything under it, and the types that only that item uses. New platform
-capabilities usually arrive experimental.
+An entry covers everything under it, and the types that only experimental items use:
+`"bynk.cloudflare.R2"` admits `R2Object` too. Naming such a type without its item's entry is
+refused. When several experimental items use a type, as `Kv.putWith`, `Kv.putBytes` and
+`Kv.putValue` use `KvPut`, the entry of any one of them is enough. A type that a stable item also
+uses is stable. New platform capabilities usually arrive experimental.
 
 ### Outbound TCP: `Tcp`
 

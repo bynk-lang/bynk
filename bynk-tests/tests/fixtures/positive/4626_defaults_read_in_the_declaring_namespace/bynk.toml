@@ -1,3 +1,6 @@
 [project]
 name = "defaults-read-in-the-declaring-namespace"
 version = "0.1.0"
+
+[unstable]
+allow = ["bynk.Fetch.sendWith", "bynk.cloudflare.Kv.putWith", "bynk.cloudflare.R2", "bynk.cloudflare.Vectorize"]

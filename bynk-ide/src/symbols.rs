@@ -2701,6 +2701,15 @@ pub fn describe_firstparty_symbol(name: &str) -> Option<String> {
         })
 }
 
+/// The `[unstable] allow` entries that admit an item, as hover offers them.
+fn code_spans(gates: &[&str]) -> String {
+    let spans: Vec<String> = gates.iter().map(|g| format!("`\"{g}\"`")).collect();
+    match spans.as_slice() {
+        [one] => one.clone(),
+        several => format!("one of {}", several.join(", ")),
+    }
+}
+
 /// Standard-library S3 (#1963): what hover adds about a first-party item's
 /// stability: that it is experimental (no compatibility promise, and an
 /// `[unstable] allow` to use), and that an enum is extensible (a `match` on it
@@ -2712,7 +2721,8 @@ pub fn firstparty_notes(unit: &str, name: &str) -> String {
         == Some(bynk_check::firstparty::Stability::Experimental)
     {
         out.push_str(&format!(
-            "\n\n**Experimental**: it may change or disappear in any release. To use it, add `\"{path}\"` to `[unstable] allow` in `bynk.toml`."
+            "\n\n**Experimental**: it may change or disappear in any release. To use it, add {} to `[unstable] allow` in `bynk.toml`.",
+            code_spans(&bynk_check::firstparty::gates_of(&path))
         ));
     }
     if bynk_check::firstparty::is_extensible(unit, name) {
@@ -4842,6 +4852,26 @@ mod tests {
         let case_b = describe_env_at(src, at("B = ")).unwrap();
         assert!(case_b.ends_with("(case)"), "{case_b}");
         assert!(describe_env_at(src, at("expect")).is_none());
+    }
+
+    /// #5621: hover on an experimental type names the entry that allows it, which is its item's, and
+    /// every entry that would do when several items use it.
+    #[test]
+    fn hover_names_the_gates_of_an_experimental_type() {
+        let note = |name| firstparty_notes("bynk.cloudflare", name);
+        assert!(
+            note("R2Object").contains("add `\"bynk.cloudflare.R2\"` to"),
+            "{}",
+            note("R2Object")
+        );
+        assert!(
+            note("ChatMessage")
+                .contains("add one of `\"bynk.cloudflare.Ai\"`, `\"bynk.cloudflare.AiSearch\"` to"),
+            "{}",
+            note("ChatMessage")
+        );
+        assert!(note("TraceEvent").contains("`\"bynk.tail\"`"));
+        assert_eq!(note("SqlStatement"), "", "a stable type");
     }
 
     /// S3 (#1963): hover on a first-party extensible enum says a `match` on it

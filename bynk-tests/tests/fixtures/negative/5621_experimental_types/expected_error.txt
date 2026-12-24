@@ -1,0 +1,4 @@
+# exact
+bynk.stability.experimental `bynk.BytesResponse` is experimental
+bynk.stability.experimental `bynk.cloudflare.KvPut` is experimental
+bynk.stability.experimental `bynk.cloudflare.R2Object` is experimental

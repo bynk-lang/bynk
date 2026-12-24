@@ -1,0 +1,6 @@
+[project]
+name = "5621-experimental-types-of-a-whole-unit"
+version = "0.1.0"
+
+[paths]
+include = ["src"]

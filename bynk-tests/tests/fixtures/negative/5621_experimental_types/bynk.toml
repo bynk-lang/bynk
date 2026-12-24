@@ -1,0 +1,9 @@
+[project]
+name = "5621-experimental-types"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.cloudflare.Kv.getWith"]

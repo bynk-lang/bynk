@@ -3,4 +3,4 @@ name = "5498-sql-pg-in-mysql-transaction"
 version = "0.1.0"
 
 [unstable]
-allow = ["bynk.cloudflare.MySql", "bynk.sql.typed"]
+allow = ["bynk.cloudflare.MySql", "bynk.cloudflare.Postgres", "bynk.sql.typed"]

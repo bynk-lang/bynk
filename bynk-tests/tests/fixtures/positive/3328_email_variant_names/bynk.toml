@@ -6,4 +6,4 @@ version = "0.1.0"
 include = ["src", "tests"]
 
 [unstable]
-allow = ["bynk.email"]
+allow = ["bynk.cloudflare.Email", "bynk.cloudflare.Kv.putWith", "bynk.email"]
