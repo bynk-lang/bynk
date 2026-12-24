@@ -77,6 +77,10 @@ They are additive (§11 of the track doc), so they arrive in a later 1.x release
 join the Foundations layer in the release that ships them. Until then a handler reads
 the header itself.
 
+*Amended 24 December 2026 (maintainer, #5620).* New language features start behind a gate,
+so S5 and S6 join the Foundations layer in the release that **stabilises** them, not the one
+that first ships them.
+
 **Stability commits to:** a 1.0 Foundations-layer program keeps **compiling** and
 keeps its **documented static and runtime semantics** across every 1.x release. A
 breaking change to that layer is a **2.0 event**, not a minor — and even then is
