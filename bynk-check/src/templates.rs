@@ -1303,11 +1303,11 @@ pub fn template_named<'a>(
 /// The hidden type names written in a unit (`resolver::check_hidden_type_names`)
 /// and, typed HTML (#3927, §14), its uses of `bynk.html`'s experimental types
 /// while the project's policy blocks them. #5621: and those of the experimental types of a unit
-/// consumed whole (`whole`), which no `consumes` list names. One that a list names is refused there.
+/// consumed whole (`table.first_party_whole`), which no `consumes` list names. One that a list names is refused there.
 pub fn hidden_or_gated_types(
     resolved: &crate::resolver::ResolvedCommons,
     hidden: &BTreeMap<String, String>,
-    whole: &std::collections::BTreeSet<String>,
+    table: &UnitTable,
 ) -> Vec<CompileError> {
     let items = &resolved.commons.items;
     let mut out = crate::resolver::check_hidden_type_names(items, hidden);
@@ -1322,7 +1322,7 @@ pub fn hidden_or_gated_types(
                 Some((name.clone(), HREF_ITEM.to_string()))
             } else {
                 crate::project_model::firstparty_unit_for(d.span.file)
-                    .filter(|unit| whole.contains(unit.name))
+                    .filter(|unit| table.first_party_whole.contains(unit.name))
                     .map(|unit| (name.clone(), format!("{}.{}", unit.name, d.name.name)))
             }
         })

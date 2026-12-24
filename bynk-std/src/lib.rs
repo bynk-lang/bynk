@@ -3001,4 +3001,43 @@ mod tests {
             "BYNK_SURFACE_CAPABILITIES is out of sync with bynk.bynk"
         );
     }
+
+    /// #5621: an item with one gate is offered that entry, and a type several items use is offered
+    /// each of theirs. An item with no gate of its own is its own entry.
+    #[test]
+    fn gate_choice_offers_every_entry_that_admits_an_item() {
+        assert_eq!(
+            gate_choice("bynk.cloudflare.R2Object"),
+            "\"bynk.cloudflare.R2\""
+        );
+        let shared = gates_of("bynk.FetchOptions");
+        assert!(shared.len() > 1, "{shared:?}");
+        let choice = gate_choice("bynk.FetchOptions");
+        assert!(choice.starts_with("one of "), "{choice}");
+        for gate in shared {
+            assert!(choice.contains(&format!("\"{gate}\"")), "{choice}");
+        }
+        assert_eq!(gates_of("bynk.cloudflare.R2"), ["bynk.cloudflare.R2"]);
+    }
+
+    /// #5621: a closed gate is found by its own name and by a name under it, never by a longer
+    /// name that only starts the same way.
+    #[test]
+    fn closed_gate_covers_its_own_name_and_what_lies_under_it() {
+        let closed = [ClosedGate {
+            name: "bynk.cloudflare.Sample",
+            outcome: GateOutcome::Stable,
+            release: "1.2.0",
+        }];
+        let found = |entry| closed_gate(&closed, entry).map(|gate| gate.name);
+        assert_eq!(
+            found("bynk.cloudflare.Sample"),
+            Some("bynk.cloudflare.Sample")
+        );
+        assert_eq!(
+            found("bynk.cloudflare.Sample.part"),
+            Some("bynk.cloudflare.Sample")
+        );
+        assert_eq!(found("bynk.cloudflare.Samples"), None);
+    }
 }

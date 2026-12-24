@@ -40,6 +40,7 @@ use crate::project_model::{ErrorSink, UnitInfo};
 use crate::requirements::RequirementSink;
 use crate::resolver::{self, MethodTable as ResolverMethodTable, ResolvedCommons};
 use crate::symbols::{ConsumedType, UnitTable, build_cross_context_info, combined_types_for};
+use crate::templates::hidden_or_gated_types;
 use bynk_project::{ParsedFile, UnitKind};
 use bynk_syntax::ast::{CommonsItem, ExprId, FnName, TypeDecl};
 
@@ -828,11 +829,7 @@ pub fn check_file_core(
     let mut resolve_errors = resolver::resolve_file_record(&resolved, refs).err();
     // #1807: a hidden type written in this file is an unknown type, and is a
     // resolve error like any other (Decision A drops the checker's echoes).
-    let hidden_named = crate::templates::hidden_or_gated_types(
-        &resolved,
-        &ctx.hidden_types,
-        &unit_info[name].table.first_party_whole,
-    );
+    let hidden_named = hidden_or_gated_types(&resolved, &ctx.hidden_types, &unit_info[name].table);
     if !hidden_named.is_empty() {
         resolve_errors
             .get_or_insert_with(Vec::new)
