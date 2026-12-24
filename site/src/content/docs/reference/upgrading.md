@@ -27,6 +27,10 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
+## v1.0.0
+
+Not a break: this is where the [compatibility promise](https://bynk-lang.org/reference/stability/) starts. A program that compiles on 1.0.0 and uses nothing experimental keeps compiling, and keeps its documented behaviour, on every later 1.x release, apart from the few exceptions that page names. Coming from v1.0.0-rc.28, there is nothing to change. Coming from v0.940.0, read the v1.0.0-rc.27 entry, on `Int` arithmetic that overflows: it is the only breaking change among the candidates.
+
 ## v1.0.0-rc.28
 
 Not a break, but a step to hold back until you are on this release: if a `migrate from` step reads a `Map` and the step's old type gives that field no default, don't run the step on v1.0.0-rc.27 or earlier. A record whose map was empty when it was written fails to load there, with a `TypeError`. This release reads the missing map as empty. A default you added to avoid the fault (`= Map.empty()`) keeps working, and you can leave it in (#5599)
@@ -35,17 +39,17 @@ The same goes for a step that reads an old `store Map` whose keys are a `Bool`, 
 
 ## v1.0.0-rc.27
 
-`+`, `-` and `*` on `Int`, `Duration` and `Instant`, and `sum`, now fault with `Int overflow: … is past the safe Int range` when the result is past ±(2^53 − 1), where they silently gave a rounded number. No diagnostic reports this, because it depends on the values: run `bynk check --int-overflow` once after upgrading, which lists every multiplication whose operands' types allow it, your dependencies' included. For each entry that real data could reach, give an operand a bounded type (`Int where InRange(0, 1000)`), take `.mod(m)` after each step of a hash, or use `Decimal` for a number that is really that large. Leave an entry that real data can't reach as it is: the listing is not a warning and does not fail the check, and [the reference](/reference/tooling/bynk-cli/#finding-multiplications-that-can-overflow) says how to read it. Most programs need no change.
+`+`, `-` and `*` on `Int`, `Duration` and `Instant`, and `sum`, now fault with `Int overflow: … is past the safe Int range` when the result is past ±(2^53 − 1), where they silently gave a rounded number. No diagnostic reports this, because it depends on the values: run `bynk check --int-overflow` once after upgrading, which lists every multiplication whose operands' types allow it, your dependencies' included. For each entry that real data could reach, give an operand a bounded type (`Int where InRange(0, 1000)`), take `.mod(m)` after each step of a hash, or use `Decimal` for a number that is really that large. Leave an entry that real data can't reach as it is: the listing is not a warning and does not fail the check, and [the reference](https://bynk-lang.org/reference/tooling/bynk-cli/#finding-multiplications-that-can-overflow) says how to read it. Most programs need no change.
 
 **What isn't listed.** `+`, `-`, `sum` and `Instant` arithmetic are not, because they leave the range only when a value is already within a factor of two of the limit, or a total adds up very many large ones. A present-day `Instant` is about 1.8 × 10^12 milliseconds, some 5,000 times below the limit, so ordinary dates and times are safe. Check by eye only a total of very many very large values.
 
 **What a fault looks like.** It is an ordinary handler fault: the log names `BynkIntOverflow` and the operands, and an agent handler that faults stores nothing. An HTTP route answers `500`, a cron run is recorded as failed, and a queue message or an event is retried. A handler that called the one that faulted faults too, unless it took the call's `.outcome`, which is then `Faulted`.
 
-**Values already stored.** Nothing needs migrating. An agent's state holds no `Int`, `Duration` or `Instant` past the range, because storing one has faulted since v0.338.0, and a value in range loads as before. The change can't repair a number that was rounded and then came back into range before it was stored, for example by a division: it looks like any other. A number you bound into SQL yourself was not checked, so look at a column that holds large computed products. If you add a bound, put it on a parameter or a local value rather than on a stored field: an agent whose stored value is outside a new bound [fails to load](/reference/agents/#rehydration-validation).
+**Values already stored.** Nothing needs migrating. An agent's state holds no `Int`, `Duration` or `Instant` past the range, because storing one has faulted since v0.338.0, and a value in range loads as before. The change can't repair a number that was rounded and then came back into range before it was stored, for example by a division: it looks like any other. A number you bound into SQL yourself was not checked, so look at a column that holds large computed products. If you add a bound, put it on a parameter or a local value rather than on a stored field: an agent whose stored value is outside a new bound [fails to load](https://bynk-lang.org/reference/agents/#rehydration-validation).
 
 `bynk test` sets aside a generated input that overflows and says so on the test's line, so a contract that holds needs no edit (#5578)
 
-Not a break, but a file that changes: when `CLOUDFLARE_ACCOUNT_ID` is set, the next `bynk deploy` of an environment records that `account` for each Worker it pushes in `bynk.deploy.lock`. Commit it as usual; the ID is not a credential. [`bynk migrate sweep`](/reference/tooling/bynk-cli/#bynk-migrate-sweep) uses it to sweep each environment on its own account. For an environment with no account recorded yet, name it with `--account ENV=ID`, or the sweep raises no floor (#5585)
+Not a break, but a file that changes: when `CLOUDFLARE_ACCOUNT_ID` is set, the next `bynk deploy` of an environment records that `account` for each Worker it pushes in `bynk.deploy.lock`. Commit it as usual; the ID is not a credential. [`bynk migrate sweep`](https://bynk-lang.org/reference/tooling/bynk-cli/#bynk-migrate-sweep) uses it to sweep each environment on its own account. For an environment with no account recorded yet, name it with `--account ENV=ID`, or the sweep raises no floor (#5585)
 
 ## v0.935.0
 

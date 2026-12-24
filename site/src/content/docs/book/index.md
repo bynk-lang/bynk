@@ -1,16 +1,14 @@
 ---
 title: The Bynk Book
 ---
-> **Bynk is stable from 1.0 (currently v1.0, release candidate).** A program that compiles on one
-> 1.x release keeps compiling on the next: see
-> [Stability and compatibility](/reference/stability/). This book documents
-> **what compiles today** on the development line, `main`; planned features
-> are marked as planned rather than described as if they exist. See
-> [Versioning & roadmap](/project/versioning-and-roadmap/).
-
 Welcome to the official guide and reference for **Bynk** — a statically typed,
 architecture-first language that compiles to typed TypeScript for Cloudflare
 Workers.
+
+This book describes what Bynk does today (currently v1.0). A program that compiles on one 1.x
+release keeps compiling on the next, with a few announced exceptions: see
+[Stability and compatibility](/reference/stability/). Features that are planned but not built are
+marked as planned, and [Versioning & roadmap](/project/versioning-and-roadmap/) lists them.
 
 The book has four parts to read:
 

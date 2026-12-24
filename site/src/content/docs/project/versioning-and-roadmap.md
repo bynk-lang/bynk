@@ -10,7 +10,7 @@ Each language increment starts as a written specification, is then
 implemented behind a growing fixture suite, and only then is considered done.
 Increments are deliberately small: a slice of grammar, a refinement to the type
 checker, a new emission detail. A release gathers the increments merged since the last
-one (the book is written against v1.0, release candidate).
+one (the book is written against v1.0).
 
 The discipline that keeps it honest is the fixture suite: a large body of
 positive examples (which must compile to the expected TypeScript) and negative
@@ -127,7 +127,7 @@ the planning backlogs (`bynk-tooling-proposal-queue.md`,
 The larger capabilities that are designed but intentionally held back are listed
 next.
 
-## What is deferred to v1
+## What is planned but not built {#what-is-deferred-to-v1}
 
 Some capabilities are designed but intentionally **deferred, not missing** — they
 are scheduled for later increments, none yet shipped:
