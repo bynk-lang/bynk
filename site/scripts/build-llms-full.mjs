@@ -267,7 +267,7 @@ function build() {
 > Bynk is a statically typed, architecture-first programming language for building
 > services. Its contexts, services, agents, and the types that flow between them are
 > part of the language, not a convention layered on top. Bynk compiles to typed
-> TypeScript and targets Cloudflare Workers. It is stable from 1.0 (currently v${mm}).
+> TypeScript and targets Cloudflare Workers. It is stable across 1.x (currently v${mm}).
 
 This file inlines the complete Bynk Book — every tutorial, concept and guide —
 then the Reference — the language and tooling reference and the normative

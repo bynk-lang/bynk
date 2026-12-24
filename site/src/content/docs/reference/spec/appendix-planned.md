@@ -11,7 +11,7 @@ title: "Appendix A — Planned features"
 Two directions are designed but not yet shipped:
 
 - **Sagas** — long-running, multi-step workflows with compensation, coordinating
-  effects across contexts. Deferred until after 1.0.
+  effects across contexts. Planned for a later 1.x release.
 - **Event replay** — re-delivering past events to a subscriber that joins late or
   recovers, with ordering across concurrent publishes. Events themselves have
   shipped ([§5.7b](/reference/spec/static-semantics/#events)), range patterns in a

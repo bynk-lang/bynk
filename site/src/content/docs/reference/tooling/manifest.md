@@ -275,8 +275,8 @@ bynk: error: `[project]` `edition` is "2030", which this bynk doesn't know (it k
 
 When a dependency declares an edition this `bynk` doesn't know and also states a
 [minimum toolchain](#the-minimum-toolchain) that is newer than this one, the
-error names the `bynk` to upgrade to instead. Release candidates from before the
-key was added refuse it as an unknown key.
+error names the `bynk` to upgrade to instead. A `bynk` released before the
+key was added refuses it as an unknown key.
 
 ### The minimum toolchain
 
@@ -289,7 +289,7 @@ toolchain = "X.Y.Z"      # the oldest `bynk` this package compiles with
 
 `toolchain` names a **released** `bynk` version that you have tested the package
 against, which is what a minimum honestly means. Version numbers are given out
-when a change merges, so you cannot name the next one in advance.
+when a release is cut, so you cannot name the next one in advance.
 
 - **A toolchain that is too old is told so.** When the running `bynk` is older,
   the package fails with [`bynk.package.toolchain_too_old`](/reference/diagnostics/bynk.package.toolchain_too_old/),
@@ -307,8 +307,8 @@ when a change merges, so you cannot name the next one in advance.
   and the error names the value.
 - **A build from `main` counts as the release it leads to.** `1.1.0-dev` meets a minimum
   of `1.1.0`.
-- **Only a minimum.** A toolchain that is too *new* is not covered. From 1.0, a
-  package's source keeps compiling on newer toolchains, so a minimum is enough.
+- **Only a minimum.** A toolchain that is too *new* is not covered. A package's
+  source keeps compiling on newer 1.x toolchains, so a minimum is enough.
 - **Older toolchains.** A `bynk` released before this key refuses it as an unknown
   key in `[package]`. For a path or git dependency that reads
   `` `[package]` has no key named `toolchain` ``, which has the same meaning: upgrade.

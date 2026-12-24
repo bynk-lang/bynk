@@ -192,7 +192,7 @@ The other two are different jobs:
 
 - [Workflows](https://developers.cloudflare.com/workflows/) are for durable,
   multi-step applications. Bynk has no equivalent yet: sagas and compensation
-  are designed but deferred until after 1.0. If you need durable
+  are designed but not built. If you need durable
   multi-step orchestration today, use Workflows directly.
 - The [Agents SDK](https://developers.cloudflare.com/agents/) builds and hosts AI
   agents on Cloudflare, with each agent running in a Durable Object and with

@@ -9,7 +9,7 @@ the types that flow between them — is part of the language, not a convention
 layered on top. Bynk compiles to **typed TypeScript** and targets **Cloudflare
 Workers**.
 
-> Bynk is **stable from 1.0**: a program that compiles on one 1.x release keeps
+> Bynk is **stable**: a program that compiles on one 1.x release keeps
 > compiling on the next ([what that covers](https://bynk-lang.org/reference/stability/)).
 > The language grows in small, spec-first increments. The [Bynk Book](https://bynk-lang.org/book/) documents *what compiles
 > today*; planned features are marked as planned.
