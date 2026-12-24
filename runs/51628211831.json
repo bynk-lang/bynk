@@ -3,14 +3,14 @@
   "run_id": 51628211831,
   "run_attempt": 2,
   "event": "push",
-  "conclusion": null,
+  "conclusion": "failure",
   "head_branch": "main",
   "head_sha": "c3c1555af9b43788561fc02d5766d8828ac6320b",
   "fork": false,
   "created_at": "2026-12-24T16:48:50Z",
   "run_started_at": "2026-12-24T17:22:18Z",
-  "updated_at": "2026-12-24T17:22:21Z",
-  "duration_s": 3,
+  "updated_at": "2026-12-24T17:39:19Z",
+  "duration_s": 1021,
   "pr": null,
   "jobs": [
     {
@@ -113,10 +113,10 @@
     },
     {
       "name": "Test suite (macos-latest)",
-      "conclusion": null,
+      "conclusion": "cancelled",
       "os": "macos",
       "queue_s": 0,
-      "duration_s": null
+      "duration_s": 902
     },
     {
       "name": "Lint (clippy -D warnings)",
@@ -194,11 +194,49 @@
       "os": "linux",
       "queue_s": 0,
       "duration_s": -1999
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 6,
+      "duration_s": 9
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 18,
+      "duration_s": 13
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 8,
+      "duration_s": 9
+    },
+    {
+      "name": "Report the suite record to the CI-health issue / Record on the CI health issue",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 8,
+      "duration_s": 41
     }
   ],
-  "failed_jobs": [],
+  "failed_jobs": [
+    "CI green"
+  ],
   "runner_s": {
-    "linux": 2692,
+    "linux": 2764,
+    "macos": 902,
     "windows": 1823
   },
   "ejection": false,
