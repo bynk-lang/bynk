@@ -1638,7 +1638,7 @@ pub enum OpenapiFormatArg {
 
 #[derive(Subcommand, Debug)]
 pub enum OrgCommand {
-    /// Claim an organisation, first come: you become its owner.
+    /// Claim an organisation: you become its owner.
     Claim {
         org: String,
         /// Hold the name without publishing: every publish is refused.
