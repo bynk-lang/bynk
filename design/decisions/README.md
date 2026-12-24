@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1273](1273-inbound-email-is-gated.md) | **Inbound email is behind the `bynk.email` gate** (#5619) — The `from email` service and its types need an opt-in, as the documentation's "experimental" already implied | Accepted (#5619) |
 | [1272](1272-email-attachment-bytes.md) | **An email attachment goes to the platform as bytes** (#5607) — The platform delivers a string attachment undecoded, so `WorkersEmail` passes the bytes; amends ADR 0804 | Accepted (#5607) |
 | [1271](1271-versions-are-assigned-at-releases.md) | **Versions are assigned at releases, not at merges** (#5586) — The stamp no longer moves the version; `main` reads a development version, and `cargo xtask release-version` picks the next release's number | Accepted (#5586) |
 | [1270](1270-migrate-sweep-per-account.md) | **`bynk migrate sweep` sweeps each environment on its own account, and raises no floor over an unknown one** (#5585) — The ledger records the account each Worker was pushed to; a floor rises only when every environment's account is recorded or given | Accepted (#5585) |

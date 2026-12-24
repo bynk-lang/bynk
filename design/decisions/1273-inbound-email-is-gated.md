@@ -1,14 +1,6 @@
----
-level: minor
-surface: experimental
-probes: emit_diagnostics
-changelog: Inbound email (#3328) is behind the experimental gate `bynk.email`, as its documentation already said it was experimental: a `from email` service and the `bynk.cloudflare` types it uses need `"bynk.email"` in `[unstable] allow`
-breaking: A project with a `from email` service, or one that names `InboundEmail`, `InboundAttachment`, `EmailHeader`, `EmailReply`, `EmailActions`, `EmailVerdict`, `DmarcVerdict` or `SenderIdentity` from `bynk.cloudflare`, is refused with `bynk.stability.experimental` until its `bynk.toml` opts in. Add `allow = ["bynk.email"]` under `[unstable]`, or `"bynk.email"` to the list already there; no source changes. A project that uses such a package adds it to its own `bynk.toml`. Sending email is not affected
----
+# 1273 — Inbound email is behind the `bynk.email` gate
 
-## ADR: inbound-email-is-gated
-title: Inbound email is behind the `bynk.email` gate
-summary: The `from email` service and its types need an opt-in, as the documentation's "experimental" already implied
+- **Status:** Accepted (#5619)
 
 **Context.** The Book has called inbound email experimental since it shipped, but the
 compiler asked for no opt-in, so 1.0.0 accepts a `from email` service in a project that never

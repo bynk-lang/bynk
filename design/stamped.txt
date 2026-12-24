@@ -2153,3 +2153,8 @@ claude-5600-migrate-map-keys 4868cc5b501f1c4c #5603 level=patch surface=foundati
 email-attachment-bytes d64a5952ddd3d660 #5607 adr:1272 level=patch surface=experimental
 registry-github-names 91679d0b896c472c #5602 level=patch surface=tooling
 claude-1-0-wording 3af2b3ebdca73d21 #5579 level=patch surface=tooling,internal
+claude-5595-listing-on-failed-check 16ee8cc6cee01059 #5618 level=patch surface=tooling
+claude-5601-system-provider-calls-agent c246807d7f5a53c8 #5618 level=patch surface=internal
+claude-5610-add-latest-release 1b70fc78646aa376 #5618 level=patch surface=tooling
+claude-5616-invalid-manifest-keeps-lock 32bab17c9651c8ef #5618 level=patch surface=tooling
+gate-inbound-email 5604a7b1ebc2159d #5619 adr:1273 level=minor surface=experimental
