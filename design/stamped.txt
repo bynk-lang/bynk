@@ -2151,3 +2151,5 @@ claude-l56-refuse-unlisted-cut 6e7b8d140438ca40 #5589 level=patch surface=intern
 claude-5597-5598-migrate-absent-and-rollout 9e4a7ad2bb67ea18 #5599 level=patch surface=foundations,tooling
 claude-5600-migrate-map-keys 4868cc5b501f1c4c #5603 level=patch surface=foundations
 email-attachment-bytes d64a5952ddd3d660 #5607 adr:1272 level=patch surface=experimental
+registry-github-names 91679d0b896c472c #5602 level=patch surface=tooling
+claude-1-0-wording 3af2b3ebdca73d21 #5579 level=patch surface=tooling,internal
