@@ -1,7 +1,7 @@
 # Feature gates and stabilisation: every new feature starts behind a gate, and the promise attaches by a decision of its own
 
-- **Status:** Settling (24 December 2026). The questions in §9 are open, each with a
-  recommendation. The spine issue is not opened yet.
+- **Status:** Settled (24 December 2026). The maintainer decided Q1 to Q10 as recommended (§9).
+  Spine: [#5620](https://github.com/bynk-lang/bynk/issues/5620).
 - **Theme:** how a feature gets from an idea to a 1.x promise. It covers proposals 4 (feature gates
   and a stabilisation step) and 5 (clearer proposal stages) of the post-1.0 process review, which
   the maintainer agreed to take together and first.
@@ -10,7 +10,7 @@
   [ADR 0468](../decisions/0468-stdlib-stability-tiers.md) and the
   [versioning and compatibility track](release-versioning-and-compatibility.md).
 - **Posture:** feature track per [ADR 0076](../decisions/0076-feature-track-posture.md). It spans
-  several increments (§8), its surface is unsettled (§9), and it guards the compatibility promise.
+  several increments (§8), its surface was unsettled when it was drafted (§9), and it guards the compatibility promise.
 - **Not a build authorisation.** Each slice in §8 is an ordinary proposal.
 
 Facts about the repository are from `main` at `86fd911a`. Those marked *checked* were run against a
@@ -47,8 +47,8 @@ the standard library and 8 that belong to the language or its built-in types. Th
 
 | Feature | What the docs say | What the compiler does | Promise in 1.x |
 |---|---|---|---|
-| Inbound email: `from email`, `InboundEmail`, `EmailVerdict`, `EmailReply` | "Inbound email is **experimental**" (reference and guide) | Accepts it with no opt-in (*checked*) | Unclear. The stability page gives experimental items no promise, and also says "you can't use one by accident". Q4 |
-| Types that only an experimental item uses: `R2Object`, `KvPut`, `WorkerVersion` and others | "An entry covers … the types that only that item uses" | Accepts them with no opt-in (*checked*). `stability.rs`'s tests and ADR 0813 call such records stable | Contradictory. Q5 |
+| Inbound email: `from email`, `InboundEmail`, `EmailVerdict`, `EmailReply` | "Inbound email is **experimental**" (reference and guide) | Accepts it with no opt-in (*checked*) | Unclear. The stability page gives experimental items no promise, and also says "you can't use one by accident". Being gated as `bynk.email` in #5619 (Q4) |
+| Types that only an experimental item uses: `R2Object`, `KvPut`, `WorkerVersion` and others | "An entry covers … the types that only that item uses" | Accepts them with no opt-in (*checked*). `stability.rs`'s tests and ADR 0813 call such records stable | Contradictory. S1 gates them (Q5) |
 | `bynk client`, `bynk test --mutate-fast` | "Experimental" | Runs | None. They are tooling, which 1.0 never froze, and need no gate |
 
 ### 2.3 Described as experimental in the review, but promised
@@ -82,6 +82,10 @@ the literal, the `template` declaration, `Html` and `Href`. A feature is promote
 into two gates first.
 
 Names keep today's form: dotted, under `bynk.` (Q1).
+
+A type that only experimental items use shares their gate (Q5). Some types serve several items:
+`KvPut` is used by `Kv.putWith`, `Kv.putBytes` and `Kv.putValue`. Such a type is accepted when any
+one of those items is allowed, so nobody who already uses the feature has to add an entry for its types.
 
 ### D1.2 What a gate must guarantee
 
@@ -267,7 +271,7 @@ A workflow could enforce the dates. Start without one: the issue's own timeline 
 
 | Slice | What | Needs |
 |---|---|---|
-| S0 | Inbound email gated, or stabilised (Q4). Independent of the rest, and best in the next release | Q4 |
+| S0 | Inbound email gated as `bynk.email` (Q4), in the next release: #5619 | nothing |
 | S1 | The registry remembers closed gates (D1.3), and types share their item's gate (Q5) | this doc |
 | S2 | `ungated:` and `stabilises:`, the registry comparison and the corpus rule in `check-pending` (D3) | S1 |
 | S3 | Labels, the two issue templates, and the proposals, tracks and pending READMEs (D4, D5) | this doc |
@@ -292,39 +296,45 @@ because from then on CI asks the question.
 
 ---
 
-## 9. Open questions
+## 9. Questions, all decided
+
+The maintainer accepted every recommendation on 24 December 2026.
 
 - **Q1. What are gates called?** (a) Keep the dotted names, `bynk.html.typed`. (b) Short names,
   `typed-html`, as the process review sketched. **Recommended: (a).** Eight shipped in 1.0.0 and are
-  in people's manifests, and one form then serves language features and library items alike.
+  in people's manifests, and one form then serves language features and library items alike. **Decided (24 December 2026): (a).**
 - **Q2. What needs a gate by default?** (a) Language features only. (b) New standard-library items
   too. **Recommended: (b).** The promise on a stable capability is as hard to take back, and new
-  platform capabilities already arrive this way.
+  platform capabilities already arrive this way. **Decided (24 December 2026): (b).**
 - **Q3. Who opts in when a package uses a gated feature?** (a) The project that depends on it, as
   today, with a better message. (b) The package alone. (c) Nobody: publishing is refused.
-  **Recommended: (a)**, for the reasons in D2.
+  **Recommended: (a)**, for the reasons in D2. **Decided (24 December 2026): (a).**
 - **Q4. What happens to inbound email?** (a) Gate it as `bynk.email` in the next release. A program
   that uses it needs one line in `bynk.toml`. (b) Declare it stable as it is. (c) Leave it ungated
   and documented as experimental. **Recommended: (a), soon.** The docs have always called it
   experimental, so nothing promised is broken, and each week adds programs that would notice. (b) skips
-  the bar this track sets, and (c) keeps the stability page untrue.
+  the bar this track sets, and (c) keeps the stability page untrue. **Decided (24 December 2026): (a).**
 - **Q5. Are the types of an experimental item experimental?** (a) Yes: a type that only
   experimental items use shares their gate, and the compiler refuses it without one. (b) No: they
   are stable, as the code's tests say. **Recommended: (a).** The docs already say so, `R2Object` is
   of little use without `R2`, and (b) would freeze the shape of a capability that is meant to be free
   to change. A program that names such a type without the gate needs one line in `bynk.toml`.
+  **Decided (24 December 2026): (a),** in S1 and as early a release as it can make.
 - **Q6. How long behind the gate?** **Recommended: 30 days and two releases since the last breaking
   change.** With a release at least every two weeks the two usually coincide. The clock restarts
   when the feature breaks, so it measures how settled a feature is and not how old.
+  **Decided (24 December 2026): as recommended.**
 - **Q7. Do the envelope slices join Foundations when they ship, or when they stabilise?**
-  **Recommended: when they stabilise.** It needs a one-line amendment to the 1.0 definition's note of
+  **Recommended: when they stabilise.** It amends the 1.0 definition's note of
   21 December 2026, which was written before gates applied to the language.
+  **Decided (24 December 2026): when they stabilise,** and the definition is amended with this doc.
 - **Q8. Does a gate excuse a feature from keeping stored data readable?** **Recommended: no**
-  (D3.4). Opting in to a changing API is not agreeing to lose data.
+  (D3.4). Opting in to a changing API is not agreeing to lose data. **Decided (24 December 2026): no.**
 - **Q9. Where does the comment period sit?** (a) Once, when the promise attaches. (b) Before both
-  `accepted` and `stable`, as the process review had it. **Recommended: (a)** (D5.3).
+  `accepted` and `stable`, as the process review had it. **Recommended: (a)** (D5.3). **Decided (24 December 2026): (a).**
 - **Q10. Is the hold in §8 right?** It lets work on already-gated features continue, which is a
   little wider than "fixes only". **Recommended: yes**, since such work adds no promise.
+  **Decided (24 December 2026): yes.** The hold is in force from that date.
 
 ## 10. Risks
 
