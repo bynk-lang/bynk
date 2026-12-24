@@ -2878,7 +2878,8 @@ Look a package up on the registry its organisation routes to (in the project at
 `PATH`), through the same verifying client a build uses: every version its
 signed index lists, and the newest one that is neither yanked nor withdrawn.
 It is an **exact** lookup: a registry's index is a file per package, with no
-listing or free-text search to query. A name the registry doesn't hold, an
+listing or free-text search to query. To browse or search the first-party
+registry, use [packages.bynk-lang.dev](https://packages.bynk-lang.dev). A name the registry doesn't hold, an
 organisation that routes nowhere and a registry that can't be reached all print
 the reason on stderr and exit non-zero, with nothing on stdout.
 

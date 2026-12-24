@@ -12,6 +12,8 @@ it by directory, gives it an **alias**, and reaches its units as
 Path and git dependencies work today, and so do dependencies only your tests
 use. To publish a package for others to depend on by version, see
 [Publish a package](/book/guides/projects-build-and-deployment/publish-a-package/).
+To find one that others have published, browse
+[packages.bynk-lang.dev](https://packages.bynk-lang.dev).
 
 ## Lay out a workspace
 
