@@ -1,9 +1,11 @@
 ---
 title: Upgrading
 ---
-Bynk is pre-1.0, and increments can break existing programs. This page is the
-record of every breaking change, newest first: what breaks, the diagnostic you
-will see, and the fix (`bynk check --fix` where it is machine-applicable).
+A 1.x release breaks an existing program only in the few cases that
+[Stability and compatibility](/reference/stability/) names. Releases before 1.0.0 broke
+them more freely. This page is the record of every breaking change, newest first: what
+breaks, the diagnostic you will see, and the fix (`bynk check --fix` where it is
+machine-applicable).
 
 To move a project from one release to another, read the entries between the two
 versions. Each [GitHub release](https://github.com/bynk-lang/bynk/releases)
@@ -22,9 +24,6 @@ releases old. **If there is no entry between your two versions, there is nothing
 change.** [`bynk upgrade-notes --from <version>`](/reference/tooling/bynk-cli/#bynk-upgrade-notes),
 run with the new `bynk` and naming the version you are leaving, does that check for you. If something broke and it isn't here, please
 [open an issue](https://github.com/bynk-lang/bynk/issues/new?template=bug_report.yml).
-
-[Stability and compatibility](/reference/stability/) says what a 1.x release may and may
-not break.
 
 <!-- stamp:breaking-entries -->
 

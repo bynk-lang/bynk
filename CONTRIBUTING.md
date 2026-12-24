@@ -5,8 +5,9 @@ Thanks for helping. By taking part you agree to the
 To report a security issue, follow [SECURITY.md](SECURITY.md), not the issue
 tracker.
 
-Bynk is pre-1.0 and its language is designed deliberately, so the route a change
-takes depends on what it changes.
+Bynk keeps a [compatibility promise](https://bynk-lang.org/reference/stability/) across
+1.x and its language is designed deliberately, so the route a change takes depends on
+what it changes.
 
 ## Which route?
 

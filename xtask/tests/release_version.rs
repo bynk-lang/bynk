@@ -667,7 +667,7 @@ fn the_site_prebuild_reads_a_candidates_version() {
     let expected = helper(&["banner", documented]).1;
     let text = fs::read_to_string(&out).unwrap();
     assert!(
-        text.contains(&format!("pre-1.0 (currently v{expected}).")),
+        text.contains(&format!("stable across 1.x (currently v{expected}).")),
         "llms-full.txt does not carry `currently v{expected}`"
     );
 }

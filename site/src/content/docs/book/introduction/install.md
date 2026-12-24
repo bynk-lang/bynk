@@ -1,7 +1,7 @@
 ---
 title: Install
 ---
-Bynk is not yet in a package registry, but every
+Every
 [GitHub Release](https://github.com/bynk-lang/bynk/releases) ships prebuilt
 binaries. Download one (below), or [build from source](#build-from-source) with
 a recent Rust toolchain, or, in a container, use the
@@ -20,8 +20,8 @@ the same build:
 | macOS Apple silicon   | `bynk-<tag>-aarch64-apple-darwin.tar.gz`        |
 | Windows x86_64        | `bynk-<tag>-x86_64-pc-windows-msvc.zip`         |
 
-`<tag>` is the release tag: `vX.Y.Z`, or `vX.Y.Z-rc.N` for a release candidate, such as
-`v1.0.0-rc.22`. A candidate has the same archives at the same kind of URL. GitHub's "latest"
+`<tag>` is the release tag: `vX.Y.Z`, or `vX.Y.Z-rc.N` for a release
+candidate. A candidate has the same archives at the same kind of URL. GitHub's "latest"
 release is always the last full release, so to install a candidate, name its tag. The Linux binaries are built on
 Ubuntu 24.04 and need a glibc at least that new. Each release also has a
 `SHA256SUMS` file covering every archive. Check the archive against it before
@@ -61,7 +61,7 @@ To have everyone on a project, and its CI, use the same Bynk, commit the release
 named `BYNK_VERSION`:
 
 ```text
-v1.0.0-rc.22
+v1.0.0
 ```
 
 Then have the install step read it. In a GitHub Actions workflow on Linux, for example:

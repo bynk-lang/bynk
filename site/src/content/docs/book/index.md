@@ -1,8 +1,9 @@
 ---
 title: The Bynk Book
 ---
-> <span aria-hidden="true">⚠️</span> **Bynk is pre-1.0 (currently v1.0, release candidate) and under active development.**
-> The language changes in small, spec-first increments. This book documents
+> **Bynk is stable from 1.0 (currently v1.0, release candidate).** A program that compiles on one
+> 1.x release keeps compiling on the next: see
+> [Stability and compatibility](/reference/stability/). This book documents
 > **what compiles today** on the development line, `main`; planned features
 > are marked as planned rather than described as if they exist. See
 > [Versioning & roadmap](/project/versioning-and-roadmap/).

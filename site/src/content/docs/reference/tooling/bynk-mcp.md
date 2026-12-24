@@ -3,7 +3,7 @@ title: "`bynk mcp`"
 ---
 `bynk mcp` is a [Model Context Protocol](https://modelcontextprotocol.io/) server
 that lets an AI agent ask the installed toolchain about Bynk instead of relying
-on what it remembers. Bynk is young and pre-1.0, so a model's training data on it
+on what it remembers. Bynk is young, so a model's training data on it
 is thin and dated; these tools give it exact, version-matched answers: the
 diagnostics a file has, what a code means, a symbol's type, a unit's
 documentation, a project's architecture, and a handler's wire contract.

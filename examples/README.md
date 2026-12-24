@@ -77,7 +77,7 @@ capability-free agent — into a unit that runs without any platform binding (se
 
 ## Notes on the current language surface
 
-These examples are honest about what compiles *today* (Bynk is pre-1.0):
+These examples are honest about what compiles *today*:
 
 - **Capabilities (`given`) live on handlers, not on free functions.** Effectful
   work stays inside service/agent handlers; only pure helpers are factored out
