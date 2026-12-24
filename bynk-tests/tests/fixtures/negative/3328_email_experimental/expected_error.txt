@@ -1,0 +1,3 @@
+bynk.stability.experimental
+`bynk.cloudflare.InboundEmail` is experimental
+`bynk.cloudflare.EmailVerdict` is experimental

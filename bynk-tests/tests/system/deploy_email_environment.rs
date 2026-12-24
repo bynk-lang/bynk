@@ -9,7 +9,7 @@ use std::process::Command;
 
 const SUPPORT: &str = "context shop.support\n\nconsumes bynk.cloudflare {\n\tInboundEmail,\n\tEmailVerdict,\n}\n\nservice support from email(\"support@shop.example\") {\n\ton message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n\t\tAccept\n\t}\n}\n\nservice sales from email(\"sales@shop.example\") {\n\ton message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {\n\t\tAccept\n\t}\n}\n";
 
-const BASE: &str = "[build]\ntarget = \"workers\"\n\n";
+const BASE: &str = "[unstable]\nallow = [\"bynk.email\"]\n\n[build]\ntarget = \"workers\"\n\n";
 const MAPPED: &str = "[deploy.email.\"support@shop.example\"]\naddress = { staging = \"support@staging.shop.example\" }\n";
 
 fn run(root: &Path, command: &str) -> (bool, String) {

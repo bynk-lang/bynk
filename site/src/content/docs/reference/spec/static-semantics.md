@@ -2267,7 +2267,7 @@ which decodes the platform's trace items into `TraceEvent` and runs the handler 
 `bynk.tail.cycle`, and, for a group holding two `from tail` services,
 `bynk.tail.duplicate_service`. A `foreign("…")` consumer is not checked.
 
-A **`from email("address")`** service claims one recipient address, written
+A **`from email("address")`** service (experimental behind `bynk.email`) claims one recipient address, written
 `local@domain` or, for a domain's catch-all, `*@domain`; any other form is
 `bynk.email.invalid_address`. Two services of a context MUST NOT claim the same
 address, compared without regard to case (`bynk.email.duplicate_address`); the
@@ -2283,8 +2283,8 @@ InboundEmail) -> Effect[EmailVerdict]`: one parameter of the first-party
 `EmailVerdict` (`bynk.email.return_not_email_verdict`), with a second `on message`
 being `bynk.email.duplicate_handler`. The verdict is `Accept`, `Reject(reason)`,
 `Forward(to)` or `Reply(message)`; `InboundEmail`, `EmailVerdict` and `EmailReply`
-are exported by `bynk.cloudflare`, not hard-wired as `QueueResult` is. The default
-actor is `Sender`. Inbound email is Cloudflare's: a context declaring a
+are exported by `bynk.cloudflare`, not hard-wired as `QueueResult` is, and are experimental
+behind the same `bynk.email` flag. The default actor is `Sender`. Inbound email is Cloudflare's: a context declaring a
 `from email` service is platform-native to `cloudflare`, so another `--platform`
 is `bynk.target.vendor_required`. Two contexts claiming one address is also
 `bynk.email.duplicate_address`: the check is project-wide, because routing is.

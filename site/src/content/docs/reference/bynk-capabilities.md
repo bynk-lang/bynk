@@ -3429,6 +3429,7 @@ The experimental items today, each as `[unstable] allow` names it:
 | Forwarding to an upstream | `bynk.Upstream`, `bynk.InboundRequest`, `bynk.Forwarded`, `bynk.PassThrough`, `bynk.UpstreamError`, `bynk.UpstreamRequest` |
 | Outbound HTTP | `bynk.Fetch.sendWith`, `bynk.Fetch.receiveBytes`, `bynk.Fetch.sendBytes`, `bynk.Fetch.receiveStream`, `bynk.Fetch.sendStream` |
 | Logs and traces | `bynk.Logger.log`, `bynk.tail` |
+| Inbound email | `bynk.email` |
 | API keys | `bynk.actor.ApiKey` |
 | Language forms | `bynk.given.parameters`, `bynk.sql.typed` |
 | HTML | `bynk.html.typed`, `bynk.html.rewriter` |

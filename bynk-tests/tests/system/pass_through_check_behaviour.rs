@@ -7,7 +7,7 @@
 use std::fs;
 use std::process::Command;
 
-const ALLOW: &str = "[project]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.http.rest\", \"bynk.http.ANY\", \"bynk.Upstream\", \"bynk.InboundRequest\", \"bynk.Forwarded\", \"bynk.PassThrough\", \"bynk.UpstreamError\"]\n";
+const ALLOW: &str = "[project]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[unstable]\nallow = [\"bynk.email\", \"bynk.http.rest\", \"bynk.http.ANY\", \"bynk.Upstream\", \"bynk.InboundRequest\", \"bynk.Forwarded\", \"bynk.PassThrough\", \"bynk.UpstreamError\"]\n";
 
 /// `bynk check` on a one-file project `demo` holding `source`: its exit status and output.
 fn check(name: &str, source: &str) -> (bool, String) {

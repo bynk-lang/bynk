@@ -1,0 +1,13 @@
+context shop.support
+
+consumes bynk.cloudflare { InboundEmail, EmailVerdict }
+
+service support from email("support@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {
+		if mail.size > 10000000 {
+			Reject("too large")
+		} else {
+			Accept
+		}
+	}
+}

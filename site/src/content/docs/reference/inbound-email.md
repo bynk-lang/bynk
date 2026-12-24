@@ -7,7 +7,9 @@ it. Like HTTP, cron and queue handlers, it is declared in a `service` inside a
 the handler is an `on message(…)`.
 
 :::note
-Inbound email is **experimental**.
+Inbound email is **experimental**:
+add `bynk.email` to `[unstable] allow`. The one name covers the `from email`
+service and the types it uses.
 :::
 
 ## Handler form

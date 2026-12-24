@@ -22,9 +22,8 @@ use std::process::{Command, Output};
 
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_TSC";
 
-const MANIFEST: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\"]\n\n[build]\ntarget = \"workers\"\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.pricing\"]\n";
-const UNGROUPED: &str =
-    "[unstable]\nallow = [\"bynk.cloudflare.R2\"]\n\n[build]\ntarget = \"workers\"\n";
+const MANIFEST: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\", \"bynk.email\"]\n\n[build]\ntarget = \"workers\"\n\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.pricing\"]\n";
+const UNGROUPED: &str = "[unstable]\nallow = [\"bynk.cloudflare.R2\", \"bynk.email\"]\n\n[build]\ntarget = \"workers\"\n";
 
 /// `shop.orders`: owns `GET /orders` and a route that answers `404` itself, an
 /// agent, a cron and the same R2 capability as `shop.pricing`.
