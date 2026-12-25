@@ -37,8 +37,9 @@ openssl=/usr/bin/openssl # macOS's own: the image may hold others, which read th
 "$openssl" x509 -req -sha256 -days 2 -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -extfile leaf.ext -out leaf.pem 2>/dev/null
 mkdir empty registry
 cat > serve.py <<'P'
-import http.server, ssl
-server = http.server.ThreadingHTTPServer(("localhost", 0), http.server.SimpleHTTPRequestHandler)
+import http.server, socketserver, ssl
+# Not an HTTPServer: that one looks its own name up in DNS first, which can hang on a macOS runner.
+server = socketserver.ThreadingTCPServer(("localhost", 0), http.server.SimpleHTTPRequestHandler)
 tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 tls.load_cert_chain("../leaf.pem", "../leaf.key")
 server.socket = tls.wrap_socket(server.socket, server_side=True)
@@ -50,7 +51,7 @@ server.serve_forever()
 P
 (cd empty && exec python3 ../serve.py) 2> server.log &
 server=$!
-for _ in $(seq 100); do [ -f port ] && break; sleep 0.1; done
+for _ in $(seq 600); do [ -f port ] && break; sleep 0.1; done
 [ -f port ] || { cat server.log; fail "the local server did not start"; }
 printf '[package]\nname = "acme/x"\nversion = "0.1.0"\n\n[registries.acme-internal]\nindex = "https://localhost:%s"\norganisations = ["acme"]\n' "$(cat port)" > registry/bynk.toml
 
