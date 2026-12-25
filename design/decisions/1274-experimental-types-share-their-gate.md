@@ -1,14 +1,6 @@
----
-level: minor
-surface: experimental
-probes: emit_diagnostics
-changelog: The types that only an experimental standard-library item uses, such as `R2Object` for `R2`, need that item's `[unstable] allow` entry, as the documentation already said, and the editor marks them experimental (#5621). An entry for a feature that has since been stabilised or removed warns and no longer fails
-breaking: A project that names a type of an experimental item without opting in to the item, such as `R2Object` without `"bynk.cloudflare.R2"`, is refused with `bynk.stability.experimental`. Add the entry the error names to `[unstable] allow` in `bynk.toml`. Where several items use the type, any one of their entries is enough. A project that already uses the item needs no change
----
+# 1274 — A type that only experimental items use is behind their gate
 
-## ADR: experimental-types-share-their-gate
-title: A type that only experimental items use is behind their gate
-summary: How types are gated, what admits a shared one, and how a closed gate is remembered
+- **Status:** Accepted (#5623)
 
 **Context.** ADR 0468 made each standard-library item stable or experimental, and later records
 (ADR 0813 among them) called the records of an experimental capability stable. The published

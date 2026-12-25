@@ -27,6 +27,10 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
+## Unreleased
+
+A project that names a type of an experimental item without opting in to the item, such as `R2Object` without `"bynk.cloudflare.R2"`, is refused with `bynk.stability.experimental`. Add the entry the error names to `[unstable] allow` in `bynk.toml`. Where several items use the type, any one of their entries is enough. A project that already uses the item needs no change (#5623)
+
 ## v1.1.0
 
 A project with a `from email` service, or one that names `InboundEmail`, `InboundAttachment`, `EmailHeader`, `EmailReply`, `EmailActions`, `EmailVerdict`, `DmarcVerdict` or `SenderIdentity` from `bynk.cloudflare`, is refused with `bynk.stability.experimental` until its `bynk.toml` opts in. Add `allow = ["bynk.email"]` under `[unstable]`, or `"bynk.email"` to the list already there; no source changes. A project that uses such a package adds it to its own `bynk.toml`. Sending email is not affected (#5619)
