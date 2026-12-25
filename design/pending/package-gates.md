@@ -1,6 +1,7 @@
 ---
 level: minor
 surface: tooling
+probes: emit_diagnostics
 changelog: A package that needs an experimental feature gives one error for each feature, at its entry in your own `bynk.toml`, where it gave one for each use in the package's source. `bynk add` and `bynk publish` name the experimental features a package lists (#5632)
 ---
 
