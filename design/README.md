@@ -71,7 +71,7 @@ the canonical, reader-facing spec and reference.
 - [`proposals/`](proposals/README.md) — **increment proposals**: the transient
   sign-off artefact for an increment, living as a **GitHub issue** (label
   `proposal`; `accepted` = approval to build) and closed by the PR that
-  implements it. The directory holds only long-form untracked drafts.
+  implements it, or, for a feature behind a gate, by the PR that stabilises it. The directory holds only long-form untracked drafts.
 - [`tracks/`](tracks/README.md) — **feature-track design docs** (ADR 0076, run
   GitHub-native per ADR 0167): the *persistent* design + slice decomposition for
   a far-reaching, multi-increment language feature. A `track` issue is the

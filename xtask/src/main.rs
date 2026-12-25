@@ -572,8 +572,9 @@ fn compat(args: &[String]) -> ExitCode {
 }
 
 /// `check-pending [--base REV]`: every pending file is valid and allowed by the 1.0 promise. With
-/// `--base`, a wire-format break must also move the format's version since that revision, and a
-/// change that cuts a release must leave no pending file.
+/// `--base`, a wire-format break must also move the format's version since that revision, a change to
+/// the list of public names must be declared, and a change that cuts a release must leave no
+/// pending file.
 fn check_pending(args: &[String]) -> ExitCode {
     let base = match args {
         [] => None,
@@ -587,6 +588,7 @@ fn check_pending(args: &[String]) -> ExitCode {
     if let Some(base) = base {
         let root = xtask::repo_root();
         let checked = xtask::surface::check_wire_against(&root, base)
+            .and_then(|()| xtask::public_surface::check_against(&root, base))
             .and_then(|()| xtask::release_pages::check_cut_against(&root, base));
         if let Err(errors) = checked {
             for e in &errors {

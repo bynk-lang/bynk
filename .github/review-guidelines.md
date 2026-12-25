@@ -37,7 +37,7 @@ what could be wrong, not on describing the change.
   programs.
 - **Decided before built.** A change to the language, its tooling surface or
   the standard library follows an accepted increment proposal (an issue
-  labelled `proposal` and `accepted`), and the pull request links it. Flag one
+  labelled `accepted`), and the pull request links it. Flag one
   that changes those surfaces with no accepted proposal, or that departs from
   what the proposal or an existing ADR in `design/decisions/` settled.
 

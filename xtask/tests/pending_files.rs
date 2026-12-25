@@ -71,16 +71,7 @@ fn a_wire_break_needs_a_new_wire_version_from_1_0_0() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
-            .args(args)
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-    };
+    let git = |args: &[&str]| run_git(&root, args);
     let version = |v: &str| {
         write(
             "Cargo.toml",
@@ -130,16 +121,7 @@ fn a_change_that_cuts_a_release_leaves_no_pending_file() {
     let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("cut-rule");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("design/pending")).unwrap();
-    let git = |args: &[&str]| {
-        let out = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
-            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
-            .args(args)
-            .current_dir(&root)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "git {args:?}: {out:?}");
-    };
+    let git = |args: &[&str]| run_git(&root, args);
     let version = |v: &str| {
         let text = format!("[workspace.package]\nversion = \"{v}\"\n");
         std::fs::write(root.join("Cargo.toml"), text).unwrap();
@@ -175,4 +157,93 @@ fn a_change_that_cuts_a_release_leaves_no_pending_file() {
     assert_eq!(check("HEAD"), Ok(()), "the version did not move");
     version("1.1.0-dev");
     assert_eq!(check("HEAD"), Ok(()), "moving main on is no release");
+}
+
+/// #5626: the list of public names is compared over a real repository too: against the change's own
+/// pending file, and with the corpus's sources read from the tree.
+#[test]
+fn a_change_to_the_public_names_is_declared() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("names-rule");
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let git = |args: &[&str]| run_git(&root, args);
+    let source = |extra: &str| {
+        write(
+            "bynk-tests/compat/sources.toml",
+            &format!("[[project]]\nname = \"p\"\nfrom = \"p\"\n{extra}"),
+        );
+    };
+    let mine = |front: &str| {
+        write(
+            "design/pending/mine.md",
+            &format!("---\nchangelog: x\n{front}---\n"),
+        );
+    };
+    let list = xtask::public_surface::LIST_PATH;
+    let reason = "level: minor\nsurface: stable-core\nungated: one meaning\n";
+    write(
+        "Cargo.toml",
+        "[workspace.package]\nversion = \"1.2.0-dev\"\n",
+    );
+    source("");
+    write("design/pending/README.md", "The format.\n");
+    write(
+        "design/pending/merged-before.md",
+        &format!("---\nchangelog: x\n{reason}---\n"),
+    );
+    git(&["init", "-q"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "before the list"]);
+
+    let check = || xtask::public_surface::check_against(&root, "HEAD");
+    let refused = |says: &str| {
+        let errors = check().unwrap_err();
+        assert!(
+            errors.len() == 2 && errors[1].contains(says),
+            "{says}: {errors:?}"
+        );
+    };
+    write(list, "experimental bynk.sql.typed 1.0\n");
+    assert_eq!(check(), Ok(()), "the change that adds the list");
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+
+    // The case this is for: a new name with no gate, from an author who did not notice.
+    write(
+        list,
+        "experimental bynk.sql.typed 1.0\nstable bynk.List.chunk 1.2\n",
+    );
+    refused("`bynk.List.chunk` is new");
+    mine("level: patch\nsurface: internal\n");
+    refused("`bynk.List.chunk` is new");
+    mine(reason);
+    assert_eq!(check(), Ok(()));
+
+    write(list, "closed bynk.sql.typed stable 1.2\n");
+    mine("level: minor\nsurface: stable-core\nstabilises: bynk.sql.typed\n");
+    refused("no program in the compatibility corpus");
+    source("stabilises = [\"bynk.sql.typed\"]\n");
+    assert_eq!(check(), Ok(()));
+
+    std::fs::remove_file(root.join(list)).unwrap();
+    assert!(check().is_err(), "deleting the list is never a pass");
+    assert!(
+        xtask::public_surface::check_against(&root, "no-such-rev").is_err(),
+        "an unreadable base is never a pass"
+    );
+}
+
+fn run_git(root: &std::path::Path, args: &[&str]) {
+    let out = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "git {args:?}: {out:?}");
 }

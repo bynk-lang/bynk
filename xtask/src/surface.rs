@@ -10,7 +10,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::stamp::Version;
-use crate::{Pending, pr_attribution::own_pending_files};
+use crate::{Level, Pending, pr_attribution::own_pending_files};
 
 /// A tier of the 1.0 promise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -138,6 +138,35 @@ pub fn problems(p: &Pending, version: Version) -> Vec<String> {
         out.push("reencodes is only for `surface: state`".to_string());
     }
 
+    // #5626: a gate is the default, so adding to the promise directly takes a stated reason. A
+    // soundness fix and a platform change have stated theirs, and any other break is refused below.
+    let promised = core || has(Surface::StablePlatform);
+    let may_add = promised && p.level == Level::Minor;
+    if p.ungated.is_some() && !(may_add && p.stabilises.is_empty()) {
+        out.push(
+            "ungated is only for a `level: minor` change to `surface: foundations`, \
+             `stable-core` or `stable-platform` that has no `stabilises:`"
+                .to_string(),
+        );
+    }
+    if !p.stabilises.is_empty() && !may_add {
+        out.push(
+            "stabilises needs `level: minor`, and the tier the feature joins in `surface:` \
+             (`foundations`, `stable-core` or `stable-platform`)"
+                .to_string(),
+        );
+    }
+    let has_reason = p.ungated.is_some() || p.soundness.is_some() || p.carve_out.is_some();
+    if frozen(version) && may_add && p.stabilises.is_empty() && !has_reason && p.breaking.is_none()
+    {
+        out.push(
+            "a `level: minor` change to `foundations`, `stable-core` or `stable-platform` adds to \
+             the 1.x promise. Put the feature behind a gate and declare `surface: experimental`, \
+             or say in `ungated:` why it needs none"
+                .to_string(),
+        );
+    }
+
     if frozen(version) && p.breaking.is_some() {
         if core && p.soundness.is_none() {
             out.push(
@@ -196,18 +225,64 @@ pub fn wire_problems(
         .collect()
 }
 
-/// [`wire_problems`] for the tree at `root` against the revision `base`. Nothing is asked before
-/// the promise is in force. An unreadable base is an error: the check must not pass by not looking.
-pub fn check_wire_against(root: &Path, base: &str) -> Result<(), Vec<String>> {
-    let cargo =
-        std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| vec![e.to_string()])?;
-    if !crate::stamp::parse_workspace_version(&cargo).is_some_and(frozen) {
-        return Ok(());
+/// What a rule that compares two revisions reads: the tree at `root` against the revision `base`.
+pub struct Change<'a> {
+    pub root: &'a Path,
+    pub base: &'a str,
+    /// The workspace version in the tree.
+    pub version: Version,
+    /// The change's own pending files, `(name, text)`.
+    pub own: Vec<(String, String)>,
+}
+
+impl<'a> Change<'a> {
+    /// `None` before the promise is in force, when nothing is asked. An unreadable base is an
+    /// error: a check must not pass by not looking.
+    pub fn read(root: &'a Path, base: &'a str) -> Result<Option<Change<'a>>, Vec<String>> {
+        let cargo =
+            std::fs::read_to_string(root.join("Cargo.toml")).map_err(|e| vec![e.to_string()])?;
+        let Some(version) = crate::stamp::parse_workspace_version(&cargo).filter(|v| frozen(*v))
+        else {
+            return Ok(None);
+        };
+        let mut change = Change {
+            root,
+            base,
+            version,
+            own: Vec::new(),
+        };
+        let is_pending = |name: &str| name.ends_with(".md") && name != "README.md";
+        let mut theirs = Vec::new();
+        for path in change
+            .git(&["ls-tree", "--name-only", base, "design/pending/"])?
+            .lines()
+        {
+            let name = path.rsplit('/').next().unwrap_or(path);
+            if is_pending(name) {
+                let text = change.git(&["show", &format!("{base}:{path}")])?;
+                theirs.push((name.to_string(), text));
+            }
+        }
+        let mut ours = Vec::new();
+        let dir = root.join("design/pending");
+        for entry in std::fs::read_dir(&dir).map_err(|e| vec![e.to_string()])? {
+            let entry = entry.map_err(|e| vec![e.to_string()])?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if is_pending(&name) {
+                let text =
+                    std::fs::read_to_string(entry.path()).map_err(|e| vec![e.to_string()])?;
+                ours.push((name, text));
+            }
+        }
+        ours.sort();
+        change.own = own_pending_files(&ours, &theirs);
+        Ok(Some(change))
     }
-    let git = |args: &[&str]| -> Result<String, Vec<String>> {
+
+    fn git(&self, args: &[&str]) -> Result<String, Vec<String>> {
         let out = Command::new("git")
             .args(args)
-            .current_dir(root)
+            .current_dir(self.root)
             .output()
             .map_err(|e| vec![format!("cannot run git: {e}")])?;
         if !out.status.success() {
@@ -218,35 +293,37 @@ pub fn check_wire_against(root: &Path, base: &str) -> Result<(), Vec<String>> {
             )]);
         }
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// The text of `path` at the base, or `None` when the base has no such file.
+    pub fn before(&self, path: &str) -> Result<Option<String>, Vec<String>> {
+        if self
+            .git(&["ls-tree", "--name-only", self.base, path])?
+            .trim()
+            .is_empty()
+        {
+            return Ok(None);
+        }
+        self.git(&["show", &format!("{}:{path}", self.base)])
+            .map(Some)
+    }
+
+    /// The text of `path` in the tree.
+    pub fn after(&self, path: &str) -> Result<String, Vec<String>> {
+        std::fs::read_to_string(self.root.join(path)).map_err(|e| vec![format!("{path}: {e}")])
+    }
+}
+
+/// [`wire_problems`] for the tree at `root` against the revision `base`.
+pub fn check_wire_against(root: &Path, base: &str) -> Result<(), Vec<String>> {
+    let Some(change) = Change::read(root, base)? else {
+        return Ok(());
     };
-    let is_pending = |name: &str| name.ends_with(".md") && name != "README.md";
-
-    let mut theirs = Vec::new();
-    for path in git(&["ls-tree", "--name-only", base, "design/pending/"])?.lines() {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if is_pending(name) {
-            theirs.push((name.to_string(), git(&["show", &format!("{base}:{path}")])?));
-        }
-    }
-    let mut ours = Vec::new();
-    let dir = root.join("design/pending");
-    for entry in std::fs::read_dir(&dir).map_err(|e| vec![e.to_string()])? {
-        let entry = entry.map_err(|e| vec![e.to_string()])?;
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if is_pending(&name) {
-            let text = std::fs::read_to_string(entry.path()).map_err(|e| vec![e.to_string()])?;
-            ours.push((name, text));
-        }
-    }
-    ours.sort();
-
-    let before = wire_version(&git(&["show", &format!("{base}:{WIRE_FORMAT_PAGE}")])?);
-    let page =
-        std::fs::read_to_string(root.join(WIRE_FORMAT_PAGE)).map_err(|e| vec![e.to_string()])?;
+    let before = change.before(WIRE_FORMAT_PAGE)?;
     let found = wire_problems(
-        &own_pending_files(&ours, &theirs),
-        before,
-        wire_version(&page),
+        &change.own,
+        before.as_deref().and_then(wire_version),
+        wire_version(&change.after(WIRE_FORMAT_PAGE)?),
     );
     if found.is_empty() { Ok(()) } else { Err(found) }
 }
@@ -316,7 +393,6 @@ mod tests {
             let carved = format!("{front}carve_out: Cloudflare withdrew it\n");
             assert!(!at("1.1.0", &carved).is_empty(), "{tier}");
         }
-        assert!(at("1.1.0", "surface: foundations\n").is_empty());
     }
 
     #[test]
@@ -360,6 +436,57 @@ mod tests {
         ] {
             assert_eq!(at("1.0.0-rc.26", front).len(), 1, "{front}");
         }
+    }
+
+    #[test]
+    fn adding_to_the_promise_needs_a_gate_or_a_reason() {
+        for tier in [
+            "foundations",
+            "stable-core",
+            "stable-platform",
+            "state, stable-core",
+        ] {
+            let front = format!("surface: {tier}\n")
+                + if tier.starts_with("state") {
+                    "reencodes: Cart\n"
+                } else {
+                    ""
+                };
+            assert!(at("1.0.0-rc.28", &front).is_empty(), "{tier}");
+            assert!(at("1.2.0-dev", &front)[0].contains("`ungated:`"), "{tier}");
+            for reason in ["ungated: one meaning", "stabilises: bynk.sql.typed"] {
+                assert!(
+                    at("1.2.0-dev", &format!("{front}{reason}\n")).is_empty(),
+                    "{tier}"
+                );
+            }
+        }
+        for tier in ["experimental", "tooling", "internal", "wire"] {
+            assert!(at("1.2.0-dev", &format!("surface: {tier}\n")).is_empty());
+            for reason in ["ungated: one meaning", "stabilises: bynk.sql.typed"] {
+                let front = format!("surface: {tier}\n{reason}\n");
+                assert_eq!(at("1.2.0-dev", &front).len(), 1, "{front}");
+            }
+        }
+        // Both at once say two different things.
+        let both = "surface: stable-core\nungated: x\nstabilises: bynk.sql.typed\n";
+        assert_eq!(at("1.2.0-dev", both).len(), 1);
+    }
+
+    /// A fix to a promised tier adds nothing, so it owes no reason and may not give one.
+    #[test]
+    fn a_patch_is_not_asked_for_a_gate() {
+        let patch = |front: &str| {
+            let text = format!("---\nlevel: patch\nchangelog: x\n{front}---\n");
+            let p = crate::validate("x.md", &text).unwrap();
+            problems(&p, Version::parse("1.2.0-dev").unwrap())
+        };
+        assert!(patch("surface: stable-core\n").is_empty());
+        assert_eq!(patch("surface: stable-core\nungated: x\n").len(), 1);
+        assert_eq!(
+            patch("surface: stable-core\nstabilises: bynk.tail\n").len(),
+            1
+        );
     }
 
     #[test]

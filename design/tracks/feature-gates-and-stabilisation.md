@@ -274,9 +274,11 @@ A workflow could enforce the dates. Start without one: the issue's own timeline 
 | S0 | Inbound email gated as `bynk.email` (Q4), in the next release: #5619 | nothing |
 | S1 | The registry remembers closed gates (D1.3), and types share their item's gate (Q5) | this doc |
 | S2 | `ungated:` and `stabilises:`, the registry comparison and the corpus rule in `check-pending` (D3) | S1 |
-| S3 | Labels, the two issue templates, and the proposals, tracks and pending READMEs (D4, D5) | this doc |
+| S3 | Labels, the two issue templates, and the proposals, tracks and pending READMEs (D4, D5): #5629 | this doc |
 | S4 | Package diagnostics, `bynk add` and `bynk publish` (D2) | S1 |
 | S5 | The gates on the registry's package pages (`bynk-lang/packages`) | S4 |
+
+**The hold is lifted** by S2 (#5626). It read as follows.
 
 **Until S2 lands: hold.** No new language feature and no new stable item merges. Fixes, tooling,
 docs, internal work and changes to features already behind a gate carry on. S2 lifts the hold,

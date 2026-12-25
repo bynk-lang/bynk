@@ -17,6 +17,8 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1275](1275-new-surface-is-gated-by-default.md) | **A new public name needs a gate or a stated reason, and CI compares the list** (#5627) — `design/surface.txt` lists what 1.x promises by name, and `check-pending --base` holds a change to it to `ungated:` and `stabilises:` | Accepted (#5627) |
+| [1274](1274-experimental-types-share-their-gate.md) | **A type that only experimental items use is behind their gate** (#5623) — How types are gated, what admits a shared one, and how a closed gate is remembered | Accepted (#5623) |
 | [1273](1273-inbound-email-is-gated.md) | **Inbound email is behind the `bynk.email` gate** (#5619) — The `from email` service and its types need an opt-in, as the documentation's "experimental" already implied | Accepted (#5619) |
 | [1272](1272-email-attachment-bytes.md) | **An email attachment goes to the platform as bytes** (#5607) — The platform delivers a string attachment undecoded, so `WorkersEmail` passes the bytes; amends ADR 0804 | Accepted (#5607) |
 | [1271](1271-versions-are-assigned-at-releases.md) | **Versions are assigned at releases, not at merges** (#5586) — The stamp no longer moves the version; `main` reads a development version, and `cargo xtask release-version` picks the next release's number | Accepted (#5586) |
