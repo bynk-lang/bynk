@@ -2,6 +2,7 @@
 
 <!-- What does this change, and why? -->
 
+<!-- "Part of #" instead, for a feature behind a gate: its issue stays open until it is stabilised. -->
 Closes #
 
 ## Kind of change

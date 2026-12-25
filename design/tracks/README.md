@@ -63,24 +63,35 @@ slices land.
    after adoption — a surface decision reversed, a slice re-scoped away, a new
    phase — gets its own small reviewed PR against the doc (a mini settling
    pass), not a ride-along on an implementing PR.
-5. **Retire.** When the last slice lands, a **retirement PR** removes the doc,
-   appends its closing summary to
+5. **Wait behind the gate**, for a track that ships a gated feature. When the last
+   slice lands, the spine becomes `implemented`, and the track waits until the
+   feature is [stabilised](../proposals/README.md#stabilisation) or removed. Any
+   other track goes straight to retirement.
+6. **Retire.** A **retirement PR** removes the doc, appends its closing summary to
    [`../archive/retired-tracks.md`](../archive/retired-tracks.md), and closes
    the spine (`Closes #<n>`). The decisions live on in the ADRs and the
    spec-in-place.
-6. **Release.** Before 1.0, a track's retirement is the release trigger
+7. **Release.** Before 1.0, a track's retirement is the release trigger
    ([`../bynk-release-discipline.md`](../bynk-release-discipline.md), #1673):
    once the retirement PR merges and `main` is green, a release is cut. From 1.0
    releases follow their own cadence, and a track may ship over several.
+
+### The spine's stage
+
+The spine of a track that ships a gated feature carries a
+[stage label](../proposals/README.md#stages) beside `track`: `proposal` until its first slice is
+accepted, `accepted` until its last slice merges, then `implemented`, `stabilising` and `stable`. An
+internal or tooling track carries `track` alone. Slices are ordinary proposals either way: each
+closes with the pull request that builds it, and the feature's stage is the spine's.
 
 ### Three tracks in build at once
 
 At most **three** tracks are in build at a time (the maintainer's direction, 12
 December 2026). A track is in build from its first slice's proposal being accepted
 until its last slice merges. One that is settling, that has settled and is waiting,
-or that has only a live check or its retirement left does not count. When three are in
-build, the next waits for one of them to finish, and a track that is put aside to make
-room says so on its spine.
+that waits behind its gate, or that has only a live check or its retirement left does
+not count. When three are in build, the next waits for one of them to finish, and a
+track that is put aside to make room says so on its spine.
 
 ## Active tracks
 
@@ -92,7 +103,7 @@ each track's spine issue; this table is deliberately just the map.
 | [`agent-capability-encapsulation.md`](agent-capability-encapsulation.md) | [#5543](https://github.com/bynk-lang/bynk/issues/5543) | Settled (21 December 2026): the maintainer accepted Q1 to Q8 as recommended; nothing is built | Agent capability encapsulation: the boundary rule, `fn` reach (unblocks #5534 S1 and S3) and the Workers wire; the original `tsc` bug no longer reproduces |
 | [`ci-cd-redesign.md`](ci-cd-redesign.md) | [#4824](https://github.com/bynk-lang/bynk/issues/4824) | Settled (2 December 2026); slices are being built, and their state is on the spine | CI/CD redesign: a one-action release, a Linux-first merge path with a tagged OS tier, and no dependence on GitHub's cron (audit: `../reviews/2026-12-01-ci-cd-audit.md`) |
 | [`envelope-refinement.md`](envelope-refinement.md) | [#918](https://github.com/bynk-lang/bynk/issues/918) | Settled (2 December 2026). S0 to S4 shipped, including the breaking removal of `hasClaim` and `claimEquals`; S5 to S9 are additive and come after 1.0 | Envelope refinement: admission as one predicate over verified identity and claims and declared request facts, route-level discrimination for webhooks, and retirement of the closed claim catalogue |
-| [`feature-gates-and-stabilisation.md`](feature-gates-and-stabilisation.md) | [#5620](https://github.com/bynk-lang/bynk/issues/5620) | Settled (24 December 2026): the maintainer decided Q1 to Q10 as recommended; S0 (inbound email) is in #5619 and S1 is next | Feature gates and stabilisation: every new language feature and library item starts behind an `[unstable] allow` gate, a stabilisation step attaches the 1.x promise, and proposal labels show each stage |
+| [`feature-gates-and-stabilisation.md`](feature-gates-and-stabilisation.md) | [#5620](https://github.com/bynk-lang/bynk/issues/5620) | Settled (24 December 2026): the maintainer decided Q1 to Q10 as recommended; S0 to S2 shipped, and S3 (labels and process docs) is #5629 | Feature gates and stabilisation: every new language feature and library item starts behind an `[unstable] allow` gate, a stabilisation step attaches the 1.x promise, and proposal labels show each stage |
 | [`fn-agent-calls.md`](fn-agent-calls.md) | [#5534](https://github.com/bynk-lang/bynk/issues/5534) | Settled (21 December 2026): the maintainer accepted Q1 to Q8 as recommended; nothing is built | Calling an agent from a `fn`: a `given` entry naming the agent (recommended), a handle passed as a value, or handler-only; sequenced after agent capability encapsulation |
 | [`gradual-deployments.md`](gradual-deployments.md) | [#3789](https://github.com/bynk-lang/bynk/issues/3789) | Settled (7 December 2026); every slice shipped, including contracts across versions (D11). One live-check row is left to re-run ([#5135](https://github.com/bynk-lang/bynk/issues/5135)) before retirement | Gradual deployments: `bynk deploy --percentage N`, `--promote` and `bynk revert` during a split, per Worker in dependency order, with a `{ stable, candidate, percentage }` ledger record and `revert`'s unknowns-are-refusals checks; v1 splits HTTP, `on call`, cron and unchanged-agent Workers and refuses queue consumers, changed agent shapes and changed trigger sets |
 | [`model-diagrams.md`](model-diagrams.md) | Never opened | All six slices shipped (vscode-bynk #170–#178, bynk #3651, #3654, #3657); retirement pending (§16) | Model diagrams: a first-party UML renderer for the extension's model views. A better sequence diagram, an overhauled architecture map, and a new component diagram; Mermaid leaves `vscode-bynk` |

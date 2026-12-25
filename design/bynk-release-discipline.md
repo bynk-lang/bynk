@@ -358,6 +358,10 @@ every channel:
   3. `cargo xtask release-page --apply` cuts the page, and renames the Upgrading page's
      **Unreleased** heading to the release.
 
+  Before the cut, look at the open gates on
+  [#5620](https://github.com/bynk-lang/bynk/issues/5620) for a review date that has passed, and
+  bring each to the maintainer: promote, change or remove. A late review does not hold the release.
+
   Nothing else merges between that PR and the tag, which goes on its merge commit.
 - **After the tag**, a second PR runs `scripts/bump-version.sh` with what
   `cargo xtask release-version --dev` prints: `1.0.0-rc.27.dev`, or `1.1.0-dev` after `1.0.0`.

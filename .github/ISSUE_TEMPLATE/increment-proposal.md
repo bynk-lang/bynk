@@ -11,12 +11,14 @@ durable records are the code + fixtures, the normative spec updated in place, th
 decision record (ADR), and the reader-facing book left current. See
 design/proposals/README.md.
 
-Do NOT pre-allocate this increment's version or ADR number: the version is set by
-scripts/bump-version.sh when the implementing PR lands, and the ADR number is the
-next free one taken at merge. Cite only SHIPPED versions/ADRs as provenance.
+Do NOT pre-allocate this increment's version or ADR number: a version is chosen
+when a release is cut, and the ADR number is assigned after the merge, from the PR's
+design/pending/ file. Cite only SHIPPED versions/ADRs as provenance.
 
-The implementing PR closes this issue with `Closes #<this>` — there is no manual
-file-delete step.
+The implementing PR closes this issue with `Closes #<this>`, unless the feature is
+behind a gate. Then the PR says `Part of #<this>`, the label becomes `implemented`,
+and the PR that stabilises the feature closes the issue. The stages are in
+design/proposals/README.md. An issue carries one stage label at a time.
 
 Every section below is required. Where a section genuinely does not apply, say so
 explicitly with a reason ("none, because …"). Silence is treated as an oversight,
@@ -29,6 +31,7 @@ not a no-op — the same rule the docs and tooling deltas hold themselves to.
 - **Addresses:** <the concrete gap or defect today, grounded in file:line where possible. Link the issue(s) that surfaced it.>
 - **Realises:** <the end state in one or two sentences — what a correct version does.>
 - **Surface:** <the part of the 1.0 promise it touches, as `surface:` in design/pending/README.md names them, and whether it breaks any program. From 1.0.0 a break to a promised part is refused.>
+- **Gate:** <the `[unstable] allow` name it ships behind, such as `bynk.sql.typed`. Or "none, because …": a fix, tooling and internal work need none, and a feature that joins the 1.x promise directly says why, which also starts a seven-day comment period before `accepted`.>
 
 ## Framing (why this is the language's to fix)
 
@@ -82,5 +85,5 @@ book is untouched; silence is an oversight. See design/proposals/README.md §"Do
 - <observable acceptance criteria — the behaviour a reviewer can check.>
 - Fixtures (next free indices) cover <the cases>. A change to what a program *does* at runtime is proved by a behavioural fixture (an `expected_run.txt` suite run by `bynk-tests/tests/behaviour_fixtures.rs`), not only by a golden.
 - Docs current per the delta above; tooling surfaces stated.
-- Version bump (`scripts/bump-version.sh`) for a language/tooling increment.
-- A new ADR records the forks; its number is assigned when the implementing PR lands. The implementing PR closes this issue (`Closes #<this>`).
+- A `design/pending/` file for a language/tooling increment, with its `level:` and `surface:`.
+- A new ADR records the forks; its number is assigned when the implementing PR lands. The implementing PR closes this issue (`Closes #<this>`), or says `Part of #<this>` for a feature behind a gate.
