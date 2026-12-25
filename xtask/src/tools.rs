@@ -1,7 +1,7 @@
 //! The tool pins of `tools.toml` (CI/CD redesign S4.2, #4910; D4 of design/tracks/ci-cd-redesign.md).
 //!
 //! `tools.toml` holds the version of each tool CI installs that no manifest Dependabot reads holds:
-//! nextest, binaryen (and its digest) and the docs deploy's Wrangler. A bump is an edit to that one
+//! nextest, binaryen, zig and cargo-zigbuild (and their digests), cargo-deny and the docs deploy's Wrangler. A bump is an edit to that one
 //! file. The installers read it through `scripts/ci/read-pin.sh`, which also answers for
 //! `wasm-bindgen-cli` from the `wasm-bindgen` crate's version in `Cargo.lock`: that pair must match,
 //! and a second source in `tools.toml` could disagree with the lockfile Dependabot moves.
@@ -21,16 +21,21 @@ pub const READ_PIN: &str = "scripts/ci/read-pin.sh";
 /// The installers that read it.
 pub const INSTALL_TOOL: &str = "scripts/ci/install-tool.sh";
 pub const INSTALL_BINARYEN: &str = "scripts/ci/install-binaryen.sh";
+pub const INSTALL_ZIGBUILD: &str = "scripts/ci/install-zigbuild.sh";
 /// The docs deploy, whose Wrangler is `wrangler-deploy`.
 pub const DEPLOY_WORKFLOW: &str = ".github/workflows/deploy-site.yml";
 
 /// The keys of `tools.toml`, and no others.
-pub const KEYS: [&str; 5] = [
+pub const KEYS: [&str; 9] = [
     "binaryen",
     "binaryen-sha256-linux-x64",
     "cargo-deny",
+    "cargo-zigbuild",
+    "cargo-zigbuild-sha256-linux-x64",
     "nextest",
     "wrangler-deploy",
+    "ziglang",
+    "ziglang-sha256-linux-x64",
 ];
 
 /// The `tool:` names an install step may not give a version for, because `tools.toml` (nextest, cargo-deny) or
@@ -129,12 +134,22 @@ pub fn shape_problems(map: &BTreeMap<String, String>) -> Vec<String> {
         "a release number (`120`)",
         &mut out,
     );
-    shape(
-        "binaryen-sha256-linux-x64",
-        &|v| v.len() == 64 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
-        "64 lowercase hex digits",
-        &mut out,
-    );
+    for key in KEYS.into_iter().filter(|k| k.contains("-sha256-")) {
+        shape(
+            key,
+            &|v| v.len() == 64 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            "64 lowercase hex digits",
+            &mut out,
+        );
+    }
+    for key in ["cargo-zigbuild", "ziglang"] {
+        shape(
+            key,
+            &|v| numbers(v, 3..=3),
+            "an exact version (`0.25.1`)",
+            &mut out,
+        );
+    }
     shape(
         "cargo-deny",
         &|v| numbers(v, 3..=3),
@@ -195,6 +210,7 @@ pub fn input_files(root: &Path) -> Vec<String> {
         READ_PIN.to_string(),
         INSTALL_TOOL.to_string(),
         INSTALL_BINARYEN.to_string(),
+        INSTALL_ZIGBUILD.to_string(),
     ];
     files.extend(pipeline_files(root));
     files.sort();
@@ -280,27 +296,33 @@ pub fn drift(root: &Path) -> Result<Vec<String>, String> {
             "{DEPLOY_WORKFLOW} does not refuse a Wrangler version that is not a full x.y.z before it reaches npx"
         ));
     }
-    let binaryen = read(root, INSTALL_BINARYEN)?;
-    for (n, line) in binaryen.lines().enumerate() {
-        let code = line.trim_start();
-        if code.starts_with('#') {
-            continue;
+    for (script, tool) in [
+        (INSTALL_BINARYEN, "binaryen"),
+        (INSTALL_ZIGBUILD, "zig or cargo-zigbuild"),
+    ] {
+        let text = read(root, script)?;
+        for (n, line) in text.lines().enumerate() {
+            let code = line.trim_start();
+            if code.starts_with('#') {
+                continue;
+            }
+            let holds_version = code.split_once('=').is_some_and(|(name, v)| {
+                matches!(name, "VERSION" | "ZIG" | "ZIGBUILD")
+                    && v.starts_with(|c: char| c.is_ascii_digit())
+            });
+            let holds_digest = code
+                .split(|c: char| !c.is_ascii_hexdigit())
+                .any(|w| w.len() == 64);
+            if holds_version || holds_digest {
+                out.push(format!(
+                    "{script}:{} holds a {tool} version or digest of its own: both are read from tools.toml",
+                    n + 1
+                ));
+            }
         }
-        let holds_version = code
-            .strip_prefix("VERSION=")
-            .is_some_and(|v| v.starts_with(|c: char| c.is_ascii_digit()));
-        let holds_digest = code
-            .split(|c: char| !c.is_ascii_hexdigit())
-            .any(|w| w.len() == 64);
-        if holds_version || holds_digest {
-            out.push(format!(
-                "{INSTALL_BINARYEN}:{} holds a binaryen version or digest of its own: both are read from tools.toml",
-                n + 1
-            ));
+        if !text.contains("read-pin.sh") {
+            out.push(format!("{script} does not read tools.toml"));
         }
-    }
-    if !binaryen.contains("read-pin.sh") && !binaryen.contains("\"$pin\"") {
-        out.push(format!("{INSTALL_BINARYEN} does not read tools.toml"));
     }
     if !read(root, INSTALL_TOOL)?.contains("read-pin.sh") {
         out.push(format!(

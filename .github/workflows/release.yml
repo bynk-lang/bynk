@@ -192,18 +192,51 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: scripts/ci/release-test-plan.sh
 
+  # The macOS leg's tests, compiled here because GitHub's macOS runners are scarce: compiling took
+  # 20 of that leg's 67 minutes at v1.0.0. They are for the Intel runner the leg uses. Runs only when
+  # the plan keeps the macOS leg.
+  apple-tests:
+    name: Compile the macOS tests
+    needs: [verify, plan]
+    if: ${{ contains(needs.plan.outputs.matrix, 'macos-latest') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+        with:
+          targets: x86_64-apple-darwin
+          components: rustfmt, clippy # rust-toolchain.toml's: rustup would add them itself, and parallel calls race
+      - uses: ./.github/actions/install-tool
+        with:
+          tool: nextest
+      - run: scripts/ci/install-zigbuild.sh
+      - run: scripts/ci/apple-test-archive.sh x86_64-apple-darwin tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: apple-tests
+          path: tests.tar.zst
+          compression-level: 0 # already compressed
+          if-no-files-found: error
+          retention-days: 7
   test:
     name: Test suite (${{ matrix.os }})
-    needs: [verify, plan]
-    if: needs.plan.outputs.matrix != '[]'
+    needs: [verify, plan, apple-tests]
+    # `apple-tests` is skipped when the plan drops the macOS leg, so each result is named here: the
+    # implicit `success()` is false when a needed job was skipped.
+    if: >-
+      ${{ !cancelled() && needs.verify.result == 'success' && needs.plan.result == 'success'
+      && needs.plan.outputs.matrix != '[]'
+      && (needs.apple-tests.result == 'success' || needs.apple-tests.result == 'skipped') }}
     # The leg keeps the name `Test suite (macos-latest)`, which is how `plan` matches ci.yml's
     # result, but runs on the Intel runner: an arm64 macOS runner shortage must not hold the
     # gate that every publish waits on (#4263).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
-    # The job's limit covers its two long steps and the setup before them: "Build the tests"
-    # (35) and "Run tests" (60), each with its own limit below. One 40-minute limit over both
-    # cancelled the v0.884.5 release twice (#4263): on the Intel macOS runner the suite takes
-    # about 15 minutes to compile cold, and then more than 23 minutes of tests, with none failing.
+    # The job's limit covers its long steps and the setup before them: "Build the tests" (35) and
+    # "Run tests" (60), or on macOS "Run the tests that Linux compiled" (80), each with its own
+    # limit below. One 40-minute limit over both cancelled the v0.884.5 release twice (#4263).
     timeout-minutes: 100
     strategy:
       fail-fast: false
@@ -215,6 +248,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+        if: matrix.os != 'macos-latest' # nothing is compiled there
       # #1676: the release gate runs the suite exactly as the PR gate does —
       # nextest under the shared `ci` profile (.config/nextest.toml), one
       # process per test and the same retry policy — so a test that passes CI
@@ -256,17 +290,16 @@ jobs:
         shell: bash
         run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
         continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
-      # Compile the test binaries on their own, so the compile has a limit of its own (35 minutes:
-      # about 15 on a cold Intel macOS runner, with room for a slower one) and a hung or slow
-      # compile is named as that, not as a suite that ran out of time. The tests run the next step
-      # from what this built. The BYNK_REQUIRE_* variables are read when the tests run, not when
-      # they compile, so they stay on that step.
+      # Compile the test binaries on their own, so the compile has a limit of its own and a hung or
+      # slow compile is named as that, not as a suite that ran out of time. The tests run the next
+      # step from what this built. The BYNK_REQUIRE_* variables are read when the tests run, not
+      # when they compile, so they stay on that step.
       - name: Build the tests
+        if: matrix.os != 'macos-latest'
         run: cargo nextest run --workspace --locked --profile ci --no-run
         timeout-minutes: 35
-      # The suite itself: on an Intel macOS runner more than 23 minutes once built, so it gets
-      # its own 60.
       - name: Run tests
+        if: matrix.os != 'macos-latest'
         run: cargo nextest run --workspace --locked --profile ci
         timeout-minutes: 60
         env:
@@ -275,6 +308,20 @@ jobs:
           # in bynk-tests/tests/require/mod.rs. See the longer note in ci.yml,
           # including why this is not a `shell: bash` conditional export.
           BYNK_REQUIRE_WORKERD: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
+      # The macOS leg only runs the tests: `apple-tests` compiled them on Linux. The archive unpacks
+      # into this checkout's `target/`, where the paths compiled into the tests expect it. On the
+      # Intel runner the suite takes 36 to 48 minutes, and has taken 61 on a slow one.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: matrix.os == 'macos-latest'
+        with:
+          name: apple-tests
+          path: ${{ runner.temp }}/apple-tests
+      - name: Run the tests that Linux compiled
+        if: matrix.os == 'macos-latest'
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/apple-tests/tests.tar.zst" --extract-to "$PWD" --extract-overwrite --profile ci
+        timeout-minutes: 80
+        env:
+          BYNK_REQUIRE_TSC: "1"
 
   # D7.2 (S1.2, #4946): the committed files that must equal what the repository derives (the
   # editor contract snapshot, the decisions index) are checked here, on the commit that ships,
@@ -331,16 +378,15 @@ jobs:
             exit 1
           fi
 
-  # Build native binaries on each host, except `aarch64-apple-darwin`, which is
-  # cross-compiled on the Intel macOS runner (#4263). fail-fast off so one
+  # Build each binary on its own OS, except the two Apple targets, which Linux
+  # cross-compiles and `check-apple-*` then runs on a Mac. fail-fast off so one
   # platform's failure doesn't abandon the others' artifacts.
   binaries:
     name: Build ${{ matrix.target }}
     needs: [verify, tests-passed]
     if: ${{ !cancelled() && needs.verify.result == 'success' && needs.tests-passed.result == 'success' && github.event_name == 'push' }} # tag push only — not the manual registry-publish dispatch
     runs-on: ${{ matrix.os }}
-    # Cold builds on `macos-15-intel` have taken up to 42.5 minutes (#5470).
-    timeout-minutes: 60
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -351,16 +397,12 @@ jobs:
           # repos — re-enabled at the public flip (June 2026).
           - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
-          # Both Apple targets build on the Intel runner (#4263). GitHub's arm64 macOS
-          # runners went unallocated for two attempts at v0.661.1 and held the whole
-          # release back, and this job only builds, packages and uploads: it never runs
-          # the binary, so `aarch64-apple-darwin` is cross-compiled here (the macOS SDK
-          # is on the Intel runner, and the target comes from the toolchain step's
-          # `targets:`). Linking Security.framework needs that SDK, so this is not a
-          # Linux cross-build. The "Verify the Mach-O architecture" step checks it.
-          - os: macos-15-intel
+          # GitHub's macOS runners are scarce: at v0.661.1 the arm64 ones went unallocated for two
+          # attempts and held the whole release back (#4263), and on the Intel one these builds took
+          # up to 42 minutes (#5470). scripts/ci/apple-build.sh says how Linux builds them.
+          - os: ubuntu-latest
             target: x86_64-apple-darwin
-          - os: macos-15-intel
+          - os: ubuntu-latest
             target: aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -369,14 +411,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
           targets: ${{ matrix.target }}
-      # #5470: `release-cache.yml` builds the Apple targets on `main` and saves this cache, which a tag
-      # run can restore (a cache is readable from its own ref and from the default branch). The
-      # `shared-key` is what makes the keys meet; `save-if: false` because a cache saved under a tag
-      # is never read again and would only crowd `main`'s out of the repository's 10 GB.
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
-        with:
-          shared-key: release-${{ matrix.target }}
-          save-if: false
+          components: rustfmt, clippy # rust-toolchain.toml's: rustup would add them itself, and parallel calls race
       # #2463: `bynk book` embeds the Book (site/public/llms-full.txt, via
       # bynk/build.rs); the generator needs only Node's standard library.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
@@ -389,7 +424,15 @@ jobs:
       - name: Generate the Book bundle `bynk book` embeds
         run: node site/scripts/build-llms-full.mjs
       - name: Build bynk + bynk-lsp
+        if: ${{ !endsWith(matrix.target, '-apple-darwin') }}
         run: cargo build --release --locked --target ${{ matrix.target }} -p bynk -p bynk-lsp
+      # Also checks each binary's processor, oldest macOS, libraries and signature.
+      - name: Build bynk + bynk-lsp for macOS
+        if: endsWith(matrix.target, '-apple-darwin')
+        run: |
+          scripts/ci/install-zigbuild.sh
+          export PATH="$RUNNER_TEMP/zigbuild/bin:$PATH"
+          scripts/ci/apple-build.sh ${{ matrix.target }}
 
       # #2413 (Decision E): the first-party pin can be re-pointed at a local
       # registry only in a `test-first-party` build. A shipped binary must not
@@ -406,24 +449,6 @@ jobs:
           # Host build: a cross-compiled test binary could not run here.
           cargo test --locked -p bynk-project --test first_party_seam
 
-      # A cross-compiled binary that came out for the wrong architecture would
-      # install and then fail to run: assert each Mach-O's slice, and leave the
-      # `lipo -info` lines in the job log as the evidence.
-      - name: Verify the Mach-O architecture
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          case "${{ matrix.target }}" in
-            aarch64-apple-darwin) want=arm64 ;;
-            x86_64-apple-darwin) want=x86_64 ;;
-            *) echo "::error::no expected architecture for ${{ matrix.target }}"; exit 1 ;;
-          esac
-          for b in bynk bynk-lsp; do
-            f="target/${{ matrix.target }}/release/$b"
-            lipo -info "$f"
-            file "$f"
-            [ "$(lipo -archs "$f")" = "$want" ] || { echo "::error::$f is not a $want Mach-O"; exit 1; }
-          done
       - name: Package (unix)
         if: runner.os != 'Windows'
         shell: bash
@@ -460,6 +485,40 @@ jobs:
             bynk-lsp-${{ matrix.target }}*
             bynk-${{ matrix.target }}*
           if-no-files-found: error
+
+  # Run the Apple binaries on a Mac, from the archive a user downloads, before they are published:
+  # about a minute of a macOS runner each. The Intel one holds the release (`github-release` needs
+  # it). The arm64 one does not: those runners are the ones that go unallocated for hours, so a
+  # failure there turns the run red without stopping it. Read it, and if the binary is at fault,
+  # mark the release as broken and ship a patch.
+  check-apple-intel:
+    name: Run x86_64-apple-darwin on a Mac
+    needs: binaries
+    if: ${{ !cancelled() && needs.binaries.result == 'success' }}
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env:
+      TARGET: x86_64-apple-darwin
+    steps: &check_apple_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ env.TARGET }}
+          path: dist
+      - run: |
+          tar xzf "dist/bynk-$GITHUB_REF_NAME-$TARGET.tar.gz"
+          scripts/ci/apple-check.sh "bynk-$GITHUB_REF_NAME-$TARGET"
+  check-apple-arm64:
+    name: Run aarch64-apple-darwin on a Mac
+    needs: binaries
+    if: ${{ !cancelled() && needs.binaries.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      TARGET: aarch64-apple-darwin
+    steps: *check_apple_steps
 
   # The compiler's browser artefacts: the bynk-wasm module + glue and the
   # tree-sitter grammar wasm, as one bynk-web-<tag>.tar.gz. The playground
@@ -610,8 +669,8 @@ jobs:
   # attest build provenance, and attach everything to one GitHub Release.
   github-release:
     name: Publish GitHub Release
-    needs: [binaries, web-assets, registry-core-wasm, editor-contract, release-notes]
-    if: ${{ !cancelled() && needs.binaries.result == 'success' && needs.web-assets.result == 'success' && needs.registry-core-wasm.result == 'success' && needs.editor-contract.result == 'success' && needs.release-notes.result == 'success' && github.event_name == 'push' }} # tag push only — not the manual registry-publish dispatch
+    needs: [binaries, check-apple-intel, web-assets, registry-core-wasm, editor-contract, release-notes]
+    if: ${{ !cancelled() && needs.binaries.result == 'success' && needs.check-apple-intel.result == 'success' && needs.web-assets.result == 'success' && needs.registry-core-wasm.result == 'success' && needs.editor-contract.result == 'success' && needs.release-notes.result == 'success' && github.event_name == 'push' }} # tag push only — not the manual registry-publish dispatch
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -627,6 +686,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: dist
+          # Everything downloaded here is published. The macOS tests are the one artifact that is not
+          # part of the release; the step below stops if they are here all the same.
+          pattern: "!apple-tests"
       # One SHA256SUMS over the archives AND the raw binaries (basenames, so
       # they match the flat asset names a consumer downloads). The VS Code
       # extension's download-on-activate verifies `bynk-lsp-<target>`
@@ -636,6 +698,7 @@ jobs:
         working-directory: dist
         run: |
           shopt -s globstar nullglob
+          if [ -e apple-tests ]; then echo "::error::the macOS tests are about to be published"; exit 1; fi
           files=(*/*)
           sha256sum "${files[@]}" | awk '{ n = $2; sub(/.*\//, "", n); print $1 "  " n }' > SHA256SUMS
           cat SHA256SUMS
@@ -945,6 +1008,7 @@ jobs:
       - verify
       - tests-passed
       - binaries
+      - check-apple-intel
       - web-assets
       - registry-core-wasm
       - editor-contract

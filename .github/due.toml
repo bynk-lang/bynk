@@ -19,7 +19,6 @@ workflows = [
   "fuzz.yml",
   "greenfield-trends.yml",
   "ci-flaky.yml",
-  "release-cache.yml",
 ]
 
 # The comparison `--compare` records (S3.2, #4902): runs are compared from when the lazy trigger went live (#4903
