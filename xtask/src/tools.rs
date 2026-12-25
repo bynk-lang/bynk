@@ -366,9 +366,10 @@ mod tests {
 
     #[test]
     fn a_key_is_present_known_and_shaped() {
-        let good = parse(
-            "nextest = \"0.9\"\nbinaryen = \"120\"\nbinaryen-sha256-linux-x64 = \"ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc\"\ncargo-deny = \"0.22.2\"\nwrangler-deploy = \"4.112.0\"\n",
-        )
+        let good = parse(&format!(
+            "nextest = \"0.9\"\nbinaryen = \"120\"\nbinaryen-sha256-linux-x64 = \"{d}\"\ncargo-deny = \"0.22.2\"\nwrangler-deploy = \"4.112.0\"\ncargo-zigbuild = \"0.25.1\"\ncargo-zigbuild-sha256-linux-x64 = \"{d}\"\nziglang = \"0.17.1\"\nziglang-sha256-linux-x64 = \"{d}\"\n",
+            d = "ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc"
+        ))
         .unwrap();
         assert_eq!(shape_problems(&good), Vec::<String>::new());
         let mut bad = good.clone();
@@ -378,8 +379,10 @@ mod tests {
         bad.insert("wrangler-deploy".into(), "4".into());
         bad.insert("cargo-deny".into(), "0.22".into());
         bad.insert("binaryen-sha256-linux-x64".into(), "ABC".into());
+        bad.insert("ziglang".into(), "0.17".into());
+        bad.insert("cargo-zigbuild-sha256-linux-x64".into(), "ABC".into());
         let p = shape_problems(&bad);
-        assert_eq!(p.len(), 6, "{p:?}");
+        assert_eq!(p.len(), 8, "{p:?}");
     }
 
     #[test]

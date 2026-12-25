@@ -27,7 +27,6 @@ on:
       - "fuzz"
       - "Greenfield trend rows"
       - "Registry canary"
-      - "Release cache"
       - "Scorecard"
       - "Stamp batch"
     types: [completed]
