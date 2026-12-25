@@ -32,6 +32,7 @@ pub mod manifest_schema;
 pub mod module_lines;
 pub mod os_surface;
 pub mod pr_attribution;
+pub mod public_surface;
 pub mod release_allowlist;
 pub mod release_checks;
 pub mod release_notes;
@@ -147,6 +148,12 @@ pub struct Pending {
     /// documented guarantee it breaks, which the checker failed to enforce.
     /// The Upgrading entry quotes it.
     pub soundness: Option<String>,
+    /// Why the increment adds to the promise with no gate. Required for a
+    /// `minor` change to a promised tier that does not promote a gate.
+    pub ungated: Option<String>,
+    /// The gates the increment promotes, as `[unstable] allow` names them.
+    /// [`public_surface::problems`] holds them to the list of public names.
+    pub stabilises: Vec<String>,
     /// The stored classes whose generated re-encoding step ships in the
     /// increment, for `surface: state`.
     pub reencodes: Vec<String>,
@@ -360,6 +367,8 @@ pub fn validate(filename: &str, content: &str) -> Result<Pending, Vec<String>> {
             surface: fm.surface,
             carve_out: fm.carve_out,
             soundness: fm.soundness,
+            ungated: fm.ungated,
+            stabilises: fm.stabilises,
             reencodes: fm.reencodes,
         })
     } else {
@@ -379,6 +388,8 @@ struct Frontmatter {
     surface: Vec<surface::Surface>,
     carve_out: Option<String>,
     soundness: Option<String>,
+    ungated: Option<String>,
+    stabilises: Vec<String>,
     reencodes: Vec<String>,
 }
 
@@ -424,6 +435,8 @@ fn parse_frontmatter(content: &str, errors: &mut Vec<String>) -> Option<Frontmat
     let mut surface = Vec::new();
     let mut carve_out = None;
     let mut soundness = None;
+    let mut ungated = None;
+    let mut stabilises: Vec<String> = Vec::new();
     let mut reencodes = Vec::new();
     let mut saw_surface = false;
     let mut saw_reencodes = false;
@@ -600,6 +613,21 @@ fn parse_frontmatter(content: &str, errors: &mut Vec<String>) -> Option<Frontmat
             }
             "carve_out" => note_key("carve_out", value, &mut carve_out, errors),
             "soundness" => note_key("soundness", value, &mut soundness, errors),
+            "ungated" => note_key("ungated", value, &mut ungated, errors),
+            "stabilises" => {
+                if !stabilises.is_empty() {
+                    errors.push("duplicate frontmatter key `stabilises`".into());
+                }
+                for entry in value.split(',').map(str::trim) {
+                    if entry.starts_with("bynk.") && is_class_name(entry) {
+                        stabilises.push(entry.to_string());
+                    } else {
+                        errors.push(format!(
+                            "stabilises entry {entry:?} is not a gate, like `bynk.sql.typed`"
+                        ));
+                    }
+                }
+            }
             "reencodes" => {
                 if saw_reencodes {
                     errors.push("duplicate frontmatter key `reencodes`".into());
@@ -644,13 +672,15 @@ fn parse_frontmatter(content: &str, errors: &mut Vec<String>) -> Option<Frontmat
         surface,
         carve_out,
         soundness,
+        ungated,
+        stabilises,
         reencodes,
     })
 }
 
-/// Read a one-line Markdown reason (`carve_out:`, `soundness:`) into `slot`. It
-/// lands on the Upgrading page with the `breaking:` note, so it is held to the
-/// same link rule.
+/// Read a one-line Markdown reason (`carve_out:`, `soundness:`, `ungated:`) into
+/// `slot`. The first two land on the Upgrading page with the `breaking:` note, so
+/// they are all held to the same link rule.
 fn note_key(key: &str, value: &str, slot: &mut Option<String>, errors: &mut Vec<String>) {
     if slot.is_some() {
         errors.push(format!("duplicate frontmatter key `{key}`"));

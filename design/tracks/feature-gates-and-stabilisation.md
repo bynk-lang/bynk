@@ -278,6 +278,8 @@ A workflow could enforce the dates. Start without one: the issue's own timeline 
 | S4 | Package diagnostics, `bynk add` and `bynk publish` (D2) | S1 |
 | S5 | The gates on the registry's package pages (`bynk-lang/packages`) | S4 |
 
+**The hold is lifted** by S2 (#5626). It read as follows.
+
 **Until S2 lands: hold.** No new language feature and no new stable item merges. Fixes, tooling,
 docs, internal work and changes to features already behind a gate carry on. S2 lifts the hold,
 because from then on CI asks the question.

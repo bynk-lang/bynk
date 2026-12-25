@@ -182,6 +182,14 @@ summary: How a case addresses a handler and names its principal
 - **`carve_out`** — for a `breaking:` change to `stable-platform` only: what the
   platform withdrew or changed, on one line. The stamp quotes either reason after
   the `breaking:` note on the Upgrading page.
+- **`ungated`** — why an addition to the promise has no gate, on one line. A new feature starts
+  behind a gate (`[unstable] allow`) and is `surface: experimental`; this is the exception. It is
+  required on a `level: minor` change to `foundations`, `stable-core` or `stable-platform`, unless
+  the file has `stabilises:`, `soundness:` or `carve_out:`, and it is refused anywhere else. Any
+  new name without a gate needs it, whatever the change calls itself (see
+  [the public names](#the-public-names)).
+- **`stabilises`** — the gates this change promotes, comma-separated, as `[unstable] allow` names
+  them (`stabilises: bynk.sql.typed`). It needs `level: minor` and the tier the feature joins.
 - **`reencodes`** — required with `surface: state`, and only then: the classes
   whose generated re-encoding step ships in this change (`Cart, shop.Order`).
 
@@ -205,6 +213,37 @@ prose is reviewed **here**, in the feature PR, exactly as an ADR is today.
 - **`status`** (optional) — defaults to `Accepted`.
 - A block's body must not be empty.
 
+## The public names
+
+[`design/surface.txt`](../surface.txt) lists every library name 1.x promises, every open gate and
+every closed one, with the release each dates from. It is generated, and a test holds it to the
+compiler:
+
+```sh
+BYNK_BLESS=1 cargo test -p bynk-tests --test it public_surface::
+```
+
+`check-pending --base` compares it with the base, and asks the change's own pending file to declare
+the difference:
+
+| The change to the list | The pending file must have |
+|---|---|
+| a new `stable` name | `ungated:`, or `stabilises:` if it comes with a promotion |
+| a `stable` name gone | `breaking:`, and its tier in `surface:` |
+| a new `experimental` gate | `surface: experimental` |
+| a gate closed as `stable` | `stabilises:` naming it, and a program in the [compatibility corpus](../../bynk-tests/compat/README.md) that does too |
+| a gate closed as `removed` | `surface: experimental` and `breaking:` |
+
+A gate that closes moves to `CLOSED_GATES` in `bynk-std/src/lib.rs` and keeps its line for good, so
+that a project which still lists it gets a warning and not an error. A name or gate that no release
+has carried may be withdrawn freely.
+
+**New syntax adds no name, so this check can't see it.** A new language form with no gate is caught
+only by an honest `surface: foundations`, or in review. Nor does it see a new field, variant or
+parameter on something already listed.
+
+If two pull requests conflict in the file, regenerate it.
+
 ## Validation
 
 `cargo xtask check-pending` validates every file in this directory (this
@@ -212,8 +251,9 @@ prose is reviewed **here**, in the feature PR, exactly as an ADR is today.
 it — via the main test job on a code-touching PR, and via the `drift` job on a
 `design/pending/`-only PR. The validator lives in the unpublished `xtask` crate
 (`xtask/src/lib.rs`, and `xtask/src/surface.rs` for the promise's rules). CI also
-runs it with `--base <rev>`, which adds the two rules that need a diff: a `wire`
-break moves the wire-format version, and a change that cuts a release leaves no
+runs it with `--base <rev>`, which adds the three rules that need a diff: a `wire`
+break moves the wire-format version, a change to the public names is declared
+([above](#the-public-names)), and a change that cuts a release leaves no
 pending file, since the release would ship that increment unlisted.
 
 ## The stamp

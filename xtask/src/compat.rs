@@ -53,6 +53,10 @@ pub struct Source {
     pub repo: Option<String>,
     /// The Foundations construct it is here for, if it was chosen for one.
     pub covers: Option<String>,
+    /// The gates whose promotion it was added for (#5626), as `[unstable] allow` named them. The
+    /// program uses each feature with no opt-in.
+    #[serde(default)]
+    pub stabilises: Vec<String>,
 }
 
 /// `<version>/snapshot.toml`: where each project came from.

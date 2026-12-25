@@ -171,6 +171,8 @@ mod integration {
     mod platform_pipeline;
     #[path = "provider_agent_cross_context_target.rs"]
     mod provider_agent_cross_context_target;
+    #[path = "public_surface.rs"]
+    mod public_surface;
     #[path = "query_kernel_registry.rs"]
     mod query_kernel_registry;
     #[path = "query_pipeline.rs"]
