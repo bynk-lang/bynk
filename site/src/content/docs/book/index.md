@@ -5,7 +5,7 @@ Welcome to the official guide and reference for **Bynk** — a statically typed,
 architecture-first language that compiles to typed TypeScript for Cloudflare
 Workers.
 
-This book describes what Bynk does today (currently v1.0). A program that compiles on one 1.x
+This book describes what Bynk does today (currently v1.1). A program that compiles on one 1.x
 release keeps compiling on the next, with a few announced exceptions: see
 [Stability and compatibility](/reference/stability/). Features that are planned but not built are
 marked as planned, and [Versioning & roadmap](/project/versioning-and-roadmap/) lists them.
