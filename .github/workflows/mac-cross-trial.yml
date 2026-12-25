@@ -35,6 +35,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
           targets: ${{ matrix.target }}
+          components: rustfmt, clippy # rust-toolchain.toml's; left to rustup, parallel calls race to add them
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
@@ -146,6 +147,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
           targets: ${{ matrix.target }}
+          components: rustfmt, clippy # rust-toolchain.toml's; left to rustup, parallel calls race to add them
       - uses: ./.github/actions/install-tool
         with:
           tool: nextest
