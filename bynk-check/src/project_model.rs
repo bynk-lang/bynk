@@ -584,7 +584,7 @@ pub fn firstparty_file_id(unit: &firstparty::Unit) -> FileId {
 }
 
 /// The first-party unit whose spans carry `file`, if any.
-fn firstparty_unit_for(file: FileId) -> Option<&'static firstparty::Unit> {
+pub(crate) fn firstparty_unit_for(file: FileId) -> Option<&'static firstparty::Unit> {
     firstparty::UNITS
         .iter()
         .find(|unit| firstparty_file_id(unit) == file)
@@ -8249,6 +8249,7 @@ mod native_platform_closure_tests {
             unselected_consumed_types: Default::default(),
             unlisted_consumed_types: Default::default(),
             first_party_consumes: Default::default(),
+            first_party_whole: Default::default(),
             assets: StdHashMap::new(),
             embeds: StdHashMap::new(),
             consts: StdHashMap::new(),

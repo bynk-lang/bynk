@@ -1,0 +1,9 @@
+[project]
+name = "5621-shared-types-need-one-gate"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.cloudflare.Container", "bynk.cloudflare.Kv.putBytes", "bynk.cloudflare.R2"]

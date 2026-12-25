@@ -4632,6 +4632,18 @@ mod tests {
         assert_eq!(stability_suffix(true), " — experimental");
         assert_eq!(stability_suffix(false), "");
         assert!(!experimental("bynk.cloudflare.Kv"));
+        // #5621: a type is marked with the item it belongs to, and one behind a language feature's
+        // gate is too.
+        for path in [
+            "bynk.cloudflare.R2Object",
+            "bynk.cloudflare.KvPut",
+            "bynk.cloudflare.TraceEvent",
+            "bynk.cloudflare.InboundEmail",
+        ] {
+            assert!(experimental(path), "{path}");
+        }
+        assert!(!experimental("bynk.cloudflare.SqlError"));
+        assert!(!experimental("bynk.cloudflare.QueueDelivery"));
         let caps = complete("consumes bynk.cloudflare { ", "context app.probe\n", None);
         let kv = caps
             .iter()

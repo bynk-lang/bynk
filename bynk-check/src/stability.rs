@@ -99,10 +99,13 @@ impl StabilityPolicy {
     }
 
     /// Whether using `path` here is refused: it is experimental and no `allow`
-    /// entry covers it.
+    /// entry covers it. An item behind several gates (a type that several
+    /// experimental items use) is admitted by any one of them, and by one that
+    /// is stable.
     pub fn blocks(&self, path: &str) -> bool {
-        let gate = bynk_std::gate_of(path);
-        self.is_experimental(gate) && !firstparty::allows(&self.allow, gate)
+        bynk_std::gates_of(path)
+            .into_iter()
+            .all(|gate| self.is_experimental(gate) && !firstparty::allows(&self.allow, gate))
     }
 
     /// The error for a use of `path` at `span`, when [`Self::blocks`] refuses it.
@@ -114,8 +117,8 @@ impl StabilityPolicy {
                 format!("`{path}` is experimental: it may change or disappear in any release"),
             )
             .with_note(format!(
-                "to use it anyway, add \"{}\" to `[unstable] allow` in `bynk.toml`",
-                bynk_std::gate_of(path)
+                "to use it anyway, add {} to `[unstable] allow` in `bynk.toml`",
+                firstparty::gate_choice(path)
             ))
         })
     }
@@ -127,9 +130,40 @@ impl StabilityPolicy {
     /// now, so it can go; never an error, so stabilising an item breaks no
     /// build).
     pub fn manifest_diagnostics(&self) -> Vec<CompileError> {
+        self.manifest_diagnostics_with(bynk_std::CLOSED_GATES)
+    }
+
+    /// [`Self::manifest_diagnostics`] over a given list of closed gates.
+    fn manifest_diagnostics_with(&self, closed: &[bynk_std::ClosedGate]) -> Vec<CompileError> {
         let mut out = Vec::new();
         for entry in &self.allow {
-            if !firstparty::names_first_party_item(entry) {
+            if firstparty::allow_entry_is_live(&self.experimental, entry) {
+                continue;
+            }
+            // #5621: a gate that closed warns, whatever else still knows its name.
+            if let Some(gate) = bynk_std::closed_gate(closed, entry) {
+                let (what, note) = match gate.outcome {
+                    bynk_std::GateOutcome::Stable => (
+                        "has been stable since",
+                        "it needs no opt-in now; remove it from `[unstable] allow`",
+                    ),
+                    bynk_std::GateOutcome::Removed => (
+                        "was removed in",
+                        "remove it from `[unstable] allow`; the Upgrading page of the reference says what replaces it",
+                    ),
+                };
+                out.push(
+                    CompileError::new(
+                        NOT_EXPERIMENTAL,
+                        Span::default(),
+                        format!(
+                            "`bynk.toml`'s `[unstable] allow` lists `{entry}`, which {what} Bynk {}",
+                            gate.release
+                        ),
+                    )
+                    .with_note(note),
+                );
+            } else if !firstparty::names_first_party_item(entry) {
                 out.push(CompileError::new(
                         UNKNOWN_ITEM,
                         Span::default(),
@@ -140,7 +174,16 @@ impl StabilityPolicy {
                     .with_note(
                         "an entry is a unit (`bynk.cloudflare`), an item it exports (`bynk.cloudflare.Kv`) or an operation (`bynk.cloudflare.Kv.list`)",
                     ));
-            } else if !firstparty::allow_entry_is_live(&self.experimental, entry) {
+            } else {
+                // A type is admitted by the entry of the item that uses it, never by its own.
+                let note = if self.is_behind_other_gates(entry) {
+                    format!(
+                        "a type is allowed with the item that uses it: list {} instead",
+                        firstparty::gate_choice(entry)
+                    )
+                } else {
+                    "it is stable now; remove it from `[unstable] allow`".to_string()
+                };
                 out.push(CompileError::new(
                         NOT_EXPERIMENTAL,
                         Span::default(),
@@ -148,10 +191,17 @@ impl StabilityPolicy {
                             "`bynk.toml`'s `[unstable] allow` lists `{entry}`, but nothing it covers is experimental"
                         ),
                     )
-                    .with_note("it is stable now; remove it from `[unstable] allow`"));
+                    .with_note(note));
             }
         }
         out
+    }
+
+    /// Whether `path` is experimental only through the gates of other items.
+    fn is_behind_other_gates(&self, path: &str) -> bool {
+        bynk_std::gates_of(path)
+            .into_iter()
+            .all(|gate| gate != path && self.is_experimental(gate))
     }
 
     /// The names a unit imports that are experimental and not allowed, mapped
@@ -514,62 +564,299 @@ mod tests {
         assert!(!firstparty::names_first_party_item(
             "bynk.RequestHeaders.nope"
         ));
-        // #3300: the capability and its operation; its record is stable.
+        // #3300: the capability and its operation; its record is behind its gate (#5621).
         assert!(p.blocks("bynk.cloudflare.Version.current"));
-        assert!(!p.blocks("bynk.cloudflare.WorkerVersion"));
+        assert!(p.blocks("bynk.cloudflare.WorkerVersion"));
         // #3328: inbound email, its service header and its types behind one name; the outbound
         // `EmailAttachment` is not one of them.
         assert!(p.blocks("bynk.email.service"));
         assert!(p.blocks("bynk.cloudflare.InboundEmail"));
         assert!(p.blocks("bynk.cloudflare.SenderIdentity"));
-        assert!(!p.blocks("bynk.cloudflare.EmailAttachment"));
+        assert_eq!(
+            bynk_std::gates_of("bynk.cloudflare.EmailAttachment"),
+            ["bynk.cloudflare.Email"]
+        );
         assert!(firstparty::names_first_party_item("bynk.email"));
         // #3301: the capability and its operation.
         assert!(p.blocks("bynk.cloudflare.StoredSecret.get"));
-        // #3302: the capability and its operation; its records are stable.
+        // #3302: the capability and its operation.
         assert!(p.blocks("bynk.cloudflare.Email.send"));
-        assert!(!p.blocks("bynk.cloudflare.Message"));
-        // Hyperdrive H1 (#3318): the capability and its operations; its records
-        // are stable.
+        assert!(p.blocks("bynk.cloudflare.EmailMessage"));
+        // Hyperdrive H1 (#3318): the capability, its operations and its records.
         assert!(p.blocks("bynk.cloudflare.Postgres.all"));
-        assert!(!p.blocks("bynk.cloudflare.PgValue"));
+        assert!(p.blocks("bynk.cloudflare.PgValue"));
         // Hyperdrive H5 (#3322): `MySql` the same.
         assert!(p.blocks("bynk.cloudflare.MySql.all"));
-        assert!(!p.blocks("bynk.cloudflare.MySqlValue"));
+        assert!(p.blocks("bynk.cloudflare.MySqlValue"));
         // K5a (#2586): new operations of stable capabilities, alone.
         assert!(p.blocks("bynk.Fetch.sendWith"));
         assert!(!p.blocks("bynk.Fetch.send"));
-        assert!(!p.blocks("bynk.FetchOptions"));
+        assert!(p.blocks("bynk.FetchOptions"));
         // K5b (#2604): the byte-body operations, alone.
         assert!(p.blocks("bynk.Fetch.receiveBytes"));
         assert!(p.blocks("bynk.Fetch.sendBytes"));
-        assert!(!p.blocks("bynk.BytesResponse"));
+        assert!(p.blocks("bynk.BytesResponse"));
         // K5c (#2627): the streamed-body operations, alone.
         assert!(p.blocks("bynk.Fetch.receiveStream"));
         assert!(p.blocks("bynk.Fetch.sendStream"));
-        assert!(!p.blocks("bynk.StreamResponse"));
+        assert!(p.blocks("bynk.StreamResponse"));
         assert!(p.blocks("bynk.Logger.log"));
         assert!(!p.blocks("bynk.Logger.warn"));
         // P1 (#2590): the new operations of the stable `Kv`, alone.
         assert!(p.blocks("bynk.cloudflare.Kv.putWith"));
         assert!(p.blocks("bynk.cloudflare.Kv.listPage"));
         assert!(!p.blocks("bynk.cloudflare.Kv.put"));
-        assert!(!p.blocks("bynk.cloudflare.KvPut"));
+        assert!(p.blocks("bynk.cloudflare.KvPut"));
         assert!(p.blocks("bynk.cloudflare.Service"));
         assert!(p.blocks("bynk.cloudflare.Service.send"));
         assert!(p.blocks("bynk.cloudflare.R2"));
         assert!(p.blocks("bynk.cloudflare.R2.putWith"));
-        assert!(!p.blocks("bynk.cloudflare.R2Put"));
+        assert!(p.blocks("bynk.cloudflare.R2Put"));
         assert!(p.blocks("bynk.cloudflare.RateLimit.allow"));
         assert!(p.blocks("bynk.cloudflare.Queue.sendBatch"));
-        assert!(!p.blocks("bynk.cloudflare.QueueSend"));
+        assert!(p.blocks("bynk.cloudflare.QueueSend"));
         assert!(p.blocks("bynk.cloudflare.Analytics.write"));
-        assert!(!p.blocks("bynk.cloudflare.DataPoint"));
+        assert!(p.blocks("bynk.cloudflare.DataPoint"));
         assert!(p.blocks("bynk.cloudflare.EdgeCache.purge"));
         // P4d (#2652): D1 graduated, with its operations.
         assert!(!p.blocks("bynk.cloudflare.D1"));
         assert!(!p.blocks("bynk.cloudflare.D1.batch"));
         assert!(!p.blocks("bynk.cloudflare.SqlValue"));
         assert!(p.manifest_diagnostics().is_empty());
+    }
+
+    /// #5621: a type several experimental items use is admitted by any one of their gates, and by a
+    /// gate that has become stable; the message offers every gate.
+    #[test]
+    fn a_shared_type_is_admitted_by_any_of_its_gates() {
+        let put = "bynk.cloudflare.KvPut";
+        let shipped = |allow: &[&str]| StabilityPolicy {
+            allow: allow.iter().map(|s| s.to_string()).collect(),
+            ..StabilityPolicy::for_project(None, &HashMap::new())
+        };
+        let err = shipped(&[]).check(put, Span::default()).unwrap();
+        for op in ["putWith", "putBytes", "putValue"] {
+            let gate = format!("bynk.cloudflare.Kv.{op}");
+            assert!(!shipped(&[gate.as_str()]).blocks(put), "{gate}");
+            assert!(err.notes[0].contains(&format!("\"{gate}\"")), "{err:?}");
+        }
+        assert!(!shipped(&["bynk.cloudflare.Kv"]).blocks(put));
+        assert!(shipped(&["bynk.cloudflare.Kv.getWith"]).blocks(put));
+        assert!(
+            shipped(&[put]).blocks(put),
+            "a type has no entry of its own"
+        );
+        assert!(
+            !policy(&[], &["bynk.cloudflare.Kv.putWith"]).blocks(put),
+            "two of its three gates are stable"
+        );
+        let stale = shipped(&[put]).manifest_diagnostics();
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].category, NOT_EXPERIMENTAL);
+        assert!(
+            stale[0].notes[0].contains("bynk.cloudflare.Kv.putWith"),
+            "{stale:?}"
+        );
+    }
+
+    /// #5621: an entry for a gate that has closed warns, whether the feature was stabilised or
+    /// removed. Without the list each would be an unknown name, an error, so closing a gate would
+    /// break every project that lists it.
+    #[test]
+    fn a_closed_gate_warns_and_never_fails() {
+        use bynk_std::{ClosedGate, GateOutcome};
+        let closed = [
+            ClosedGate {
+                name: "bynk.cloudflare.Kept",
+                outcome: GateOutcome::Stable,
+                release: "1.4",
+            },
+            ClosedGate {
+                name: "bynk.cloudflare.Gone",
+                outcome: GateOutcome::Removed,
+                release: "1.5",
+            },
+        ];
+        let p = policy(&["bynk.cloudflare.Kept", "bynk.cloudflare.Gone.send"], &[]);
+        let codes = |found: Vec<CompileError>| -> Vec<String> {
+            found.iter().map(|e| e.category.to_string()).collect()
+        };
+        assert_eq!(
+            codes(p.manifest_diagnostics_with(&[])),
+            [UNKNOWN_ITEM, UNKNOWN_ITEM],
+        );
+        let found = p.manifest_diagnostics_with(&closed);
+        assert!(found[0].message.contains("stable since Bynk 1.4"));
+        assert!(found[1].message.contains("removed in Bynk 1.5"));
+        assert!(found[1].notes[0].contains("Upgrading"));
+        assert_eq!(codes(found), [NOT_EXPERIMENTAL, NOT_EXPERIMENTAL]);
+    }
+
+    /// Types an experimental item uses that no declared signature shows, each with the gates it is
+    /// behind: the compiler lowers the operation that uses it.
+    const LOWERED: &[(&str, &[&str])] = &[
+        // The typed reads `select[T]` and `firstAs[T]`.
+        ("bynk.cloudflare.PgReadError", &["bynk.cloudflare.Postgres"]),
+        ("bynk.cloudflare.MySqlReadError", &["bynk.cloudflare.MySql"]),
+        (
+            "bynk.cloudflare.AnalyticsReadError",
+            &["bynk.cloudflare.AnalyticsSql"],
+        ),
+        // `queryValue[M]` and `getByIdsValue[M]`.
+        (
+            "bynk.cloudflare.VectorMatchOf",
+            &["bynk.cloudflare.Vectorize"],
+        ),
+        (
+            "bynk.cloudflare.VectorReadOf",
+            &["bynk.cloudflare.Vectorize"],
+        ),
+        // The connection of an instance declared `@tls(off)` or `@tls(starttls)`.
+        ("bynk.cloudflare.TcpConn", &["bynk.cloudflare.Tcp"]),
+    ];
+
+    /// Types no capability's signature reaches, which the language or a stable operation uses. They
+    /// are stable, and a new type must be put here or behind a gate.
+    const STABLE_UNREACHED: &[&str] = &[
+        "bynk.CallFailure",
+        "bynk.CallOutcome",
+        "bynk.CloseInfo",
+        "bynk.ContentRange",
+        "bynk.Cookie",
+        "bynk.CronSchedule",
+        "bynk.EventEnvelope",
+        "bynk.File",
+        "bynk.ParOptions",
+        "bynk.Refusal",
+        "bynk.SameSite",
+        "bynk.SseEvent",
+        "bynk.TimedOut",
+        "bynk.cloudflare.BatchOutcome",
+        "bynk.cloudflare.BatchResult",
+        "bynk.cloudflare.Handle",
+        "bynk.cloudflare.Queued",
+        "bynk.cloudflare.QueueDelivery",
+        "bynk.cloudflare.SqlReadError",
+    ];
+
+    /// #5621: [`bynk_std::BUILTIN_GATED`] agrees with the signatures. Each exported type of the two
+    /// platform adapters is followed from the operations that use it, through the types those use:
+    /// one that only experimental operations reach is behind exactly their gates, and one a stable
+    /// operation reaches is behind none. So a new experimental operation cannot leak its types.
+    #[test]
+    fn the_types_of_an_experimental_item_are_behind_its_gate() {
+        use bynk_syntax::ast::{CommonsItem, SourceUnit, TypeBody, TypeRef};
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let words = |src: &str, t: &TypeRef| -> Vec<String> {
+            let span = t.span();
+            src[span.start..span.end]
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .map(str::to_string)
+                .collect()
+        };
+        // Type path -> the names its fields and payloads mention; operation path -> the names its
+        // signature mentions. Each with the unit it is in.
+        let mut types: BTreeMap<String, (&str, Vec<String>)> = BTreeMap::new();
+        let mut ops: BTreeMap<String, (&str, Vec<String>)> = BTreeMap::new();
+        for name in ["bynk", bynk_std::CLOUDFLARE_UNIT] {
+            let unit = firstparty::unit(name).unwrap();
+            let src = unit.source;
+            let tokens = bynk_syntax::lexer::tokenize(src).unwrap();
+            let Ok(SourceUnit::Adapter(adapter)) = bynk_syntax::parser::parse_unit(&tokens, src)
+            else {
+                panic!("`{name}` is an adapter that parses");
+            };
+            for item in &adapter.items {
+                match item {
+                    CommonsItem::Type(t) => {
+                        let used = match &t.body {
+                            TypeBody::Record(r) => r
+                                .fields
+                                .iter()
+                                .flat_map(|f| words(src, &f.type_ref))
+                                .collect(),
+                            TypeBody::Sum(s) => s
+                                .variants
+                                .iter()
+                                .flat_map(|v| &v.payload)
+                                .flat_map(|f| words(src, &f.type_ref))
+                                .collect(),
+                            _ => Vec::new(),
+                        };
+                        types.insert(format!("{name}.{}", t.name.name), (name, used));
+                    }
+                    CommonsItem::Capability(c) => {
+                        for op in &c.ops {
+                            let mut used = words(src, &op.return_type);
+                            used.extend(op.params.iter().flat_map(|p| words(src, &p.type_ref)));
+                            let path = format!("{name}.{}.{}", c.name.name, op.name.name);
+                            ops.insert(path, (name, used));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // A name in `bynk.cloudflare` is its own type, or one of `bynk`'s.
+        let resolve = |unit: &str, word: &str| {
+            [format!("{unit}.{word}"), format!("bynk.{word}")]
+                .into_iter()
+                .find(|path| types.contains_key(path))
+        };
+        let experimental = firstparty::experimental_items();
+        let mut reached: BTreeMap<String, BTreeSet<Option<String>>> = BTreeMap::new();
+        for (op, (unit, used)) in &ops {
+            // The operation's gate: the experimental item it is or lies under.
+            let gate = experimental
+                .iter()
+                .find(|item| firstparty::covers(item, op))
+                .cloned();
+            let mut todo: Vec<String> = used.iter().filter_map(|w| resolve(unit, w)).collect();
+            let mut seen = BTreeSet::new();
+            while let Some(path) = todo.pop() {
+                if seen.insert(path.clone()) {
+                    let (unit, used) = &types[&path];
+                    todo.extend(used.iter().filter_map(|w| resolve(unit, w)));
+                    reached.entry(path).or_default().insert(gate.clone());
+                }
+            }
+        }
+
+        let mut wrong = Vec::new();
+        for path in types.keys() {
+            // An item with a gate of its own, or behind a language feature's, has no operation to
+            // follow: `bynk.Upstream`'s types, `from email`'s, `from tail`'s.
+            let gates: BTreeSet<&str> = bynk_std::gates_of(path).into_iter().collect();
+            let own = experimental.iter().any(|item| item == path);
+            let language = gates
+                .iter()
+                .any(|gate| bynk_std::BUILTIN_EXPERIMENTAL.contains(gate));
+            if own || language {
+                continue;
+            }
+            let lowered = LOWERED.iter().find(|(t, _)| t == path).map(|(_, g)| *g);
+            let want: BTreeSet<&str> = match (lowered, reached.get(path)) {
+                (Some(gates), _) => gates.iter().copied().collect(),
+                (None, None) if STABLE_UNREACHED.contains(&path.as_str()) => BTreeSet::new(),
+                (None, None) => {
+                    wrong.push(format!("`{path}`: no operation uses it; list it here"));
+                    continue;
+                }
+                (None, Some(by)) if by.contains(&None) => BTreeSet::new(),
+                (None, Some(by)) => by.iter().flatten().map(String::as_str).collect(),
+            };
+            let have: BTreeSet<&str> = gates.into_iter().filter(|g| g != path).collect();
+            if have != want {
+                wrong.push(format!(
+                    "`{path}`: behind {have:?}, should be behind {want:?}"
+                ));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "`bynk_std::BUILTIN_GATED` disagrees with the first-party signatures:\n{}",
+            wrong.join("\n")
+        );
     }
 }

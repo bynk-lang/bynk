@@ -6,5 +6,5 @@
   "constructs": [],
   "example": null,
   "severity": "warning",
-  "summary": "`bynk.toml`'s `[unstable] allow` lists an item that nothing experimental lies in or under: it is stable now, so the entry can go (warning)."
+  "summary": "`bynk.toml`'s `[unstable] allow` lists an item that nothing experimental lies in or under: it is stable now or was removed, so the entry can go (warning)."
 }

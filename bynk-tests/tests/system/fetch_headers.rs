@@ -45,7 +45,7 @@ fn tool_exists(name: &str) -> bool {
 
 const CONTEXT: &str = "context net.probe
 
-consumes bynk { Fetch, Request, Method, FetchOptions, Redirect, FetchError }
+consumes bynk { Fetch, Request, Method, FetchError }
 
 service api from http {
 \ton GET(\"/conflict\") () -> Effect[HttpResult[String]] by Visitor given Fetch {

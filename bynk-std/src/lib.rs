@@ -1690,10 +1690,15 @@ pub fn covers(prefix: &str, path: &str) -> bool {
 /// The stability of a first-party item: a unit (`bynk.cloudflare`), an
 /// exported item (`bynk.cloudflare.Kv`) or a capability operation
 /// (`bynk.cloudflare.Kv.list`). An item in an experimental unit, or under an
-/// experimental item, is experimental. `None` when no first-party unit holds
-/// the path.
+/// experimental item, is experimental, and so is one behind another item's gate
+/// ([`BUILTIN_GATED`]) while every gate it is behind is. `None` when no
+/// first-party unit holds the path.
 pub fn stability_of(path: &str) -> Option<Stability> {
-    if BUILTIN_EXPERIMENTAL.iter().any(|item| covers(item, path)) {
+    let experimental = |item: &str| {
+        BUILTIN_EXPERIMENTAL.iter().any(|gate| covers(gate, item))
+            || stability_of_in(UNITS, item) == Some(Stability::Experimental)
+    };
+    if gates_of(path).into_iter().all(experimental) {
         return Some(Stability::Experimental);
     }
     stability_of_in(UNITS, path)
@@ -1763,7 +1768,165 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.cloudflare.TraceException", "bynk.tail"),
     ("bynk.cloudflare.TraceOutcome", "bynk.tail"),
     ("bynk.cloudflare.TraceLevel", "bynk.tail"),
+    // #5621: the types of an experimental item are behind the item's own gate. A type several
+    // items use has a row for each, and any one of those gates admits it.
+    ("bynk.LogLevel", "bynk.Logger.log"),
+    ("bynk.FetchOptions", "bynk.Fetch.sendWith"),
+    ("bynk.FetchOptions", "bynk.Fetch.receiveBytes"),
+    ("bynk.FetchOptions", "bynk.Fetch.sendBytes"),
+    ("bynk.FetchOptions", "bynk.Fetch.receiveStream"),
+    ("bynk.FetchOptions", "bynk.Fetch.sendStream"),
+    ("bynk.Redirect", "bynk.Fetch.sendWith"),
+    ("bynk.Redirect", "bynk.Fetch.receiveBytes"),
+    ("bynk.Redirect", "bynk.Fetch.sendBytes"),
+    ("bynk.Redirect", "bynk.Fetch.receiveStream"),
+    ("bynk.Redirect", "bynk.Fetch.sendStream"),
+    ("bynk.BytesResponse", "bynk.Fetch.receiveBytes"),
+    ("bynk.BytesResponse", "bynk.Fetch.sendBytes"),
+    ("bynk.BytesResponse", "bynk.cloudflare.Container"),
+    ("bynk.BytesResponse", "bynk.cloudflare.MtlsCertificate"),
+    ("bynk.StreamResponse", "bynk.Fetch.receiveStream"),
+    ("bynk.StreamResponse", "bynk.Fetch.sendStream"),
+    ("bynk.cloudflare.KvCacheTtl", "bynk.cloudflare.Kv.getWith"),
+    ("bynk.cloudflare.KvEntry", "bynk.cloudflare.Kv.getWith"),
+    ("bynk.cloudflare.KvGet", "bynk.cloudflare.Kv.getWith"),
+    ("bynk.cloudflare.KvKey", "bynk.cloudflare.Kv.listPage"),
+    ("bynk.cloudflare.KvList", "bynk.cloudflare.Kv.listPage"),
+    ("bynk.cloudflare.KvListing", "bynk.cloudflare.Kv.listPage"),
+    ("bynk.cloudflare.R2Body", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Condition", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2GetIf", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2List", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Listing", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Object", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Part", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Partial", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Put", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Range", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Read", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2Upload", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.R2UploadOptions", "bynk.cloudflare.R2"),
+    ("bynk.cloudflare.QueueDelay", "bynk.cloudflare.Queue"),
+    ("bynk.cloudflare.QueueSend", "bynk.cloudflare.Queue"),
+    ("bynk.cloudflare.DataPoint", "bynk.cloudflare.Analytics"),
+    (
+        "bynk.cloudflare.AnalyticsReadError",
+        "bynk.cloudflare.AnalyticsSql",
+    ),
+    (
+        "bynk.cloudflare.AnalyticsSqlError",
+        "bynk.cloudflare.AnalyticsSql",
+    ),
+    (
+        "bynk.cloudflare.AnalyticsSqlResult",
+        "bynk.cloudflare.AnalyticsSql",
+    ),
+    (
+        "bynk.cloudflare.AnalyticsSqlStatistics",
+        "bynk.cloudflare.AnalyticsSql",
+    ),
+    ("bynk.cloudflare.EmailAttachment", "bynk.cloudflare.Email"),
+    ("bynk.cloudflare.EmailError", "bynk.cloudflare.Email"),
+    ("bynk.cloudflare.EmailMessage", "bynk.cloudflare.Email"),
+    ("bynk.cloudflare.PgError", "bynk.cloudflare.Postgres"),
+    ("bynk.cloudflare.PgReadError", "bynk.cloudflare.Postgres"),
+    ("bynk.cloudflare.PgRun", "bynk.cloudflare.Postgres"),
+    ("bynk.cloudflare.PgStatement", "bynk.cloudflare.Postgres"),
+    ("bynk.cloudflare.PgValue", "bynk.cloudflare.Postgres"),
+    ("bynk.cloudflare.MySqlError", "bynk.cloudflare.MySql"),
+    ("bynk.cloudflare.MySqlReadError", "bynk.cloudflare.MySql"),
+    ("bynk.cloudflare.MySqlRun", "bynk.cloudflare.MySql"),
+    ("bynk.cloudflare.MySqlStatement", "bynk.cloudflare.MySql"),
+    ("bynk.cloudflare.MySqlValue", "bynk.cloudflare.MySql"),
+    ("bynk.cloudflare.WorkerVersion", "bynk.cloudflare.Version"),
+    ("bynk.cloudflare.AiError", "bynk.cloudflare.Ai"),
+    ("bynk.cloudflare.GenerateRequest", "bynk.cloudflare.Ai"),
+    ("bynk.cloudflare.Generation", "bynk.cloudflare.Ai"),
+    ("bynk.cloudflare.ImageFit", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.ImageFormat", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.ImageInfo", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.ImageResult", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.ImageStream", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.ImagesError", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.OutputOptions", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.Overlay", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.TransformOptions", "bynk.cloudflare.Images"),
+    ("bynk.cloudflare.IndexInfo", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.MetadataScope", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.Mutation", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.QueryOptions", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.Vector", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.VectorError", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.VectorMatch", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.VectorMatchOf", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.VectorOf", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.VectorReadOf", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.RetrievalType", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.SearchAnswer", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.SearchError", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.SearchHit", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.SearchOptions", "bynk.cloudflare.AiSearch"),
+    (
+        "bynk.cloudflare.ContainerError",
+        "bynk.cloudflare.Container",
+    ),
+    ("bynk.cloudflare.TcpConn", "bynk.cloudflare.Tcp"),
+    ("bynk.cloudflare.TcpError", "bynk.cloudflare.Tcp"),
+    ("bynk.cloudflare.TlsConn", "bynk.cloudflare.Tcp"),
+    ("bynk.cloudflare.KvExpiration", "bynk.cloudflare.Kv.putWith"),
+    (
+        "bynk.cloudflare.KvExpiration",
+        "bynk.cloudflare.Kv.putBytes",
+    ),
+    (
+        "bynk.cloudflare.KvExpiration",
+        "bynk.cloudflare.Kv.putValue",
+    ),
+    ("bynk.cloudflare.KvPut", "bynk.cloudflare.Kv.putWith"),
+    ("bynk.cloudflare.KvPut", "bynk.cloudflare.Kv.putBytes"),
+    ("bynk.cloudflare.KvPut", "bynk.cloudflare.Kv.putValue"),
+    ("bynk.cloudflare.ChatMessage", "bynk.cloudflare.Ai"),
+    ("bynk.cloudflare.ChatMessage", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.ChatRole", "bynk.cloudflare.Ai"),
+    ("bynk.cloudflare.ChatRole", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.TokenUsage", "bynk.cloudflare.Ai"),
+    ("bynk.cloudflare.TokenUsage", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.Condition", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.Condition", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.FilterOp", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.FilterOp", "bynk.cloudflare.AiSearch"),
+    ("bynk.cloudflare.MetaValue", "bynk.cloudflare.Vectorize"),
+    ("bynk.cloudflare.MetaValue", "bynk.cloudflare.AiSearch"),
 ];
+
+/// How a gate closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GateOutcome {
+    /// The feature was stabilised.
+    Stable,
+    /// The feature was removed.
+    Removed,
+}
+
+/// A gate that has closed (#5621). A project may still list its name under `[unstable] allow`, and
+/// the entry must then warn and never fail: once the gate leaves [`BUILTIN_EXPERIMENTAL`], or a
+/// removed item leaves its unit's exports, nothing else knows the name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClosedGate {
+    /// The gate's name, as `[unstable] allow` lists it.
+    pub name: &'static str,
+    pub outcome: GateOutcome,
+    /// The release that closed it, such as `1.4`.
+    pub release: &'static str,
+}
+
+/// Every gate that has closed, newest first. Closing a gate moves its name here.
+pub const CLOSED_GATES: &[ClosedGate] = &[];
+
+/// The closed gate `entry` names or lies under, in `closed` (such as [`CLOSED_GATES`]).
+pub fn closed_gate<'a>(closed: &'a [ClosedGate], entry: &str) -> Option<&'a ClosedGate> {
+    closed.iter().find(|gate| covers(gate.name, entry))
+}
 
 /// First-party units that are experimental only together with another gate: `(unit, gate)`. A
 /// `uses` of the unit needs the unit's own entry and the gate's, so a feature built on another
@@ -1779,13 +1942,25 @@ pub fn unit_requires(unit: &str) -> Option<&'static str> {
         .map(|(_, gate)| *gate)
 }
 
-/// The `[unstable] allow` name that admits `path`: its gate, when [`BUILTIN_GATED`] gives one, else
-/// the path itself.
-pub fn gate_of(path: &str) -> &str {
-    BUILTIN_GATED
+/// The `[unstable] allow` names that admit `path`, any one of them enough: its gates, when
+/// [`BUILTIN_GATED`] gives it some, else the path itself.
+pub fn gates_of(path: &str) -> Vec<&str> {
+    let gates: Vec<&str> = BUILTIN_GATED
         .iter()
-        .find(|(item, _)| covers(item, path))
-        .map_or(path, |(_, gate)| gate)
+        .filter(|(item, _)| covers(item, path))
+        .map(|(_, gate)| *gate)
+        .collect();
+    if gates.is_empty() { vec![path] } else { gates }
+}
+
+/// The entries that admit `path`, as a message offers them: `"a"`, or `one of "a", "b"`.
+pub fn gate_choice(path: &str) -> String {
+    let gates = gates_of(path);
+    let quoted: Vec<String> = gates.iter().map(|gate| format!("\"{gate}\"")).collect();
+    match quoted.as_slice() {
+        [one] => one.clone(),
+        several => format!("one of {}", several.join(", ")),
+    }
 }
 
 /// [`stability_of`] over a given table.
@@ -2825,5 +3000,44 @@ mod tests {
             declared, BYNK_SURFACE_CAPABILITIES,
             "BYNK_SURFACE_CAPABILITIES is out of sync with bynk.bynk"
         );
+    }
+
+    /// #5621: an item with one gate is offered that entry, and a type several items use is offered
+    /// each of theirs. An item with no gate of its own is its own entry.
+    #[test]
+    fn gate_choice_offers_every_entry_that_admits_an_item() {
+        assert_eq!(
+            gate_choice("bynk.cloudflare.R2Object"),
+            "\"bynk.cloudflare.R2\""
+        );
+        let shared = gates_of("bynk.FetchOptions");
+        assert!(shared.len() > 1, "{shared:?}");
+        let choice = gate_choice("bynk.FetchOptions");
+        assert!(choice.starts_with("one of "), "{choice}");
+        for gate in shared {
+            assert!(choice.contains(&format!("\"{gate}\"")), "{choice}");
+        }
+        assert_eq!(gates_of("bynk.cloudflare.R2"), ["bynk.cloudflare.R2"]);
+    }
+
+    /// #5621: a closed gate is found by its own name and by a name under it, never by a longer
+    /// name that only starts the same way.
+    #[test]
+    fn closed_gate_covers_its_own_name_and_what_lies_under_it() {
+        let closed = [ClosedGate {
+            name: "bynk.cloudflare.Sample",
+            outcome: GateOutcome::Stable,
+            release: "1.2.0",
+        }];
+        let found = |entry| closed_gate(&closed, entry).map(|gate| gate.name);
+        assert_eq!(
+            found("bynk.cloudflare.Sample"),
+            Some("bynk.cloudflare.Sample")
+        );
+        assert_eq!(
+            found("bynk.cloudflare.Sample.part"),
+            Some("bynk.cloudflare.Sample")
+        );
+        assert_eq!(found("bynk.cloudflare.Samples"), None);
     }
 }

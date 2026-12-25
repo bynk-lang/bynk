@@ -1,0 +1,13 @@
+commons app.store
+
+consumes bynk { BytesResponse }
+consumes bynk.cloudflare { KvPut, R2Object, SqlError }
+
+type Row = {
+	stored: R2Object,
+	options: KvPut,
+}
+
+fn size(page: BytesResponse) -> Int {
+	page.body.length()
+}

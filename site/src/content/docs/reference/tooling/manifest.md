@@ -1041,14 +1041,14 @@ warning of the previous section applies; `[dev] vectorize = "allow"` silences it
 
 ## `[unstable]`
 
-Opts in to **experimental** standard-library items. Every first-party item is
+Opts in to **experimental** language features and standard-library items. Every one is
 stable or experimental. A stable one is under the [1.0 compatibility promise](/reference/stability/); an
 experimental one carries no promise, may change or disappear in any release,
 and can't be used until it is listed here.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `allow` | array of strings | `[]` | Item paths to allow: a unit (`bynk.cloudflare`), an item it exports (`bynk.cloudflare.Kv`), or a capability operation (`bynk.cloudflare.Kv.list`). An entry covers its path and everything under it. |
+| `allow` | array of strings | `[]` | What to allow: a language feature (`bynk.html.typed`), a unit (`bynk.cloudflare`), an item it exports (`bynk.cloudflare.Kv`), or a capability operation (`bynk.cloudflare.Kv.list`). An entry covers its path and everything under it. |
 
 ```toml
 [unstable]
@@ -1057,14 +1057,15 @@ allow = ["bynk.cloudflare.R2"]
 
 Using an experimental item that no entry covers is a
 `bynk.stability.experimental` error at the use: a `consumes` selection, a
-`uses`, an imported function called or passed as a value, or a call to a capability
-operation.
-Its note names the entry to add.
+`uses`, an imported function called or passed as a value, a call to a capability
+operation, or a type that only experimental items use.
+Its note names the entry to add. A type has no entry of its own: `R2Object` is allowed
+by `"bynk.cloudflare.R2"`, and a type that several items use by any one of their entries.
 
-An entry that names no standard-library item is a
+An entry that names nothing Bynk has or had is a
 `bynk.project.unstable_unknown_item` error. An entry that reaches nothing
 experimental is a `bynk.project.unstable_not_experimental` **warning**: the item
-has become stable, so the entry can go. Stabilising an item never breaks a
+has become stable or was removed, so the entry can go. Stabilising an item never breaks a
 build. `check`, `compile`, `dev`, `deploy` and the language server all read this
 table the same way and report the same diagnostics. Anything but a list of
 strings is an error.

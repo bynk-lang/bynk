@@ -766,6 +766,10 @@ pub struct UnitTable {
     /// `consumes bynk.crypto`). The types its service signatures name from them are part of its
     /// contract. Recorded by [`record_unselected_consumed_types`].
     pub first_party_consumes: std::collections::BTreeSet<String>,
+    /// #5621: those of them consumed whole (`consumes bynk.cloudflare`, with no braces). Their
+    /// types are in scope with no clause that names them, so the experimental gate checks each
+    /// one where it is written.
+    pub first_party_whole: std::collections::BTreeSet<String>,
     /// S4a (#1966): the derived capabilities (`capability Sessions = Kv`)
     /// this context declares, by name, once resolved to their base by
     /// [`crate::project_model::phase_resolve_derived`]. Each is also in
@@ -900,6 +904,7 @@ impl UnitTable {
             unselected_consumed_types,
             unlisted_consumed_types,
             first_party_consumes,
+            first_party_whole,
             derived,
             use_views,
             ambiguous_uses,
@@ -915,6 +920,7 @@ impl UnitTable {
             unselected_consumed_types,
             unlisted_consumed_types,
             first_party_consumes,
+            first_party_whole,
             sorted(derived),
             // A view is a function of the used commons' public surface and of
             // this unit's clauses: its names are what a change to either shows.
@@ -1388,7 +1394,7 @@ pub fn record_unselected_consumed_types(
 ) {
     type Sets = std::collections::BTreeSet<String>;
     let mut out: HashMap<String, (Sets, Sets)> = HashMap::new();
-    let mut consumed: HashMap<String, Sets> = HashMap::new();
+    let mut consumed: HashMap<String, (Sets, Sets)> = HashMap::new();
     for (unit, clauses) in consumes {
         // target -> Some(listed names) | None for the whole-module form.
         let mut selection: HashMap<&str, Option<std::collections::HashSet<&str>>> = HashMap::new();
@@ -1409,11 +1415,12 @@ pub fn record_unselected_consumed_types(
                 }
             }
         }
-        for target in selection.keys() {
-            consumed
-                .entry(unit.clone())
-                .or_default()
-                .insert((*target).to_string());
+        for (target, listed) in &selection {
+            let (any, whole) = consumed.entry(unit.clone()).or_default();
+            any.insert((*target).to_string());
+            if listed.is_none() {
+                whole.insert((*target).to_string());
+            }
         }
         for (target, listed) in selection {
             let (Some(listed), Some(table)) = (listed, unit_tables.get(target)) else {
@@ -1438,9 +1445,10 @@ pub fn record_unselected_consumed_types(
             );
         }
     }
-    for (unit, first_party) in consumed {
+    for (unit, (first_party, whole)) in consumed {
         if let Some(t) = unit_tables.get_mut(&unit) {
             t.first_party_consumes = first_party;
+            t.first_party_whole = whole;
         }
     }
     for (unit, (unlisted, unselected)) in out {

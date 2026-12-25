@@ -1,0 +1,13 @@
+context app.store
+
+consumes bynk.cloudflare
+
+type Row = {
+	stored: R2Object,
+	failed: SqlError,
+}
+
+fn untagged() -> Int {
+	let options = KvPut {}
+	options.metadata.size()
+}
