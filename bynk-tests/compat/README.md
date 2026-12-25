@@ -55,6 +55,11 @@ This rewrites `1.0.0/` from the sources and the build. It refuses a tagged versi
 Take it again just before a release is cut, so that what is frozen is what ships. A later release adds a
 directory of its own only for surface that became stable in it.
 
+When a feature leaves its gate, the same pull request adds a program that uses it to `sources.toml`,
+with no `[unstable]` table, and names the gate: `stabilises = ["bynk.sql.typed"]`. `cargo xtask
+check-pending --base` asks for it. `compat snapshot` still takes every source, so taking only what
+became stable has to be built before the first promotion ships.
+
 A project is refused if it has an `[unstable]` table, because an experimental surface carries no
 promise, or if it depends on packages, because the corpus runs without a network. `bynk-lang/github-hooks`
 is left out for the first reason.

@@ -1011,6 +1011,42 @@ kernel_ops! {
     }
 }
 
+/// Every static operation's table, by the namespace a user writes it on (`run` is a suite's).
+/// A test holds it to the declarations above, so a new namespace cannot be left out.
+pub const ALL_STATICS: &[(&str, &[KernelMethod])] = &[
+    ("List", ListStatic::TABLE),
+    ("Map", MapStatic::TABLE),
+    ("Set", SetStatic::TABLE),
+    ("Int", IntStatic::TABLE),
+    ("Float", FloatStatic::TABLE),
+    ("Decimal", DecimalStatic::TABLE),
+    ("Duration", DurationStatic::TABLE),
+    ("Instant", InstantStatic::TABLE),
+    ("Bytes", BytesStatic::TABLE),
+    ("TokenClaims", TokenClaimsStatic::TABLE),
+    ("RequestHeaders", RequestHeadersStatic::TABLE),
+    ("RequestQuery", RequestQueryStatic::TABLE),
+    ("RequestCookies", RequestCookiesStatic::TABLE),
+    ("Stream", StreamStatic::TABLE),
+    ("Forwarded", ForwardedStatic::TABLE),
+    ("HtmlRewriter", HtmlRewriterStatic::TABLE),
+    ("Json", JsonStatic::TABLE),
+    ("Yaml", YamlStatic::TABLE),
+    ("Form", FormStatic::TABLE),
+    ("TestConnection", TestConnectionStatic::TABLE),
+    ("run", TestRunStatic::TABLE),
+];
+
+/// Every `store` field's operations, by the field's kind (a `store Cache` has a `store Map`'s).
+/// Held to the declarations as [`ALL_STATICS`] is.
+pub const ALL_STORE_OPS: &[(&str, &[KernelMethod])] = &[
+    ("Map", MapStoreOp::TABLE),
+    ("Set", SetStoreOp::TABLE),
+    ("Cell", CellStoreOp::TABLE),
+    ("Log", LogStoreOp::TABLE),
+    ("Log", LogWindowOp::TABLE),
+];
+
 /// A resolved effectful entry operation on a `store` field, carried in
 /// [`crate::checker::Callee::Store`]: the field's kind and the operation on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1141,6 +1177,20 @@ mod tests {
             LogStoreOp,
             LogWindowOp,
         );
+    }
+
+    #[test]
+    fn the_static_and_store_lists_hold_every_declared_table() {
+        let declared = |ends: &[&str]| {
+            include_str!("kernel_op.rs")
+                .lines()
+                .filter_map(|l| l.strip_prefix("    ")?.strip_suffix(" {"))
+                .filter(|name| name.chars().all(char::is_alphanumeric))
+                .filter(|name| ends.iter().any(|end| name.ends_with(end)))
+                .count()
+        };
+        assert_eq!(ALL_STATICS.len(), declared(&["Static"]));
+        assert_eq!(ALL_STORE_OPS.len(), declared(&["StoreOp", "WindowOp"]));
     }
 
     /// The display signature of `name` in a completion/hover table.
