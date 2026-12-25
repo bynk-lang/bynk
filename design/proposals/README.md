@@ -16,6 +16,42 @@ active refinement** that benefit from line-by-line diffs before promotion (see
 [Drafting](#drafting-long-form-proposals)); such a draft is named `draft-<slug>.md`,
 is **not** committed, and is deleted once promoted to an issue.
 
+## Stages
+
+An issue carries exactly **one** stage label, so the tracker shows how far a feature has got:
+
+| Label | Meaning | What moves it on |
+|---|---|---|
+| `proposal` | open for discussion | the maintainer accepts, declines or postpones it |
+| `accepted` | approved to build, behind its gate | the pull request that ships it |
+| `implemented` | merged and experimental | a [stabilisation report](#stabilisation) |
+| `stabilising` | promotion proposed, comment period running | the maintainer decides |
+| `stable` | the 1.x promise applies; closed | |
+| `declined` | will not be built; closed, with the reason | |
+| `postponed` | a good idea waiting for a condition that a comment names; open | the maintainer, when the condition is met |
+
+**Fixes, tooling and internal work never see `implemented`, `stabilising` or `stable`.** Their issue
+closes when the pull request merges, still labelled `accepted`. The longer route is for a feature
+behind a gate: a language form, or a standard-library item or operation, that a project opts in to
+with `[unstable] allow`. Every new one starts there
+([`../pending/README.md`](../pending/README.md#the-public-names)). Issues closed before
+25 December 2026 keep the labels they had.
+
+A track's feature is staged on its spine ([`../tracks/README.md`](../tracks/README.md)).
+
+### The comment period
+
+A promise can't be taken back, so seven days pass between proposing one and making it:
+
+- before `stable`, for a gated feature;
+- before `accepted`, for a change that adds to `foundations`, `stable-core` or `stable-platform`
+  without a gate, or that touches `state`.
+
+A comment on the issue starts it, with the intended outcome and the end date. Accepting a gated
+feature needs none, because nothing is promised yet. A security or soundness fix may skip it, and
+says so. A proposal accepted before 25 December 2026 needs none if it ships behind a gate; if it
+ships without one, the seven days run first.
+
 ## Lifecycle
 
 1. **Propose.** Open an issue from the
@@ -48,13 +84,58 @@ is **not** committed, and is deleted once promoted to an issue.
    **no version bump**: there is no language or tooling artefact to version, and
    the book's own currency banner is advanced to whatever version it now
    describes, not to a new one of its own.
-3. **Close.** The implementing PR closes the proposal issue with `Closes #<n>` —
+3. **Close, or wait behind the gate.** A gated feature's PR says `Part of #<n>`: the
+   issue stays open, its label becomes `implemented`, and the PR that
+   [stabilises](#stabilisation) the feature closes it. Any other implementing PR
+   closes the proposal issue with `Closes #<n>` —
    no manual delete step, and the issue↔PR↔commit links are automatic. The
    issue's full history stays on the tracker (closed, not deleted), so an ADR can
    cite `proposed in #<n>` as **durable plain-text provenance** — an issue number
    resolves forever, unlike a proposal file path. On merge, a language/tooling
    increment is tagged `vX.Y.Z`; a docs-only increment is **not tagged** — it
    ships with its PR and bumps nothing.
+
+## Stabilisation
+
+Leaving the gate is when the promise attaches, so it is a decision and a pull request of its own. A
+feature being finished, or its track being done, never implies it. All six of these must hold:
+
+1. **Time.** At least 30 days and two releases since the feature last broke, candidates included.
+2. **Use.** A real program uses it: an adopter's, or one of ours that is deployed. A fixture or an
+   example does not count.
+3. **What changed** since it was accepted is written down, with what was learned.
+4. **Docs and tooling are complete**: spec, reference, guide, hover, completion, semantic tokens and
+   signature help.
+5. **Corpus coverage.** A program in the [compatibility corpus](../../bynk-tests/compat/README.md)
+   uses it with no opt-in.
+6. **No open bug** that could need a breaking fix.
+
+To propose it, post this on the feature's issue and change the label to `stabilising`:
+
+```markdown
+## Stabilisation report: `bynk.<gate>`
+
+- **Promise:** the tier it joins (`foundations`, `stable-core` or `stable-platform`), and exactly
+  which forms and names it covers.
+- **Time:** gated since 1.N. Last breaking change: 1.N, on <date>, or none.
+- **Use:** <the deployed program, and how it uses the feature>
+- **Changed since it was accepted:** <what, and what was learned>
+- **Docs and tooling:** <links>
+- **Corpus:** <the program that will hold the promise>
+- **Open bugs:** <links, or none>
+
+Comment period: seven days, to <date>. Intended outcome: `stable` in 1.N.
+```
+
+If nothing changes the outcome, the maintainer labels the issue `stable` and the pull request may
+merge. It moves the gate to `CLOSED_GATES`, declares `stabilises:` in its pending file, adds the
+corpus program, and records in an ADR what is now promised. A minor with a promotion ships a release
+candidate first.
+
+**The way out.** A feature that does not earn its promotion is changed or removed. One that has sat
+behind its gate for six months is reviewed: promote, change or remove. The open gates and their review
+dates are listed on [#5620](https://github.com/bynk-lang/bynk/issues/5620), and each release checks
+the list for a date that has passed.
 
 ## Drafting long-form proposals
 

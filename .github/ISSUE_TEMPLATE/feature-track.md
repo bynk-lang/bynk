@@ -22,8 +22,13 @@ lifecycle. The short form:
   `accepted`) is the approval to build that slice — per
   design/proposals/README.md. Keep the "Slice status" checklist below current
   as slices are cut and land.
-- RETIREMENT is a PR that removes the doc (its decisions live on in the ADRs
-  and the spec-in-place), appends the closing summary to
+- STAGE: if the track ships a gated feature, this issue also carries one stage
+  label: `proposal` until the first slice is accepted, `accepted` until the last
+  slice merges, then `implemented` while the feature waits behind its gate. An
+  internal or tooling track carries `track` alone.
+- RETIREMENT, once a gated feature is stabilised or removed (or, for any other
+  track, once the last slice lands), is a PR that removes the doc (its decisions
+  live on in the ADRs and the spec-in-place), appends the closing summary to
   design/archive/retired-tracks.md, and closes this issue.
 
 Every section below is required. Where a section genuinely does not apply, say
@@ -38,6 +43,7 @@ itself to.
 end state when the track retires.>
 
 - **Realises:** <the design-notes / roadmap sections this sharpens, e.g. `design/bynk-design-notes.md` §N.>
+- **Gate:** <the `[unstable] allow` name the feature ships behind, or "none, because …".>
 - **Track doc (added by the settling PR):** `design/tracks/<slug>.md`
 
 ## Why a track (the ADR 0076 trigger)

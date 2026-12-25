@@ -24,8 +24,13 @@ A proposal is a GitHub issue, opened from the
 [increment-proposal template](.github/ISSUE_TEMPLATE/increment-proposal.md) and
 labelled `proposal`. It is the sign-off artefact: it lays out the design forks
 with recommendations, the risks, a sketch of the spec delta, and a docs delta.
-Accepting it (label `accepted`) is the approval to build. Please wait for that
+Accepting it (the label becomes `accepted`) is the approval to build. Please wait for that
 before writing the implementation.
+
+A new language feature or library item ships **behind a gate** first: a project opts in under
+`[unstable] allow`, and nothing is promised yet. The feature joins the 1.x promise later, by a
+[stabilisation step](design/proposals/README.md#stabilisation) of its own. The issue's label shows
+which stage it has reached.
 
 The full lifecycle, and what an implementing PR must leave behind (spec, book,
 decision records, editor-tooling deltas), is in
@@ -84,7 +89,8 @@ place (a gate's own workflow calls it on a failure and on its recovery).
 1. Branch from `main`. Keep the PR to one concern.
 2. Open it as a **draft** while you work; mark it ready when it is. Fill in the
    pull request template.
-3. Link the issue: `Closes #<n>` for the proposal or bug it implements.
+3. Link the issue: `Closes #<n>` for the proposal or bug it implements, or
+   `Part of #<n>` for a feature behind a gate, whose issue stays open.
 4. Put attributes and `@`-scoped names in backticks in the PR title
    (`` `@rateLimit` ``, `` `@types/node` ``). GitHub copies titles into the
    release notes, where a bare `@name` is an @mention of whoever owns that
