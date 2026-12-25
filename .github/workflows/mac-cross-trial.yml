@@ -1,0 +1,219 @@
+name: Trial - macOS from Linux
+
+# A TRIAL, not for merging: build the Apple binaries and the Apple test binaries on Linux, then
+# only run them on a Mac. It publishes nothing and changes no other workflow.
+on:
+  push:
+    branches: [claude/project-thread-6lrkig]
+    paths:
+      - .github/workflows/mac-cross-trial.yml
+      - scripts/ci/macos-link-stubs/**
+      - scripts/ci/zig*.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-cross-trial
+  cancel-in-progress: true
+
+jobs:
+  binaries:
+    name: Linux builds ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, min: "11.0" }
+          - { target: x86_64-apple-darwin, min: "10.12" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: "24"
+      - run: pipx install cargo-zigbuild==0.25.1 && pipx inject cargo-zigbuild ziglang==0.17.1
+      - run: node site/scripts/build-diagnostics-index.mjs && node site/scripts/build-llms-full.mjs
+      - name: Build bynk + bynk-lsp
+        env:
+          MACOSX_DEPLOYMENT_TARGET: ${{ matrix.min }} # zig's default is macOS 15
+        run: |
+          stubs="$PWD/scripts/ci/macos-link-stubs"
+          export CARGO_ENCODED_RUSTFLAGS="-Clink-arg=-F$stubs"
+          cargo zigbuild --release --locked --target ${{ matrix.target }} -p bynk -p bynk-lsp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bin-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/bynk
+            target/${{ matrix.target }}/release/bynk-lsp
+          if-no-files-found: error
+          retention-days: 3
+
+  check:
+    name: Mac runs ${{ matrix.target }}
+    needs: binaries
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: bin-${{ matrix.target }}
+          path: linux-built
+      - name: Fetch the released binary to compare with
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir released
+          for b in bynk bynk-lsp; do
+            gh release download v1.1.0 -R "$GITHUB_REPOSITORY" -p "$b-${{ matrix.target }}" -O "released/$b"
+          done
+          chmod +x released/* linux-built/*
+      - name: Signature, libraries, minimum macOS
+        run: |
+          sw_vers; uname -m
+          for d in released linux-built; do for b in bynk bynk-lsp; do
+            echo "=== $d/$b"; ls -l "$d/$b"; lipo -archs "$d/$b"
+            codesign -dv "$d/$b" 2>&1 || true
+            codesign --verify --strict --verbose=2 "$d/$b" 2>&1 || true
+            otool -L "$d/$b"; vtool -show-build "$d/$b" || true
+          done; done
+      - name: They start
+        run: for d in released linux-built; do "$d/bynk" --version; "$d/bynk-lsp" --version </dev/null; done
+      - name: Check, build and format a project
+        run: |
+          ./linux-built/bynk new "$RUNNER_TEMP/hello"
+          cd "$RUNNER_TEMP/hello" && "$GITHUB_WORKSPACE/linux-built/bynk" check . && "$GITHUB_WORKSPACE/linux-built/bynk" fmt --check .
+      - name: HTTPS to the public registry, with the system's certificates
+        run: |
+          mkdir pub && printf '[package]\nname = "acme/x"\nversion = "0.1.0"\n' > pub/bynk.toml
+          for d in released linux-built; do echo "== $d"; "$d/bynk" search bynk/no-such-package --path pub 2>&1 || true; done
+      - name: A private authority, before and after the system trusts it
+        run: |
+          mkdir ca && cd ca
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.pem -subj "/CN=bynk trial CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign"
+          openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=localhost"
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 20 -out leaf.pem -extfile ext
+          mkdir www && cat > serve.py <<'P'
+          import http.server, ssl
+          s = http.server.ThreadingHTTPServer(("localhost", 8443), http.server.SimpleHTTPRequestHandler)
+          c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain("../leaf.pem", "../leaf.key")
+          s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
+          P
+          (cd www && python3 ../serve.py > ../serve.log 2>&1 &)
+          sleep 2
+          mkdir priv && printf '[package]\nname = "acme/x"\nversion = "0.1.0"\n\n[registries.acme-internal]\nindex = "https://localhost:8443"\norganisations = ["acme"]\n' > priv/bynk.toml
+          ask() { for d in released linux-built; do echo "== $1: $d"; "../$d/bynk" search acme/money --path priv > "$1-$d.txt" 2>&1 || true; cat "$1-$d.txt"; done; }
+          ask before
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ca.pem
+          ask after
+          cat serve.log
+          grep -qi "certificate" before-linux-built.txt
+          ! grep -qi "certificate" after-linux-built.txt
+          cmp before-released.txt before-linux-built.txt
+          cmp after-released.txt after-linux-built.txt
+
+  # The checkout is at the same absolute path on both machines, because the tests bake in
+  # `env!("CARGO_MANIFEST_DIR")` and `env!("CARGO_BIN_EXE_*")`.
+  test-archive:
+    name: Linux compiles the tests (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, zig: aarch64-macos.11.0-none, env: AARCH64_APPLE_DARWIN, cc: aarch64_apple_darwin }
+          - { target: x86_64-apple-darwin, zig: x86_64-macos.10.12-none, env: X86_64_APPLE_DARWIN, cc: x86_64_apple_darwin }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+        with:
+          targets: ${{ matrix.target }}
+      - uses: ./.github/actions/install-tool
+        with:
+          tool: nextest
+      - run: pipx install cargo-zigbuild==0.25.1 && pipx inject cargo-zigbuild ziglang==0.17.1
+      - name: Move the checkout to the Mac runner's path
+        run: |
+          sudo mkdir -p /Users/runner/work/bynk && sudo chown -R "$USER" /Users
+          cp -a "$GITHUB_WORKSPACE" /Users/runner/work/bynk/bynk
+          rm /Users/runner/work/bynk/bynk/.github/workflows/mac-cross-trial.yml
+      - name: Compile and archive the tests
+        working-directory: /Users/runner/work/bynk/bynk
+        env:
+          ZIGCC_TARGET: ${{ matrix.zig }}
+        run: |
+          stubs="$PWD/scripts/ci/macos-link-stubs"
+          export CARGO_TARGET_${{ matrix.env }}_LINKER="$PWD/scripts/ci/zigcc-macos.sh"
+          export CARGO_TARGET_${{ matrix.env }}_RUSTFLAGS="-Clink-arg=-F$stubs"
+          export CC_${{ matrix.cc }}="$PWD/scripts/ci/zigcc-macos.sh" AR_${{ matrix.cc }}="$PWD/scripts/ci/zigar.sh"
+          time cargo nextest archive --workspace --locked --profile ci --target ${{ matrix.target }} --archive-file "$RUNNER_TEMP/tests.tar.zst"
+          ls -lh "$RUNNER_TEMP/tests.tar.zst"; df -h /
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tests-${{ matrix.target }}
+          path: ${{ runner.temp }}/tests.tar.zst
+          compression-level: 0
+          retention-days: 3
+
+  test:
+    name: Mac runs the tests (${{ matrix.target }})
+    needs: test-archive
+    if: ${{ !cancelled() }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rm .github/workflows/mac-cross-trial.yml
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      - uses: ./.github/actions/install-tool
+        with:
+          tool: nextest
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: "24"
+      - run: npm install -g typescript@7
+      - run: npx -y "$(bash scripts/ci/wrangler-spec.sh)" --version
+        continue-on-error: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: tests-${{ matrix.target }}
+          path: ${{ runner.temp }}/archive
+      - name: Run tests
+        run: |
+          pwd
+          cargo nextest run --archive-file "$RUNNER_TEMP/archive/tests.tar.zst" --extract-to "$PWD" --extract-overwrite --profile ci
+        env:
+          BYNK_REQUIRE_TSC: "1"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: junit-${{ matrix.target }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+          retention-days: 7
