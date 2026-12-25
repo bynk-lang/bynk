@@ -2158,3 +2158,5 @@ claude-5601-system-provider-calls-agent c246807d7f5a53c8 #5618 level=patch surfa
 claude-5610-add-latest-release 1b70fc78646aa376 #5618 level=patch surface=tooling
 claude-5616-invalid-manifest-keeps-lock 32bab17c9651c8ef #5618 level=patch surface=tooling
 gate-inbound-email 5604a7b1ebc2159d #5619 adr:1273 level=minor surface=experimental
+gate-experimental-types d200fe4e06d93894 #5623 adr:1274 level=minor surface=experimental
+ask-for-a-gate 0af711b450134cd5 #5627 adr:1275 level=minor surface=internal

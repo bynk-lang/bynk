@@ -1,12 +1,6 @@
----
-level: minor
-surface: internal
-changelog: CI asks every new feature for a gate. `design/surface.txt` lists the public names, and a pull request that adds one without a gate says why in `ungated:`, or names the gate it promotes in `stabilises:` (#5626)
----
+# 1275 — A new public name needs a gate or a stated reason, and CI compares the list
 
-## ADR: new-surface-is-gated-by-default
-title: A new public name needs a gate or a stated reason, and CI compares the list
-summary: `design/surface.txt` lists what 1.x promises by name, and `check-pending --base` holds a change to it to `ungated:` and `stabilises:`
+- **Status:** Accepted (#5627)
 
 **Context.** From 1.0.0 every public name without a gate is promised for all of 1.x. Inbound email
 shipped that way by oversight. A pending file's `surface:` records what an author declares, so it
