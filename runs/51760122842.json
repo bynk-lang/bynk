@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "run_id": 51760122842,
+  "run_attempt": 1,
+  "event": "pull_request",
+  "conclusion": "cancelled",
+  "head_branch": "claude/project-thread-6lrkig",
+  "head_sha": "4009d229b94c3a7438fbd1987bf7b400dcded1b7",
+  "fork": false,
+  "created_at": "2026-12-25T09:05:51Z",
+  "run_started_at": "2026-12-25T09:05:51Z",
+  "updated_at": "2026-12-25T09:07:20Z",
+  "duration_s": 89,
+  "pr": 5628,
+  "jobs": [],
+  "failed_jobs": [],
+  "runner_s": {},
+  "ejection": false,
+  "merge": null,
+  "junit": {
+    "available": false,
+    "reason": "no artifacts"
+  }
+}
