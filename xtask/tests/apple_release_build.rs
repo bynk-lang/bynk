@@ -169,12 +169,21 @@ fn check(name: &str, target: &str, oldest: &str, bytes: &[u8]) -> Option<(bool, 
     (!text.is_empty()).then_some((out.status.success(), text))
 }
 
+/// A file's name, target and oldest macOS, its bytes, and the fault to be named, if any.
+type Case = (
+    &'static str,
+    &'static str,
+    &'static str,
+    Vec<u8>,
+    Option<&'static str>,
+);
+
 #[test]
 fn a_binary_a_mac_can_run_passes_and_each_fault_is_named() {
     const ARM: &str = "aarch64-apple-darwin";
     const INTEL: &str = "x86_64-apple-darwin";
     const SYSTEM: &str = "/usr/lib/libSystem.B.dylib";
-    let cases: [(&str, &str, &str, Vec<u8>, Option<&str>); 8] = [
+    let cases: [Case; 8] = [
         (
             "arm",
             ARM,
