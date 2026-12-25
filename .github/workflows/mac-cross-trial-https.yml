@@ -33,8 +33,8 @@ jobs:
       - name: The public registry
         run: |
           mkdir pub && printf '[package]\nname = "acme/x"\nversion = "0.1.0"\n' > pub/bynk.toml
-          for d in released linux-built; do echo "== $d"; "$d/bynk" search bynk/http --path pub > "$d.txt" 2>&1 || true; cat "$d.txt"; done
-          if grep -qiE "certificate|could not reach" linux-built.txt; then echo "::error::no HTTPS"; exit 1; fi
+          for d in released linux-built; do echo "== $d"; "$d/bynk" search bynk/trial_probe --path pub > "$d.txt" 2>&1 || true; cat "$d.txt"; done
+          if grep -qiE "certificate|could not reach|keyword|can.t contain" linux-built.txt; then echo "::error::no HTTPS"; exit 1; fi
           cmp released.txt linux-built.txt
       - name: A private authority, before and after the system trusts it
         run: |
