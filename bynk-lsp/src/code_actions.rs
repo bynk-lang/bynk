@@ -126,6 +126,7 @@ mod tests {
         // text: "-> T given Cap { Used.op() }" — diagnostic on the usage at
         // 17..21, fix inserting at the clause (14, far from the squiggle).
         bynk_ide::Diagnostic {
+            text: None,
             severity: bynk_syntax::Severity::Error,
             label_files: Vec::new(),
             error: CompileError::new(
@@ -250,6 +251,7 @@ mod tests {
         let start = text.find("1 + 2").unwrap();
         let span = Span::new(start, start + "1 + 2".len());
         let diag = bynk_ide::Diagnostic {
+            text: None,
             severity: bynk_syntax::Severity::Error,
             label_files: Vec::new(),
             error: CompileError::new("bynk.test", span, "msg").with_suggestion(
@@ -277,6 +279,7 @@ mod tests {
         let text = "x";
         let uri = Url::parse("file:///a.bynk").unwrap();
         let d = bynk_ide::Diagnostic {
+            text: None,
             severity: bynk_syntax::Severity::Error,
             label_files: Vec::new(),
             error: CompileError::new("bynk.test", Span::new(0, 1), "msg").with_suggestion(

@@ -1163,8 +1163,15 @@ impl Backend {
         if !result.unattributed.is_empty()
             && let Some(anchor_uri) = unattributed_anchor
         {
+            let anchor = anchor_uri.clone();
             let entry = new_by_uri.entry(anchor_uri).or_default();
             for d in &result.unattributed {
+                // #5632: one that has a place in `bynk.toml` is shown there.
+                if let Some(text) = &d.text {
+                    let positions = crate::position::PositionMap::new(text);
+                    entry.push(make_diagnostic(d, &positions, &anchor, &files));
+                    continue;
+                }
                 entry.push(Diagnostic {
                     range: Default::default(),
                     severity: Some(match d.severity {
@@ -8500,6 +8507,44 @@ mod tests {
         assert!(!lock_path.exists(), "the request never writes the lock");
     }
 
+    /// #5632: a package's gate is reported where `bynk check` reports it, on the
+    /// project's own entry in `bynk.toml`, with the package's uses related.
+    #[test]
+    fn a_packages_gate_has_its_place_in_the_manifest() {
+        const MANIFEST: &str = "[project]\nname = \"site\"\n\n[dependencies]\npage = { package = \"acme/page\", path = \"page\" }\n";
+        let s = scratch_project(
+            "package_gate",
+            &[
+                ("bynk.toml", MANIFEST),
+                ("src/home.bynk", "commons home\n\nuses page.page\n"),
+                (
+                    "page/bynk.toml",
+                    "[package]\nname = \"acme/page\"\nversion = \"1.0.0\"\n",
+                ),
+                (
+                    "page/src/page.bynk",
+                    "commons page\n\nconsumes bynk.cloudflare { R2Object }\n",
+                ),
+            ],
+        );
+        let root = s.0.canonicalize().unwrap();
+        let roots = bynk_ide::AnalysisRoots::Project(root.clone());
+        let content = crate::content::sweep_project_content(&roots, &Default::default());
+        let result = bynk_ide::diagnose_project_with(&roots, &content, &bynk_ide::SchemaLock::Off);
+        let gate = result
+            .unattributed
+            .iter()
+            .find(|d| d.error.category == "bynk.stability.experimental")
+            .expect("the package's gate is reported");
+        let text = gate.text.as_deref().expect("it has a place");
+        assert_eq!(text, MANIFEST);
+        let uri = Url::from_file_path(root.join("bynk.toml")).unwrap();
+        let positions = crate::position::PositionMap::new(text);
+        let shown = make_diagnostic(gate, &positions, &uri, &ProjectFiles::new());
+        assert_eq!((shown.range.start.line, shown.range.end.character), (4, 4));
+        assert!(shown.message.contains("this project's `bynk.toml`"));
+    }
+
     /// #4968: the request and the checker agree. A `replaces old` the request says the lock records
     /// draws no `bynk.field.replaces_unknown` or `bynk.agent.replaces_unknown`, and one it says the lock
     /// does not record draws exactly that.
@@ -8734,6 +8779,7 @@ mod tests {
         let positions = crate::position::PositionMap::new(text);
         let uri = Url::parse("file:///z.bynk").unwrap();
         let d = bynk_ide::Diagnostic {
+            text: None,
             severity: bynk_syntax::Severity::Hint,
             error: bynk_syntax::CompileError::new(
                 "bynk.parse.let_else_staircase",
@@ -8755,6 +8801,7 @@ mod tests {
         let positions = crate::position::PositionMap::new(text);
         let uri = Url::parse("file:///z.bynk").unwrap();
         let d = bynk_ide::Diagnostic {
+            text: None,
             severity: bynk_syntax::Severity::Error,
             error: bynk_syntax::CompileError::new(
                 "bynk.test",
@@ -12181,6 +12228,7 @@ mod tests {
                 analysis.diagnostics.insert(
                     rel,
                     vec![bynk_ide::Diagnostic {
+                        text: None,
                         severity: bynk_syntax::Severity::Warning,
                         label_files: Vec::new(),
                         error,

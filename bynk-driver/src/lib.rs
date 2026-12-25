@@ -563,16 +563,22 @@ pub fn print_project_warnings_short(
 /// #1772: the label is the file's path as typed from the working directory
 /// ([`display_path`]), not its identity path. `snapshots` stay keyed by
 /// identity.
+///
+/// #5632: an error that carries its file's text (`bynk.toml`, which is no
+/// project source) resolves to that.
 fn attributed_snapshot<'a>(
-    ae: &project::AttributedError,
+    ae: &'a project::AttributedError,
     snapshots: &'a [(PathBuf, String)],
     display_root: &Path,
 ) -> Option<(String, &'a str)> {
     let path = ae.source_path.as_deref()?;
-    let text = snapshots
-        .iter()
-        .find(|(p, _)| p.as_path() == path)
-        .map(|(_, t)| t.as_str())?;
+    let text = match &ae.text {
+        Some(text) => text,
+        None => snapshots
+            .iter()
+            .find(|(p, _)| p.as_path() == path)
+            .map(|(_, t)| t.as_str())?,
+    };
     Some((display_path(display_root, path), text))
 }
 

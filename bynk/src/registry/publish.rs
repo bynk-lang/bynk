@@ -27,6 +27,9 @@ pub struct Published {
     pub dry_run: bool,
     /// The files the archive holds, with their sizes in bytes.
     pub files: Vec<(String, u64)>,
+    /// #5632: the experimental features the package lists, which a project that
+    /// depends on it may need to allow.
+    pub gates: Vec<String>,
 }
 
 /// Publish the package at `project` (which must already pass `bynk check`).
@@ -94,6 +97,7 @@ pub fn publish(
         registry: registry.clone(),
         dry_run,
         files,
+        gates: super::gates::listed(project),
     };
     if dry_run {
         return Ok(out);

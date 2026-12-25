@@ -176,8 +176,10 @@ pub fn dependencies_json(deps: &[Dependency]) -> Value {
 }
 
 /// The `bynk add --format json` document: the manifest line written.
-pub fn added_json(alias: &str, package: &str, version: &str) -> Value {
-    json!({ "added": { "alias": alias, "package": package, "version": version } })
+/// #5632: `gates` are the experimental features the package lists and the
+/// project does not allow yet.
+pub fn added_json(alias: &str, package: &str, version: &str, gates: &[String]) -> Value {
+    json!({ "added": { "alias": alias, "package": package, "version": version, "gates": gates } })
 }
 
 /// The `bynk fetch --format json` document.
@@ -202,6 +204,7 @@ pub fn published_json(p: &Published) -> Value {
         "checksum": p.checksum,
         "registry": p.registry,
         "dry_run": p.dry_run,
+        "gates": p.gates,
         "files": p.files.iter().map(|(path, bytes)| json!({ "path": path, "bytes": bytes })).collect::<Vec<_>>(),
     })
 }

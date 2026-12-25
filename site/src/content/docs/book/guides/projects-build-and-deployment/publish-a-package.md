@@ -123,6 +123,18 @@ A published version never changes, and a version number is never reused:
 publishing the same tree again changes nothing, and a different tree under the
 same version is refused.
 
+## If your package uses an experimental feature
+
+You can publish a package that uses an
+[experimental feature](/reference/tooling/manifest/#unstable). Every project that depends on it then
+has to allow the feature in its own `bynk.toml`, because an upgrade of `bynk` can break your package
+in their build. `bynk publish` prints the features your package lists, and `bynk add` tells the
+people who add it.
+
+**Starting to need one is a breaking change.** A project that built yesterday stops building until
+its owner opts in, so give that version a new major number. Dropping one breaks nobody. `bynk`
+doesn't check this for you.
+
 ## The publication rule
 
 A registry can require that everything a package depends on can be resolved

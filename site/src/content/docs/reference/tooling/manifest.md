@@ -381,7 +381,8 @@ This project's own `path` entries are honoured wherever they point.
 
 From a dependency's `bynk.toml`, only `[package]`, `[paths]` and
 `[dependencies]` are read. Its `[unstable]`, `[workers]`, `[check]`, `[test]` and `[fmt]`
-are its own, and this project's settings govern the whole build.
+are its own, and this project's settings govern the whole build. So a package that uses an
+experimental feature needs [this project's opt-in](#a-dependency-that-uses-one).
 
 A fetched (git) package's own path dependencies, and its local `file://` git
 dependencies, are never honoured (`bynk.dependency.path_outside_root`).
@@ -1070,7 +1071,30 @@ build. `check`, `compile`, `dev`, `deploy` and the language server all read this
 table the same way and report the same diagnostics. Anything but a list of
 strings is an error.
 
-The experimental items today, such as `bynk.cloudflare.RateLimit` and
+### A dependency that uses one
+
+Only the `[unstable]` table of the project being built counts. A dependency that uses an
+experimental feature may stop compiling when you upgrade `bynk`, so you are the one asked to
+accept it. Until you do, there is one `bynk.stability.experimental` error for each package and
+feature, at the package's entry in your `[dependencies]`:
+
+```text
+[bynk.stability.experimental] Error: the package `acme/page` uses `bynk.html.typed`, which is experimental
+   ╭─[ bynk.toml:5:1 ]
+   │
+ 5 │ page = { package = "acme/page", version = "^1.0.0" }
+   │ ──┬─
+   │   ╰─── the package `acme/page` uses `bynk.html.typed`, which is experimental
+```
+
+It also shows up to three of the package's uses, and names the entry to add. When the package
+came with another one, the error is at the entry you wrote and says which package depends on
+which. Only the units your project reaches are checked, so a package can list a feature that you
+never need to allow.
+
+### The experimental items today
+
+The experimental items, such as `bynk.cloudflare.RateLimit` and
 `bynk.cloudflare.EdgeCache`, are listed on the
 [first-party capabilities](/reference/bynk-capabilities/#stability) page.
 

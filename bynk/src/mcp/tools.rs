@@ -299,7 +299,11 @@ fn diagnostic_lines(ws: &Workspace, project: &Project, only: Option<&Path>) -> V
         // Project-level problems (a malformed manifest, a unit cycle) belong to
         // no single file; they are reported against the manifest.
         for d in &project.analysis.unattributed {
-            push(project.display(ws, Path::new("bynk.toml")), None, d);
+            push(
+                project.display(ws, Path::new("bynk.toml")),
+                d.text.as_deref(),
+                d,
+            );
         }
     }
     out

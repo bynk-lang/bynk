@@ -361,6 +361,7 @@ async fn a_label_in_a_first_party_unit_points_at_its_source() {
     let uri = Url::parse("file:///z.bynk").unwrap();
     let diagnostic = |identity_path: &'static str| {
         let d = bynk_ide::Diagnostic {
+            text: None,
             severity: bynk_syntax::Severity::Error,
             error: bynk_syntax::CompileError::new(
                 "bynk.test",

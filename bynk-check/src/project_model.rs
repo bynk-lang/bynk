@@ -41,6 +41,7 @@ use crate::context_checks::{
 use crate::firstparty::{self, Platform};
 use crate::icu;
 use crate::index::{RefSink, SymbolKind};
+use crate::package_gates::PackageGates;
 use crate::resolver::MethodTable as ResolverMethodTable;
 use crate::symbols::{
     ConsumedType, ContextMessageBundle, FileDeclIndex, UnitTable, build_file_decl_index,
@@ -98,6 +99,9 @@ pub struct ErrorSink {
     /// The `(address, length)` of each parsed source `cookie_sources` was built
     /// from, so a repeat `register_parsed` over the same files skips the rebuild.
     cookie_key: Vec<(usize, usize)>,
+    /// #5632: the project's dependencies, whose refused experimental uses are
+    /// reported against its manifest when the sink is drained.
+    package_gates: Option<PackageGates>,
 }
 
 impl Default for ErrorSink {
@@ -114,7 +118,12 @@ impl ErrorSink {
             files: HashMap::new(),
             cookie_sources: Vec::new(),
             cookie_key: Vec::new(),
+            package_gates: None,
         }
+    }
+    /// Report the gates the project's dependencies need as `gates` says.
+    pub fn set_package_gates(&mut self, gates: PackageGates) {
+        self.package_gates = Some(gates);
     }
     /// Record that spans carrying `file` lie in the project file `identity`.
     pub fn register_file(&mut self, file: FileId, identity: PathBuf) {
@@ -261,6 +270,9 @@ impl ErrorSink {
     pub fn into_all(self) -> Vec<AttributedError> {
         let mut all = self.entries;
         all.extend(self.warnings);
+        if let Some(gates) = &self.package_gates {
+            gates.fold(&mut all);
+        }
         attach_cookie_rename_fix(&self.cookie_sources, &mut all);
         attribute_labels(&self.files, &mut all);
         all

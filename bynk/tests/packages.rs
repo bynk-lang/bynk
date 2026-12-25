@@ -614,3 +614,138 @@ fn a_dependency_embed_is_refused() {
         "{out}"
     );
 }
+
+/// #5632: `apps/site` depends on `acme/page`, whose `page` unit is `source` and
+/// whose own manifest allows typed HTML and R2.
+fn gated_workspace(root: &Path, source: &str, unstable: &str) -> PathBuf {
+    write(
+        &root.join("bynk.toml"),
+        "[workspace]\nmembers = [\"packages/*\", \"apps/*\"]\n",
+    );
+    write(
+        &root.join("packages/page/bynk.toml"),
+        "[package]\nname = \"acme/page\"\nversion = \"1.0.0\"\n\n[unstable]\nallow = [\"bynk.html.typed\", \"bynk.cloudflare.R2\"]\n",
+    );
+    write(&root.join("packages/page/src/page.bynk"), source);
+    let site = root.join("apps/site");
+    write(
+        &site.join("bynk.toml"),
+        &format!(
+            "[project]\nname = \"site\"\n\n[dependencies]\npage = {{ package = \"acme/page\", path = \"../../packages/page\" }}\n{unstable}"
+        ),
+    );
+    write(
+        &site.join("src/home.bynk"),
+        "commons home\n\nuses page.page\n\nfn total(n: Int) -> Int {\n  n\n}\n",
+    );
+    site
+}
+
+/// `n` functions that each use typed HTML once.
+fn html_uses(n: usize) -> String {
+    (0..n).fold(
+        "commons page\n\nuses bynk.html\n".to_string(),
+        |source, i| {
+            format!(
+                "{source}\nfn f{i}(name: String) -> Html {{\n  html\"\"\"\n  <p>\\(name)</p>\n  \"\"\"\n}}\n"
+            )
+        },
+    )
+}
+
+#[test]
+fn a_packages_gate_is_one_error_at_the_projects_own_entry() {
+    let root = scratch("gate");
+    let site = gated_workspace(&root, &html_uses(5), "");
+    let (code, out) = short(&site);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(
+        out.matches("bynk.stability.experimental").count(),
+        1,
+        "{out}"
+    );
+    assert!(
+        out.contains("bynk.toml:5:1: error[bynk.stability.experimental]: the package `acme/page` uses `bynk.html.typed`"),
+        "{out}"
+    );
+
+    let (_, out, err) = bynk_in(&site, &["check"]);
+    let text = format!("{out}{err}");
+    assert_eq!(text.matches("is used here").count(), 3, "{text}");
+    assert!(text.contains("uses it in 2 more places"), "{text}");
+    assert!(
+        text.contains(
+            "add \"bynk.html.typed\" to `[unstable] allow` in this project's `bynk.toml`"
+        ),
+        "{text}"
+    );
+
+    // The package's own opt-in does not count; the project's does.
+    let root = scratch("gate-allowed");
+    let site = gated_workspace(
+        &root,
+        &html_uses(1),
+        "\n[unstable]\nallow = [\"bynk.html.typed\"]\n",
+    );
+    let (code, out) = short(&site);
+    assert_eq!(code, 0, "{out}");
+}
+
+#[test]
+fn a_gate_needed_through_another_package_names_the_route() {
+    let root = scratch("gate-route");
+    let site = gated_workspace(&root, &html_uses(1), "");
+    write(
+        &root.join("packages/kit/bynk.toml"),
+        "[package]\nname = \"acme/kit\"\nversion = \"1.0.0\"\n\n[dependencies]\npage = { package = \"acme/page\", path = \"../page\" }\n\n[unstable]\nallow = [\"bynk.html.typed\"]\n",
+    );
+    write(
+        &root.join("packages/kit/src/kit.bynk"),
+        "commons kit\n\nuses page.page\n\nfn same(n: Int) -> Int {\n  n\n}\n",
+    );
+    write(
+        &site.join("bynk.toml"),
+        "[project]\nname = \"site\"\n\n[dependencies.kit]\npackage = \"acme/kit\"\npath = \"../../packages/kit\"\n",
+    );
+    write(
+        &site.join("src/home.bynk"),
+        "commons home\n\nuses kit.kit\n\nfn total(n: Int) -> Int {\n  same(n)\n}\n",
+    );
+    let (code, out, err) = bynk_in(&site, &["check"]);
+    let text = format!("{out}{err}");
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("the package `acme/page` uses"), "{text}");
+    assert!(text.contains("bynk.toml:4:15"), "{text}");
+    assert!(text.contains("`acme/kit` depends on `acme/page`"), "{text}");
+}
+
+#[test]
+fn a_package_with_two_gates_is_two_errors_and_the_projects_own_use_is_unchanged() {
+    let root = scratch("gate-two");
+    let source = html_uses(1).replace(
+        "uses bynk.html\n",
+        "uses bynk.html\nconsumes bynk.cloudflare { R2Object }\n",
+    );
+    let site = gated_workspace(&root, &source, "");
+    write(
+        &site.join("src/own.bynk"),
+        &html_uses(1).replace("commons page", "commons own"),
+    );
+    let (code, out) = short(&site);
+    assert_eq!(code, 1, "{out}");
+    let at_entry = |gate: &str| format!("the package `acme/page` uses `{gate}`");
+    assert_eq!(
+        out.matches(&at_entry("bynk.html.typed")).count(),
+        1,
+        "{out}"
+    );
+    assert_eq!(
+        out.matches(&at_entry("bynk.cloudflare.R2")).count(),
+        1,
+        "{out}"
+    );
+    assert!(
+        out.contains("own.bynk:5:") && out.contains("`bynk.html.Html` is experimental"),
+        "{out}"
+    );
+}

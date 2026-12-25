@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use bynk_syntax::error::CompileError;
 
@@ -27,6 +28,10 @@ pub struct AttributedError {
     /// the sink) means [`LabelFile::Primary`] for the rest; read it through
     /// [`Self::label_file`].
     pub label_files: Vec<LabelFile>,
+    /// #5632: `source_path`'s own text, for an error positioned in a file that
+    /// is no project source and so is in no snapshot: `bynk.toml`. `None` means
+    /// the text is the snapshot's, and an error with neither has no position.
+    pub text: Option<Arc<str>>,
 }
 
 /// Which file an [`AttributedError`]'s secondary label lies in.
@@ -58,6 +63,7 @@ impl AttributedError {
             source_path,
             error,
             label_files: Vec::new(),
+            text: None,
         }
     }
 

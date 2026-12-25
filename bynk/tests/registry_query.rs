@@ -324,7 +324,7 @@ fn add_fetch_and_deps_report_json_and_agree() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(
         json(&out)["added"],
-        serde_json::json!({ "alias": "money", "package": "acme/money", "version": "^1" })
+        serde_json::json!({ "alias": "money", "package": "acme/money", "version": "^1", "gates": [] })
     );
     assert!(
         std::fs::read_to_string(app.join("bynk.toml"))
