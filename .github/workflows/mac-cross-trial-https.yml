@@ -1,0 +1,68 @@
+name: Trial - HTTPS from the Linux-built binaries
+
+# A TRIAL, not for merging. The binaries come from the build run named below.
+on:
+  push:
+    branches: [claude/project-thread-6lrkig]
+    paths: [.github/workflows/mac-cross-trial-https.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  https:
+    name: Mac HTTPS ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-15-intel, target: x86_64-apple-darwin }
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BUILD_RUN: "51760307794"
+    steps:
+      - run: |
+          gh run download "$BUILD_RUN" -R "$GITHUB_REPOSITORY" -n "bin-${{ matrix.target }}" -D linux-built
+          mkdir released
+          gh release download v1.1.0 -R "$GITHUB_REPOSITORY" -p "bynk-${{ matrix.target }}" -O released/bynk
+          chmod +x released/bynk linux-built/bynk
+      - name: The public registry
+        run: |
+          mkdir pub && printf '[package]\nname = "acme/x"\nversion = "0.1.0"\n' > pub/bynk.toml
+          for d in released linux-built; do echo "== $d"; "$d/bynk" search bynk/http --path pub > "$d.txt" 2>&1 || true; cat "$d.txt"; done
+          if grep -qiE "certificate|could not reach" linux-built.txt; then echo "::error::no HTTPS"; exit 1; fi
+          cmp released.txt linux-built.txt
+      - name: A private authority, before and after the system trusts it
+        run: |
+          mkdir ca && cd ca
+          printf '[req]\ndistinguished_name=dn\nx509_extensions=ca\nprompt=no\n[dn]\nCN=bynk trial CA\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n' > ca.cnf
+          printf '[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=localhost\n' > leaf.cnf
+          printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature\nbasicConstraints=critical,CA:FALSE\n' > ext
+          /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 30 -sha256 -config ca.cnf -keyout ca.key -out ca.pem 2>/dev/null
+          /usr/bin/openssl req -newkey rsa:2048 -nodes -config leaf.cnf -keyout leaf.key -out leaf.csr 2>/dev/null
+          /usr/bin/openssl x509 -req -sha256 -in leaf.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 20 -out leaf.pem -extfile ext
+          /usr/bin/openssl x509 -in ca.pem -noout -text | grep -A1 "X509v3"
+          mkdir www && cat > serve.py <<'P'
+          import http.server, ssl
+          s = http.server.ThreadingHTTPServer(("localhost", 8443), http.server.SimpleHTTPRequestHandler)
+          c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain("../leaf.pem", "../leaf.key")
+          s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
+          P
+          (cd www && python3 ../serve.py > ../serve.log 2>&1 &)
+          sleep 3
+          mkdir priv && printf '[package]\nname = "acme/x"\nversion = "0.1.0"\n\n[registries.acme-internal]\nindex = "https://localhost:8443"\norganisations = ["acme"]\n' > priv/bynk.toml
+          ask() { for d in released linux-built; do echo "== $1: $d"; "../$d/bynk" search acme/money --path priv > "$1-$d.txt" 2>&1 || true; cat "$1-$d.txt"; done; }
+          ask before
+          sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ca.pem
+          security dump-trust-settings -d || true
+          security verify-cert -c leaf.pem -p ssl -s localhost || true
+          ask after
+          cat serve.log
+          grep -q "UnknownIssuer" before-linux-built.txt || { echo "::error::trusted too early"; exit 1; }
+          if grep -qi "certificate" after-linux-built.txt; then echo "::error::the system's trust was not read"; exit 1; fi
+          cmp before-released.txt before-linux-built.txt
+          cmp after-released.txt after-linux-built.txt
