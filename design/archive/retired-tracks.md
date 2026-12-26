@@ -3015,3 +3015,42 @@ imposed; entries keep the order they were retired in.
 
   This track's doc, `design/tracks/back-half-paydown.md`, is removed. Comments that name its slices
   (`1A.37b`, `1D.3` and so on) refer to the phases above.
+
+- **`release-versioning-and-compatibility.md`** — the release and compatibility machinery behind the
+  1.0 promise ([#5564](https://github.com/bynk-lang/bynk/issues/5564)). Settled 12 December 2026, on
+  five directions the maintainer gave after the post-1.0 process review: public versions move only at
+  releases; release from `main` at least every two weeks; a candidate only for a minor that touches
+  promised surface; reserve an `edition` key; at most three tracks in build. What shipped, all before
+  1.0.0 was tagged on 24 December 2026:
+
+  - **S3, the `edition` key** in `[project]` and `[package]`
+    ([#5567](https://github.com/bynk-lang/bynk/pull/5567),
+    [ADR 1266](../decisions/1266-manifest-edition-key.md)). It does nothing in 1.x. It is reserved so
+    that a later change to Foundations can be opted into by project.
+  - **S2, `surface:` in pending files** ([#5582](https://github.com/bynk-lang/bynk/pull/5582),
+    [ADR 1268](../decisions/1268-declared-surface.md)): each change names the part of the promise it
+    touches, and `check-pending` refuses a break that 1.x does not allow.
+  - **S4, the compatibility corpus** ([#5583](https://github.com/bynk-lang/bynk/pull/5583),
+    [ADR 1269](../decisions/1269-frozen-compatibility-corpus.md)): programs and stored state frozen at
+    1.0.0, which every pull request must keep working. It was taken again for the 1.0.0 cut
+    ([#5609](https://github.com/bynk-lang/bynk/pull/5609)) and only shop's version pin and commit
+    differed, so the copy stands.
+  - **S1, versions assigned at releases** ([#5586](https://github.com/bynk-lang/bynk/pull/5586),
+    [ADR 1271](../decisions/1271-versions-are-assigned-at-releases.md)): the stamp no longer moves the
+    version, `main` reads as a development build, and `cargo xtask release-version` picks the number.
+  - **S5, the process docs** ([#5587](https://github.com/bynk-lang/bynk/pull/5587)): Parts 1 and 4 of
+    the [release discipline](../bynk-release-discipline.md), and the limit of three tracks in build in
+    the [tracks README](../tracks/README.md).
+
+  **One decision overtaken.** The 1.0 edition was to be named for the year 1.0.0 shipped, and was
+  written as `"2027"` when the candidates were expected to run into February. 1.0.0 shipped in 2026.
+  The maintainer kept `"2027"` on 24 December 2026: it is a label, and changing it would break every
+  manifest that declares it.
+
+  **Carried on elsewhere.** The one-action release is the [CI/CD redesign](../tracks/ci-cd-redesign.md)'s
+  ([#4824](https://github.com/bynk-lang/bynk/issues/4824)). Taking a corpus snapshot of only what
+  became stable is needed before the first gated feature is promoted
+  ([`bynk-tests/compat/README.md`](../../bynk-tests/compat/README.md)).
+
+  This track's doc, `design/tracks/release-versioning-and-compatibility.md`, is removed. Comments that
+  name its decisions (`D2`, `D3`) refer to the ADRs above.

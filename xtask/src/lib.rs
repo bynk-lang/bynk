@@ -464,7 +464,7 @@ fn parse_frontmatter(content: &str, errors: &mut Vec<String>) -> Option<Frontmat
                         errors.push(
                             "level `major` is for a 2.0 development line, and there isn't one: \
                              a breaking change to the promised layers waits for it (see \
-                             design/tracks/release-versioning-and-compatibility.md, D2.3)"
+                             design/pending/README.md)"
                                 .into(),
                         );
                         None

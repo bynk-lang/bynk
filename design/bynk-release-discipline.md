@@ -29,7 +29,7 @@ and verify.
 ## Part 1 — Release cadence
 
 *Rewritten for the maintainer's directions of 12 December 2026
-([track](tracks/release-versioning-and-compatibility.md), §2). It was a monthly
+([retired track](archive/retired-tracks.md)). It was a monthly
 milestone that rolled up a version for each increment.*
 
 ### The bind
