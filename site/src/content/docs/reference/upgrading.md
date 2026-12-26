@@ -27,7 +27,7 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
-## Unreleased
+## v1.2.0
 
 A project that names a type of an experimental item without opting in to the item, such as `R2Object` without `"bynk.cloudflare.R2"`, is refused with `bynk.stability.experimental`. Add the entry the error names to `[unstable] allow` in `bynk.toml`. Where several items use the type, any one of their entries is enough. A project that already uses the item needs no change (#5623)
 
