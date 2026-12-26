@@ -2160,3 +2160,6 @@ claude-5616-invalid-manifest-keeps-lock 32bab17c9651c8ef #5618 level=patch surfa
 gate-inbound-email 5604a7b1ebc2159d #5619 adr:1273 level=minor surface=experimental
 gate-experimental-types d200fe4e06d93894 #5623 adr:1274 level=minor surface=experimental
 ask-for-a-gate 0af711b450134cd5 #5627 adr:1275 level=minor surface=internal
+mac-binaries-on-linux c1b59980b34333dd #5628 level=patch surface=internal
+package-gates fc55b8ca949ad3db #5633 adr:1276 level=minor surface=tooling
+registry-admission-metadata f29f021bb80dbbfa #5639 level=patch surface=tooling
