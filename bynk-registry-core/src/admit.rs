@@ -49,6 +49,12 @@ pub struct Admitted {
     /// The oldest `bynk` it compiles with (`[package] toolchain`), a bare
     /// strict-semver version, written into the index line's `toolchain`.
     pub toolchain: Option<String>,
+    /// `[package] description`, `license` and `repository`, as the author wrote
+    /// them. They are not in the index line, and nothing here limits or checks
+    /// them: a registry that keeps them must treat them as untrusted text.
+    pub description: Option<String>,
+    pub license: Option<String>,
+    pub repository: Option<String>,
 }
 
 fn refuse(message: impl Into<String>) -> Refusal {
@@ -121,6 +127,9 @@ pub fn admit(upload: &[u8], expected: Option<(&str, &str)>) -> Result<Admitted, 
         deps: deps.into_iter().collect(),
         npm: npm_of(&tree, &doc),
         toolchain: package.toolchain,
+        description: package.description,
+        license: package.license,
+        repository: package.repository,
     })
 }
 
@@ -259,6 +268,22 @@ mod tests {
             let r = admit(&with(bad), None).unwrap_err();
             assert_eq!(r.code, "invalid_package", "{bad}");
         }
+    }
+
+    #[test]
+    fn the_description_licence_and_repository_are_carried_as_written() {
+        let with = format!(
+            "{MANIFEST}description = \"Money <b>\"\nlicense = \"MIT\"\nrepository = \"ftp://x\"\n"
+        );
+        let got = admit(&upload(&[("bynk.toml", &with)]), None).unwrap();
+        assert_eq!(got.description.as_deref(), Some("Money <b>"));
+        assert_eq!(got.license.as_deref(), Some("MIT"));
+        assert_eq!(got.repository.as_deref(), Some("ftp://x"));
+        let none = admit(&upload(&[("bynk.toml", MANIFEST)]), None).unwrap();
+        assert_eq!(
+            (none.description, none.license, none.repository),
+            (None, None, None)
+        );
     }
 
     #[test]
