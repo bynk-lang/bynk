@@ -46,7 +46,7 @@ part of an event is logged, since an event can carry user data.
 | `request` | `Option[TraceRequest]` | `method` and `path` (no query) of a `fetch` event; `None` for any other |
 | `status` | `Option[Int]` | the response status of a `fetch` event |
 | `logs` | `List[TraceLog]` | `level`, `at`, `message` |
-| `exceptions` | `List[TraceException]` | `name`, `message`, `at` |
+| `exceptions` | `List[TraceException]` | `name`, `message`, `at`, `stack` |
 
 Decoding is lenient: an unknown outcome reads `OutcomeUnknown`, a missing
 field reads `None`, and an item that is not an object still decodes. Keep
@@ -54,6 +54,13 @@ field reads `None`, and an item that is not an object still decodes. Keep
 status `500`, and one that throws is outcome `exception`. Only the
 `authorization` and `cookie` headers are redacted by the platform, and the
 query string is kept, so treat events as sensitive.
+
+`stack` is the exception's stack as one text, or `None` where the platform sent
+none. Cloudflare applies the producer's uploaded source maps before it delivers
+the event, so a handler's own frame names a `.bynk` line. `bynk deploy` uploads
+the maps unless you turn that off. A frame Cloudflare could not map is left as it
+was, naming generated code, and a local run maps none. The text opens with the
+exception's message, so it is as sensitive as the message is.
 
 ## Wiring the consumers
 
@@ -142,4 +149,4 @@ can go untraced until wrangler reports the consumer connected.
 ## Not yet supported
 
 Streaming Tail consumers (`streaming_tail_consumers`), a declarative filter,
-preview consumers, stack mapping and diagnostics-channel events.
+preview consumers, stack frames as typed values and diagnostics-channel events.

@@ -1,10 +1,14 @@
 context ops.logs
 
-consumes bynk.cloudflare { TraceEvent }
+consumes bynk.cloudflare { TraceEvent, TraceOutcome }
 
 service ship from tail {
   on trace(events: List[TraceEvent]) -> Effect[()] {
     let failed = events.filter((e) => e.status == Some(500))
+    let stacks = events.flatMap((e) => e.exceptions.filterMap((x) => x.stack))
+    // A lost stack faults, and a fault in the handler fails the case that sent it.
+    let lost = events.filter((e) => e.outcome == OutcomeException).length() - stacks.length()
+    let _ = lost * 9007199254740991 * 2
     Effect.pure(())
   }
 }

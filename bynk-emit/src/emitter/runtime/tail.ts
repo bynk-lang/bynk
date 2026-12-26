@@ -41,6 +41,7 @@ interface TraceException {
   readonly name: string;
   readonly message: string;
   readonly at: Option<number>;
+  readonly stack: Option<string>;
 }
 
 interface TraceEvent {
@@ -80,6 +81,8 @@ const LEVELS: Readonly<Record<string, TraceLevel["tag"]>> = {
 };
 
 const MAX_MESSAGE = 4096;
+/** Longer than `MAX_MESSAGE`: a stack opens with the message, and its frames come after. */
+const MAX_STACK = 16384;
 
 function record(v: unknown): Record<string, unknown> | undefined {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
@@ -99,9 +102,13 @@ function messageText(v: unknown): string {
   if (v === undefined || v === null) return "";
   const parts = Array.isArray(v) ? v : [v];
   const s = parts.map((p) => (typeof p === "string" ? p : safeJson(p))).join(" ");
-  if (s.length <= MAX_MESSAGE) return s;
+  return capped(s, MAX_MESSAGE);
+}
+
+function capped(s: string, max: number): string {
+  if (s.length <= max) return s;
   // The cap counts UTF-16 units, so a cut can land between the halves of a surrogate pair.
-  const cut = s.slice(0, MAX_MESSAGE);
+  const cut = s.slice(0, max);
   const last = cut.charCodeAt(cut.length - 1);
   return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
@@ -157,6 +164,7 @@ export function decodeTraceEvent(item: unknown): TraceEvent {
       name: typeof r.name === "string" ? r.name : "Error",
       message: typeof r.message === "string" ? r.message : "",
       at: instant(r.timestamp),
+      stack: typeof r.stack === "string" ? Some(capped(r.stack, MAX_STACK)) : None,
     };
   });
   const status = res?.status;

@@ -142,7 +142,7 @@ export function __bynkTailItem(e: any): unknown {
     item.event = event;
   }
   item.logs = (e.logs as ReadonlyArray<any>).map((l) => ({ level: __bynkTailLevels[l.level.tag] ?? "other", timestamp: some(l.at) ? l.at.value : null, message: [l.message] }));
-  item.exceptions = (e.exceptions as ReadonlyArray<any>).map((x) => ({ name: x.name, message: x.message, timestamp: some(x.at) ? x.at.value : null }));
+  item.exceptions = (e.exceptions as ReadonlyArray<any>).map((x) => ({ name: x.name, message: x.message, timestamp: some(x.at) ? x.at.value : null, ...(some(x.stack) ? { stack: x.stack.value } : {}) }));
   return item;
 }
 export async function __bynkDeliverTail(events: ReadonlyArray<unknown>, run: (items: unknown[], exec: __BynkJobExec) => Promise<void>): Promise<void> {

@@ -3,9 +3,10 @@
 
 import { Ok, Err, Some, type Result } from "../../__bynk_runtime/result.js";
 import { __bynkEq } from "../../__bynk_runtime/equality.js";
+import { __bynkIntSub, __bynkIntMul } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
-import { TraceEvent } from "../../bynk/cloudflare.js";
+import { TraceEvent, TraceException, TraceOutcome } from "../../bynk/cloudflare.js";
 import { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest } from "../../bynk/cloudflare.js";
 
 export { type TraceEvent };
@@ -13,6 +14,12 @@ export { type TraceEvent };
 export const ship = {
   async queue_ship_0(events: readonly TraceEvent[], deps: {}): globalThis.Promise<void> {
     const failed = (events).filter((__x: TraceEvent) => ((e: TraceEvent) => __bynkEq(e.status, Some(500)))(__x));
+    const stacks = (events).flatMap((__x: TraceEvent) => ((e: TraceEvent) => ((__xs: readonly TraceException[], __f) => __xs.flatMap((__x) => {
+      const __o = __f(__x);
+      return __o.tag === "Some" ? [__o.value] : [];
+    }))(e.exceptions, (x: TraceException) => x.stack))(__x));
+    const lost = __bynkIntSub(((events).filter((__x: TraceEvent) => ((e: TraceEvent) => __bynkEq(e.outcome, TraceOutcome.OutcomeException))(__x))).length, (stacks).length);
+    const __r0 = __bynkIntMul(__bynkIntMul(lost, 9007199254740991), 2);
     return undefined;
   },
 };

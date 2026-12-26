@@ -82,9 +82,9 @@ logs is a plain string, which Cloudflare never rewrites.
 So the Worker also reports the fault to Cloudflare, without changing its
 answer: the client still gets the `500`, and a queue message is still retried.
 `wrangler tail` and the Workers logs then show the fault a second time, as the
-invocation's exception. If you deploy with
-`wrangler deploy --upload-source-maps` (`bynk deploy -- --upload-source-maps`),
-that exception's stack is mapped to your `.bynk` lines:
+invocation's exception. `bynk deploy` uploads the Worker's source maps, as
+`wrangler deploy` does by default, so that exception's stack is mapped to your
+`.bynk` lines. (Pass `-- --no-upload-source-maps` to keep them off Cloudflare.)
 
 ```text
 Error: provider exploded for boom
