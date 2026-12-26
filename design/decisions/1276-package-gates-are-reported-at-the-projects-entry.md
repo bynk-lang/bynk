@@ -1,13 +1,6 @@
----
-level: minor
-surface: tooling
-probes: emit_diagnostics
-changelog: A package that needs an experimental feature gives one error for each feature, at its entry in your own `bynk.toml`, where it gave one for each use in the package's source. `bynk add` and `bynk publish` name the experimental features a package lists (#5632)
----
+# 1276 — A dependency's experimental features are reported at the project's own entry
 
-## ADR: package-gates-are-reported-at-the-projects-entry
-title: A dependency's experimental features are reported at the project's own entry
-summary: One error per package and gate on the `[dependencies]` entry; `bynk add` and `bynk publish` name what a package lists
+- **Status:** Accepted (#5633)
 
 **Context.** Only the project being built opts in to an experimental feature, for its dependencies
 too, because its owner is the one an upgrade can break. The error did not say so: it was raised once
