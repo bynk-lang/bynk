@@ -8,6 +8,10 @@ soon after it merges.
 
 | Change | Highlights |
 |---|---|
+| **#5673** | A `from tail` service in a `[deploy.workers]` group is deployed with its handler; the group's Worker had no `tail()` export, so it received nothing. A `system` suite over a group with a `from cron` service type-checks again (#3517) |
+| **#5673** | A `from tail` handler reads the stack of each exception, as `TraceException.stack`; Cloudflare maps a handler's own frame to its `.bynk` line when the producer's source maps are uploaded, as `bynk deploy` does by default (#3517) |
+| **#5672** | `String` gains `nfc()`, `nfd()`, `nfkc()` and `nfkd()`, the Unicode normalisation forms, so text that looks the same can be compared. Experimental, behind `bynk.String.normalise` (#5488) |
+| **#5642** | `bynk check --int-overflow` follows a local `let` and a division by a positive number, so it no longer lists a product that one of them keeps in range (#5596) |
 | **#5639** | Registry admission returns a package's `description`, `license` and `repository` as its manifest gives them, so a registry can show them (#5638) |
 | **#5633** | A package that needs an experimental feature gives one error for each feature, at its entry in your own `bynk.toml`, where it gave one for each use in the package's source. `bynk add` and `bynk publish` name the experimental features a package lists (#5632) |
 | **#5628** | The macOS release binaries are built on Linux and checked on a Mac before they are published; the oldest macOS versions they run on are unchanged |

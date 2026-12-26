@@ -1,13 +1,6 @@
----
-level: minor
-surface: experimental
-probes: emit_diagnostics
-changelog: `String` gains `nfc()`, `nfd()`, `nfkc()` and `nfkd()`, the Unicode normalisation forms, so text that looks the same can be compared. Experimental, behind `bynk.String.normalise` (#5488)
----
+# 1277 — Unicode normalisation is four `String` methods, and `==` does not normalise
 
-## ADR: string-normalisation-is-four-methods
-title: Unicode normalisation is four `String` methods, and `==` does not normalise
-summary: `nfc`, `nfd`, `nfkc` and `nfkd`, behind one gate; comparison stays by code unit
+- **Status:** Accepted (#5672)
 
 **Context.** Text that looks the same can hold different code points, so a typed answer can differ
 from a stored one. The language had no pure way to normalise, only an adapter whose effect every

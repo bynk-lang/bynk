@@ -17,6 +17,8 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1278](1278-tail-exception-stack.md) | **A `from tail` handler reads an exception's stack as text** (#5673) — `TraceException.stack` is the platform's text, already mapped by Cloudflare, not typed frames | Accepted (#5673) |
+| [1277](1277-string-normalisation-is-four-methods.md) | **Unicode normalisation is four `String` methods, and `==` does not normalise** (#5672) — `nfc`, `nfd`, `nfkc` and `nfkd`, behind one gate; comparison stays by code unit | Accepted (#5672) |
 | [1276](1276-package-gates-are-reported-at-the-projects-entry.md) | **A dependency's experimental features are reported at the project's own entry** (#5633) — One error per package and gate on the `[dependencies]` entry; `bynk add` and `bynk publish` name what a package lists | Accepted (#5633) |
 | [1275](1275-new-surface-is-gated-by-default.md) | **A new public name needs a gate or a stated reason, and CI compares the list** (#5627) — `design/surface.txt` lists what 1.x promises by name, and `check-pending --base` holds a change to it to `ungated:` and `stabilises:` | Accepted (#5627) |
 | [1274](1274-experimental-types-share-their-gate.md) | **A type that only experimental items use is behind their gate** (#5623) — How types are gated, what admits a shared one, and how a closed gate is remembered | Accepted (#5623) |
