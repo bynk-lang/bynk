@@ -2461,6 +2461,7 @@ pub fn check_handler_body(
         list_lens: HashMap::new(),
         const_creds: HashMap::new(),
         row_links: HashMap::new(),
+        let_ranges: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
         pattern_binding_types: HashMap::new(),
@@ -2681,6 +2682,7 @@ pub fn check_body(
         list_lens: HashMap::new(),
         const_creds: HashMap::new(),
         row_links: HashMap::new(),
+        let_ranges: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
         pattern_binding_types: HashMap::new(),
@@ -3060,6 +3062,7 @@ pub fn check_invariants(
             list_lens: HashMap::new(),
             const_creds: HashMap::new(),
             row_links: HashMap::new(),
+            let_ranges: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
@@ -3235,6 +3238,7 @@ pub(crate) fn check_contracts(
             list_lens: HashMap::new(),
             const_creds: HashMap::new(),
             row_links: HashMap::new(),
+            let_ranges: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
@@ -3488,6 +3492,7 @@ pub fn check_transitions(
             list_lens: HashMap::new(),
             const_creds: HashMap::new(),
             row_links: HashMap::new(),
+            let_ranges: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
@@ -3697,6 +3702,7 @@ pub fn check_migrations(
             list_lens: HashMap::new(),
             const_creds: HashMap::new(),
             row_links: HashMap::new(),
+            let_ranges: HashMap::new(),
             is_binding_cache: HashMap::new(),
             admitted_literals: HashMap::new(),
             pattern_binding_types: HashMap::new(),
@@ -3934,6 +3940,7 @@ pub(crate) fn check_admission_predicate(
         list_lens: HashMap::new(),
         const_creds: HashMap::new(),
         row_links: HashMap::new(),
+        let_ranges: HashMap::new(),
         is_binding_cache: HashMap::new(),
         admitted_literals: HashMap::new(),
         pattern_binding_types: HashMap::new(),
@@ -4352,6 +4359,9 @@ pub(crate) struct Ctx<'a> {
     /// the payload a `match r { Ok(x) => … }` binds), keyed like `list_lens`, so a
     /// `Json.decodeSql[T](x)` can be checked against the statement's columns.
     pub row_links: HashMap<(usize, String), d1::RowLink>,
+    /// #5596: the values a pure `let` of an `Int` or `Duration` can hold, keyed like `list_lens`,
+    /// for the listing of products that can overflow.
+    pub let_ranges: HashMap<(usize, String), int_products::Interval>,
     /// Memoised `is`-pattern bindings, keyed by the condition sub-expression's
     /// span. `collect_is_bindings` runs at every `&&`/`implies` node and, for a
     /// left-nested `&&` chain, would otherwise re-walk each lhs subtree once per
@@ -4680,6 +4690,7 @@ impl<'a> Ctx<'a> {
         self.list_lens.retain(|(d, _), _| *d < depth);
         self.const_creds.retain(|(d, _), _| *d < depth);
         self.row_links.retain(|(d, _), _| *d < depth);
+        self.let_ranges.retain(|(d, _), _| *d < depth);
     }
     /// #3108: the length of the list literal a `let` named `name` is bound to,
     /// when the innermost binding of that name is such a `let`.
@@ -4700,6 +4711,11 @@ impl<'a> Ctx<'a> {
         let depth = self.scopes.iter().rposition(|s| s.contains_key(name))?;
         self.row_links.get(&(depth, name.to_string()))
     }
+    /// #5596: the values the innermost binding of `name` can hold, when it is such a `let`.
+    pub fn let_range(&self, name: &str) -> Option<int_products::Interval> {
+        let depth = self.scopes.iter().rposition(|s| s.contains_key(name))?;
+        self.let_ranges.get(&(depth, name.to_string())).copied()
+    }
     pub fn pop_scope(&mut self) {
         self.scopes.pop();
     }
@@ -4709,6 +4725,8 @@ impl<'a> Ctx<'a> {
         self.row_links
             .remove(&(self.scopes.len() - 1, name.clone()));
         self.const_creds
+            .remove(&(self.scopes.len() - 1, name.clone()));
+        self.let_ranges
             .remove(&(self.scopes.len() - 1, name.clone()));
         self.scopes.last_mut().unwrap().insert(name, ty);
     }
@@ -5967,7 +5985,7 @@ pub(super) fn check_effect_let(l: &LetStmt, check_context: bool, ctx: &mut Ctx) 
 /// Bind a checked `let x <- e`'s name in the innermost scope and record its inlay
 /// hint and local, visible from `scope_start` to `scope_end`.
 /// What a pure `let`, just bound in the innermost frame, tells later checks: the length of a list
-/// literal it holds (#3108), and a constant credential it names (#5399).
+/// literal it holds (#3108), a constant credential it names (#5399), and the numbers it can be (#5596).
 fn record_let_facts(l: &LetStmt, ctx: &mut Ctx) {
     if l.let_else.is_none()
         && let ExprKind::ListLit(items, ..) = &l.value.kind
@@ -5977,6 +5995,7 @@ fn record_let_facts(l: &LetStmt, ctx: &mut Ctx) {
             .insert((depth, l.name.name.clone()), items.len());
     }
     secret_literal::record(l, ctx);
+    int_products::record_let(l, ctx);
 }
 
 pub(super) fn bind_effect_let(

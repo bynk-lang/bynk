@@ -1395,21 +1395,19 @@ Sums are not listed: check any that add up a very large number of large values.
 ```
 
 A product is left out when literals, constants, refinements (`InRange`,
-`Positive`, `NonNegative`, `AtLeast`, `AtMost`), `length()` or `.mod(n)` by a
-positive number keep it in range. An entry is a place to look, not a problem:
+`Positive`, `NonNegative`, `AtLeast`, `AtMost`), `length()`, or `/` or `.mod(n)` by a
+positive number keep it in range, directly or through a local `let`. An entry is a place to look, not a problem:
 many are bounded by data the compiler cannot see. So the listing does not change
 the exit code, and an ordinary `bynk check` says nothing about them. Leave a product
 that real data can't take past the range as it is. There is nothing to mark, and it
 stays on the list the next time you ask.
 
-These are in range and still listed, because the listing does not follow the value.
-Each can be written so that it does:
+This one is in range and still listed, because the listing does not follow a list's
+elements into a lambda. It can be written so that it does:
 
 | Listed | Not listed |
 |---|---|
-| `365 * dayMs`, where `dayMs` is a local `let` | the same with `dayMs` a [constant](/reference/constants/) |
 | `[7, 30, 90].map((days) => days * 86_400_000)` | the same over a `List` of a bounded type, such as `Int where InRange(1, 365)` |
-| `at.toEpochMillis() / 86_400_000 * 86_400_000` | none: a division's result counts as any `Int`, so judge it by eye |
 
 The listing goes to stdout and the check's own warnings and errors to stderr, so in a
 project with many warnings `bynk check --int-overflow > products.txt` keeps the two

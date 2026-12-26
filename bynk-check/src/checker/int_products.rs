@@ -3,11 +3,14 @@
 //!
 //! `+`, `-` and `*` fault past ±(2^53 − 1). Whether a given `*` can get there usually depends on
 //! data the compiler does not see, so this is a listing an author asks for, not a diagnostic. A
-//! product is left out when the literals, constants and refinements in it keep it in range. Sums
+//! product is left out when the literals, constants, refinements and pure `let`s in it keep it in
+//! range. Sums
 //! and differences are not recorded: one leaves the range only when an operand is already within a
 //! factor of two of it.
 
-use bynk_syntax::ast::{BaseType, BinOp, Expr, ExprKind, PredBound, PredKind, Refinement, UnaryOp};
+use bynk_syntax::ast::{
+    BaseType, BinOp, Expr, ExprKind, LetStmt, PredBound, PredKind, Refinement, UnaryOp,
+};
 use bynk_syntax::span::Span;
 
 use super::refinements::type_decl_refinement;
@@ -20,7 +23,7 @@ const MAX: i128 = 9_007_199_254_740_991;
 const MAX_LENGTH: i128 = 1 << 32;
 
 /// An inclusive interval. `i128`, so that a product of two in-range values is exact.
-type Interval = (i128, i128);
+pub type Interval = (i128, i128);
 
 const WHOLE: Interval = (-MAX, MAX);
 
@@ -47,6 +50,22 @@ fn record(expr: &Expr, lhs: &Expr, rhs: &Expr, ty: TyId, ctx: &mut Ctx) {
     }
 }
 
+/// Record what `l`, a pure `let` just bound in the innermost frame, can hold (#5596), when its
+/// value says more than its type does. In the value, `l`'s own name is already the new binding, so
+/// an outer one it shadows counts as any number.
+pub(super) fn record_let(l: &LetStmt, ctx: &mut Ctx) {
+    let name = &l.name.name;
+    let depth = ctx.scopes.len() - 1;
+    let base = ctx.scopes[depth].get(name).and_then(|t| t.base(ctx.tys));
+    if l.let_else.is_some() || !matches!(base, Some(BaseType::Int | BaseType::Duration)) {
+        return;
+    }
+    let range = interval(&l.value, ctx);
+    if range != WHOLE {
+        ctx.let_ranges.insert((depth, name.clone()), range);
+    }
+}
+
 /// One multiplication that can leave the range: where it is, for `bynk check --int-overflow`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntProductSite {
@@ -65,13 +84,13 @@ fn interval(e: &Expr, ctx: &Ctx) -> Interval {
             let (lo, hi) = interval(inner, ctx);
             (-hi, -lo)
         }
-        ExprKind::BinOp(op @ (BinOp::Add | BinOp::Sub | BinOp::Mul), l, r) => {
+        ExprKind::BinOp(op @ (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div), l, r) => {
             apply(*op, interval(l, ctx), interval(r, ctx))
         }
         // Only a name the checker resolved to a constant: a local can shadow one.
-        ExprKind::Ident(_) => match ctx.callees.get(&e.id) {
+        ExprKind::Ident(name) => match ctx.callees.get(&e.id) {
             Some(Callee::Const(name, _)) => constant(name, ctx),
-            _ => WHOLE,
+            _ => ctx.let_range(&name.name).unwrap_or(WHOLE),
         },
         ExprKind::MethodCall {
             receiver,
@@ -163,12 +182,10 @@ fn apply(op: BinOp, (a, b): Interval, (c, d): Interval) -> Interval {
     match op {
         BinOp::Add => (a + c, b + d),
         BinOp::Sub => (a - d, b - c),
-        BinOp::Mul => {
-            let corners = [a * c, a * d, b * c, b * d];
-            corners.iter().fold((i128::MAX, i128::MIN), |(lo, hi), &v| {
-                (lo.min(v), hi.max(v))
-            })
-        }
+        BinOp::Mul => corners([a * c, a * d, b * c, b * d]),
+        // Truncated towards zero, so it is monotone in each operand while the divisor stays
+        // positive. A divisor that can be zero or negative is not followed.
+        BinOp::Div if c > 0 => corners([a / c, a / d, b / c, b / d]),
         BinOp::Div
         | BinOp::And
         | BinOp::Or
@@ -180,4 +197,11 @@ fn apply(op: BinOp, (a, b): Interval, (c, d): Interval) -> Interval {
         | BinOp::Gt
         | BinOp::GtEq => WHOLE,
     }
+}
+
+/// The interval four extreme results span.
+fn corners(values: [i128; 4]) -> Interval {
+    values.iter().fold((i128::MAX, i128::MIN), |(lo, hi), &v| {
+        (lo.min(v), hi.max(v))
+    })
 }
