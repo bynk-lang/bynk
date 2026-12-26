@@ -86,8 +86,8 @@ pub use manifest::{
     read_package_config,
 };
 pub use packages::{
-    GraphProblem, Package, PackageGraph, PackageId, dependency_trees, display_names,
-    display_unit_name, resolve_graph, split_canonical,
+    GraphProblem, Package, PackageGraph, PackageId, dependency_entry_span, dependency_trees,
+    display_names, display_unit_name, manifest_text, resolve_graph, split_canonical,
 };
 pub use paths::{
     BuildConfig, CheckConfig, ClientConfig, ClientLayout, MANIFEST_MAP_TABLES, MANIFEST_TABLES,

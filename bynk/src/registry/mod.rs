@@ -14,6 +14,7 @@ pub mod account;
 pub(crate) mod archive;
 pub mod commands;
 pub mod conformance;
+pub mod gates;
 pub mod protocol;
 pub mod publish;
 pub mod query;

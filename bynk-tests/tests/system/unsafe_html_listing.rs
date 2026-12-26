@@ -169,13 +169,16 @@ fn a_dependency_that_uses_it_needs_the_projects_gate() {
     let out = Command::new(env!("CARGO_BIN_EXE_bynk-under-test"))
         .arg("check")
         .arg(&dir)
-        .args(["--format", "short"])
         .output()
         .expect("run bynk check");
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success(), "{stderr}");
+    // #5632: refused at the project's own entry for the package, which shows the use.
+    let refused = stderr
+        .split("[bynk.stability.experimental]")
+        .find(|error| error.contains("the package `acme/markdown` uses `bynk.html.typed`"));
     assert!(
-        stderr.contains("render.bynk") && stderr.contains("bynk.stability.experimental"),
+        refused.is_some_and(|error| error.contains("bynk.toml:") && error.contains("render.bynk:")),
         "the dependency's own use is refused:\n{stderr}"
     );
     let _ = std::fs::remove_dir_all(&dir);

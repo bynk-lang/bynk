@@ -71,6 +71,7 @@ mod tests {
         bynk_ide::Diagnostic {
             severity: bynk_syntax::Severity::Error,
             label_files: Vec::new(),
+            text: None,
             error,
         }
     }

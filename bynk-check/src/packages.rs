@@ -32,6 +32,7 @@ use bynk_syntax::CompileError;
 use bynk_syntax::ast::{CommonsItem, Ident, QualifiedName, SourceUnit};
 use bynk_syntax::span::Span;
 
+use crate::package_gates::PackageGates;
 use crate::project_model::ErrorSink;
 
 /// A consumer reaches a unit its dependency doesn't export.
@@ -91,6 +92,11 @@ pub fn apply_graph(
             pf.assign_package(graph.packages[i].id.clone());
         }
         package_of.push(idx);
+    }
+    if let Some(text) = bynk_project::manifest_text(project_root, overlay) {
+        let files = parsed.iter().zip(&package_of);
+        let files = files.filter_map(|(pf, i)| Some((pf.identity_path(), (*i)?)));
+        errors.set_package_gates(PackageGates::new(graph.clone(), files.collect(), text));
     }
     let mut keep = vec![true; parsed.len()];
     for (k, pf) in parsed.iter().enumerate() {

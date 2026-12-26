@@ -2869,7 +2869,12 @@ rest of `bynk.toml`, then resolved and locked like `bynk fetch`. The alias
 defaults to the package segment; an alias already in `[dependencies]` is
 refused. Without a `RANGE`, a pre-release is taken only when the package has no
 release; to take one otherwise, name it, as in `acme/money@^2.0.0-beta.1`. With `--format json` it prints the entry it wrote on stdout:
-`{ "added": { "alias": "money", "package": "acme/money", "version": "^1.4" } }`.
+`{ "added": { "alias": "money", "package": "acme/money", "version": "^1.4", "gates": [] } }`.
+
+When the package's own `bynk.toml` lists [experimental features](/reference/tooling/manifest/#unstable)
+that your project doesn't allow yet, `bynk add` names them, and `gates` holds them. It doesn't edit
+your `[unstable]` table, because opting in is your choice, and you may not need them all: `bynk check`
+says which ones your build uses.
 
 ## `bynk search`
 
@@ -2936,8 +2941,10 @@ the variable and the registry-wide slot. A `401` or `403` says which of these
 the refused token came from. With
 `--dry-run` it checks and packs, prints what it would publish, and uploads
 nothing. With `--format json` it prints `package`, `version`, `checksum`,
-`registry`, `dry_run` and the `files` it packs (each with its `path` and
-`bytes`) on stdout, for a `--dry-run` as for the real thing. With
+`registry`, `dry_run`, `gates` and the `files` it packs (each with its `path` and
+`bytes`) on stdout, for a `--dry-run` as for the real thing. `gates` are the
+[experimental features](/reference/tooling/manifest/#unstable) the package lists, which it also
+prints: the projects that depend on it may need to allow them. With
 `--expect-checksum`, it refuses before uploading anything unless the package
 packs to that checksum, so what a `--dry-run` reported is what gets published
 or nothing is. The editor's

@@ -163,6 +163,18 @@ case "three is three" {
 }
 ```
 
+## If a package uses an experimental feature
+
+An [experimental feature](/reference/tooling/manifest/#unstable) can change in any release, and a
+package that uses one can then stop compiling in your build. So your project has to allow it, even
+though the package already does. `bynk check` reports it at the package's entry in your `bynk.toml`.
+To accept it, list the feature there:
+
+```toml
+[unstable]
+allow = ["bynk.html.typed"]
+```
+
 ## What the checks catch
 
 - Reaching a unit the package doesn't list in `exports`

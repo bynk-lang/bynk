@@ -21,6 +21,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
+use bynk_syntax::span::Span;
+
 use crate::discovery::read_source;
 use crate::manifest::{
     DependencySource, DependencySpec, PackageConfig, dependencies_from, package_config_from,
@@ -221,6 +223,16 @@ impl PackageGraph {
         }
         chain.reverse();
         chain
+    }
+
+    /// #5632: the project's own alias for the package `name`, one from
+    /// `[dependencies]` ahead of one only in `[dev-dependencies]`.
+    pub fn root_alias_of(&self, name: &str) -> Option<&str> {
+        self.root_aliases
+            .iter()
+            .filter(|(_, i)| self.packages[**i].id.name() == name)
+            .map(|(alias, _)| alias.as_str())
+            .min_by_key(|alias| self.dev_aliases.contains(*alias))
     }
 
     /// The package with this identity, if the graph has it.
@@ -791,6 +803,25 @@ fn read_manifest(dir: &Path, overlay: &HashMap<PathBuf, String>) -> Option<(toml
     Some((doc, text))
 }
 
+/// #5632: the project's `bynk.toml` as the graph reads it.
+pub fn manifest_text(project_root: &Path, overlay: &HashMap<PathBuf, String>) -> Option<String> {
+    read_manifest(project_root, overlay).map(|(_, text)| text)
+}
+
+/// #5632: where `manifest` writes the dependency `alias`: its key in
+/// `[dependencies]`, or in `[dev-dependencies]` when only that has it. Every
+/// form TOML allows is found, a `[dependencies.<alias>]` table among them.
+pub fn dependency_entry_span(manifest: &str, alias: &str) -> Option<Span> {
+    let doc = toml::de::DeTable::parse(manifest).ok()?;
+    ["dependencies", "dev-dependencies"]
+        .into_iter()
+        .find_map(|name| {
+            let table = doc.get_ref().get(name)?.get_ref().as_table()?;
+            let (key, _) = table.get_key_value(alias)?;
+            Some(Span::new(key.span().start, key.span().end))
+        })
+}
+
 /// A manifest's `[dependencies]` entries. A malformed table is
 /// `check_manifest`'s to report, so it contributes nothing here.
 fn specs_of(doc: &(toml::Table, String)) -> Vec<DependencySpec> {
@@ -1036,6 +1067,31 @@ mod tests {
         );
         assert_eq!(display_names("costs $5"), "costs $5");
         assert_eq!(display_names("no dollars"), "no dollars");
+    }
+
+    /// #5632: an entry is found in each form TOML allows, its production entry first.
+    #[test]
+    fn a_dependency_entry_is_found_however_it_is_written() {
+        let at = |manifest: &str| {
+            dependency_entry_span(manifest, "page").map(|s| manifest[s.start..s.end].to_string())
+        };
+        for manifest in [
+            "# page\n[dependencies]\npage = { package = \"a/page\" }\n",
+            "[dependencies.page]\npackage = \"a/page\"\n",
+            "[dev-dependencies]\npage = { package = \"a/page\" }\n",
+            "dependencies = { page = { package = \"a/page\" } }\n",
+        ] {
+            assert_eq!(at(manifest).as_deref(), Some("page"), "{manifest}");
+        }
+        let quoted = "[dependencies]\n\"page\" = { package = \"a/page\" }\n";
+        assert_eq!(at(quoted).as_deref(), Some("\"page\""));
+        assert_eq!(
+            at("[dependencies]\nother = { package = \"a/page\" }\n"),
+            None
+        );
+        assert_eq!(at("[dependencies\n"), None);
+        let both = "[dev-dependencies]\npage = {}\n[dependencies]\npage = {}\n";
+        assert!(dependency_entry_span(both, "page").unwrap().start > 30);
     }
 
     #[test]

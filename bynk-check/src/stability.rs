@@ -108,6 +108,20 @@ impl StabilityPolicy {
             .all(|gate| self.is_experimental(gate) && !firstparty::allows(&self.allow, gate))
     }
 
+    /// The entries of `listed` (another package's `[unstable] allow`) that
+    /// reach something experimental and that this project does not allow
+    /// already: what depending on that package may need (#5632).
+    pub fn unmet<'a>(&self, listed: &'a [String]) -> Vec<&'a str> {
+        listed
+            .iter()
+            .map(String::as_str)
+            .filter(|entry| {
+                firstparty::allow_entry_is_live(&self.experimental, entry)
+                    && !firstparty::allows(&self.allow, entry)
+            })
+            .collect()
+    }
+
     /// The error for a use of `path` at `span`, when [`Self::blocks`] refuses it.
     pub fn check(&self, path: &str, span: Span) -> Option<CompileError> {
         self.blocks(path).then(|| {
@@ -221,6 +235,12 @@ impl StabilityPolicy {
     }
 }
 
+/// The item an [`EXPERIMENTAL`] error from [`StabilityPolicy::check`] refuses:
+/// the path its message opens with.
+pub fn refused_item(error: &CompileError) -> Option<&str> {
+    error.message.strip_prefix('`')?.split('`').next()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,6 +251,19 @@ mod tests {
             experimental: experimental.iter().map(|s| s.to_string()).collect(),
             pg_sql: false,
         }
+    }
+
+    #[test]
+    fn a_packages_unmet_entries_leave_out_the_allowed_and_the_stable() {
+        let listed: Vec<String> = ["bynk.html.typed", "bynk.email", "bynk.gone"]
+            .map(String::from)
+            .to_vec();
+        let open = ["bynk.html.typed", "bynk.email"];
+        assert_eq!(
+            policy(&[], &open).unmet(&listed),
+            ["bynk.html.typed", "bynk.email"]
+        );
+        assert_eq!(policy(&["bynk.html"], &open).unmet(&listed), ["bynk.email"]);
     }
 
     #[test]
@@ -246,6 +279,7 @@ mod tests {
             .check("bynk.cloudflare.Kv.putTtl", Span::default())
             .unwrap();
         assert_eq!(err.category, "bynk.stability.experimental");
+        assert_eq!(refused_item(&err), Some("bynk.cloudflare.Kv.putTtl"));
         assert!(err.notes[0].contains("\"bynk.cloudflare.Kv.putTtl\""));
 
         for allow in [

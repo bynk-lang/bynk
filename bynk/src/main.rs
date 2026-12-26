@@ -328,17 +328,28 @@ fn run() -> ExitCode {
             match bynk::registry::commands::add_dependency(&root, &package, alias.as_deref()) {
                 Ok(line) => {
                     emsg!("bynk: added {line}");
+                    let ready =
+                        prepare_offering_approval(&root, bynk::fetch::FetchOptions::default());
+                    let gates = bynk::registry::gates::needed_by_dependency(&root, &line.alias);
+                    if !gates.is_empty() {
+                        emsg!(
+                            "bynk: `{}` lists experimental features: {}. If your build needs one, add it to `[unstable] allow` in `bynk.toml`",
+                            line.package,
+                            bynk::registry::gates::quoted(&gates)
+                        );
+                    }
                     if matches!(format, bynk::cli::DeployFormatArg::Json) {
                         println!(
                             "{}",
                             bynk::registry::query::added_json(
                                 &line.alias,
                                 &line.package,
-                                &line.version
+                                &line.version,
+                                &gates
                             )
                         );
                     }
-                    if prepare_offering_approval(&root, bynk::fetch::FetchOptions::default()) {
+                    if ready {
                         ExitCode::SUCCESS
                     } else {
                         ExitCode::FAILURE
@@ -440,6 +451,7 @@ fn run() -> ExitCode {
                         "bynk: would publish {} {} ({}) to `{}`",
                         p.name, p.version, p.checksum, p.registry
                     );
+                    print_published_gates(&p);
                     ExitCode::SUCCESS
                 }
                 Ok(p) => {
@@ -447,6 +459,7 @@ fn run() -> ExitCode {
                         "bynk: published {} {} ({}) to `{}`",
                         p.name, p.version, p.checksum, p.registry
                     );
+                    print_published_gates(&p);
                     ExitCode::SUCCESS
                 }
                 Err(e) => {
@@ -1367,6 +1380,16 @@ fn run_check(
     environment: String,
 ) -> ExitCode {
     check::run(input, format, fix, emit, each, &environment)
+}
+
+/// #5632: what the projects that depend on a published package may need to allow.
+fn print_published_gates(published: &bynk::registry::publish::Published) {
+    if !published.gates.is_empty() {
+        emsg!(
+            "bynk: projects that use it may need to allow: {}",
+            bynk::registry::gates::quoted(&published.gates)
+        );
+    }
 }
 
 /// The short `bynk check` of the `default` environment: what publishing runs first.

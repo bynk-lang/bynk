@@ -908,3 +908,71 @@ fn each_organisation_publishes_with_its_own_saved_token() {
         "{err}"
     );
 }
+
+/// #5632: `bynk publish` tells the author which gates the package lists, and
+/// `bynk add` tells the project the ones it does not allow yet.
+#[test]
+fn publish_and_add_name_the_gates_a_package_lists() {
+    let root = scratch("gates");
+    let (reg, key) = registry(&root);
+    let t = token(&root, &["acme"], "publish");
+    let server = Server::start(&root, &reg, &key);
+    let home = root.join("home");
+    let plain = package(&root, &server.index(), "plain", "1.0.0", 2);
+    let (code, err) = publish(&plain, &home, Some(&t), &[]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("may need to allow"), "{err}");
+
+    let pkg = package(&root, &server.index(), "money", "1.0.0", 3);
+    let manifest = std::fs::read_to_string(pkg.join("bynk.toml")).unwrap();
+    write(
+        &pkg.join("bynk.toml"),
+        &format!("{manifest}\n[unstable]\nallow = [\"bynk.html.typed\", \"bynk.email\"]\n"),
+    );
+    let (code, err) = publish(&pkg, &home, Some(&t), &["--dry-run"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("may need to allow: `bynk.html.typed`, `bynk.email`"),
+        "{err}"
+    );
+    let env = [("BYNK_REGISTRY_ACME_INTERNAL_TOKEN", t.as_str())];
+    let (code, out, err) = bynk(&pkg, &home, &["publish", "--format", "json"], &env);
+    assert_eq!(code, 0, "{err}");
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        json["gates"],
+        serde_json::json!(["bynk.html.typed", "bynk.email"])
+    );
+
+    let app = root.join("app");
+    let text = format!(
+        "[project]\nname = \"app\"\n\n{}\n[unstable]\nallow = [\"bynk.email\"]\n",
+        routing(&server.index())
+    );
+    write(&app.join("bynk.toml"), &text);
+    write(
+        &app.join("src/books.bynk"),
+        "commons books\n\nfn one() -> Int {\n  1\n}\n",
+    );
+    let consumer = root.join("consumer");
+    let args = ["add", "acme/money", "--format", "json"];
+    let (code, out, err) = bynk(&app, &consumer, &args, &[]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        err.contains("`acme/money` lists experimental features: `bynk.html.typed`. If"),
+        "{err}"
+    );
+    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(
+        json["added"]["gates"],
+        serde_json::json!(["bynk.html.typed"])
+    );
+    let manifest = std::fs::read_to_string(app.join("bynk.toml")).unwrap();
+    assert!(
+        manifest.contains("allow = [\"bynk.email\"]"),
+        "`bynk add` never opts in: {manifest}"
+    );
+    let (code, _, err) = bynk(&app, &consumer, &["add", "acme/plain"], &[]);
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("experimental"), "{err}");
+}

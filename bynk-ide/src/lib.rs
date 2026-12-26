@@ -25,6 +25,7 @@ struct ReadmeDoctests;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bynk_check::{checker, expr_types, hints, index, locals, requirements, resolver};
 use bynk_syntax::error::{CompileError, Severity};
@@ -112,6 +113,9 @@ pub struct Diagnostic {
     /// sibling file belongs to that file's URI, not this diagnostic's. Empty
     /// (every label in this file) for a single-file diagnosis.
     pub label_files: Vec<LabelFile>,
+    /// #5632: the text the diagnostic's own span is in, when that is no
+    /// analysed file's: the project's `bynk.toml`. `None` otherwise.
+    pub text: Option<Arc<str>>,
 }
 
 impl Diagnostic {
@@ -148,6 +152,7 @@ pub fn diagnose(source: &str) -> Vec<Diagnostic> {
             severity: Severity::for_error(&e),
             error: e,
             label_files: Vec::new(),
+            text: None,
         });
     }
     let unit_opt = units.into_iter().next();
@@ -156,6 +161,7 @@ pub fn diagnose(source: &str) -> Vec<Diagnostic> {
             severity: Severity::for_error(&e),
             error: e,
             label_files: Vec::new(),
+            text: None,
         });
     }
     let Some(unit) = unit_opt else {
@@ -172,6 +178,7 @@ pub fn diagnose(source: &str) -> Vec<Diagnostic> {
                 severity: Severity::for_error(&e),
                 error: e,
                 label_files: Vec::new(),
+                text: None,
             }));
         };
         // #1663 (Decision A): a resolve error no longer stops the checker. It
@@ -461,6 +468,7 @@ fn diagnostics_of(analysis: bynk_check::analysis::ProjectAnalysis) -> ProjectDia
             severity: Severity::for_error(&ae.error),
             error: ae.error,
             label_files: ae.label_files,
+            text: ae.text,
         };
         match ae.source_path {
             Some(p) => by_file.entry(p).or_default().push(d),

@@ -111,7 +111,9 @@ Code that is only unusual, or that nobody meant to allow, keeps compiling.
 
 - **Experimental items.** They may change or disappear in any release. You can't use one
   by accident: each must be listed under
-  [`[unstable] allow`](/reference/tooling/manifest/#unstable) in `bynk.toml`.
+  [`[unstable] allow`](/reference/tooling/manifest/#unstable) in `bynk.toml`. That goes for a
+  package you depend on too: if it uses an experimental item,
+  [your project lists it](/reference/tooling/manifest/#a-dependency-that-uses-one).
 - **The emitted TypeScript.** It may change in any release, as long as the documented
   behaviour holds. Don't edit it or depend on its shape.
 - **The tools.** The command line's flags and output, the language server and the layout
