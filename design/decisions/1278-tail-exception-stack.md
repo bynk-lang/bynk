@@ -1,12 +1,6 @@
----
-level: minor
-surface: experimental
-changelog: A `from tail` handler reads the stack of each exception, as `TraceException.stack`; Cloudflare maps a handler's own frame to its `.bynk` line when the producer's source maps are uploaded, as `bynk deploy` does by default (#3517)
----
+# 1278 — A `from tail` handler reads an exception's stack as text
 
-## ADR: tail-exception-stack
-title: A `from tail` handler reads an exception's stack as text
-summary: `TraceException.stack` is the platform's text, already mapped by Cloudflare, not typed frames
+- **Status:** Accepted (#5673)
 
 **Context.** ADR 1238 left the stack out of `TraceException` because it named the bundled file, not a
 `.bynk` line. That was read from a local run. On a deployed Worker, Cloudflare applies the uploaded

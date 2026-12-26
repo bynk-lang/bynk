@@ -2163,3 +2163,7 @@ ask-for-a-gate 0af711b450134cd5 #5627 adr:1275 level=minor surface=internal
 mac-binaries-on-linux c1b59980b34333dd #5628 level=patch surface=internal
 package-gates fc55b8ca949ad3db #5633 adr:1276 level=minor surface=tooling
 registry-admission-metadata f29f021bb80dbbfa #5639 level=patch surface=tooling
+int-overflow-lets 496805679e82f5ee #5642 level=patch surface=tooling
+string-normalisation 766e465f88a4e8e2 #5672 adr:1277 level=minor surface=experimental
+tail-exception-stack 303129ec17fa5303 #5673 adr:1278 level=minor surface=experimental
+tail-worker-group 505d14b448caa554 #5673 level=patch surface=experimental
