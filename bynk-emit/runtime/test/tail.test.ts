@@ -87,3 +87,17 @@ test("a log with no message reads empty, and a capped message never ends mid sur
   const text = decodeTraceEvent({ outcome: "ok", logs: [{ level: "log", message: long }] }).logs[0]!.message;
   assert.equal(text, "a".repeat(4095));
 });
+
+test("an exception's stack is kept as text, None when absent, and capped", () => {
+  const stack = "Error: boom\n    at pick (../../../../src/shop.bynk:6:3)";
+  const long = "x".repeat(16383) + "\u{1F600}";
+  const e = decodeTraceEvent({
+    outcome: "exception",
+    exceptions: [{ name: "Error", message: "boom", stack }, { name: "Error", message: "boom" }, { stack: 7 }, { stack: long }],
+  });
+  assert.deepEqual(e.exceptions[0]!.stack, { tag: "Some", value: stack });
+  assert.deepEqual(e.exceptions[1]!.stack, none);
+  assert.deepEqual(e.exceptions[2]!.stack, none);
+  // The cut would split the emoji, so its first half goes too.
+  assert.deepEqual(e.exceptions[3]!.stack, { tag: "Some", value: "x".repeat(16383) });
+});

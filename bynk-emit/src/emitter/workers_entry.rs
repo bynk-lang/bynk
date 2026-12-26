@@ -34,6 +34,7 @@ mod queue;
 mod respond;
 mod scheduled;
 mod tail;
+pub(crate) use tail::has_tail;
 pub(crate) mod trace_scope;
 mod websocket;
 mod wire;

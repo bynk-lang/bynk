@@ -1070,11 +1070,16 @@ type TraceException = {
 	name: String,
 	message: String,
 	at: Option[Instant] = None,
+	stack: Option[String] = None,
 }
 ```
 
-One uncaught exception of a producer invocation: its `name` and `message`. The platform also
-sends a stack, which names generated code, not a `.bynk` line, so it is not part of this type.
+One uncaught exception of a producer invocation: its `name`, its `message` and the `stack` the
+platform sent with it, as text. Where the producer's source maps were uploaded, which is what
+`bynk deploy` does unless told not to, Cloudflare has already mapped the frames it can, so a
+handler's own frame names a `.bynk` line. A frame it could not map names generated code, as every
+frame does in a local run. The stack opens with the message, which can carry user data. `None`
+where the platform sent no stack.
 
 ### `TraceEvent`
 

@@ -13,7 +13,8 @@
 //!   members may serve one path under different methods; else the single-context
 //!   `Not Found`.
 //! - `scheduled` runs every member whose cron matches, `queue` goes to the member
-//!   consuming `batch.queue`, `email` to the member claiming the recipient.
+//!   consuming `batch.queue`, `email` to the member claiming the recipient, `tail` to
+//!   the one member with a `from tail` service.
 //! - Agent, events fan-out and container classes are re-exported by name (a
 //!   member entry exports `isMiss`, so `export *` over members would collide).
 //!
@@ -46,6 +47,9 @@ pub struct GroupMember {
     /// The addresses its `from email` services claim (its entry has `email` iff
     /// there are any).
     pub addresses: Vec<String>,
+    /// Whether it has a `from tail` service (its entry has `tail` iff so). One member at
+    /// most does: a second is `bynk.tail.duplicate_service`.
+    pub has_tail: bool,
     /// The Durable Object classes its entry exports: its agents. (The events
     /// fan-out is the group's, not a member's.)
     pub classes: Vec<String>,
@@ -633,7 +637,14 @@ fn scheduled(members: &[(usize, &GroupMember)]) -> TsObjectEntry {
         "scheduled",
         true,
         vec![
-            TsParam::new("event", Some(readonly_string("cron"))),
+            // The member entry's own event type, so a caller may give the scheduled time.
+            TsParam::new(
+                "event",
+                Some(TsType::Object(vec![
+                    TsTypeMember::readonly_prop("cron", ty("string")),
+                    TsTypeMember::readonly_prop("scheduledTime", ty("number")),
+                ])),
+            ),
             TsParam::new("env", Some(ty("unknown"))),
             TsParam::new("ctx", Some(ty("__Ctx"))),
         ],
@@ -798,6 +809,31 @@ fn email(members: &[(usize, &GroupMember)]) -> TsObjectEntry {
     )
 }
 
+/// `tail`: the one member with a `from tail` service. Without this the group's Worker
+/// would deploy with no `tail()` export, and Cloudflare refuses it as a consumer.
+fn tail(members: &[(usize, &GroupMember)]) -> Option<TsObjectEntry> {
+    let (i, _) = members.iter().find(|(_, m)| m.has_tail)?;
+    Some(TsObjectEntry::method(
+        "tail",
+        true,
+        vec![
+            TsParam::new(
+                "events",
+                Some(TsType::named_with_args(
+                    "ReadonlyArray",
+                    vec![ty("unknown")],
+                )),
+            ),
+            TsParam::new("env", Some(ty("unknown"))),
+            TsParam::new("ctx", Some(ty("__Ctx"))),
+        ],
+        Some(promise(ty("void"))),
+        vec![expr_stmt(TsExpr::Await(Box::new(run_member(
+            *i, "tail", "events",
+        ))))],
+    ))
+}
+
 /// `type <name> = { <method>(<arg>: never, env: never, ctx: __Ctx): Promise<<ret>> };`:
 /// the slice of a member's default export the group calls.
 fn handler_type(name: &str, method: &str, arg: &str, ret_ty: TsType) -> TsStmt {
@@ -913,6 +949,9 @@ fn member_table(members: &[(usize, &GroupMember)], forwards: &[GroupForward]) ->
     if has(&|m| !m.addresses.is_empty()) {
         stmts.push(handler_type("__Email", "email", "message", ty("void")));
     }
+    if has(&|m| m.has_tail) {
+        stmts.push(handler_type("__Tail", "tail", "events", ty("void")));
+    }
     for (i, m) in members {
         let mut handlers = vec![ty("__Fetch")];
         if !m.crons.is_empty() {
@@ -923,6 +962,9 @@ fn member_table(members: &[(usize, &GroupMember)], forwards: &[GroupForward]) ->
         }
         if !m.addresses.is_empty() {
             handlers.push(ty("__Email"));
+        }
+        if m.has_tail {
+            handlers.push(ty("__Tail"));
         }
         stmts.push(tight(const_typed(
             format!("__m{i}"),
@@ -1116,6 +1158,7 @@ pub fn emit_group_entry(entry: &GroupEntry<'_>) -> TsProgram {
     if has_email {
         handlers.push(email(&members));
     }
+    handlers.extend(tail(&members));
     program.push(TsStmt::decl(
         TsDecl::ExportDefault(super::workers_entry::trace_scope::export_default(handlers)),
         None,
@@ -1134,6 +1177,7 @@ mod tests {
             crons: vec!["* * * * *".into()],
             queues: vec!["jobs".into()],
             addresses: vec!["in@example.com".into()],
+            has_tail: true,
             classes: vec![],
         }
     }
@@ -1154,12 +1198,12 @@ mod tests {
     }
 
     /// #3562, G3-2: a handler of one member reaching another goes in process, so
-    /// each of `scheduled`, `queue` and `email` runs its member on the loopback env.
+    /// each of `scheduled`, `queue`, `email` and `tail` runs its member on the loopback env.
     #[test]
     fn every_handler_runs_its_member_on_the_loopback_env() {
         let members = [member("app.a"), member("app.b")];
         let text = printed(&entry_of(&members));
-        for handler in ["scheduled", "queue", "email"] {
+        for handler in ["scheduled", "queue", "email", "tail"] {
             let at = text
                 .find(&format!("async {handler}("))
                 .unwrap_or_else(|| panic!("no {handler} handler:\n{text}"));

@@ -1,0 +1,14 @@
+[project]
+name = "3517-tail-worker-group"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.tail"]
+
+# #3517: a `from tail` service in a worker group. The group's Worker is what Cloudflare
+# delivers to, so its entry must have the `tail()` export, beside its member's `scheduled()`.
+[deploy.workers.watch]
+contexts = ["ops.logs", "ops.status"]

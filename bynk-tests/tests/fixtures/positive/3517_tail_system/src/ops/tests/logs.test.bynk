@@ -2,7 +2,7 @@
 // drives the Worker's real `tail()` entry, which decodes them and runs the handler under `waitUntil`.
 // It asserts no `OutcomeException` for a throw: that reading is production-only (a local run says `ok`).
 suite ops.logs as system {
-  consumes bynk.cloudflare { TraceEvent, TraceOutcome, TraceRequest, TraceLog, TraceLevel }
+  consumes bynk.cloudflare { TraceEvent, TraceOutcome, TraceRequest, TraceLog, TraceLevel, TraceException }
   case "a fetch event with logs is delivered through the real entry" {
     let e = TraceEvent {
       outcome: OutcomeOk,
@@ -10,6 +10,14 @@ suite ops.logs as system {
       request: Some(TraceRequest { method: "GET", path: "/orders" }),
       status: Some(200),
       logs: [TraceLog { level: LevelWarn, message: "slow" }],
+    }
+    let r <- ship.trace([e])
+    expect r == ()
+  }
+  case "an exception with its stack is delivered" {
+    let e = TraceEvent {
+      outcome: OutcomeException,
+      exceptions: [TraceException { name: "Error", message: "boom", stack: Some("Error: boom\n    at pick (../../../../src/shop.bynk:6:3)") }],
     }
     let r <- ship.trace([e])
     expect r == ()

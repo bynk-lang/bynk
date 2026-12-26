@@ -969,13 +969,18 @@ export const TraceLog = {
 };
 
 /**
- * One uncaught exception of a producer invocation: its `name` and `message`. The platform also
- * sends a stack, which names generated code, not a `.bynk` line, so it is not part of this type.
+ * One uncaught exception of a producer invocation: its `name`, its `message` and the `stack` the
+ * platform sent with it, as text. Where the producer's source maps were uploaded, which is what
+ * `bynk deploy` does unless told not to, Cloudflare has already mapped the frames it can, so a
+ * handler's own frame names a `.bynk` line. A frame it could not map names generated code, as every
+ * frame does in a local run. The stack opens with the message, which can carry user data. `None`
+ * where the platform sent no stack.
  */
 export interface TraceException {
   readonly name: string;
   readonly message: string;
   readonly at: Option<number>;
+  readonly stack: Option<string>;
 }
 
 export const TraceException = {
@@ -6227,6 +6232,7 @@ export function __serialise_TraceException(value: TraceException): __JsonValue {
     name: value.name as __JsonValue,
     message: value.message as __JsonValue,
     at: __serialise_Option_Instant(value.at),
+    stack: __serialise_Option_String(value.stack),
   };
 }
 
@@ -6247,7 +6253,11 @@ export function __deserialise_TraceException(json: __JsonValue, path: string = "
   const __r_at = __deserialise_Option_Instant(__d_at, `${path}.at`);
   if (__r_at.tag === "Err") return __r_at;
   const __at = __r_at.value;
-  return Ok({ name: __name, message: __message, at: __at } as TraceException);
+  const __d_stack: __JsonValue = "stack" in obj ? obj["stack"] : { kind: "None" };
+  const __r_stack = __deserialise_Option_String(__d_stack, `${path}.stack`);
+  if (__r_stack.tag === "Err") return __r_stack;
+  const __stack = __r_stack.value;
+  return Ok({ name: __name, message: __message, at: __at, stack: __stack } as TraceException);
 }
 
 export function __serialise_TraceLevel(value: TraceLevel): __JsonValue {
