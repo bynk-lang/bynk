@@ -110,6 +110,22 @@ feature being finished, or its track being done, never implies it. All six of th
    uses it with no opt-in.
 6. **No open bug** that could need a breaking fix.
 
+### The proof
+
+Those six are the same for every feature. Each feature also has a proof of its own, in four parts:
+
+1. **Claim.** One sentence that could turn out to be false.
+2. **Real use.** The deployed program that relies on it, by name.
+3. **Live check.** What must be seen on Cloudflare itself, because a local test can't show it. Use in
+   production counts. A feature that exists only at compile time needs none, and says so.
+4. **Way out.** The result that would make us change or remove it.
+
+It is written on the feature's issue before the evidence is gathered: for a new gated feature, by the time
+its pull request merges. The issue is then where the evidence is recorded. A feature may leave its gate
+only when its claim has held, in the use and the live check it names.
+
+### The report
+
 To propose it, post this on the feature's issue and change the label to `stabilising`:
 
 ```markdown
@@ -118,7 +134,9 @@ To propose it, post this on the feature's issue and change the label to `stabili
 - **Promise:** the tier it joins (`foundations`, `stable-core` or `stable-platform`), and exactly
   which forms and names it covers.
 - **Time:** gated since 1.N. Last breaking change: 1.N, on <date>, or none.
+- **Claim:** <the claim, and how the evidence shows that it held>
 - **Use:** <the deployed program, and how it uses the feature>
+- **Live check:** <what was seen on Cloudflare, with the date and a link, or why none is needed>
 - **Changed since it was accepted:** <what, and what was learned>
 - **Docs and tooling:** <links>
 - **Corpus:** <the program that will hold the promise>
