@@ -367,7 +367,7 @@ every channel:
      **Unreleased** heading to the release.
 
   Before the cut, look at the open gates on
-  [#5620](https://github.com/bynk-lang/bynk/issues/5620) for a review date that has passed, and
+  [#5636](https://github.com/bynk-lang/bynk/issues/5636) for a review date that has passed, and
   bring each to the maintainer: promote, change or remove. A late review does not hold the release.
 
   Nothing else merges between that PR and the tag, which goes on its merge commit.
