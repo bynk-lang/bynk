@@ -3054,3 +3054,30 @@ imposed; entries keep the order they were retired in.
 
   This track's doc, `design/tracks/release-versioning-and-compatibility.md`, is removed. Comments that
   name its decisions (`D2`, `D3`) refer to the ADRs above.
+
+- **`feature-gates-and-stabilisation.md`** — every new language feature and library item starts behind an
+  `[unstable] allow` gate, and the 1.x promise attaches by a decision of its own
+  ([#5620](https://github.com/bynk-lang/bynk/issues/5620)). It took proposals 4 and 5 of the post-1.0 process review. Settled
+  24 December 2026 ([#5615](https://github.com/bynk-lang/bynk/pull/5615)), when the maintainer accepted all ten recommendations, and finished on
+  26 December 2026. New features were held until S2 merged. What shipped:
+
+  - **S0** ([#5619](https://github.com/bynk-lang/bynk/pull/5619)): inbound email behind `bynk.email`
+    ([ADR 1273](../decisions/1273-inbound-email-is-gated.md)).
+  - **S1** ([#5623](https://github.com/bynk-lang/bynk/pull/5623)): a type that only experimental items use shares their gate, and the registry
+    remembers closed gates, so promoting a feature breaks no build
+    ([ADR 1274](../decisions/1274-experimental-types-share-their-gate.md)).
+  - **S2** ([#5627](https://github.com/bynk-lang/bynk/pull/5627)): `design/surface.txt`, and the `ungated:` and `stabilises:` keys that
+    `check-pending` holds a change to ([ADR 1275](../decisions/1275-new-surface-is-gated-by-default.md)).
+  - **S3** ([#5630](https://github.com/bynk-lang/bynk/pull/5630)): seven stage labels, the issue templates, and the steps of
+    [stabilisation](../proposals/README.md#stabilisation).
+  - **S4** ([#5633](https://github.com/bynk-lang/bynk/pull/5633)): a package's gates are reported once, at the project's own `[dependencies]`
+    entry, and by `bynk add` and `bynk publish`.
+  - **S5** ([packages#13](https://github.com/bynk-lang/packages/pull/13), [#5635](https://github.com/bynk-lang/bynk/pull/5635)): a package's page on the registry's site names its gates.
+
+  **What outlives it.** The open gates and their review dates are on
+  [#5636](https://github.com/bynk-lang/bynk/issues/5636), which each release checks. No feature has been promoted yet.
+
+  **Named follow-on.** Before the first promotion, `cargo xtask compat snapshot` has to learn to take only
+  the programs whose surface is newly stable ([`bynk-tests/compat/README.md`](../../bynk-tests/compat/README.md)).
+
+  This track's doc, `design/tracks/feature-gates-and-stabilisation.md`, is removed.

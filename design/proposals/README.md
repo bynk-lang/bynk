@@ -134,7 +134,7 @@ candidate first.
 
 **The way out.** A feature that does not earn its promotion is changed or removed. One that has sat
 behind its gate for six months is reviewed: promote, change or remove. The open gates and their review
-dates are listed on [#5620](https://github.com/bynk-lang/bynk/issues/5620), and each release checks
+dates are listed on [#5636](https://github.com/bynk-lang/bynk/issues/5636), and each release checks
 the list for a date that has passed.
 
 ## Drafting long-form proposals
