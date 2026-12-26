@@ -1762,6 +1762,10 @@ jobs:
       # each check, on small in-memory sites.
       - name: Test the redirects checker
         run: node --test scripts/check-redirects.test.mjs
+      # The directives plugin's own tests: explicit heading ids, through the
+      # same typography pass Astro runs before it (#5484).
+      - name: Test the Markdown directives plugin
+        run: node --test scripts/remark-bynk-directives.test.mjs
       # llms.txt is hand-authored; verify its /book/ links still resolve.
       - name: Check llms.txt links resolve
         run: node scripts/check-llms-links.mjs

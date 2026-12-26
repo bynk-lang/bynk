@@ -8,7 +8,7 @@
 - **Realises:** the *experimental* tier of [`../bynk-1.0-definition.md`](../bynk-1.0-definition.md)
   (Gate 1) for the language as well as the standard library. It extends
   [ADR 0468](../decisions/0468-stdlib-stability-tiers.md) and the
-  [versioning and compatibility track](release-versioning-and-compatibility.md).
+  retired [versioning and compatibility track](../archive/retired-tracks.md).
 - **Posture:** feature track per [ADR 0076](../decisions/0076-feature-track-posture.md). It spans
   several increments (§8), its surface was unsettled when it was drafted (§9), and it guards the compatibility promise.
 - **Not a build authorisation.** Each slice in §8 is an ordinary proposal.

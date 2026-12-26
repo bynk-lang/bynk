@@ -117,7 +117,7 @@ export default function remarkBynkDirectives(options) {
 
     // mdBook custom heading ids: `## Heading {#custom-id}` → a heading whose
     // rendered id is `custom-id` (so the Book's intra-page anchors resolve).
-    visit(tree, "heading", (node) => applyHeadingId(node));
+    visit(tree, "heading", (node) => applyHeadingId(node, String(file?.value ?? "")));
   };
 }
 
@@ -225,17 +225,25 @@ function alertToAside(node) {
   };
 }
 
-/** Honor a trailing `{#custom-id}` on a heading by pinning the rendered id. */
-function applyHeadingId(node) {
+/**
+ * Honor a trailing `{#custom-id}` on a heading by pinning the rendered id.
+ *
+ * The id is read from the heading's source, not from its text: Astro's
+ * typography pass runs first and has already turned a `--` in it into a dash.
+ */
+function applyHeadingId(node, source) {
   const last = node.children[node.children.length - 1];
   if (!last || last.type !== "text") return;
-  const match = /\s*\{#([\w-]+)\}\s*$/.exec(last.value);
-  if (!match) return;
-  last.value = last.value.slice(0, match.index);
+  const shown = /\s*\{#[^{}\s]+\}\s*$/.exec(last.value);
+  if (!shown) return;
+  const { start, end } = node.position ?? {};
+  const written = /\{#([\w-]+)\}[\s#]*$/.exec(source.slice(start?.offset, end?.offset));
+  if (!written) return;
+  last.value = last.value.slice(0, shown.index);
   if (last.value === "") node.children.pop();
   node.data ??= {};
-  node.data.id = match[1];
-  node.data.hProperties = { ...(node.data.hProperties ?? {}), id: match[1] };
+  node.data.id = written[1];
+  node.data.hProperties = { ...(node.data.hProperties ?? {}), id: written[1] };
 }
 
 /** The first descendant `text` node, depth-first. */
