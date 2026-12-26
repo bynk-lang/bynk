@@ -319,6 +319,10 @@ impl WorkersEmit<'_> {
             queues,
             queue_deliveries,
             addresses: bynk_check::email::routed_addresses(table),
+            has_tail: table
+                .services
+                .values()
+                .any(|s| matches!(s.protocol, bynk_syntax::ast::ServiceProtocol::Tail)),
             has_migrate: !migratable.is_empty(),
             has_inspect: !inspect_classes.is_empty(),
             inspect_classes,
@@ -672,6 +676,7 @@ impl WorkersEmit<'_> {
                 crons: parts.crons.clone(),
                 queues: parts.queues.clone(),
                 addresses: parts.addresses.clone(),
+                has_tail: parts.has_tail,
                 classes: parts.classes.clone(),
             })
             .collect();
@@ -917,6 +922,8 @@ pub(crate) struct MemberParts {
     /// #3877: its consumers' `delivery { }` settings.
     queue_deliveries: Vec<bynk_check::symbols::QueueDelivery>,
     addresses: Vec<String>,
+    /// Whether it has a `from tail` service.
+    has_tail: bool,
     /// Whether it hosts a migratable agent (answers `/_bynk/migrate/`).
     has_migrate: bool,
     /// Whether it hosts an agent a `bynk dev` build can inspect.

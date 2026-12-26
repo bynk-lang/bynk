@@ -1,0 +1,15 @@
+// #3517: a worker group's own entry has the `tail()` and `scheduled()` exports, and each runs the member
+// that declares the service.
+suite ops.logs as system {
+	consumes bynk.cloudflare { TraceEvent, TraceOutcome }
+
+	case "the group's Worker hands a trace to its member" {
+		let r <- traces.trace([TraceEvent { outcome: OutcomeOk }])
+		expect r == ()
+	}
+
+	case "the group's Worker runs its member's schedule" {
+		let r <- daily.schedule("17 3 * * *")
+		expect r is Ok(_)
+	}
+}

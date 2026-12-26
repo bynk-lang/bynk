@@ -1,0 +1,9 @@
+context ops.status
+
+actor Visitor { auth = None }
+
+service api from http {
+	on GET("/status") () -> Effect[HttpResult[String]] by Visitor {
+		Ok("up")
+	}
+}

@@ -1,0 +1,18 @@
+context ops.logs
+
+consumes bynk.cloudflare { TraceEvent }
+
+service traces from tail {
+	on trace(events: List[TraceEvent]) -> Effect[()] {
+		// An empty delivery faults, and a fault in the handler fails the case that sent it.
+		let missing = 1 - events.length()
+		let _ = missing * 9007199254740991 * 2
+		Effect.pure(())
+	}
+}
+
+service daily from cron {
+	on schedule("17 3 * * *") () -> Effect[Result[(), String]] {
+		Ok(())
+	}
+}
