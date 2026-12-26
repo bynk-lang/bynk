@@ -57,8 +57,8 @@ A proposal can also be `declined`, or `postponed` until something it waits for h
 its documentation and editor support are complete, and at least 30 days and two releases have passed
 since it last broke. Then its issue is open for final comments for seven days, because a promise
 can't be taken back. A feature still behind its gate after six months is reviewed: it is promoted,
-changed or removed. [The open gates](https://github.com/bynk-lang/bynk/issues/5636) are listed with
-their review dates.
+changed or removed. The Reference
+lists [what is behind a gate today](/reference/bynk-capabilities/#stability).
 
 ## How releases work
 
