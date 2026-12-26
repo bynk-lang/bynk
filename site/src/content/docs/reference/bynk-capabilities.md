@@ -3431,6 +3431,7 @@ The experimental items today, each as `[unstable] allow` names it:
 | Logs and traces | `bynk.Logger.log`, `bynk.tail` |
 | Inbound email | `bynk.email` |
 | API keys | `bynk.actor.ApiKey` |
+| Text | `bynk.String.normalise` |
 | Language forms | `bynk.given.parameters`, `bynk.sql.typed` |
 | HTML | `bynk.html.typed`, `bynk.html.rewriter` |
 | Cryptography | `bynk.crypto` |

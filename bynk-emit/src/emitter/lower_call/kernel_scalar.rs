@@ -767,7 +767,11 @@ fn regex_arm(op: StringOp, literal: &str, kids: Vec<bynk_ts::TsExpr>) -> Option<
         | StringOp::Repeat
         | StringOp::Lines
         | StringOp::LastIndexOf
-        | StringOp::ReplaceFirst => return None,
+        | StringOp::ReplaceFirst
+        | StringOp::Nfc
+        | StringOp::Nfd
+        | StringOp::Nfkc
+        | StringOp::Nfkd => return None,
     })
 }
 
@@ -917,6 +921,12 @@ pub(in crate::emitter) fn lower_string_kernel(
                 member(receiver_object(recv), "replace"),
                 vec![from, arrow(vec![], to)],
             ))
+        }
+        // #5488: `nfc()` is `normalize("NFC")`, and so on.
+        (StringOp::Nfc | StringOp::Nfd | StringOp::Nfkc | StringOp::Nfkd, []) => {
+            let mut kids = operands(&mut pre, cx, &[receiver]);
+            kids.push(str_lit(op.name().to_uppercase()));
+            Some(method_of(kids, "normalize"))
         }
         // K2 (#2594): percent-encoding over the UTF-8 bytes.
         (StringOp::PercentEncode, []) => {

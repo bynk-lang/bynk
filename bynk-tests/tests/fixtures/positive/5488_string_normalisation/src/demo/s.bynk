@@ -1,0 +1,26 @@
+---
+#5488: the four Unicode normalisation forms, behind `bynk.String.normalise`.
+---
+commons demo.s
+
+type Word = String where MinLength(1)
+
+fn sameAnswer(typed: String, expected: String) -> Bool {
+	typed.nfc() == expected.nfc()
+}
+
+fn decomposed(s: String) -> String {
+	s.nfd()
+}
+
+fn searchKey(s: String) -> String {
+	s.nfkc().toLower()
+}
+
+fn plain(s: String) -> String {
+	s.nfkd()
+}
+
+fn key(w: Word) -> String {
+	w.nfc()
+}

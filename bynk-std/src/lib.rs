@@ -1711,6 +1711,8 @@ pub fn stability_of(path: &str) -> Option<Stability> {
 /// ([`experimental_items`]).
 pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.RequestHeaders.entries",
+    // #5488: `String`'s four normalisation methods are one feature.
+    "bynk.String.normalise",
     "bynk.actor.ApiKey",
     // #3328 (inbound email): the `from email` service and the types it uses are one feature.
     "bynk.email",
@@ -1729,6 +1731,10 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
 /// the scheme, its types and its members are one feature behind `bynk.actor.ApiKey`, promoted as
 /// a unit.
 pub const BUILTIN_GATED: &[(&str, &str)] = &[
+    ("bynk.String.nfc", "bynk.String.normalise"),
+    ("bynk.String.nfd", "bynk.String.normalise"),
+    ("bynk.String.nfkc", "bynk.String.normalise"),
+    ("bynk.String.nfkd", "bynk.String.normalise"),
     ("bynk.ApiKeyId", "bynk.actor.ApiKey"),
     ("bynk.ApiKeyInfo", "bynk.actor.ApiKey"),
     ("bynk.ApiKeyLabel", "bynk.actor.ApiKey"),
@@ -2702,6 +2708,8 @@ mod tests {
                 "bynk.html.rewriter",
                 // #3752 (D12): a method of a built-in type.
                 "bynk.RequestHeaders.entries",
+                // #5488: `String`'s four normalisation methods, behind one name.
+                "bynk.String.normalise",
                 // #3939: the `ApiKey` scheme, with its types and members behind it.
                 "bynk.actor.ApiKey",
                 // #3328: `from email` and its types.
