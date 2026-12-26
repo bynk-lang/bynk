@@ -291,6 +291,11 @@ kernel_ops! {
         Lines = "lines", "lines() -> List[String]";
         LastIndexOf = "lastIndexOf", "lastIndexOf(sub: String) -> Option[Int]";
         ReplaceFirst = "replaceFirst", "replaceFirst(from: String, to: String) -> String";
+        // #5488: the four Unicode normalisation forms, behind `bynk.String.normalise`.
+        Nfc = "nfc", "nfc() -> String";
+        Nfd = "nfd", "nfd() -> String";
+        Nfkc = "nfkc", "nfkc() -> String";
+        Nfkd = "nfkd", "nfkd() -> String";
         // K6c (#2600): regex methods over a string-literal pattern.
         MatchesRegex = "matchesRegex", "matchesRegex(pattern: String) -> Bool";
         ContainsRegex = "containsRegex", "containsRegex(pattern: String) -> Bool";

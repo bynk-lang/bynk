@@ -1,0 +1,2 @@
+bynk.stability.experimental
+`bynk.String.nfc` is experimental

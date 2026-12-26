@@ -1,0 +1,6 @@
+commons demo
+
+// #5488: the normalisation methods are behind one gate.
+fn same(a: String, b: String) -> Bool {
+  a.nfc() == b
+}
