@@ -17,6 +17,7 @@ experimental bynk.InboundRequest 1.0
 experimental bynk.Logger.log 1.0
 experimental bynk.PassThrough 1.0
 experimental bynk.RequestHeaders.entries 1.0
+experimental bynk.String.normalise 1.2
 experimental bynk.Upstream 1.0
 experimental bynk.UpstreamError 1.0
 experimental bynk.UpstreamRequest 1.0

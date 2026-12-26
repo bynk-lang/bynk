@@ -1,0 +1,21 @@
+suite demo.s
+
+case "composed and decomposed text differ until both are normalised" {
+	expect "e\u{301}" != "\u{e9}"
+	expect sameAnswer("e\u{301}", "\u{e9}")
+	expect !sameAnswer("e", "\u{e9}")
+}
+
+case "each form of one string" {
+	let s = "\u{fb01}e\u{301}\u{e9}"
+	expect s.nfc() == "\u{fb01}\u{e9}\u{e9}"
+	expect decomposed(s) == "\u{fb01}e\u{301}e\u{301}"
+	expect s.nfkc() == "fi\u{e9}\u{e9}"
+	expect plain(s) == "fie\u{301}e\u{301}"
+}
+
+case "a search key, a refined string and an empty one" {
+	expect searchKey("X\u{b2}") == "x2"
+	expect key("e\u{301}") == "\u{e9}"
+	expect "".nfc() == ""
+}

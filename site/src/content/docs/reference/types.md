@@ -299,6 +299,10 @@ which work on the UTF-8 bytes.
 | `s.trimEnd()` | `String` | without trailing whitespace |
 | `s.toUpper()` | `String` | upper-cased (locale-independent) |
 | `s.toLower()` | `String` | lower-cased (locale-independent) |
+| `s.nfc()` | `String` | Unicode normalisation form C (composed); **experimental**, see [Unicode normalisation](#unicode-normalisation) |
+| `s.nfd()` | `String` | form D (decomposed); **experimental** |
+| `s.nfkc()` | `String` | form KC (compatibility, composed); **experimental** |
+| `s.nfkd()` | `String` | form KD (compatibility, decomposed); **experimental** |
 | `s.contains(sub: String)` | `Bool` | `sub` occurs somewhere in `s` |
 | `s.startsWith(sub: String)` | `Bool` | `s` begins with `sub` |
 | `s.endsWith(sub: String)` | `Bool` | `s` ends with `sub` |
@@ -329,6 +333,30 @@ way. Joining a list is `xs.join(sep)` on a `List[String]` (see [List methods](#l
 it replaced is removed. URLs and query strings are in `bynk.url`, written over `percentEncode` and `percentDecode` (see
 [Related first-party modules](/reference/bynk-capabilities/#related-first-party-modules)).
 A method not in this table is `bynk.types.method_not_found`.
+
+#### Unicode normalisation {#unicode-normalisation}
+
+The same visible text can be written with different code points: `é` is one
+(`U+00E9`), or an `e` followed by a combining accent (`U+0065 U+0301`). `==` compares
+code units, so the two are not equal. Put both sides in one form to compare text that
+people typed:
+
+```bynk
+fn sameAnswer(typed: String, expected: String) -> Bool {
+  typed.nfc() == expected.nfc()
+}
+```
+
+`nfc` suits most comparisons. `nfd` splits every character into its base and marks.
+`nfkc` and `nfkd` also replace characters that are only a variant form (`ﬁ` becomes
+`fi`, `²` becomes `2`), which helps in search but loses the difference: compare with
+them, and store the text as it was written. The forms do not change case or trim.
+
+Normalising a character that Unicode has already assigned gives the same result
+everywhere. One added in a newer Unicode version than the runtime knows is left as it is.
+
+The four methods are experimental, behind one entry in
+[`[unstable] allow`](/reference/tooling/manifest/#unstable): `"bynk.String.normalise"`.
 
 <!-- /sorted -->
 

@@ -544,6 +544,7 @@ mod tests {
                 "bynk.crypto",
                 "bynk.html.rewriter",
                 "bynk.RequestHeaders.entries",
+                "bynk.String.normalise",
                 "bynk.actor.ApiKey",
                 "bynk.email",
                 "bynk.given.parameters",
@@ -598,6 +599,16 @@ mod tests {
         assert!(!firstparty::names_first_party_item(
             "bynk.RequestHeaders.nope"
         ));
+        // #5488: four methods of a built-in type behind one name.
+        for m in ["nfc", "nfd", "nfkc", "nfkd"] {
+            assert!(p.blocks(&format!("bynk.String.{m}")), "{m}");
+        }
+        assert!(!p.blocks("bynk.String.trim"));
+        let normalise = StabilityPolicy {
+            allow: vec!["bynk.String.normalise".to_string()],
+            ..p.clone()
+        };
+        assert!(!normalise.blocks("bynk.String.nfkc"));
         // #3300: the capability and its operation; its record is behind its gate (#5621).
         assert!(p.blocks("bynk.cloudflare.Version.current"));
         assert!(p.blocks("bynk.cloudflare.WorkerVersion"));

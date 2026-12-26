@@ -2997,6 +2997,12 @@ pub(crate) fn check_string_kernel_method(
             | StringOp::LastIndexOf
             | StringOp::ReplaceFirst),
         ) => Some(super::string_more::signature(o, tys)),
+        // #5488: Unicode normalisation, experimental.
+        Some(StringOp::Nfc | StringOp::Nfd | StringOp::Nfkc | StringOp::Nfkd) => {
+            let path = format!("bynk.String.{}", method.name);
+            super::calls::refuse_experimental(&path, method.span, ctx);
+            Some((vec![], s.clone()))
+        }
         // K2 (#2594): percent-encoding over the UTF-8 bytes.
         Some(StringOp::PercentEncode) => Some((vec![], s.clone())),
         Some(StringOp::PercentDecode) => Some((vec![], Ty::Option(tys.intern(s.clone())))),
@@ -3012,7 +3018,8 @@ pub(crate) fn check_string_kernel_method(
                  `replace`, `slice`, `indexOf`, `toUpper`, `toLower`, `chars`, `concat`, \
                  `percentEncode`, `percentDecode`, `matchesRegex`, `containsRegex`, `findRegex`, \
                  `findAllRegex`, `findRegexNamed`, `replaceRegex`, `splitRegex`, `isEmpty`, `trimStart`, `trimEnd`, \
-                 `padStart`, `padEnd`, `repeat`, `lines`, `lastIndexOf`, `replaceFirst`",
+                 `padStart`, `padEnd`, `repeat`, `lines`, `lastIndexOf`, `replaceFirst`, \
+                 `nfc`, `nfd`, `nfkc`, `nfkd`",
                 method.name
             ),
         ));
