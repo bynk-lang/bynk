@@ -128,8 +128,9 @@ same version is refused.
 You can publish a package that uses an
 [experimental feature](/reference/tooling/manifest/#unstable). Every project that depends on it then
 has to allow the feature in its own `bynk.toml`, because an upgrade of `bynk` can break your package
-in their build. `bynk publish` prints the features your package lists, and `bynk add` tells the
-people who add it.
+in their build. `bynk publish` prints the features your package lists. `bynk add` tells the
+people who add it, and so does the package's page on
+[packages.bynk-lang.dev](https://packages.bynk-lang.dev).
 
 **Starting to need one is a breaking change.** A project that built yesterday stops building until
 its owner opts in, so give that version a new major number. Dropping one breaks nobody. `bynk`

@@ -167,8 +167,10 @@ case "three is three" {
 
 An [experimental feature](/reference/tooling/manifest/#unstable) can change in any release, and a
 package that uses one can then stop compiling in your build. So your project has to allow it, even
-though the package already does. `bynk check` reports it at the package's entry in your `bynk.toml`.
-To accept it, list the feature there:
+though the package already does. The package's page on
+[packages.bynk-lang.dev](https://packages.bynk-lang.dev) names the experimental features it lists,
+so you can see them before you add it. `bynk check` reports the ones your build needs, at the
+package's entry in your `bynk.toml`. To accept one, list it there:
 
 ```toml
 [unstable]
