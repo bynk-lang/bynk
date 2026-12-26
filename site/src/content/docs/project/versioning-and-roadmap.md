@@ -3,6 +3,8 @@ title: Versioning & roadmap
 ---
 Bynk is built **spec-first**, in small increments. This page
 explains the method and what it means for the docs and for you.
+[How Bynk evolves](/project/how-bynk-evolves/) is the short account of how a change gets in, how a
+feature becomes stable and how releases work.
 
 ## The spec-first, incremental method
 
@@ -31,9 +33,8 @@ behaviour.
 Forward work is planned as a queue of small, single-purpose increments rather
 than a fixed version-by-version schedule — a schedule pinned to version numbers
 on this page is exactly what goes stale the moment an increment ships. The live
-queues are kept under `design/`: the active proposal in `design/proposals/`, and
-the planning backlogs (`bynk-tooling-proposal-queue.md`,
-`bynk-refactor-proposal-queue.md`). By theme, the current edges are:
+queue is the issue tracker, where [a label shows the stage](/project/how-bynk-evolves/#how-a-feature-becomes-stable)
+each proposal has reached. By theme, the current edges are:
 
 - **Language surface.** Continuing to round out the service, effect, and
   standard-library surface — one single-purpose increment at a time.
@@ -152,7 +153,7 @@ feature before them.
 [Stability and compatibility](/reference/stability/) says what stays the same across
 1.x and what may still change. The [releases](/reference/releases/) record what changed
 in each increment, one page per release, and [Upgrading](/reference/upgrading/) notes
-the breaking changes. The book tracks a single current
+the breaking changes. [Deprecation](/reference/deprecation/) says how a feature is retired. The book tracks a single current
 version.
 
 ## See also

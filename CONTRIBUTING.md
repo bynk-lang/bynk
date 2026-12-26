@@ -7,7 +7,8 @@ tracker.
 
 Bynk keeps a [compatibility promise](https://bynk-lang.org/reference/stability/) across
 1.x and its language is designed deliberately, so the route a change takes depends on
-what it changes.
+what it changes. [How Bynk evolves](https://bynk-lang.org/project/how-bynk-evolves/) is the
+five-minute version of the whole process: read it first if you are new here.
 
 ## Which route?
 

@@ -57,13 +57,19 @@ Every first-party item is **stable** or **experimental**.
 
 - The stable built-in types, their methods and the `bynk.*` commons are held to the
   same promise as Foundations.
-- A stable capability, in `bynk` or `bynk.cloudflare`, only grows during 1.x. An item may be
-  deprecated, with a warning, but it is removed or reshaped only in 2.0.
+- A stable capability, in `bynk` or `bynk.cloudflare`, only grows during 1.x. An existing item
+  is removed or reshaped only in 2.0.
 - An [extensible enum](/reference/bynk-capabilities/#extensible-enums), such as `FetchError` or
   `HttpResult`, may gain variants. A `match` over one must already have a wildcard arm, so a
   new variant does not stop it compiling.
 
 [Stability](/reference/bynk-capabilities/#stability) lists the experimental items.
+
+### Deprecated features
+
+A 1.x release may **deprecate** something stable: using it draws a warning that names what to
+use instead. It keeps working for the rest of 1.x, and can be removed only in 2.0.
+[Deprecation](/reference/deprecation/) has the policy, and lists what is deprecated today.
 
 ### Stored state
 
@@ -109,8 +115,9 @@ Code that is only unusual, or that nobody meant to allow, keeps compiling.
 
 ## What is not promised
 
-- **Experimental items.** They may change or disappear in any release. You can't use one
-  by accident: each must be listed under
+- **Experimental items.** They may change in any release, and may be removed after
+  [at least 30 days of warning](/reference/deprecation/#when-an-experimental-feature-is-removed).
+  You can't use one by accident: each must be listed under
   [`[unstable] allow`](/reference/tooling/manifest/#unstable) in `bynk.toml`. That goes for a
   package you depend on too: if it uses an experimental item,
   [your project lists it](/reference/tooling/manifest/#a-dependency-that-uses-one).
@@ -134,6 +141,8 @@ To report a vulnerability, follow the
 
 ## See also
 
+- [Deprecation](/reference/deprecation/): how a feature is retired, and what is deprecated today.
+- [How Bynk evolves](/project/how-bynk-evolves/): how a change gets in, and how a feature becomes stable.
 - [Upgrading](/reference/upgrading/): every breaking change, newest first.
 - [Releases](/reference/releases/): what each release contains.
 - [Install](/book/introduction/install/#pin-a-version): pinning a project to one version.

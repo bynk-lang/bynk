@@ -819,6 +819,10 @@
         "link": "/reference/stability/"
       },
       {
+        "label": "Deprecation",
+        "link": "/reference/deprecation/"
+      },
+      {
         "label": "Upgrading",
         "link": "/reference/upgrading/"
       }

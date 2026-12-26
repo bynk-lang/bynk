@@ -132,10 +132,37 @@ merge. It moves the gate to `CLOSED_GATES`, declares `stabilises:` in its pendin
 corpus program, and records in an ADR what is now promised. A minor with a promotion ships a release
 candidate first.
 
-**The way out.** A feature that does not earn its promotion is changed or removed. One that has sat
+**The way out.** A feature that does not earn its promotion is changed or removed. A removal follows
+the [deprecation policy](#deprecating-something): a release warns first, at least 30 days before. One that has sat
 behind its gate for six months is reviewed: promote, change or remove. The open gates and their review
 dates are listed on [#5636](https://github.com/bynk-lang/bynk/issues/5636), and each release checks
 the list for a date that has passed.
+
+## Deprecating something
+
+The policy users read is the Book's
+[Deprecation](../../site/src/content/docs/reference/deprecation.md) page. A deprecation is an ordinary
+increment, with a proposal of its own unless the proposal for the replacement already covers it. Its
+pull request:
+
+1. **Adds a warning** ([ADR 0117](../decisions/0117-non-failing-warning-channel.md)) with a code of its
+   own, which names the replacement or says why there is none.
+2. **Ships the fix** for `bynk check --fix` where the change is mechanical.
+3. **Leaves the old form working** as documented, with its tests. The replacement of a stable item must
+   itself be stable.
+4. **Starts its `changelog:` row with `**Deprecated:**`**, which is how the release page lists it, and
+   has no `breaking:`, because nothing breaks. It is `level: minor`, and its `surface:` is the tier of
+   what it deprecates. For a promised tier the check also asks for `ungated:`: say that it is a
+   deprecation and adds nothing.
+5. **Adds a row** to "Deprecated today" on the Deprecation page, and marks the item where the Reference
+   describes it.
+
+Removing it is a second increment, with `breaking:`, which also takes the row off that page:
+
+- **something stable** waits for the next major version;
+- **something experimental** waits until at least 30 days after the first release that warned. Its gate
+  closes as `removed`. A security fix or a platform change may go sooner, and its `breaking:` note says
+  why.
 
 ## Drafting long-form proposals
 

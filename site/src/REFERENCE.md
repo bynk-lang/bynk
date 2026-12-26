@@ -106,4 +106,5 @@
 - [Releases](releases/index.md)
   - {release pages}
 - [Stability and compatibility](stability.md)
+- [Deprecation](deprecation.md)
 - [Upgrading](upgrading.md)

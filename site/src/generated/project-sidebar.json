@@ -3,6 +3,10 @@
     "label": "Project",
     "items": [
       {
+        "label": "How Bynk evolves",
+        "link": "/project/how-bynk-evolves/"
+      },
+      {
         "label": "Versioning & roadmap",
         "link": "/project/versioning-and-roadmap/"
       }

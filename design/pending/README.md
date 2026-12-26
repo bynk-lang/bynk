@@ -64,6 +64,9 @@ summary: How a case addresses a handler and names its principal
   mistyped `/book/no-such-page/` or `#no-such-anchor` still passes the stamp and
   then fails the docs build on `main`. Check those by hand.
 
+  Start the row of a deprecation with `**Deprecated:**`
+  ([the steps](../proposals/README.md#deprecating-something)).
+
 - **`surface`** — the part of the 1.0 promise the change touches, as one or more
   of these, comma-separated (ADR `declared-surface`):
 

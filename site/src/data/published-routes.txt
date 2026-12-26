@@ -1418,6 +1418,7 @@
 /project/contributing/architecture/
 /project/contributing/documentation/
 /project/contributing/testing/
+/project/how-bynk-evolves/
 /project/versioning-and-roadmap/
 /reference/
 /reference/actors/
@@ -1429,6 +1430,7 @@
 /reference/capabilities/
 /reference/constants/
 /reference/cron/
+/reference/deprecation/
 /reference/diagnostics/
 /reference/diagnostics/bynk.actor.api_key_agent_name_reserved/
 /reference/diagnostics/bynk.actor.api_key_bad_arg/
