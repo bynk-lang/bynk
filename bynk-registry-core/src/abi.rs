@@ -16,9 +16,14 @@
 //!
 //! ```text
 //! {"ok":{"name","version","checksum","deps":[{"package","range"}],
-//!        "npm":[…],"archive":"<standard base64>"}}
+//!        "npm":[…],"toolchain","description","license","repository",
+//!        "archive":"<standard base64>"}}
 //! {"error":{"code","message"}}
 //! ```
+//!
+//! `toolchain`, `description`, `license` and `repository` are `null` when the
+//! manifest has none. The last three are the author's own text, unchecked, and
+//! are not part of the index line (#5638).
 //!
 //! `call` (first-party registry R2, #2336, decision B) takes a JSON request
 //! `{"op": …, …}` and returns a JSON result the same way, so the hosted
@@ -63,6 +68,9 @@ pub fn admit_json(upload: &[u8], expected: &[u8]) -> String {
             "deps": requirements(&a.deps),
             "npm": requirements(&a.npm),
             "toolchain": a.toolchain,
+            "description": a.description,
+            "license": a.license,
+            "repository": a.repository,
             "archive": base64(&a.archive),
         }})
         .to_string(),

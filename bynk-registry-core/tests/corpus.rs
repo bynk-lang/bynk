@@ -33,7 +33,19 @@ fn corpus() -> Vec<(&'static str, Vec<u8>, &'static str, &'static str)> {
     traversal.extend_from_slice(b"bynk.toml\x000\x00");
     vec![
         ("good", good.clone(), GOOD, "\"ok\""),
-        ("good-unchecked", good.clone(), "", "\"ok\""),
+        ("good-unchecked", good.clone(), "", "\"description\":null"),
+        (
+            // #5638: the manifest's own description, licence and repository.
+            "described",
+            upload(
+                &format!(
+                    "{MANIFEST}description = \"A probe\"\nlicense = \"MIT\"\nrepository = \"https://example.com/p\"\n"
+                ),
+                &[("src/probe.bynk", PROBE)],
+            ),
+            GOOD,
+            "\"description\":\"A probe\"",
+        ),
         (
             "other-package",
             good.clone(),
