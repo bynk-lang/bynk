@@ -3410,7 +3410,7 @@ operation, is **stable** or **experimental**.
   `bynk.*` commons change only at a major release. A capability (in `bynk` or
   `bynk.cloudflare`) only grows within a major version: it may gain items and
   operations, but an existing one is removed or reshaped only at a major
-  release, after a deprecation warning. The one exception: a `bynk.cloudflare`
+  release, after a [deprecation](/reference/deprecation/) warning. The one exception: a `bynk.cloudflare`
   item may change in a minor release when Cloudflare withdraws or changes the
   feature under it, and that release's notes say so.
 - An **experimental** item carries no promise. To use one, list it under

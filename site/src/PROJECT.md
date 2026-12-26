@@ -9,6 +9,7 @@
 
 # Project
 
+- [How Bynk evolves](how-bynk-evolves.md)
 - [Versioning & roadmap](versioning-and-roadmap.md)
 
 # Contributing

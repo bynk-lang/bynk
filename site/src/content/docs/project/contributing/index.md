@@ -53,6 +53,8 @@ See [Testing & fixtures](/project/contributing/testing/) for how these work and 
 
 ## Where to look
 
+- [How Bynk evolves](/project/how-bynk-evolves/) — which route a change takes, and how a feature
+  becomes stable.
 - [Compiler architecture](/project/contributing/architecture/) — the pipeline and the crates.
 - [Testing & fixtures](/project/contributing/testing/) — the fixture formats, the bless workflow, the
   `tsc` gate.

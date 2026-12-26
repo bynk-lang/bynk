@@ -1044,7 +1044,8 @@ warning of the previous section applies; `[dev] vectorize = "allow"` silences it
 
 Opts in to **experimental** language features and standard-library items. Every one is
 stable or experimental. A stable one is under the [1.0 compatibility promise](/reference/stability/); an
-experimental one carries no promise, may change or disappear in any release,
+experimental one carries no promise, may change in any release or be removed
+[after a warning](/reference/deprecation/#when-an-experimental-feature-is-removed),
 and can't be used until it is listed here.
 
 | Key | Type | Default | Notes |

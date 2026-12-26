@@ -141,8 +141,8 @@ registry, and the promise depends on its layer:
   through 1.x. An existing stable item may be
   deprecated in a minor release (a non-failing warning, ADR 0117) but removed or
   reshaped only in a major one.
-- **Experimental items** carry **no promise**. They may change or disappear in any
-  release, and a project uses one only by listing it under `[unstable] allow` in
+- **Experimental items** carry **no promise**. They may change in any release, or be
+  removed after a warning ([Deprecation](#deprecation)), and a project uses one only by listing it under `[unstable] allow` in
   `bynk.toml`, so the edge of the promise is visible in the manifest.
 - **The platform carve-out.** A stable L3 item may break in a *minor* release only
   when the platform withdraws or incompatibly changes the feature underneath it,
@@ -177,6 +177,23 @@ are two promises, and a real upgrade needs both.
 **Met.** The state-migrations track shipped all six slices (v0.372.0 onward),
 recorded its live checks on Cloudflare on its spine, and retired. See its closing
 summary in [`archive/retired-tracks.md`](archive/retired-tracks.md).
+
+### Deprecation
+
+*Added 26 December 2026 (maintainer).* Releases are frequent, so a deprecation window is measured in
+time and major versions, not in releases. This replaces the two-release window used before 1.0
+([ADR 1243](decisions/1243-remove-deprecated-wrapper-commons.md)).
+
+- **Anything stable, Foundations included**, may be deprecated in a minor release, with a warning and,
+  where the change is mechanical, a `bynk check --fix` rewrite. It stays for the rest of the major
+  version, and is removed only at the next one.
+- **An experimental item** is removed no sooner than 30 days after the first release that warned. A
+  change to one needs no warning, only its Upgrading entry.
+- The security and platform exceptions above may shorten either, and the Upgrading entry says why.
+
+The policy users read is the Book's
+[Deprecation](../site/src/content/docs/reference/deprecation.md) page, and the steps for a pull request
+are in [`proposals/README.md`](proposals/README.md#deprecating-something).
 
 ## The route to 1.0: a release-candidate series
 
