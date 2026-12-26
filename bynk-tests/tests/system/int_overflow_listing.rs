@@ -159,6 +159,108 @@ fn the_short_form_lists_the_products_that_can_overflow_and_no_others() {
     }
 }
 
+/// #5596: a pure `let` and a division by a positive number carry what they can hold. Each function
+/// holds one product.
+#[test]
+fn a_let_and_a_division_by_a_positive_number_are_followed() {
+    let source = "commons demo.products
+
+const DAY_MS: Int = 86400000
+
+fn boundedLet() -> Int {
+	let dayMs = 86400000
+	365 * dayMs
+}
+
+fn boundedChain(n: Int) -> Int {
+	let left = n.mod(7)
+	let twice = left + left
+	twice * DAY_MS
+}
+
+fn boundedDuration() -> Duration {
+	let shift = 8.hours
+	shift * 5
+}
+
+fn boundedDivision(at: Instant) -> Int {
+	at.toEpochMillis() / DAY_MS * DAY_MS
+}
+
+fn boundedLetDivision(a: Int) -> Int {
+	let part = a / 1000
+	part * -1000
+}
+
+fn boundedLambda(xs: List[Int]) -> List[Int] {
+	let unit = 60
+	xs.map((x) => x.mod(24) * unit)
+}
+
+fn listedTooLarge() -> Int {
+	let big = 9007199254740991
+	big * 2
+}
+
+fn listedParameter(dayMs: Int) -> Int {
+	dayMs * 3
+}
+
+fn listedLambdaShadow(xs: List[Int]) -> List[Int] {
+	let unit = 60
+	xs.map((unit) => unit * 4)
+}
+
+fn listedInnerShadow(a: Int, big: Bool) -> Int {
+	let unit = 60
+	if big {
+		let unit = a
+		unit * 5
+	} else {
+		unit
+	}
+}
+
+fn listedDivisor(a: Int, n: Int) -> Int {
+	a / n * 6
+}
+
+fn listedNegativeDivisor(a: Int) -> Int {
+	a / -10 * 7
+}
+
+fn listedZeroDivisor(a: Int) -> Int {
+	a / 0 * 8
+}
+
+fn listedNegativeDividend(a: Int) -> Int {
+	let part = a / 2
+	part * 9
+}
+";
+    let (ok, stdout, stderr) =
+        Project::new("lets", source).check(&["--int-overflow", "--format", "short"]);
+    assert!(ok, "{stderr}");
+    let listed: Vec<&str> = stdout
+        .lines()
+        .map(|l| l.split_once("int-overflow: ").expect("a listed product").1)
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            "big * 2",
+            "dayMs * 3",
+            "unit * 4",
+            "unit * 5",
+            "a / n * 6",
+            "a / -10 * 7",
+            "a / 0 * 8",
+            "part * 9",
+        ],
+        "{stdout}"
+    );
+}
+
 #[test]
 fn the_text_form_counts_them_and_says_how_to_bound_one() {
     let (ok, stdout, stderr) = Project::new("text", SOURCE).check(&["--int-overflow"]);
