@@ -140,6 +140,8 @@ fn bumping_a_tool_changes_one_file_and_leaves_no_drift() {
             "0000000000000000000000000000000000000000000000000000000000000001",
         ),
         ("wrangler-deploy", "4.200.1"),
+        ("ziglang", "0.18.0"),
+        ("cargo-zigbuild", "0.26.0"),
     ] {
         let root = scratch(key);
         let before = snapshot(&root);

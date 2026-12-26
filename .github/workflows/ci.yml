@@ -508,10 +508,14 @@ jobs:
               - 'scripts/install.sh'
               - 'scripts/install.ps1'
             release_workflow:
-              # The release's binary matrix. Deliberately NOT `*global`: the cross-build
-              # check below is slow and macOS-only, so only an edit to the workflow that
-              # defines the legs (or the nightly schedule) runs it.
+              # The release's Apple builds. Deliberately NOT `*global`: the cross-build check
+              # below is slow, so only an edit to what it builds with (or the nightly schedule)
+              # runs it.
               - '.github/workflows/release.yml'
+              - 'scripts/ci/apple-*'
+              - 'scripts/ci/apple-link-stubs/**'
+              - 'scripts/ci/install-zigbuild.sh'
+              - 'tools.toml'
             installers:
               # The prebuilt-binary installers (#2558) and the release packaging
               # and binstall metadata they must stay in step with.
@@ -2133,16 +2137,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "bynk --version failed" }
 
   apple-cross-build:
-    # The release builds `aarch64-apple-darwin` on the Intel macOS runner, because arm64
-    # macOS runners have gone unallocated for whole runs (#4263). This builds that target
-    # the same way and checks each binary's Mach-O slice, so the cross-build is proven on
-    # the PR that edits the release matrix, not at the next tag. Debug, not release: it
-    # proves the link and the architecture, which is all the leg needs.
+    # The release builds both Apple targets on Linux (scripts/ci/apple-build.sh). This runs that
+    # script, so a change to it, to its tools or to the release workflow is proven on its own PR, and
+    # a dependency that starts to need another macOS symbol is found by the next nightly, not at the
+    # next tag. It takes no macOS runner: the release runs the binaries on one before publishing.
     name: Apple targets (cross-build)
     needs: changes
     if: >-
       needs.changes.outputs.release_workflow == 'true' || github.event_name == 'schedule'
-    runs-on: macos-15-intel
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2150,9 +2153,10 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
-          targets: aarch64-apple-darwin
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+          components: rustfmt, clippy # rust-toolchain.toml's: rustup would add them itself, and parallel calls race
       # No rust-cache: a job that saves one must be named in the `queue` step's RUST_CACHES, and
-      # this one runs only when release.yml changes, so a cold build is the right trade.
+      # this one runs only when the Apple build changes, so a cold build is the right trade.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: "24"
@@ -2161,16 +2165,9 @@ jobs:
         run: node site/scripts/build-diagnostics-index.mjs
       - name: Generate the Book bundle `bynk book` embeds
         run: node site/scripts/build-llms-full.mjs
-      - name: Build bynk + bynk-lsp for aarch64-apple-darwin
-        run: cargo build --locked --target aarch64-apple-darwin -p bynk -p bynk-lsp
-      - name: The binaries are arm64 Mach-O
-        run: |
-          for b in bynk bynk-lsp; do
-            f="target/aarch64-apple-darwin/debug/$b"
-            lipo -info "$f"
-            file "$f"
-            [ "$(lipo -archs "$f")" = "arm64" ] || { echo "::error::$f is not an arm64 Mach-O"; exit 1; }
-          done
+      - run: scripts/ci/install-zigbuild.sh
+      - run: scripts/ci/apple-build.sh aarch64-apple-darwin
+      - run: scripts/ci/apple-build.sh x86_64-apple-darwin
 
   # ---------------------------------------------------------------------------
   # Early signal, so a PR can be marked ready for review without waiting on the

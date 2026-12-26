@@ -9,8 +9,9 @@
 use std::path::PathBuf;
 
 /// Jobs that build or publish on a tag push.
-const RELEASE_JOBS: [&str; 8] = [
+const RELEASE_JOBS: [&str; 9] = [
     "binaries",
+    "check-apple-intel",
     "web-assets",
     "registry-core-wasm",
     "editor-contract",

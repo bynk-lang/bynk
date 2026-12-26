@@ -199,15 +199,6 @@ alerts = "ci-health"
 workflow = ".github/workflows/devcontainer-feature-publish.yml"
 jobs = ["test", "publish"]
 
-# Warms the dependency cache of the Apple release binaries on `main` (#5470), so a tag run restores it instead of compiling ~290 crates cold. due.yml starts it weekly (.github/due.toml); a change to the lockfile or the toolchain pin starts it too. Failing while a warm build fails.
-[gate."release-cache"]
-owner = "accuser"
-cadence = "weekly"
-blocking = false
-alerts = "ci-health"
-workflow = ".github/workflows/release-cache.yml"
-jobs = ["warm"]
-
 # The libFuzzer targets.
 [gate."fuzz"]
 owner = "accuser"
@@ -265,9 +256,12 @@ workflow = ".github/workflows/release.yml"
 jobs = [
   "verify",
   "plan",
+  "apple-tests",
   "test",
   "tests-passed",
   "binaries",
+  "check-apple-intel",
+  "check-apple-arm64",
   "web-assets",
   "registry-core-wasm",
   "editor-contract",
