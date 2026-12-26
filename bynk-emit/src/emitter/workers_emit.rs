@@ -319,10 +319,7 @@ impl WorkersEmit<'_> {
             queues,
             queue_deliveries,
             addresses: bynk_check::email::routed_addresses(table),
-            has_tail: table
-                .services
-                .values()
-                .any(|s| matches!(s.protocol, bynk_syntax::ast::ServiceProtocol::Tail)),
+            has_tail: emitter::workers_entry::has_tail(table),
             has_migrate: !migratable.is_empty(),
             has_inspect: !inspect_classes.is_empty(),
             inspect_classes,

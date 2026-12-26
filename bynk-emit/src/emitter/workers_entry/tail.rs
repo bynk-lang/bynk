@@ -25,6 +25,11 @@ pub(super) fn collect_service(table: &UnitTable) -> Option<String> {
     names.first().map(|n| (*n).clone())
 }
 
+/// Whether the context's entry has a `tail()` export, which a worker group's entry calls.
+pub(crate) fn has_tail(table: &UnitTable) -> bool {
+    collect_service(table).is_some()
+}
+
 /// `async tail(events, env, ctx) { … }`: build the surface inside the guard and hand the
 /// events to the runtime, which runs the handler under `ctx.waitUntil`.
 pub(super) fn emit_tail_handler(
