@@ -522,6 +522,85 @@ struct Frame {
     recursive: Option<(Span, Option<PathBuf>)>,
 }
 
+/// #5681: an agent instance a call is made on: `Limiter(client)`, or a name bound to one.
+#[derive(Debug, Clone)]
+struct AgentInstance {
+    agent: String,
+    /// The key as written where the instance was made; `None` in a file mid-edit.
+    key: Option<String>,
+}
+
+/// A call that crosses to another participant, read once by [`Builder::lifeline_call`] for the
+/// message's target, label, arguments and callee, so that they cannot disagree.
+struct LifelineCall<'e> {
+    target: CallTarget,
+    /// The operation or service the call reaches.
+    op: &'e str,
+    /// #5681: whether it is the `.outcome(…)` form, whose failure is a value.
+    outcome: bool,
+    args: &'e [Expr],
+    /// The receiver's name in the source, where a new lifeline is placed.
+    span: Span,
+}
+
+enum CallTarget {
+    Agent(AgentInstance),
+    /// A capability, by the name the walk was given it as.
+    Capability(String),
+    /// A consumed context, by its qualified name.
+    Context(String),
+}
+
+impl LifelineCall<'_> {
+    /// The operation as the call names it: `hit`, or `hit.outcome`.
+    fn head(&self) -> String {
+        if self.outcome {
+            format!("{}.outcome", self.op)
+        } else {
+            self.op.to_string()
+        }
+    }
+
+    /// The key of the call's parameter names in [`ContextSequenceInfo::argument_names`].
+    fn signature(&self) -> String {
+        match &self.target {
+            CallTarget::Agent(instance) => format!("agent:{}.{}", instance.agent, self.op),
+            CallTarget::Capability(cap) => format!("capability:{cap}.{}", self.op),
+            CallTarget::Context(unit) => format!("service:{unit}.{}", self.op),
+        }
+    }
+
+    /// Model-diagrams slice 3: the handler a boundary call reaches, by name: an agent's
+    /// `on call`, or a consumed service's. `None` for a capability operation.
+    fn callee(&self) -> Option<Callee> {
+        match &self.target {
+            CallTarget::Agent(instance) => Some(Callee {
+                unit: None,
+                owner: instance.agent.clone(),
+                method: Some(self.op.to_string()),
+            }),
+            CallTarget::Context(unit) => Some(Callee {
+                unit: Some(unit.clone()),
+                owner: self.op.to_string(),
+                method: None,
+            }),
+            CallTarget::Capability(_) => None,
+        }
+    }
+}
+
+/// `a`, or `a.b.c` for a chain of field accesses, with the span of its first name.
+fn dotted_path(expr: &Expr) -> Option<(String, Span)> {
+    match &expr.kind {
+        ExprKind::Ident(id) => Some((id.name.clone(), id.span)),
+        ExprKind::FieldAccess { receiver, field } => {
+            let (head, span) = dotted_path(receiver)?;
+            Some((format!("{head}.{}", field.name), span))
+        }
+        _ => None,
+    }
+}
+
 struct Builder<'a> {
     given: &'a [CapRef],
     info: Option<&'a ContextSequenceInfo>,
@@ -540,6 +619,9 @@ struct Builder<'a> {
     /// #2194: names bound in scope (handler parameters, `let`s, match-arm
     /// bindings) — a store field shadowed by one is not a store operation.
     bound: Vec<String>,
+    /// #5681: the names in [`Builder::bound`] that hold an agent instance (`let r = Limiter(id)`),
+    /// each with its place there. A later binding of the same name shadows it.
+    instances: Vec<(usize, AgentInstance)>,
     /// #3791: how many traversal closures and helper bodies the walk is inside. A `?` there
     /// returns from the closure or helper, not the handler, so it is not drawn as the handler's
     /// early return.
@@ -560,10 +642,12 @@ struct Builder<'a> {
     anchor: Option<Span>,
     /// #4768: the file the code being walked is in, `None` for the handler's.
     cur_file: Option<PathBuf>,
-    /// #3791: whether the value position being walked is a traversal closure's value, which the
-    /// traversal awaits: so are the tails of the `if`/`match` branches and blocks that make it up.
-    /// Reset for a block's statements, which are walked as in a handler.
-    awaited_tail: bool,
+    /// #3791: how the effect the value position being walked yields is run, if it is: awaited for a
+    /// traversal closure's value and a helper's, and (#5681) as the statement runs it for
+    /// `let r <- if … { … } else { … }`. The tails of the `if`/`match` branches and blocks that
+    /// make the value up are run the same way. Reset for a block's statements, which are walked
+    /// as in a handler.
+    tail_arrow: Option<Arrow>,
 }
 
 impl<'a> Builder<'a> {
@@ -589,6 +673,7 @@ impl<'a> Builder<'a> {
             actor: None,
             store: HashMap::new(),
             bound: Vec::new(),
+            instances: Vec::new(),
             in_callee: 0,
             scope_unit: String::new(),
             frames: Vec::new(),
@@ -596,7 +681,7 @@ impl<'a> Builder<'a> {
             cap_alias: HashMap::new(),
             anchor: None,
             cur_file: None,
-            awaited_tail: false,
+            tail_arrow: None,
         }
     }
 
@@ -722,14 +807,49 @@ impl<'a> Builder<'a> {
     ) {
         // A `let` binds for the rest of its own block only.
         let scope = self.bound.len();
-        let awaited = std::mem::replace(&mut self.awaited_tail, false);
+        let tail_arrow = self.tail_arrow.take();
         for stmt in &block.statements {
             self.walk_stmt(stmt, current_block, depth);
         }
-        self.awaited_tail = awaited;
-        let tail_arrow = awaited.then_some(Arrow::Awaited);
+        self.tail_arrow = tail_arrow;
         self.walk_value(&block.tail, current_block, depth, tail_arrow, ret);
+        self.leave_scope(scope);
+    }
+
+    /// Bind `name` for the rest of the scope, to the agent instance it holds when it holds one.
+    fn bind(&mut self, name: &str, instance: Option<AgentInstance>) {
+        if let Some(instance) = instance {
+            self.instances.push((self.bound.len(), instance));
+        }
+        self.bound.push(name.to_string());
+    }
+
+    /// Drop the names bound since [`Builder::bound`] was `scope` long.
+    fn leave_scope(&mut self, scope: usize) {
         self.bound.truncate(scope);
+        self.instances.retain(|(at, _)| *at < scope);
+    }
+
+    /// #5681: the agent instance `expr` is: `Limiter(client)`, or a name bound to one.
+    fn agent_instance(&self, expr: &Expr) -> Option<AgentInstance> {
+        match &peel_paren(expr).kind {
+            ExprKind::Call { name, args, .. } if self.info?.agents.contains_key(&name.name) => {
+                let key: Vec<String> = args.iter().map(bynk_fmt::expr_to_string).collect();
+                Some(AgentInstance {
+                    agent: name.name.clone(),
+                    // No key arguments (a file mid-edit): no key, not `""`.
+                    key: (!key.is_empty()).then(|| key.join(", ")),
+                })
+            }
+            ExprKind::Ident(id) => {
+                let at = self.bound.iter().rposition(|b| *b == id.name)?;
+                self.instances
+                    .iter()
+                    .find(|(i, _)| *i == at)
+                    .map(|(_, instance)| instance.clone())
+            }
+            _ => None,
+        }
     }
 
     /// One statement of a block. A `par` block (#2640) walks its bindings in
@@ -745,7 +865,8 @@ impl<'a> Builder<'a> {
             }
             Statement::Let(l) => {
                 self.walk_value(&l.value, current_block, depth, None, false);
-                self.bound.push(l.name.name.clone());
+                let instance = self.agent_instance(&l.value);
+                self.bind(&l.name.name, instance);
             }
             Statement::Expect(e) => self.walk_value(&e.value, current_block, depth, None, false),
             Statement::Assign(a) => {
@@ -789,7 +910,7 @@ impl<'a> Builder<'a> {
 
     /// Classify one expression reached directly under a statement (or a
     /// block's tail): a lifeline call (only possible when `arrow.is_some()`,
-    /// since a pure `let`/tail cannot bind an `Effect[_]`), or `if`/`match`
+    /// a plain `let` runs no effect; the handler's own tail is run, #5681), or `if`/`match`
     /// control flow to recurse into. Anything else — plain computation,
     /// constructors, nested calls buried in argument expressions — folds into
     /// the current activation with no further descent (Tier-1 scope: only
@@ -829,11 +950,19 @@ impl<'a> Builder<'a> {
         match &inner.kind {
             // Control flow in return position keeps the `ret` flag: each
             // branch's own tail is what the handler ultimately returns.
-            ExprKind::If { .. } => self.walk_if(inner, current_block, depth, ret),
-            ExprKind::Match { arms, .. } => {
-                self.walk_match(inner.span, arms, current_block, depth, ret)
+            // So does the arrow: the effect a branch yields is the one the
+            // statement runs.
+            ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::Block(_) => {
+                let saved = std::mem::replace(&mut self.tail_arrow, arrow);
+                match &inner.kind {
+                    ExprKind::Match { arms, .. } => {
+                        self.walk_match(inner.span, arms, current_block, depth, ret)
+                    }
+                    ExprKind::Block(b) => self.walk_block(b, current_block, depth, ret),
+                    _ => self.walk_if(inner, current_block, depth, ret),
+                }
+                self.tail_arrow = saved;
             }
-            ExprKind::Block(b) => self.walk_block(b, current_block, depth, ret),
             // Model-diagrams slice 3: `x?` returns early when `x` is `None` or
             // `Err`. Only a `?` at the top of a statement's value (or a tail)
             // is seen, as for calls. One inside a lambda returns from the lambda: lambdas are
@@ -858,20 +987,23 @@ impl<'a> Builder<'a> {
                 // calls are walked, inside a `loop` block.
                 // As a handler's last expression it is the handler's own effect, so it counts
                 // without a `do`.
-                if (arrow.is_some() || ret) && self.walk_traversal(inner, current_block, depth) {
+                // #5681: as is any effect there: `Limiter(client).hit(now)` as the last
+                // expression is run and its result is the reply.
+                let arrow = arrow.or(ret.then_some(Arrow::Awaited));
+                if arrow.is_some() && self.walk_traversal(inner, current_block, depth) {
                     self.maybe_reply(inner, current_block, ret);
                     return;
                 }
                 let lifeline = arrow.is_some_and(|a| self.classify_call(inner, a, current_block));
                 // #4768: a call to a project helper function is walked into, its lifeline calls
                 // drawn in a frame; as a tail it is the handler's own effect.
-                let walked = !lifeline && (arrow.is_some() || ret) && {
+                let walked = !lifeline && arrow.is_some() && {
                     self.walk_helper(inner, current_block, depth)
                 };
                 // #5540: an `Effect` method (`.race(…)`, `.within(…)`, `.map(…)`) runs the effect
                 // it is called on, and `.race` the effect it is given: their calls are the
                 // handler's own.
-                if !lifeline && !walked && (arrow.is_some() || ret) {
+                if !lifeline && !walked && arrow.is_some() {
                     self.walk_effect_method(inner, current_block, depth, arrow);
                 }
                 self.maybe_reply(inner, current_block, ret);
@@ -1005,16 +1137,12 @@ impl<'a> Builder<'a> {
                     (None, None)
                 }
             }
-            ExprKind::MethodCall {
-                receiver,
-                method,
-                args,
-                ..
-            } => {
-                let signature = self.method_signature(receiver, &method.name);
+            ExprKind::MethodCall { method, args, .. } => {
+                let call = self.lifeline_call(peel_paren(expr));
+                let signature = call.as_ref().map(LifelineCall::signature);
                 (
-                    Some(method.name.clone()),
-                    Some(self.message_arguments(args, &signature)),
+                    Some(call.map_or_else(|| method.name.clone(), |c| c.head())),
+                    Some(self.message_arguments(args, &signature.unwrap_or_default())),
                 )
             }
             ExprKind::RecordConstruction {
@@ -1070,26 +1198,6 @@ impl<'a> Builder<'a> {
             typed
         } else {
             format!("variant:{variant}")
-        }
-    }
-
-    fn method_signature(&self, receiver: &Expr, method: &str) -> String {
-        let Some(info) = self.info else {
-            return String::new();
-        };
-        match &receiver.kind {
-            ExprKind::Call { name, .. } if info.agents.contains_key(&name.name) => {
-                format!("agent:{}.{}", name.name, method)
-            }
-            ExprKind::Ident(name) if self.given.iter().any(|cap| cap.key() == name.name) => {
-                format!("capability:{}.{}", name.name, method)
-            }
-            ExprKind::Ident(name) => info
-                .cross_context
-                .resolve_prefix(&name.name)
-                .map(|unit| format!("service:{unit}.{method}"))
-                .unwrap_or_default(),
-            _ => String::new(),
         }
     }
 
@@ -1209,8 +1317,7 @@ impl<'a> Builder<'a> {
             );
             let reply = match &arm.body {
                 MatchBody::Expr(e) => {
-                    let arrow = self.awaited_tail.then_some(Arrow::Awaited);
-                    self.walk_value(e, branch_ctx, depth + 1, arrow, ret);
+                    self.walk_value(e, branch_ctx, depth + 1, self.tail_arrow, ret);
                     self.branch_reply(e)
                 }
                 MatchBody::Block(b) => {
@@ -1218,7 +1325,7 @@ impl<'a> Builder<'a> {
                     self.branch_reply(&b.tail)
                 }
             };
-            self.bound.truncate(scope);
+            self.leave_scope(scope);
             branches.push(Branch {
                 label: pattern_summary(&arm.pattern),
                 message_ids: (start..self.messages.len()).collect(),
@@ -1344,6 +1451,8 @@ impl<'a> Builder<'a> {
                 .map(|p| p.name.name.clone())
                 .collect(),
         );
+        // An agent instance is not a value a function takes.
+        let saved_instances = std::mem::take(&mut self.instances);
         let saved_scope = std::mem::replace(&mut self.scope_unit, helper.unit.clone());
         let saved_alias = std::mem::replace(&mut self.cap_alias, new_alias);
         let saved_file = self.cur_file.replace(helper.file.clone());
@@ -1359,14 +1468,14 @@ impl<'a> Builder<'a> {
         });
         self.in_callee += 1;
         // The helper's value is the effect its caller awaits, as a closure's is.
-        let saved_tail = std::mem::replace(&mut self.awaited_tail, true);
+        let saved_tail = self.tail_arrow.replace(Arrow::Awaited);
         self.walk_block(
             &helper.decl.body,
             Some(BlockCtx { id, branch: 0 }),
             depth + 1,
             false,
         );
-        self.awaited_tail = saved_tail;
+        self.tail_arrow = saved_tail;
         self.in_callee -= 1;
         let frame = self.frames.pop();
         if anchored {
@@ -1376,6 +1485,7 @@ impl<'a> Builder<'a> {
         self.cap_alias = saved_alias;
         self.scope_unit = saved_scope;
         self.bound = saved_bound;
+        self.instances = saved_instances;
         self.store = saved_store;
         self.given = saved_given;
         // A frame with no lifeline call in it (a pure helper, even one that branches, or one
@@ -1466,7 +1576,7 @@ impl<'a> Builder<'a> {
         self.in_callee += 1;
         self.walk_closure_body(&lambda.body, Some(BlockCtx { id, branch: 0 }), depth + 1);
         self.in_callee -= 1;
-        self.bound.truncate(scope);
+        self.leave_scope(scope);
         for m in &mut self.messages[start..] {
             // An inner traversal marked its own messages first: the innermost wins.
             m.repeated.get_or_insert_with(|| repetition.clone());
@@ -1488,12 +1598,12 @@ impl<'a> Builder<'a> {
     /// branch and block that makes it up; a block's own `<-` and `do` statements are walked as in
     /// a handler.
     fn walk_closure_body(&mut self, body: &Expr, current_block: Option<BlockCtx>, depth: u32) {
-        let saved = std::mem::replace(&mut self.awaited_tail, true);
+        let saved = self.tail_arrow.replace(Arrow::Awaited);
         match &peel_paren(body).kind {
             ExprKind::Block(b) => self.walk_block(b, current_block, depth, false),
             _ => self.walk_value(body, current_block, depth, Some(Arrow::Awaited), false),
         }
-        self.awaited_tail = saved;
+        self.tail_arrow = saved;
     }
 
     /// #2194: a `:=` in an agent handler is a state write. The checker only
@@ -1618,13 +1728,17 @@ impl<'a> Builder<'a> {
         arrow: Arrow,
         current_block: Option<BlockCtx>,
     ) -> bool {
-        let callee = self.callee_of(expr);
-        let Some((target, label, head, args)) = self.classify_target(expr) else {
+        let Some(call) = self.lifeline_call(expr) else {
             // Local computation (a plain method, a constructor) — folds into the entry
             // activation, no message. A call to a project helper function is walked into by
             // the caller (#4768).
             return false;
         };
+        let target = self.target_participant(&call);
+        let head = call.head();
+        let label = call_label(&head, call.args);
+        let args = self.message_arguments(call.args, &call.signature());
+        let callee = call.callee();
         let block = current_block.map(|c| c.id);
         match arrow {
             Arrow::FireAndForget => {
@@ -1674,142 +1788,118 @@ impl<'a> Builder<'a> {
         true
     }
 
-    /// Model-diagrams slice 3: the handler a boundary call reaches, by name —
-    /// `Agent(key).method(…)` reaches the agent's `on call method`, and
-    /// `consumed.Service(…)` the consumed service's `on call`. Read from the
-    /// same shapes [`Builder::classify_target`] classifies; `None` for a
-    /// capability op or local computation. Must agree with that method on
-    /// which calls are boundary calls.
-    fn callee_of(&self, expr: &Expr) -> Option<Callee> {
+    /// The participant a lifeline call reaches, added at its first call.
+    fn target_participant(&mut self, call: &LifelineCall<'_>) -> u32 {
+        match &call.target {
+            CallTarget::Agent(instance) => {
+                let id = self.participant_id(ParticipantKind::Agent, &instance.agent, call.span);
+                if let Some(key) = &instance.key {
+                    self.note_key(id, key.clone());
+                }
+                id
+            }
+            CallTarget::Capability(cap) => {
+                self.participant_id(ParticipantKind::Capability, cap, call.span)
+            }
+            CallTarget::Context(unit) => {
+                self.participant_id(ParticipantKind::Context, unit, call.span)
+            }
+        }
+    }
+
+    /// Read a call expression as a lifeline call, per Decision A:
+    /// consumed Capability > Agent > consumed Context, or `None` when the
+    /// call is local computation (a value's method, a static method on an
+    /// ordinary type, a sum-type variant constructor).
+    ///
+    /// `Clock.now()` (a local capability op) and `Consumed.service(args)` (a
+    /// cross-context call) are syntactically identical to an ordinary
+    /// instance method call — the parser has no static-vs-instance
+    /// distinction at the receiver, so *every* qualified call parses
+    /// uniformly as `ExprKind::MethodCall` (the resolver/checker make the
+    /// static-vs-instance call from context, which this classifier
+    /// reimplements against `given`/`agents`/`cross_context` instead). An
+    /// agent operation's receiver is an instance: `Agent(key)` itself, or a
+    /// name bound to one.
+    ///
+    /// #5681: `<operation>.outcome(args)` (#3894, #3933) is the same call with
+    /// its failure as a value: the receiver is then the operation reference.
+    /// As in the checker, an operation or service itself named `outcome`
+    /// keeps its plain call, so the plain reading is tried first.
+    fn lifeline_call<'e>(&self, expr: &'e Expr) -> Option<LifelineCall<'e>> {
         let ExprKind::MethodCall {
-            receiver, method, ..
+            receiver,
+            method,
+            args,
+            ..
         } = &expr.kind
         else {
             return None;
         };
-        let info = self.info?;
-        match &receiver.kind {
-            ExprKind::Call { name, .. } if info.agents.contains_key(&name.name) => Some(Callee {
-                unit: None,
-                owner: name.name.clone(),
-                method: Some(method.name.clone()),
-            }),
-            ExprKind::Ident(id) if !self.given.iter().any(|c| c.key() == id.name) => {
-                let unit = info.cross_context.resolve_prefix(&id.name)?;
-                Some(Callee {
-                    unit: Some(unit),
-                    owner: method.name.clone(),
-                    method: None,
-                })
-            }
-            _ => None,
-        }
-    }
-
-    /// Resolve a call expression's target lifeline, per Decision A:
-    /// consumed Capability > Agent > consumed Context. Returns the
-    /// participant id and a rendered call label, or `None` when the call is
-    /// local computation.
-    ///
-    /// `TypeName.method(args)` (`Clock.now()`, a local capability op) and
-    /// `Consumed.service(args)` (a cross-context call) are syntactically
-    /// identical to an ordinary instance method call — the parser has no
-    /// static-vs-instance distinction at the receiver, so *every* qualified
-    /// call parses uniformly as `ExprKind::MethodCall` with an `Ident`
-    /// receiver (the resolver/checker make the static-vs-instance call from
-    /// context, which this classifier reimplements against `given`/`agents`/
-    /// `cross_context` instead). `Agent(key).method(args)` is the one
-    /// receiver shape that differs structurally: the receiver is itself an
-    /// `ExprKind::Call` (the agent construction), not a bare `Ident`.
-    fn classify_target(
-        &mut self,
-        expr: &Expr,
-    ) -> Option<(u32, String, String, Vec<MessageArgument>)> {
-        match &expr.kind {
-            ExprKind::MethodCall {
-                receiver,
-                method,
+        if let Some((target, span)) = self.call_target(receiver) {
+            return Some(LifelineCall {
+                target,
+                op: &method.name,
+                outcome: false,
                 args,
-                ..
-            } => match &receiver.kind {
-                ExprKind::Call {
-                    name,
-                    args: key_args,
-                    ..
-                } if self.info.is_some_and(|i| i.agents.contains_key(&name.name)) => {
-                    let id = self.participant_id(ParticipantKind::Agent, &name.name, name.span);
-                    let key: Vec<String> = key_args.iter().map(bynk_fmt::expr_to_string).collect();
-                    // No key arguments (a file mid-edit): no key, not `""`.
-                    if !key.is_empty() {
-                        self.note_key(id, key.join(", "));
-                    }
-                    let signature = format!("agent:{}.{}", name.name, method.name);
-                    Some((
-                        id,
-                        call_label(&method.name, args),
-                        method.name.clone(),
-                        self.message_arguments(args, &signature),
-                    ))
-                }
-                ExprKind::Ident(id) => self
-                    .classify_static(&id.name, &method.name, args, id.span)
-                    .map(|(target, label, signature)| {
-                        (
-                            target,
-                            label,
-                            method.name.clone(),
-                            self.message_arguments(args, &signature),
-                        )
-                    }),
-                _ => None,
-            },
-            _ => None,
+                span,
+            });
+        }
+        let ExprKind::FieldAccess {
+            receiver: owner,
+            field: op,
+        } = &receiver.kind
+        else {
+            return None;
+        };
+        if method.name != "outcome" {
+            return None;
+        }
+        match self.call_target(owner)? {
+            // A capability operation has no `.outcome` form.
+            (CallTarget::Capability(_), _) => None,
+            (target, span) => Some(LifelineCall {
+                target,
+                op: &op.name,
+                outcome: true,
+                args,
+                span,
+            }),
         }
     }
 
-    /// Classify a bare qualified call `Name.method(args)`: a local
-    /// capability op when `Name` is in the handler's effective `given`,
-    /// otherwise a cross-context call when `Name` resolves as a consumed
-    /// context (or alias). Anything else (a static method on an ordinary
-    /// type, a sum-type variant constructor) is local — `None`.
-    fn classify_static(
-        &mut self,
-        name: &str,
-        method: &str,
-        args: &[Expr],
-        span: Span,
-    ) -> Option<(u32, String, String)> {
-        if self.given.iter().any(|c| c.key() == name) {
+    /// What a call's receiver is, when it is a participant: a capability in the effective
+    /// `given`, an agent instance, or a consumed context by its name (`ops.billing`) or alias.
+    fn call_target(&self, receiver: &Expr) -> Option<(CallTarget, Span)> {
+        if let ExprKind::Ident(id) = &receiver.kind
+            && self.given.iter().any(|c| c.key() == id.name)
+        {
             // #4768: in a helper, a capability parameter stands for the caller's capability.
-            let shown = self
-                .cap_alias
-                .get(name)
-                .map_or(name, String::as_str)
-                .to_string();
-            let id = self.participant_id(ParticipantKind::Capability, &shown, span);
-            return Some((
-                id,
-                call_label(method, args),
-                format!("capability:{shown}.{method}"),
-            ));
+            let shown = self.cap_alias.get(&id.name).unwrap_or(&id.name);
+            return Some((CallTarget::Capability(shown.clone()), id.span));
         }
-        self.classify_cross_context(name, method, args, span)
-    }
-
-    fn classify_cross_context(
-        &mut self,
-        prefix: &str,
-        method: &str,
-        args: &[Expr],
-        span: Span,
-    ) -> Option<(u32, String, String)> {
-        let ctx_name = self.info?.cross_context.resolve_prefix(prefix)?;
-        let id = self.participant_id(ParticipantKind::Context, &ctx_name, span);
-        Some((
-            id,
-            call_label(method, args),
-            format!("service:{ctx_name}.{method}"),
-        ))
+        if let Some(instance) = self.agent_instance(receiver) {
+            let span = match &peel_paren(receiver).kind {
+                ExprKind::Call { name, .. } => name.span,
+                _ => receiver.span,
+            };
+            return Some((CallTarget::Agent(instance), span));
+        }
+        let (path, span) = dotted_path(receiver)?;
+        let root = path.split('.').next().unwrap_or_default();
+        if self.bound.iter().any(|b| b == root) {
+            return None;
+        }
+        // `ops.billing.Ledger.post(…)`, for `given ops.billing.Ledger`.
+        if let Some(cap) = self
+            .given
+            .iter()
+            .find(|c| c.is_cross_context() && c.display_name() == path)
+        {
+            return Some((CallTarget::Capability(cap.key().to_string()), span));
+        }
+        let unit = self.info?.cross_context.resolve_prefix(&path)?;
+        Some((CallTarget::Context(unit), span))
     }
 }
 
@@ -4301,5 +4391,249 @@ service page {
             model.blocks[call.parent.unwrap() as usize].kind,
             AltKind::Par
         );
+    }
+
+    // -- #5681: the call shapes the walk used to leave out.
+
+    const BILLING_SRC: &str = r#"context ops.billing
+
+exports capability { Ledger }
+
+capability Ledger {
+  fn post(amount: Int) -> Effect[Int]
+}
+
+provides Ledger = MemoryLedger {
+  fn post(amount: Int) -> Effect[Int] {
+    amount
+  }
+}
+
+service refund {
+  on call(amount: Int) -> Effect[Int] by Caller {
+    amount
+  }
+}
+"#;
+
+    const GATE_SRC: &str = r#"context gate
+
+consumes bynk { CallOutcome, CallFailure }
+consumes ops.billing
+
+agent Limiter {
+  key client: String
+
+  store hits: Cell[Int]
+
+  on call hit(n: Int) -> Effect[Int] {
+    do hits.update((h) => h + n)
+    n
+  }
+}
+
+agent Audit {
+  key client: String
+
+  store seen: Cell[Int]
+
+  on call hit(n: Int) -> Effect[Int] {
+    n
+  }
+}
+
+service viaVariable {
+  on call(client: String) -> Effect[Int] by Caller {
+    let limiter = Limiter(client)
+    let again = limiter
+    let _ <- limiter.hit(1)
+    let n <- again.hit(2)
+    n
+  }
+}
+
+service shadowed {
+  on call(client: String, n: Int) -> Effect[Int] by Caller {
+    let gate = Limiter(client)
+    let _ <- if n > 0 {
+      let gate = Audit(client)
+      gate.hit(1)
+    } else {
+      Effect.pure(n)
+    }
+    let _ <- gate.hit(2)
+    n
+  }
+}
+
+service viaOutcome {
+  on call(client: String) -> Effect[Int] by Caller {
+    let limiter = Limiter(client)
+    let a <- Limiter(client).hit.outcome(1)
+    let b <- limiter.hit.outcome(2)
+    let c <- ops.billing.refund.outcome(3)
+    0
+  }
+}
+
+service viaTail {
+  on call(client: String, n: Int) -> Effect[Int] by Caller {
+    if n > 0 {
+      Limiter(client).hit(1)
+    } else {
+      ops.billing.refund(2)
+    }
+  }
+}
+
+service viaPath given ops.billing.Ledger {
+  on call(n: Int) -> Effect[Int] by Caller {
+    let a <- ops.billing.refund(n)
+    let b <- ops.billing.Ledger.post(n)
+    a
+  }
+}
+"#;
+
+    fn gate_model(test_name: &str, service: &str) -> SequenceModel {
+        let root = setup_project(
+            test_name,
+            &[("ops/billing.bynk", BILLING_SRC), ("gate.bynk", GATE_SRC)],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let info = diag.sequence_info.get("gate").expect("sequence_info");
+        let ctx = parse_context(GATE_SRC);
+        let svc = find_service(&ctx, service);
+        sequence_model(
+            &svc.handlers[0],
+            HandlerOwner::Service(service),
+            &svc.default_given,
+            svc.default_by.as_ref(),
+            Some(info),
+        )
+    }
+
+    /// Each call as `target.head`, with the first argument's parameter name: a call whose
+    /// callee's signature is found has one.
+    fn call_heads(model: &SequenceModel) -> Vec<(String, Option<String>)> {
+        model
+            .messages
+            .iter()
+            .filter(|m| m.kind == MessageKind::Call && m.to != ENTRY_ID)
+            .map(|m| {
+                let to = model.participants.iter().find(|p| p.id == m.to).unwrap();
+                let param = m.args.as_ref().and_then(|a| a[0].param.clone());
+                (
+                    format!("{}.{}", to.name, m.head.as_deref().unwrap_or_default()),
+                    param,
+                )
+            })
+            .collect()
+    }
+
+    fn heads(model: &SequenceModel) -> Vec<String> {
+        call_heads(model).into_iter().map(|(h, _)| h).collect()
+    }
+
+    /// The fixture's own promise: the shapes below are ones the compiler accepts.
+    #[test]
+    fn the_gate_fixture_checks() {
+        let root = setup_project(
+            "gate-checks",
+            &[("ops/billing.bynk", BILLING_SRC), ("gate.bynk", GATE_SRC)],
+        );
+        let diag = crate::testkit::diagnose_project(&root);
+        let errors: Vec<_> = diag
+            .files
+            .iter()
+            .flat_map(|f| &f.diagnostics)
+            .filter(|e| e.severity == bynk_syntax::error::Severity::Error)
+            .map(|e| format!("{}: {}", e.error.category, e.error.message))
+            .collect();
+        assert!(errors.is_empty(), "{errors:#?}");
+    }
+
+    #[test]
+    fn an_agent_call_through_a_variable_is_drawn() {
+        let model = gate_model("gate-variable", "viaVariable");
+        assert_eq!(
+            call_heads(&model),
+            [
+                ("Limiter.hit".to_string(), Some("n".to_string())),
+                ("Limiter.hit".to_string(), Some("n".to_string())),
+            ]
+        );
+        let limiter = model
+            .participants
+            .iter()
+            .find(|p| p.kind == ParticipantKind::Agent)
+            .expect("the agent lifeline");
+        assert_eq!(limiter.key.as_deref(), Some("client"));
+        assert_eq!(
+            model.messages[1].callee,
+            Some(Callee {
+                unit: None,
+                owner: "Limiter".to_string(),
+                method: Some("hit".to_string())
+            })
+        );
+    }
+
+    #[test]
+    fn an_inner_binding_shadows_an_agent_variable_for_its_own_block() {
+        let model = gate_model("gate-shadow", "shadowed");
+        assert_eq!(heads(&model), ["Audit.hit", "Limiter.hit"]);
+    }
+
+    #[test]
+    fn an_outcome_call_is_the_call_it_wraps() {
+        let model = gate_model("gate-outcome", "viaOutcome");
+        assert_eq!(
+            call_heads(&model),
+            [
+                ("Limiter.hit.outcome".to_string(), Some("n".to_string())),
+                ("Limiter.hit.outcome".to_string(), Some("n".to_string())),
+                (
+                    "ops.billing.refund.outcome".to_string(),
+                    Some("amount".to_string())
+                ),
+            ]
+        );
+        let callees: Vec<_> = model
+            .messages
+            .iter()
+            .filter_map(|m| m.callee.clone())
+            .map(|c| (c.owner, c.method))
+            .collect();
+        assert_eq!(
+            callees,
+            [
+                ("Limiter".to_string(), Some("hit".to_string())),
+                ("Limiter".to_string(), Some("hit".to_string())),
+                ("refund".to_string(), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_call_as_the_handlers_last_expression_is_drawn_in_its_branch() {
+        let model = gate_model("gate-tail", "viaTail");
+        assert_eq!(heads(&model), ["Limiter.hit", "ops.billing.refund"]);
+        let branches: Vec<usize> = model.blocks[0]
+            .branches
+            .iter()
+            .map(|b| b.message_ids.len())
+            .collect();
+        assert_eq!(
+            branches,
+            [3, 3],
+            "a call, its return and the reply in each branch"
+        );
+    }
+
+    #[test]
+    fn a_dotted_context_and_its_capability_are_drawn() {
+        let model = gate_model("gate-path", "viaPath");
+        assert_eq!(heads(&model), ["ops.billing.refund", "Ledger.post"]);
     }
 }
