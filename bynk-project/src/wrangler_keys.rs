@@ -24,6 +24,8 @@ pub enum WranglerKey {
     CompatibilityFlags,
     WorkersDev,
     Addresses,
+    /// #5678: the routes and custom domains the Worker is attached to.
+    Routes,
     // Tables, one per binding kind.
     Services,
     KvNamespaces,
@@ -88,6 +90,9 @@ pub enum EnvironmentRule {
     /// Each Tail Worker consumer that is a project Worker names its deployed name in the
     /// environment; a foreign one is copied as declared (#3517).
     QualifiedTailConsumers,
+    /// Set to an empty list: Wrangler inherits it, and it is the default environment's alone
+    /// (#5678).
+    Emptied,
 }
 
 /// How a name is qualified for an environment.
@@ -108,6 +113,7 @@ impl WranglerKey {
         Self::CompatibilityFlags,
         Self::WorkersDev,
         Self::Addresses,
+        Self::Routes,
         Self::Services,
         Self::KvNamespaces,
         Self::R2Buckets,
@@ -147,6 +153,7 @@ impl WranglerKey {
             Self::CompatibilityFlags => "compatibility_flags",
             Self::WorkersDev => "workers_dev",
             Self::Addresses => "addresses",
+            Self::Routes => "routes",
             Self::Services => "services",
             Self::KvNamespaces => "kv_namespaces",
             Self::R2Buckets => "r2_buckets",
@@ -195,8 +202,8 @@ impl WranglerKey {
     /// without a rule does not compile.
     pub fn environment_rule(self) -> EnvironmentRule {
         use EnvironmentRule::{
-            Copied, DeployedName, Inherited, Qualified, QualifiedQueues, QualifiedServices,
-            QualifiedTailConsumers, QualifiedVars, ResolvedIds,
+            Copied, DeployedName, Emptied, Inherited, Qualified, QualifiedQueues,
+            QualifiedServices, QualifiedTailConsumers, QualifiedVars, ResolvedIds,
         };
         match self {
             Self::Name => DeployedName,
@@ -212,6 +219,7 @@ impl WranglerKey {
             | Self::Observability
             | Self::Limits
             | Self::Placement => Inherited,
+            Self::Routes => Emptied,
             Self::KvNamespaces => ResolvedIds { field: "id" },
             Self::R2Buckets => Qualified {
                 field: "bucket_name",

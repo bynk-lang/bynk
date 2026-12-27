@@ -102,6 +102,7 @@ pub use compose::{
     EventSubscription, ExecNeeds,
 };
 pub use containers::{container_class_names, emit_containers_ts};
+pub(crate) use observability::routes_entry;
 pub use observability::{observability_block, tail_consumer_blocks, tuning_blocks};
 pub use secrets::emit_secrets_manifest;
 pub use toml_doc::print_toml_document;

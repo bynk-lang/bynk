@@ -475,7 +475,7 @@ missing, and that follows from their types:
 > The same line appears when the Worker composes an adapter whose provider is
 > `given Secrets`: the adapter's TypeScript binding can read any name, and the
 > compiler cannot see into it. A literal `Secrets.get("X")` in a `provides`
-> body is collected like one in a handler.
+> body, or in a function `given Secrets`, is collected like one in a handler.
 >
 > **That line is the important one.** Without it, a short `read` list would be
 > the most dangerous thing Bynk could show you: a list that's usually right gets

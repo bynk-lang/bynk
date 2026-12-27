@@ -49,8 +49,7 @@ pub(crate) struct Facts {
     /// upload` does not apply triggers (P4). `None` is **no record** (a version pushed before the
     /// field, or one whose record was cut to fit), which a split refuses as unknown
     /// (`bynk.split.trigger_set_unknown`); `Some([])` is a known empty set, written as `[]`.
-    /// Additive: a reader that predates it ignores it. Routes and custom domains are not recorded:
-    /// the emitter writes neither.
+    /// Additive: a reader that predates it ignores it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) crons: Option<Vec<String>>,
     /// #5130: the route patterns the Worker's `[deploy.workers.<key>]` entry attaches it to,
@@ -192,9 +191,14 @@ impl Facts {
     }
 
     /// These facts with the routes and custom domains `worker`'s `[deploy.workers.<key>]` entry
-    /// attaches it to (none for a context on its own Worker). A manifest that cannot be read
-    /// leaves both unrecorded.
-    pub(crate) fn attached(mut self, project_root: &Path, worker: &str) -> Facts {
+    /// attaches it to in `environment` (none for a context on its own Worker, or in a named
+    /// environment, #5678). A manifest that cannot be read leaves both unrecorded.
+    pub(crate) fn attached(
+        mut self,
+        project_root: &Path,
+        worker: &str,
+        environment: &str,
+    ) -> Facts {
         let Ok(groups) = bynk_project::worker_groups::try_read_worker_groups(project_root) else {
             return self;
         };
@@ -203,9 +207,12 @@ impl Facts {
             list.dedup();
             Some(list)
         };
-        let group = groups.get(worker);
-        self.routes = sorted(group.map_or_else(Vec::new, |g| g.routes.clone()));
-        self.custom_domains = sorted(group.map_or_else(Vec::new, |g| g.custom_domains.clone()));
+        let attached = groups
+            .get(worker)
+            .map(|g| g.attachments(environment))
+            .unwrap_or_default();
+        self.routes = sorted(attached.routes);
+        self.custom_domains = sorted(attached.custom_domains);
         self
     }
 
@@ -719,7 +726,7 @@ mod tests {
             "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[deploy.workers.edge]\ncontexts = [\"shop.orders\"]\nroutes = [\"b.example.com/*\", \"a.example.com/*\"]\ncustom_domains = [\"z.example.com\", \"y.example.com\"]\n",
         )
         .unwrap();
-        let grouped = sample().attached(&root, "edge");
+        let grouped = sample().attached(&root, "edge", "default");
         assert_eq!(
             grouped.routes,
             Some(vec![
@@ -734,13 +741,19 @@ mod tests {
                 "z.example.com".to_string()
             ])
         );
-        let alone = sample().attached(&root, "shop-pricing");
+        let staging = sample().attached(&root, "edge", "staging");
+        assert_eq!(
+            (staging.routes, staging.custom_domains),
+            (Some(vec![]), Some(vec![])),
+            "a named environment claims neither"
+        );
+        let alone = sample().attached(&root, "shop-pricing", "default");
         assert_eq!(
             (alone.routes, alone.custom_domains),
             (Some(vec![]), Some(vec![]))
         );
         std::fs::write(root.join("bynk.toml"), "not toml [").unwrap();
-        let unreadable = sample().attached(&root, "edge");
+        let unreadable = sample().attached(&root, "edge", "default");
         assert_eq!((unreadable.routes, unreadable.custom_domains), (None, None));
         let _ = std::fs::remove_dir_all(&root);
     }

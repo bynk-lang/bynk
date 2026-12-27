@@ -1,0 +1,24 @@
+context app
+
+uses lib.keys as Keys
+consumes bynk { Secrets }
+
+// #5674: a `Secrets.get` in a function is a read of this Worker's, as one in a handler is:
+// its own functions' (`IN_FN`), and those of the commons functions they call, whatever
+// name the `uses` clause gives them (`IN_COMMONS`). A commons function nothing here calls
+// is not one (`NEVER_READ`).
+actor Visitor { auth = None }
+
+fn known() -> Effect[Bool] given Secrets {
+	let k <- Secrets.get("IN_FN")
+	let shared <- Keys.hasShared()
+	(k is Some(_)) && shared
+}
+
+service api from http {
+	on GET("/a") () -> Effect[HttpResult[String]] by Visitor given Secrets {
+		let ok <- known()
+		let x <- Secrets.get("IN_HANDLER")
+		Ok("\(ok) \(x is Some(_))")
+	}
+}

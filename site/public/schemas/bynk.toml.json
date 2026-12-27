@@ -283,7 +283,7 @@
                 "type": "integer"
               },
               "custom_domains": {
-                "description": "Custom domains the Worker is attached to, like `pay.example.com`.",
+                "description": "Custom domains the Worker is attached to, like `pay.example.com`, in the\ndefault environment only: a named one (`--env staging`) claims none.",
                 "items": {
                   "type": "string"
                 },
@@ -322,7 +322,7 @@
                 "type": "string"
               },
               "routes": {
-                "description": "Route patterns the Worker is attached to, like `pay.example.com/*`.",
+                "description": "Route patterns the Worker is attached to, like `pay.example.com/*`, in\nthe default environment only: a named one (`--env staging`) claims none.",
                 "items": {
                   "type": "string"
                 },

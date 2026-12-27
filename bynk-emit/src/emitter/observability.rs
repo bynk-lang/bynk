@@ -38,6 +38,23 @@ pub fn tuning_blocks(tuning: bynk_project::worker_tuning::WorkerTuning) -> Vec<T
     blocks
 }
 
+/// #5678: the root `routes` entry of a Worker's `wrangler.toml`: its route patterns, then its
+/// custom domains. A pattern is a bare string, because Wrangler takes the table form only with a
+/// zone beside it, which the manifest does not name.
+pub(crate) fn routes_entry(attached: &bynk_project::worker_groups::Attachments) -> TomlEntry {
+    let routes = attached.routes.iter().map(TomlValue::str);
+    let domains = attached.custom_domains.iter().map(|domain| {
+        TomlValue::InlineTable(vec![
+            ("pattern", TomlValue::str(domain)),
+            ("custom_domain", TomlValue::Bool(true)),
+        ])
+    });
+    TomlEntry::kv(
+        WranglerKey::Routes.header(),
+        TomlValue::Array(routes.chain(domains).collect()),
+    )
+}
+
 /// #3517: the `[[tail_consumers]]` of a Worker's `wrangler.toml`, one per consumer, each naming the
 /// Worker that receives its trace events by script name. Left out when there are none.
 pub fn tail_consumer_blocks(scripts: &[String]) -> Vec<TomlBlock> {

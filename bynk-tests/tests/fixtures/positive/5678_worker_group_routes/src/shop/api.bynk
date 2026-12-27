@@ -1,0 +1,9 @@
+context shop.api
+
+actor Visitor { auth = None }
+
+service api from http {
+	on GET("/api") () -> Effect[HttpResult[String]] by Visitor {
+		Ok("api")
+	}
+}

@@ -999,7 +999,7 @@ fn prepare_push(
         ),
     )
     .built(run.built)
-    .attached(project_root, worker);
+    .attached(project_root, worker, environment);
     Ok(PreparedPush {
         worker: worker.to_string(),
         worker_dir: worker_dir.to_path_buf(),
@@ -1034,7 +1034,7 @@ fn facts_args(
             ),
         )
         .built(built)
-        .attached(project_root, worker),
+        .attached(project_root, worker, environment),
     )
 }
 
