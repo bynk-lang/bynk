@@ -2169,3 +2169,5 @@ tail-exception-stack 303129ec17fa5303 #5673 adr:1278 level=minor surface=experim
 tail-worker-group 505d14b448caa554 #5673 level=patch surface=experimental
 secrets-read-in-functions 09f2c2d6208838ba #5679 level=patch surface=tooling
 worker-group-routes 57817bd9f607162a #5679 adr:1279 level=patch surface=tooling
+sequence-missing-calls 1ab1eb82af142143 #5682 level=patch surface=tooling
+forecast-command 3b2546d008847a91 #5684 adr:1280 level=minor surface=tooling

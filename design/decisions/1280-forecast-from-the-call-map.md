@@ -1,12 +1,6 @@
----
-level: minor
-surface: tooling
-changelog: `bynk forecast` works out what a project will cost on Cloudflare in a month. It reads the routes, schedules and calls from the code, and the numbers the code can't give (visits, list sizes, CPU time) from a `forecast.toml` that `--init` writes. `--scenario` tries other numbers, such as ten times the users. It reads no Cloudflare account
----
+# 1280 — A cost forecast joins the call map to stated assumptions
 
-## ADR: forecast-from-the-call-map
-title: A cost forecast joins the call map to stated assumptions
-summary: What `bynk forecast` reads, what it asks for, and what it never guesses
+- **Status:** Accepted (#5684)
 
 **Context.** Cloudflare reports what an account has used, by product. It can't say
 which route caused it, or what a change in use would do. The compiler knows what
