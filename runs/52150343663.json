@@ -1,0 +1,150 @@
+{
+  "schema": 1,
+  "run_id": 52150343663,
+  "run_attempt": 2,
+  "event": "push",
+  "conclusion": null,
+  "head_branch": "main",
+  "head_sha": "2238cfc333c787d4c637ba7f83def30b2c2c2936",
+  "fork": false,
+  "created_at": "2026-12-27T18:11:05Z",
+  "run_started_at": "2026-12-27T18:51:47Z",
+  "updated_at": "2026-12-27T18:51:50Z",
+  "duration_s": 3,
+  "pr": null,
+  "jobs": [
+    {
+      "name": "Detect changed paths",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2436,
+      "duration_s": 9
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2420,
+      "duration_s": 147
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2419,
+      "duration_s": 35
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2420,
+      "duration_s": 523
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2415,
+      "duration_s": 41
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2419,
+      "duration_s": 71
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -2426
+    },
+    {
+      "name": "Test suite (macos-latest)",
+      "conclusion": null,
+      "os": "macos",
+      "queue_s": 0,
+      "duration_s": null
+    },
+    {
+      "name": "CI fast gates",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2328,
+      "duration_s": 2
+    },
+    {
+      "name": "Mark green draft ready for review",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -2326
+    },
+    {
+      "name": "Node floor (oldest supported Node)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2308,
+      "duration_s": 468
+    },
+    {
+      "name": "Ready-stage gate",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2319,
+      "duration_s": 4
+    },
+    {
+      "name": "MSRV (cargo check on declared rust-version)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2308,
+      "duration_s": 59
+    },
+    {
+      "name": "System tests (Linux)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2308,
+      "duration_s": 1559
+    },
+    {
+      "name": "Test suite (windows-latest)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": -2313,
+      "duration_s": 2168
+    }
+  ],
+  "failed_jobs": [],
+  "runner_s": {
+    "linux": 2918,
+    "windows": 2168
+  },
+  "ejection": false,
+  "merge": {
+    "number": 5684,
+    "opened_at": "2026-12-27T14:00:52Z",
+    "ready_at": "2026-12-27T14:03:05Z",
+    "merged_at": "2026-12-27T18:11:03Z",
+    "time_to_merge_s": 14878
+  },
+  "junit": {
+    "available": true,
+    "artifacts": [
+      "nextest-junit-windows-latest",
+      "nextest-junit-ubuntu-latest",
+      "nextest-junit-system"
+    ],
+    "unreadable": [],
+    "testcases": 18658,
+    "flaky_tests": 0,
+    "flaky": [],
+    "failed_tests": 0,
+    "failed": [],
+    "os_tier": []
+  }
+}
