@@ -77,6 +77,7 @@
   - [`bynk mcp`](tooling/bynk-mcp.md)
   - [`bynk client`](tooling/bynk-client.md)
   - [`bynk openapi`](tooling/bynk-openapi.md)
+  - [`bynk forecast`](tooling/bynk-forecast.md)
   - [`tree-sitter-bynk`](tooling/tree-sitter-bynk.md)
   - [`vscode-bynk`](tooling/vscode-bynk.md)
 

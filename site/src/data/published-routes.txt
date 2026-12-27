@@ -2838,6 +2838,7 @@
 /reference/tooling/bynk-cli/
 /reference/tooling/bynk-client/
 /reference/tooling/bynk-fmt/
+/reference/tooling/bynk-forecast/
 /reference/tooling/bynk-lsp/
 /reference/tooling/bynk-mcp/
 /reference/tooling/bynk-openapi/

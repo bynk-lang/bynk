@@ -279,6 +279,18 @@ pub struct AltBlock {
     pub helper: Option<HelperRef>,
 }
 
+impl AltBlock {
+    /// #5683: for a [`AltKind::Loop`], the traversed collection as written: its one branch is
+    /// labelled `each of xs` or `fold over xs`.
+    pub(crate) fn loop_over(&self) -> Option<&str> {
+        let label = &self.branches.first()?.label;
+        (self.kind == AltKind::Loop).then_some(())?;
+        label
+            .strip_prefix("each of ")
+            .or_else(|| label.strip_prefix("fold over "))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AltKind {
     If,
@@ -446,6 +458,21 @@ pub fn sequence_model(
     let mut model = b.finish();
     model.trigger = trigger(handler);
     model
+}
+
+/// #5683: the model of a provider's operation body (`provides Cap = Impl { fn op(…) { … } }`),
+/// which is what a call to that capability runs. `given` is the provider's own.
+pub(crate) fn provider_op_model(
+    provider: &ProviderDecl,
+    op: &ProviderOp,
+    info: &ContextSequenceInfo,
+) -> SequenceModel {
+    let label = format!("{}.{}", provider.capability.name, op.name.name);
+    let mut b = Builder::new(label, &provider.given, Some(info), &op.return_type);
+    b.scope_unit = info.cross_context.self_context.clone().unwrap_or_default();
+    b.bound = op.params.iter().map(|p| p.name.name.clone()).collect();
+    b.walk_block(&op.body, None, 0, true);
+    b.finish()
 }
 
 /// What starts `handler` (model-diagrams slice 3).

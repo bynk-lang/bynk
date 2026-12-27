@@ -1,0 +1,127 @@
+# Prices of its own, so the golden holds when the shipped table changes.
+# `included` is the account's monthly allowance; past it, each `unit` costs `price`.
+# `whole_units` is for a product whose page says that a part of a unit is billed as a whole one.
+
+checked = "2026-12-27"
+subscription = 5.00
+
+[meters.workers_requests]
+label = "Worker requests"
+included = 10_000_000
+unit = 1_000_000
+price = 0.30
+source = "https://developers.cloudflare.com/workers/platform/pricing/"
+
+[meters.workers_cpu_ms]
+label = "Worker CPU, ms"
+included = 30_000_000
+unit = 1_000_000
+price = 0.02
+source = "https://developers.cloudflare.com/workers/platform/pricing/"
+
+[meters.agent_requests]
+label = "Agent calls"
+included = 1_000_000
+unit = 1_000_000
+price = 0.15
+whole_units = true
+source = "https://developers.cloudflare.com/durable-objects/platform/pricing/"
+
+[meters.agent_gb_seconds]
+label = "Agent active time, GB-s"
+included = 400_000
+unit = 1_000_000
+price = 12.50
+whole_units = true
+source = "https://developers.cloudflare.com/durable-objects/platform/pricing/"
+
+[meters.agent_rows_written]
+label = "Agent rows written"
+included = 50_000_000
+unit = 1_000_000
+price = 1.00
+source = "https://developers.cloudflare.com/durable-objects/platform/pricing/"
+
+[meters.agent_storage_gb]
+label = "Agent storage, GB"
+included = 5
+unit = 1
+price = 0.20
+source = "https://developers.cloudflare.com/durable-objects/platform/pricing/"
+
+[meters.d1_rows_read]
+label = "D1 rows read"
+included = 25_000_000_000
+unit = 1_000_000
+price = 0.001
+source = "https://developers.cloudflare.com/d1/platform/pricing/"
+
+[meters.d1_rows_written]
+label = "D1 rows written"
+included = 50_000_000
+unit = 1_000_000
+price = 1.00
+source = "https://developers.cloudflare.com/d1/platform/pricing/"
+
+[meters.d1_storage_gb]
+label = "D1 storage, GB"
+included = 5
+unit = 1
+price = 0.75
+source = "https://developers.cloudflare.com/d1/platform/pricing/"
+
+[meters.kv_reads]
+label = "KV reads"
+included = 10_000_000
+unit = 1_000_000
+price = 0.50
+source = "https://developers.cloudflare.com/kv/platform/pricing/"
+
+[meters.kv_writes]
+label = "KV writes"
+included = 1_000_000
+unit = 1_000_000
+price = 5.00
+source = "https://developers.cloudflare.com/kv/platform/pricing/"
+
+[meters.kv_deletes]
+label = "KV deletes"
+included = 1_000_000
+unit = 1_000_000
+price = 5.00
+source = "https://developers.cloudflare.com/kv/platform/pricing/"
+
+[meters.kv_lists]
+label = "KV lists"
+included = 1_000_000
+unit = 1_000_000
+price = 5.00
+source = "https://developers.cloudflare.com/kv/platform/pricing/"
+
+[meters.kv_storage_gb]
+label = "KV storage, GB"
+included = 1
+unit = 1
+price = 0.50
+source = "https://developers.cloudflare.com/kv/platform/pricing/"
+
+[meters.emails]
+label = "Emails sent"
+included = 3_000
+unit = 1_000
+price = 0.35
+source = "https://developers.cloudflare.com/email-service/platform/pricing/"
+
+[meters.log_gb]
+label = "Logs written, GB"
+included = 50
+unit = 1
+price = 0.25
+source = "https://developers.cloudflare.com/observability/pricing/"
+
+[meters.log_storage_gb]
+label = "Logs stored, GB"
+included = 10
+unit = 1
+price = 0.10
+source = "https://developers.cloudflare.com/observability/pricing/"

@@ -25,6 +25,8 @@ bynk-check.workspace = true
 bynk-model.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# #5683: `forecast.toml` and the price table.
+toml.workspace = true
 # Project discovery, `Roots`/`ProjectPaths`, and path helpers (P4.2, #1122:
 # repointed off `bynk-emit`, which only re-exported these).
 bynk-project.workspace = true
