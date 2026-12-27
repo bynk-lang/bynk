@@ -1,0 +1,14 @@
+commons lib.keys
+
+consumes bynk { Secrets }
+
+fn hasShared() -> Effect[Bool] given Secrets {
+	let k <- Secrets.get("IN_COMMONS")
+	k is Some(_)
+}
+
+// No context calls this, so no Worker reads it.
+fn hasUnused() -> Effect[Bool] given Secrets {
+	let k <- Secrets.get("NEVER_READ")
+	k is Some(_)
+}

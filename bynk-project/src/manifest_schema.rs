@@ -195,9 +195,11 @@ struct DeployWorkerEntry {
     /// identity (its ledger entry, `--worker` selector and `workers/<key>/`
     /// directory); changing the key or the name makes a different Worker.
     name: Option<String>,
-    /// Route patterns the Worker is attached to, like `pay.example.com/*`.
+    /// Route patterns the Worker is attached to, like `pay.example.com/*`, in
+    /// the default environment only: a named one (`--env staging`) claims none.
     routes: Option<Vec<String>>,
-    /// Custom domains the Worker is attached to, like `pay.example.com`.
+    /// Custom domains the Worker is attached to, like `pay.example.com`, in the
+    /// default environment only: a named one (`--env staging`) claims none.
     custom_domains: Option<Vec<String>>,
     /// This Worker's Workers Logs settings, laid over `[workers.observability]`
     /// key by key: `head_sampling_rate = 0.01` for a noisy Worker.

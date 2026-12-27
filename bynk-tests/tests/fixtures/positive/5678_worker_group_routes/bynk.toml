@@ -1,0 +1,14 @@
+[project]
+name = "worker-group-routes"
+version = "0.1.0"
+
+# #5678: the edge Worker's `wrangler.toml` lists its route and its custom domain, and keeps
+# `workers.dev` on, which Wrangler would otherwise turn off once a Worker has a route.
+[deploy.workers.edge]
+contexts = ["shop.api"]
+routes = ["example.com/api/*"]
+custom_domains = ["api.example.com"]
+
+# A group with neither has no `routes` and says nothing of `workers.dev`.
+[deploy.workers.back]
+contexts = ["shop.stock"]

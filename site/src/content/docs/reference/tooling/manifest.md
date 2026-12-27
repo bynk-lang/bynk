@@ -690,7 +690,7 @@ checked, and the duplicate warning below still appears.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `compatibility_flags` | array of strings | `[]` | Extra [compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/) for every Worker's `wrangler.toml`, after the default set. |
-| `workers_dev` | boolean | unset | Whether every Worker is served on its `*.workers.dev` URL. Set `false` to turn that off; unset leaves the key out of `wrangler.toml`, so Cloudflare's default (on) applies. |
+| `workers_dev` | boolean | unset | Whether every Worker is served on its `*.workers.dev` URL. Set `false` to turn that off; unset leaves the key out of `wrangler.toml`, so Cloudflare's default (on) applies. A Worker with [`routes` or `custom_domains`](#routes-and-custom-domains) is written `workers_dev = true` when this is unset, because Wrangler would otherwise turn it off. |
 | `observability` | table | on, keeping every invocation | Workers Logs; see [Workers Logs](#workers-logs) below. |
 | `cpu_ms` | integer, 1 to 300000 | unset | The CPU time each Worker may use per request, written as `[limits] cpu_ms`. Raise it for CPU-heavy work, such as password hashing. Unset leaves Cloudflare's default. A limit above what the account's plan allows is Cloudflare's error at deploy; Bynk checks only the platform's absolute maximum. |
 | `placement` | `"smart"` or `"off"` | `"off"` | `"smart"` turns on [Smart Placement](https://developers.cloudflare.com/workers/configuration/placement/), written as `[placement] mode = "smart"`: a Worker that mostly talks to one `D1` database or one Hyperdrive-fronted Postgres runs near it rather than near the user. It changes latency characteristics, so it is opt-in. |
@@ -942,8 +942,8 @@ routes = ["pay.example.com/*"]
 |---|---|---|---|
 | `contexts` | `[deploy.workers.<key>]` | array of strings | Required. The members, as qualified context names. Each context is in one group only, and there are no globs, so adding a context to a group is a visible change here. |
 | `name` | `[deploy.workers.<key>]` | string | The Worker's script name on Cloudflare: 1 to 63 lowercase letters, digits or `-`. Default: the key. |
-| `routes` | `[deploy.workers.<key>]` | array of strings | Route patterns the Worker is attached to, like `pay.example.com/*`: a host (a leading `*.` is allowed), then `/` and a path, with no scheme. |
-| `custom_domains` | `[deploy.workers.<key>]` | array of strings | Custom domains the Worker is attached to, like `pay.example.com`. No scheme, path or wildcard. |
+| `routes` | `[deploy.workers.<key>]` | array of strings | Route patterns the Worker is attached to, like `pay.example.com/*`: a host (a leading `*.` is allowed), then `/` and a path, with no scheme. In the [default environment only](#routes-and-custom-domains). |
+| `custom_domains` | `[deploy.workers.<key>]` | array of strings | Custom domains the Worker is attached to, like `pay.example.com`. No scheme, path or wildcard. In the [default environment only](#routes-and-custom-domains). |
 | `observability` | `[deploy.workers.<key>]` | table | This Worker's [Workers Logs](#workers-logs) settings, laid over the project's `[workers.observability]` key by key (`enabled`, `head_sampling_rate`). |
 | `cpu_ms` | `[deploy.workers.<key>]` | integer | This Worker's CPU limit, over `[workers] cpu_ms`: `cpu_ms = 2000` for a Worker that hashes passwords. |
 | `placement` | `[deploy.workers.<key>]` | `"smart"` or `"off"` | This Worker's placement, over `[workers] placement`. |
@@ -962,6 +962,28 @@ against the project, it also refuses a context the project does not declare
 (`bynk.deploy.not_a_context`: a `commons` or an adapter is not deployed), and
 a key or name that is the Worker of a context in no group
 (`bynk.deploy.group_name_conflict`).
+
+#### Routes and custom domains
+
+`bynk build` writes a group's `routes` and `custom_domains` as `routes` in its Worker's
+`wrangler.toml`, and `bynk deploy` attaches them after the upload:
+
+```toml
+# workers/payments/wrangler.toml (generated)
+workers_dev = true
+routes = ["pay.example.com/*", { pattern = "shop.example.com", custom_domain = true }]
+```
+
+- **The default environment only.** `bynk deploy --env staging` attaches none, and its plan
+  says so. A domain belongs to one Worker at a time, so a staging deploy that claimed
+  production's would take it.
+- **A claim moves the domain.** The domain's zone must be on the account you deploy to. If
+  another Worker holds the custom domain, or a DNS record exists for it, Wrangler asks before it
+  replaces either. Where it can't ask, as in CI, it replaces them.
+- **Removing the last one detaches nothing.** With no route or custom domain left in the list,
+  Wrangler leaves the Worker's existing ones alone. Remove them in the Cloudflare dashboard.
+- **`workers.dev` stays on** unless `[workers] workers_dev = false` says otherwise.
+- **`bynk dev`** ignores them, so a request keeps its `localhost` address.
 
 A member's cron run that fails is reported to the platform as in a single-context
 Worker, but Cloudflare's Past Events records only the first failed run of an

@@ -105,8 +105,9 @@ pub(crate) struct Plan<'a> {
 
 /// #3786: a Worker's triggers. The crons, the `workers_dev` setting and the queue consumers are
 /// what the emitted `wrangler.toml` declares; the routes and custom domains are the group's own
-/// `[deploy.workers.<key>]` entry, which the push attaches after the upload. All lists are
-/// present, empty when there is none, so a client reads one shape.
+/// `[deploy.workers.<key>]` entry, which the push attaches after the upload, in the default
+/// environment only (#5678). All lists are present, empty when there is none, so a client reads
+/// one shape.
 #[derive(Debug, Default, Serialize)]
 pub(crate) struct PlanTriggers {
     /// Cron schedules (`[triggers] crons`), sorted.
@@ -115,6 +116,10 @@ pub(crate) struct PlanTriggers {
     pub(crate) routes: Vec<String>,
     /// Custom domains the Worker is attached to.
     pub(crate) custom_domains: Vec<String>,
+    /// #5678: whether the group names routes or custom domains that this named environment does
+    /// not claim. For the readable plan, which says why none is listed.
+    #[serde(skip)]
+    pub(crate) left_to_default: bool,
     /// `workers_dev`, when the config sets it; left out when it does not, which leaves it to
     /// Wrangler's default.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1090,6 +1095,11 @@ fn short_triggers(context: &ContextPlan<'_>, out: &mut String) {
     for domain in &triggers.custom_domains {
         out.push_str(&format!("trigger custom domain {domain}\n"));
     }
+    if triggers.left_to_default {
+        out.push_str(
+            "trigger routes and custom domains: none (they are the default environment's, so its Worker keeps them)\n",
+        );
+    }
     if let Some(on) = triggers.workers_dev {
         out.push_str(&format!(
             "trigger workers.dev {}\n",
@@ -1238,9 +1248,9 @@ impl<'a> Plan<'a> {
     }
 
     /// #3786: the routes and custom domains a `[deploy.workers.<key>]` group attaches its Worker
-    /// to, from the manifest (the push applies them after the upload; they are not in the
-    /// emitted config). `workers` is the upload order's Worker names, which the plan's contexts
-    /// follow one for one.
+    /// to in the plan's environment, from the manifest, as the build writes them to the emitted
+    /// config (#5678); the push applies them after the upload. `workers` is the upload order's
+    /// Worker names, which the plan's contexts follow one for one.
     pub(crate) fn with_attachments(
         mut self,
         project_root: &std::path::Path,
@@ -1250,8 +1260,11 @@ impl<'a> Plan<'a> {
             bynk_project::worker_groups::try_read_worker_groups(project_root).unwrap_or_default();
         for (context, worker) in self.contexts.iter_mut().zip(workers) {
             if let Some(group) = groups.get(worker) {
-                context.triggers.routes = group.routes.clone();
-                context.triggers.custom_domains = group.custom_domains.clone();
+                let named = group.attachments(bynk_project::email_deploy::DEFAULT_ENVIRONMENT);
+                let claimed = group.attachments(self.environment);
+                context.triggers.left_to_default = claimed.is_empty() && !named.is_empty();
+                context.triggers.routes = claimed.routes;
+                context.triggers.custom_domains = claimed.custom_domains;
             }
         }
         self
@@ -1553,6 +1566,7 @@ pub(crate) fn derive_plan<'a>(
                         crons: declared.crons.clone(),
                         routes: Vec::new(),
                         custom_domains: Vec::new(),
+                        left_to_default: false,
                         workers_dev: declared.workers_dev,
                         queue_consumers: declared
                             .queues

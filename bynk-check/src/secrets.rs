@@ -22,7 +22,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bynk_syntax::ast::{Block, CapRef, Expr, ExprKind, ProviderDecl};
+use bynk_syntax::ast::{Block, CapRef, Expr, ExprKind, FnDecl, ProviderDecl};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::Span;
 
@@ -33,7 +33,7 @@ use crate::symbols::UnitTable;
 /// [`reads_secrets_of_bynk`].
 const SECRETS_CAPABILITY: &str = "Secrets";
 
-/// What a context's handlers read through `bynk.Secrets`.
+/// What a context's handlers, providers and functions read through `bynk.Secrets`.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct SecretReads {
     /// Literal names, sorted. A census only while `complete` holds.
@@ -106,9 +106,79 @@ pub fn provider_secret_reads_of<'a>(
     (reads, warnings)
 }
 
+/// [`secret_reads_of`] over free functions' bodies: the per-file warning path's twin for
+/// `fn … given Secrets { … }` (#5674).
+pub fn fn_secret_reads_of<'a>(
+    fns: impl Iterator<Item = &'a FnDecl>,
+    flattened: &HashMap<String, String>,
+) -> (SecretReads, Vec<CompileError>) {
+    if !reads_secrets_of_bynk(flattened) {
+        return (SecretReads::none(), Vec::new());
+    }
+    let mut reads = SecretReads::none();
+    let mut warnings = Vec::new();
+    for f in fns {
+        walk_block(&f.body, &mut reads, &mut warnings);
+    }
+    (reads, warnings)
+}
+
+/// The function `name` calls from `unit`, as the unit and name that declare it: the unit's own, or
+/// one of a commons it `uses`, through the clause's own spelling (`uses lib as L`, `uses lib { f
+/// as g }`). `None` for a name that is no function there.
+fn resolve_fn(
+    unit: &str,
+    name: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_uses: &HashMap<String, Vec<String>>,
+) -> Option<(String, String)> {
+    let table = unit_tables.get(unit)?;
+    if table.fns.contains_key(name) {
+        return Some((unit.to_string(), name.to_string()));
+    }
+    unit_uses.get(unit)?.iter().find_map(|used| {
+        let view = table
+            .use_views
+            .get(used)
+            .or_else(|| unit_tables.get(used))?;
+        view.fns.contains_key(name).then(|| {
+            let declared = view.use_origin.get(name).map_or(name, String::as_str);
+            (used.clone(), declared.to_string())
+        })
+    })
+}
+
+/// Every name a body calls, or passes as a value: what [`resolve_fn`] looks functions up by.
+fn called_names(block: &Block) -> HashSet<String> {
+    fn collect(e: &Expr, out: &mut HashSet<String>) {
+        if let ExprKind::Call { name, .. } | ExprKind::Ident(name) = &e.kind {
+            out.insert(name.name.clone());
+        }
+        for child in bynk_syntax::ast::expr_children(e) {
+            collect(child, out);
+        }
+    }
+    let mut exprs: Vec<&Expr> = Vec::new();
+    for statement in &block.statements {
+        bynk_syntax::ast::statement_exprs(statement, &mut exprs);
+    }
+    exprs.push(&block.tail);
+    let mut out = HashSet::new();
+    for e in exprs {
+        collect(e, &mut out);
+    }
+    out
+}
+
 /// Everything a **Worker** reads through `bynk.Secrets`: its own handlers
-/// (services and agents) and every provider its composition root builds
-/// (#1976).
+/// (services and agents), its own functions (#5674), every provider its
+/// composition root builds (#1976), and every function of a commons that any of
+/// those calls.
+///
+/// A commons function is followed only when something here reaches it, since a
+/// commons is shared: another context's reads are not this Worker's. Only a
+/// function with a `given` is followed, because a caller's `given` must hold its
+/// callee's, so one without cannot reach a secret however deep the chain.
 ///
 /// The provider set mirrors what `bynk-emit`'s `emit_worker_compose`
 /// instantiates — every local provider, every capability a handler or local
@@ -128,6 +198,7 @@ pub fn worker_secret_reads(
     unit_consumes: &HashMap<String, Vec<String>>,
     unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
     unit_flattened: &HashMap<String, HashMap<String, String>>,
+    unit_uses: &HashMap<String, Vec<String>>,
 ) -> SecretReads {
     let empty_flat = HashMap::new();
     let flat_of = |unit: &str| unit_flattened.get(unit).unwrap_or(&empty_flat);
@@ -158,6 +229,23 @@ pub fn worker_secret_reads(
             given.name.name.clone(),
         )
     };
+
+    // The functions to walk: this context's own, and those the bodies walked below call.
+    let mut fns: Vec<(String, String)> = table
+        .fns
+        .keys()
+        .map(|name| (context.to_string(), name.clone()))
+        .collect();
+    let calls = |unit: &str, body: &Block, fns: &mut Vec<(String, String)>| {
+        fns.extend(
+            called_names(body)
+                .iter()
+                .filter_map(|name| resolve_fn(unit, name, unit_tables, unit_uses)),
+        );
+    };
+    for handler in handlers.clone() {
+        calls(context, &handler.body, &mut fns);
+    }
 
     let mut pending: Vec<(String, String)> = Vec::new();
     pending.extend(
@@ -194,8 +282,28 @@ pub fn worker_secret_reads(
             let (found, _) = provider_secret_reads_of(std::iter::once(provider), flat_of(&unit));
             reads.names.extend(found.names);
             reads.complete &= found.complete;
+            for op in &provider.ops {
+                calls(&unit, &op.body, &mut fns);
+            }
         }
         pending.extend(deps);
+    }
+
+    let mut seen: HashSet<(String, String)> = HashSet::new();
+    while let Some((unit, name)) = fns.pop() {
+        if !seen.insert((unit.clone(), name.clone())) {
+            continue;
+        }
+        let Some(f) = unit_tables.get(&unit).and_then(|t| t.fns.get(&name)) else {
+            continue;
+        };
+        if f.given.is_empty() {
+            continue;
+        }
+        let (found, _) = fn_secret_reads_of(std::iter::once(f.as_ref()), flat_of(&unit));
+        reads.names.extend(found.names);
+        reads.complete &= found.complete;
+        calls(&unit, &f.body, &mut fns);
     }
     reads
 }
@@ -423,6 +531,31 @@ mod tests {
         let (reads, warnings) = provider_secret_reads_of(providers.iter(), &elsewhere);
         assert_eq!(reads, SecretReads::none());
         assert!(warnings.is_empty());
+    }
+
+    /// #5674: only handler and provider bodies were walked, so a computed name in a function was
+    /// neither warned about nor counted.
+    #[test]
+    fn a_function_body_is_walked_like_a_handler_body() {
+        let src = "context net.probe\n\nconsumes bynk { Secrets }\n\nfn mode(key: String) -> Effect[Option[String]] given Secrets {\n  let fixed <- Secrets.get(\"APP_MODE\")\n  Secrets.get(key)\n}\n";
+        let tokens = bynk_syntax::lexer::tokenize(src).expect("lex");
+        let unit = bynk_syntax::parser::parse_unit(&tokens, src).expect("parse");
+        let bynk_syntax::ast::SourceUnit::Context(ctx) = unit else {
+            panic!("expected a context unit");
+        };
+        let fns: Vec<_> = ctx
+            .items
+            .into_iter()
+            .filter_map(|item| match item {
+                bynk_syntax::ast::CommonsItem::Fn(f) => Some(f),
+                _ => None,
+            })
+            .collect();
+        let (reads, warnings) = fn_secret_reads_of(fns.iter(), &flattened_to_bynk());
+        assert_eq!(reads.names, ["APP_MODE".to_string()].into());
+        assert!(!reads.complete);
+        assert_eq!(warnings.len(), 1);
+        assert_eq!(warnings[0].category, "bynk.secrets.computed_name");
     }
 
     #[test]

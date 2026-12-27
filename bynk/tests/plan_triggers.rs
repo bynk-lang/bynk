@@ -168,6 +168,32 @@ fn a_named_environment_reports_the_queue_under_its_account_name() {
     );
 }
 
+/// #5678: the domain is production's, and Cloudflare gives it to whichever Worker claimed it last.
+#[test]
+fn a_named_environment_claims_no_route_or_custom_domain_and_the_plan_says_so() {
+    let dir = scratch("staging-attachments");
+    write(
+        &dir.join("bynk.toml"),
+        &format!(
+            "{MANIFEST}\n[deploy.workers.core]\ncontexts = [\"shop.orders\", \"shop.pricing\"]\nroutes = [\"shop.example.com/api/*\"]\ncustom_domains = [\"api.example.com\"]\n"
+        ),
+    );
+    write_sources(&dir);
+    let doc = json(&plan(&dir, &["--format", "json", "--env", "staging"]));
+    let triggers = &entry(&doc, "core-staging")["triggers"];
+    assert_eq!(strings(&triggers["routes"]), Vec::<&str>::new());
+    assert_eq!(strings(&triggers["custom_domains"]), Vec::<&str>::new());
+    let human = text(&plan(&dir, &["--env", "staging"]));
+    assert!(
+        human.contains(
+            "trigger routes and custom domains: none (they are the default environment's"
+        ),
+        "{human}"
+    );
+    let default = text(&plan(&dir, &[]));
+    assert!(!default.contains("custom domains: none"), "{default}");
+}
+
 #[test]
 fn the_human_plan_lists_the_contexts_and_triggers_before_the_push() {
     let dir = scratch("human");

@@ -769,7 +769,6 @@ pub(super) fn run_checks(
         target,
         &parsed,
         &groups,
-        &kinds,
         &unit_flattened,
         &mut errors,
     );

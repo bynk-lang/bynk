@@ -58,6 +58,36 @@ impl WorkerGroup {
     pub fn script_name<'a>(&'a self, key: &'a str) -> &'a str {
         self.name.as_deref().unwrap_or(key)
     }
+
+    /// The routes and custom domains `environment`'s deploy attaches this Worker to (#5678).
+    ///
+    /// They are the default environment's. The keys name no environment, and Cloudflare gives a
+    /// custom domain to whichever Worker claimed it last, so a named environment claims none:
+    /// `bynk deploy --env staging` would otherwise take production's domain.
+    pub fn attachments(&self, environment: &str) -> Attachments {
+        if environment != crate::email_deploy::DEFAULT_ENVIRONMENT {
+            return Attachments::default();
+        }
+        Attachments {
+            routes: self.routes.clone(),
+            custom_domains: self.custom_domains.clone(),
+        }
+    }
+}
+
+/// Where a Worker is attached beside its `workers.dev` address (#5678).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Attachments {
+    /// Route patterns (`pay.example.com/*`).
+    pub routes: Vec<String>,
+    /// Custom domains (`pay.example.com`).
+    pub custom_domains: Vec<String>,
+}
+
+impl Attachments {
+    pub fn is_empty(&self) -> bool {
+        self.routes.is_empty() && self.custom_domains.is_empty()
+    }
 }
 
 /// The `[deploy.workers]` groups, by key.

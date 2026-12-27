@@ -480,7 +480,7 @@ fn candidate_facts(cx: &Cx<'_>, worker: &str, worker_dir: &Path, declared: &Reso
         ),
     )
     .built(&Built::of(cx.project_root, worker_dir, None))
-    .attached(cx.project_root, worker)
+    .attached(cx.project_root, worker, cx.environment)
 }
 
 /// #5131: the secrets `worker` wants that its account does not hold (`held`), read again just

@@ -1329,7 +1329,6 @@ fn analyse_project_inner(
         project_model::BuildTarget::Bundle,
         &parsed,
         &groups,
-        &kinds,
         &unit_flattened,
         &mut errors,
     );

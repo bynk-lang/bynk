@@ -47,6 +47,8 @@ pub struct WorkerLayout {
     tail_consumers: Vec<crate::tail_consumers::TailConsumer>,
     /// #3517: each group's own `tail_consumers`, by the group's directory; they replace the project's.
     group_tail_consumers: BTreeMap<String, Vec<crate::tail_consumers::TailConsumer>>,
+    /// #5678: each group's routes and custom domains, by the group's directory.
+    attachments: BTreeMap<String, crate::worker_groups::Attachments>,
     /// #3565: the agent-move phase variants the build writes; empty but mid-move.
     moves: crate::worker_moves::MoveVariants,
     /// #3790: the fraction of requests a traced deploy build records, in parts per million
@@ -149,9 +151,18 @@ impl WorkerLayout {
             .iter()
             .filter_map(|(key, group)| group.tail_consumers.clone().map(|t| (key.clone(), t)))
             .collect();
+        let attachments = groups
+            .iter()
+            .map(|(key, group)| {
+                let of = group.attachments(crate::email_deploy::DEFAULT_ENVIRONMENT);
+                (key.clone(), of)
+            })
+            .filter(|(_, of)| !of.is_empty())
+            .collect();
         Self {
             members,
             order,
+            attachments,
             observability,
             tuning,
             tail_consumers: Vec::new(),
@@ -198,6 +209,12 @@ impl WorkerLayout {
                 crate::tail_consumers::TailConsumer::Foreign(script) => script.clone(),
             })
             .collect()
+    }
+
+    /// #5678: the routes and custom domains the Worker `context` belongs to is attached to in the
+    /// default environment; `None` when it has neither.
+    pub fn attachments(&self, context: &str) -> Option<&crate::worker_groups::Attachments> {
+        self.attachments.get(&self.dir(context))
     }
 
     /// #4128: the CPU limit and placement of the Worker `context` belongs to:

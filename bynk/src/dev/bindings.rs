@@ -38,6 +38,7 @@ pub(super) fn publish_dev_configs(
         let dir = workers_dir.join(context);
         let text = std::fs::read_to_string(dir.join("wrangler.toml")).map_err(|e| e.to_string())?;
         let out = bynk_emit::emitter::wrangler::retarget_services(&text, &targets)?;
+        let out = bynk_emit::emitter::wrangler::drop_routes(&out)?;
         let path = dir.join(DEV_CONFIG);
         if std::fs::read_to_string(&path).ok().as_deref() != Some(out.as_str()) {
             let staged = dir.join(format!("{DEV_CONFIG}.tmp"));

@@ -1,0 +1,9 @@
+context shop.stock
+
+actor Visitor { auth = None }
+
+service stock from http {
+	on GET("/stock") () -> Effect[HttpResult[String]] by Visitor {
+		Ok("stock")
+	}
+}

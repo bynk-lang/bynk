@@ -142,6 +142,9 @@ fn apply(
     match rule {
         EnvironmentRule::Inherited => None,
         EnvironmentRule::Copied => Some(value.clone()),
+        // #5678: `--env staging` would otherwise inherit the top level's custom domains, and
+        // Cloudflare would move them from production's Worker to staging's.
+        EnvironmentRule::Emptied => Some(toml::Value::Array(Vec::new())),
         // #2028: the deployed name, from the function the plan prints it with.
         EnvironmentRule::DeployedName => value
             .as_str()
@@ -437,6 +440,17 @@ mod tests {
         let b = block(config, "staging", &[], &[]);
         let keys: Vec<&str> = b.keys().map(String::as_str).collect();
         assert_eq!(keys, ["ai", "name", "version_metadata"]);
+    }
+
+    /// #5678: Wrangler inherits `routes`, so leaving the key out of the block would hand staging
+    /// production's custom domains. A Worker with none says nothing.
+    #[test]
+    fn a_named_environment_claims_none_of_the_routes() {
+        let config = "name = \"s\"\nroutes = [\"a.example/*\", { pattern = \"b.example\", custom_domain = true }]\nworkers_dev = true\n";
+        let b = block(config, "staging", &[], &[]);
+        assert_eq!(b["routes"].as_array().map(Vec::len), Some(0), "{b:?}");
+        let b = block("name = \"s\"\n", "staging", &[], &[]);
+        assert!(!b.contains_key("routes"), "{b:?}");
     }
 
     /// Every top-level key the rules copy is copied byte for byte from the top level, which the

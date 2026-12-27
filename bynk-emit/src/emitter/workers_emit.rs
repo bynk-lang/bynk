@@ -529,6 +529,7 @@ impl WorkersEmit<'_> {
         tombstones.renamed.sort();
         tombstones.deleted.sort();
         tombstones.deleted.dedup();
+        let attached = layout.attachments(first);
         let mut wrangler_doc = emitter::emit_wrangler_toml(
             first,
             layout,
@@ -540,10 +541,16 @@ impl WorkersEmit<'_> {
                 .collect::<Vec<_>>(),
             &union(|p| &p.addresses),
             compatibility_flags,
-            workers.workers_dev,
+            // #5678: with `routes`, Wrangler's own default for an unset `workers_dev` turns from
+            // on to off. Attaching a domain must not take the Worker off its `workers.dev`
+            // address (`[workers] workers_dev = false` does that), so the default is written out.
+            workers.workers_dev.or(attached.map(|_| true)),
             &tombstones,
             d1_migrations,
         );
+        if let Some(attached) = attached {
+            wrangler_doc.push_root(emitter::routes_entry(attached));
+        }
         let tables: Vec<(&str, &UnitTable)> = members
             .iter()
             .map(|(parts, table)| (parts.context.as_str(), *table))
@@ -824,6 +831,7 @@ impl WorkersEmit<'_> {
             unit_consumes,
             unit_consumes_aliases,
             unit_flattened,
+            unit_uses,
         );
         let secrets = emitter::secrets::SecretsParts::of(table, &reads);
         if !layout.is_member(ctx_name)

@@ -5976,7 +5976,6 @@ pub fn phase_secrets_computed_name(
     target: BuildTarget,
     parsed: &[ParsedFile],
     groups: &BTreeMap<String, Vec<usize>>,
-    kinds: &BTreeMap<String, UnitKind>,
     unit_flattened: &HashMap<String, HashMap<String, String>>,
     errors: &mut ErrorSink,
 ) {
@@ -5984,19 +5983,19 @@ pub fn phase_secrets_computed_name(
         return;
     }
     for (name, indices) in groups {
-        if kinds.get(name) != Some(&UnitKind::Context) {
-            continue;
-        }
         let Some(flattened) = unit_flattened.get(name) else {
             continue;
         };
         for &i in indices {
-            let SourceUnit::Context(ctx) = &parsed[i].unit() else {
-                continue;
+            // #5674: a commons function `given Secrets` is read by every Worker that calls it.
+            // A test-only commons is in no Worker.
+            let items = match parsed[i].unit() {
+                SourceUnit::Context(ctx) => &ctx.items,
+                SourceUnit::Commons(c) if !c.test_only => &c.items,
+                SourceUnit::Commons(_) | SourceUnit::Suite(_) | SourceUnit::Adapter(_) => continue,
             };
-            // #1976: agent handlers and provider bodies are this Worker's
+            // #1976, #5674: agent handlers, provider bodies and functions are this Worker's
             // reads too, so a computed name in one is warned like any other.
-            let items = &ctx.items;
             let handlers = items.iter().filter_map(|item| match item {
                 CommonsItem::Service(s) => Some(s.handlers.iter()),
                 CommonsItem::Agent(a) => Some(a.handlers.iter()),
@@ -6006,8 +6005,13 @@ pub fn phase_secrets_computed_name(
                 CommonsItem::Provider(p) => Some(p),
                 _ => None,
             });
+            let fns = items.iter().filter_map(|item| match item {
+                CommonsItem::Fn(f) => Some(f),
+                _ => None,
+            });
             let (_, mut warnings) = crate::secrets::secret_reads_of(handlers.flatten(), flattened);
             warnings.extend(crate::secrets::provider_secret_reads_of(providers, flattened).1);
+            warnings.extend(crate::secrets::fn_secret_reads_of(fns, flattened).1);
             let rel = parsed[i].identity_path();
             errors.extend_for(Some(&rel), warnings);
         }

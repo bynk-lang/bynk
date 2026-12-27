@@ -1814,6 +1814,19 @@ pub fn drop_mtls_certificates(text: &str, bindings: &[String]) -> Result<String,
     })
 }
 
+/// #5678: the config `bynk dev` serves, without `routes`. `wrangler dev` takes the first route's
+/// host as every request's own, so a handler would see `https://api.example.com/` where the browser
+/// asked `localhost`, and `--remote` would run on that domain's zone. Unchanged text when there is none.
+pub fn drop_routes(text: &str) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text
+        .parse()
+        .map_err(|e| format!("invalid wrangler.toml: {e}"))?;
+    Ok(match doc.remove(WranglerKey::Routes.top_key()) {
+        Some(_) => doc.to_string(),
+        None => text.to_string(),
+    })
+}
+
 /// #3513 A: the config `bynk dev` serves, where each `[[mtls_certificates]]` entry also carries
 /// `remote = true`: there is no local simulation of an mTLS binding, so wrangler runs it on
 /// Cloudflare. Only ever applied to the development copy; the config `bynk deploy` reads never
@@ -2171,6 +2184,18 @@ mod vectorize_name_tests {
 #[cfg(test)]
 mod patch_tests {
     use super::*;
+
+    /// #5678: `wrangler dev` would serve every request as the first route's host.
+    #[test]
+    fn the_development_copy_has_no_routes() {
+        let text = "name = \"edge\"\nworkers_dev = true\nroutes = [\"a.example/*\", { pattern = \"b.example\", custom_domain = true }]\n\n[observability]\nenabled = true\n";
+        assert_eq!(
+            super::drop_routes(text).unwrap(),
+            "name = \"edge\"\nworkers_dev = true\n\n[observability]\nenabled = true\n"
+        );
+        let none = "name = \"edge\"\n";
+        assert_eq!(super::drop_routes(none).unwrap(), none);
+    }
 
     /// A full, realistic `wrangler.toml` — every stanza `emit_wrangler_toml`
     /// can produce, in its real order, with its real banner and inline

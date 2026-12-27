@@ -180,7 +180,7 @@ pub(crate) fn foreign_callers(table: &UnitTable) -> Vec<bynk_check::actors::Fore
 /// from actor bindings. The walk itself, its `bynk.secrets.computed_name`
 /// diagnostic, and the `reads_secrets_of_bynk` capability-resolution guard
 /// live in `bynk_check::secrets` (P5.5); the Worker-wide closure — handlers
-/// plus every provider the composition root builds, and the adapter-binding
+/// and functions (#5674), plus every provider the composition root builds, and the adapter-binding
 /// case no pass can see (#1976) — is [`bynk_check::secrets::worker_secret_reads`].
 /// `run_checks` raises the warnings, via
 /// `bynk_check::project_model::phase_secrets_computed_name`, per file.
@@ -193,6 +193,7 @@ pub fn secret_reads(
         std::collections::HashMap<String, String>,
     >,
     unit_flattened: &std::collections::HashMap<String, std::collections::HashMap<String, String>>,
+    unit_uses: &std::collections::HashMap<String, Vec<String>>,
 ) -> SecretReads {
     bynk_check::secrets::worker_secret_reads(
         context,
@@ -200,6 +201,7 @@ pub fn secret_reads(
         unit_consumes,
         unit_consumes_aliases,
         unit_flattened,
+        unit_uses,
     )
 }
 

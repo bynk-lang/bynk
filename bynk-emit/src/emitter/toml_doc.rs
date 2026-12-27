@@ -55,6 +55,11 @@ impl TomlDocument {
         self.blocks.push(block);
     }
 
+    /// Add an entry to the root block, after the ones it has.
+    pub(crate) fn push_root(&mut self, entry: TomlEntry) {
+        self.root.push(entry);
+    }
+
     /// #3565: keep only the blocks `keep` accepts, in order (an agent move's phase
     /// variants drop a class's binding and its plain `exports` entry).
     pub(crate) fn retain_blocks(&mut self, keep: impl FnMut(&TomlBlock) -> bool) {
