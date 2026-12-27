@@ -3,14 +3,14 @@
   "run_id": 52150343663,
   "run_attempt": 2,
   "event": "push",
-  "conclusion": null,
+  "conclusion": "success",
   "head_branch": "main",
   "head_sha": "2238cfc333c787d4c637ba7f83def30b2c2c2936",
   "fork": false,
   "created_at": "2026-12-27T18:11:05Z",
   "run_started_at": "2026-12-27T18:51:47Z",
-  "updated_at": "2026-12-27T18:51:50Z",
-  "duration_s": 3,
+  "updated_at": "2026-12-27T19:24:30Z",
+  "duration_s": 1963,
   "pr": null,
   "jobs": [
     {
@@ -64,10 +64,10 @@
     },
     {
       "name": "Test suite (macos-latest)",
-      "conclusion": null,
+      "conclusion": "success",
       "os": "macos",
-      "queue_s": 0,
-      "duration_s": null
+      "queue_s": 604,
+      "duration_s": 1250
     },
     {
       "name": "CI fast gates",
@@ -117,12 +117,125 @@
       "os": "windows",
       "queue_s": -2313,
       "duration_s": 2168
+    },
+    {
+      "name": "wasm32 build (bynk-wasm)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2425,
+      "duration_s": 84
+    },
+    {
+      "name": "Docs site (astro build)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2426,
+      "duration_s": 79
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -2432
+    },
+    {
+      "name": "Apple targets (cross-build)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -2432
+    },
+    {
+      "name": "Test suite (ubuntu-latest)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2426,
+      "duration_s": 786
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -2432
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2427,
+      "duration_s": 84
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": -2433
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": -2432,
+      "duration_s": 51
+    },
+    {
+      "name": "Lints (fmt, audit, deny, npm, installers)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2428,
+      "duration_s": 38
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -2428,
+      "duration_s": 79
+    },
+    {
+      "name": "CI green",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 6,
+      "duration_s": 10
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 11,
+      "duration_s": 13
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 8,
+      "duration_s": 11
+    },
+    {
+      "name": "Report the suite record to the CI-health issue / Record on the CI health issue",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 7,
+      "duration_s": 40
     }
   ],
   "failed_jobs": [],
   "runner_s": {
-    "linux": 2918,
-    "windows": 2168
+    "linux": 4142,
+    "macos": 1250,
+    "windows": 2219
   },
   "ejection": false,
   "merge": {
@@ -135,12 +248,13 @@
   "junit": {
     "available": true,
     "artifacts": [
+      "nextest-junit-macos-latest",
       "nextest-junit-windows-latest",
       "nextest-junit-ubuntu-latest",
       "nextest-junit-system"
     ],
     "unreadable": [],
-    "testcases": 18658,
+    "testcases": 28038,
     "flaky_tests": 0,
     "flaky": [],
     "failed_tests": 0,
