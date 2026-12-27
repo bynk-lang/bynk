@@ -1,0 +1,24 @@
+Cloudflare, a month: $5.75
+US dollars before tax, Workers Paid plan ($5.00 of it), prices read 2026-12-27.
+
+  Product                                      Use  Of allowance   Cost
+  Agent active time, GB-s                    3,840           <1%  $0.00
+  Agent calls                            6 million          600%  $0.75
+  Agent rows written                     6 million           12%  $0.00
+  Agent storage, GB                              1           20%  $0.00
+  Logs written, GB                               3            6%  $0.00
+  Logs stored, GB                              0.7            7%  $0.00
+  Worker CPU, ms           6 million to 18 million           60%  $0.00
+  Worker requests                        6 million           60%  $0.00
+Next allowance to run out: Worker CPU, ms, at 1.67 times this use.
+
+  Started by               Runs      List price   Cost
+  GET /check/:client  6 million  $9.62 to $9.86  $0.75
+"List price" is what its use would cost with nothing included.
+
+Assumed:
+  clients: 1000
+  CPU time a run, ms: 1 to 3
+  time an agent is active a call, ms: 5
+  logs a run, bytes: 500
+  a range covers every branch the code could take, and each `?` succeeds

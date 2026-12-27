@@ -323,6 +323,7 @@ dependencies = [
  "bynk-syntax",
  "serde",
  "serde_json",
+ "toml",
  "url",
 ]
 

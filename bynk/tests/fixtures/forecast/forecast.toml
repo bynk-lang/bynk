@@ -1,0 +1,16 @@
+[usage]
+clients = 1000
+
+[defaults]
+cpu_ms = [1, 3]
+agent_ms = 5
+log_bytes = 500
+
+[routes."GET /check/:client"]
+per_month = "clients * 30 * 200"
+
+[storage]
+agent_storage_gb = 1
+
+[scenarios.launch]
+clients = 20_000

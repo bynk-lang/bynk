@@ -303,6 +303,9 @@ triage = true
 [files."bynk/src/fmt.rs"]
 triage = true
 
+[files."bynk/src/forecast.rs"]
+exempt = "reads `forecast.toml` and a price table as text, writes a new `forecast.toml` with `create_new`, and reads the clock; no separator logic, process, signal or `cfg` on the platform"
+
 [files."bynk/src/http_client.rs"]
 triage = true
 

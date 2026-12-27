@@ -172,6 +172,7 @@ bynk <command> [options]
 | [`bynk compile`](#bynk-compile) | Compile a project to TypeScript in a directory, optionally from unsaved editor buffers. |
 | [`bynk client`](#bynk-client) | Write a typed TypeScript client for the project's `from http` services (experimental). |
 | [`bynk openapi`](#bynk-openapi) | Write an OpenAPI 3.1 document for the project's `from http` services. |
+| [`bynk forecast`](#bynk-forecast) | Forecast what the project will cost on Cloudflare in a month. |
 | [`bynk token`](#bynk-token) | Mint a credential for the project's own `Bearer` actor, to call a guarded route by hand. |
 | [`bynk fmt`](#bynk-fmt) | Format `.bynk` source files in place. |
 | [`bynk test`](#bynk-test) | Discover and run a project's tests. |
@@ -1600,6 +1601,32 @@ The project must check clean; otherwise the command lists the errors and writes
 nothing. It exits non-zero when the project has no `from http` service, when
 `--service` names none, and when two selected services answer the same method and
 path.
+
+---
+
+## `bynk forecast`
+
+Forecast what the project will cost on Cloudflare in a month. It reads the routes,
+schedules and calls from the code, and the numbers the code can't give from
+`forecast.toml` beside `bynk.toml`. The file and the figures are explained in
+[Forecast your Cloudflare costs](/reference/tooling/bynk-forecast/).
+
+```text
+bynk forecast [INPUT] [--scenario NAME] [--all] [--format text|json] [--prices FILE] [--locked] [--offline]
+bynk forecast [INPUT] --init [--locked] [--offline]
+```
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `INPUT` | `.` | A project directory, or any path inside one. |
+| `--scenario` | the file as written | Apply this scenario of `forecast.toml`. |
+| `--init` | off | Write a `forecast.toml` with a place for each value the project needs, and stop. An existing file is left alone. |
+| `--all` | off | List every route, schedule and missing value, not only the first ten. |
+| `--format` | `text` | `text` or `json`. `json` adds the cost model, the values and the prices. |
+| `--prices` | the shipped table | Use this price table instead. |
+
+It makes no request to Cloudflare. The project must check clean. A value that is
+missing is listed and left out of the total, and the command still exits zero.
 
 ---
 

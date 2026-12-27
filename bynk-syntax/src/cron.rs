@@ -346,6 +346,109 @@ pub fn describe_fields(s: &str) -> Option<Vec<(&'static str, String)>> {
     )
 }
 
+/// #5683: how many times a valid schedule fires in an average month: its firings over four years
+/// (one of them a leap year), divided by 48. `None` unless the schedule is valid.
+///
+/// When both day fields are restricted a day counts if either matches, as in standard cron.
+pub fn fires_per_month(s: &str) -> Option<f64> {
+    is_cron_expression(s).ok()?;
+    let fields = fields_of(s)?;
+    let matching = |kind: Kind, field: &str| {
+        let (lo, hi) = kind.range();
+        (lo..=hi).filter(|v| field_has(kind, field, *v)).count() as f64
+    };
+    let times_a_day = matching(Kind::Minute, fields[0]) * matching(Kind::Hour, fields[1]);
+    let (dom, month, dow) = (fields[2], fields[3], fields[4]);
+    // 1 January 2025 is a Wednesday: Cloudflare's day 4.
+    let mut weekday = 4;
+    let mut days = 0u32;
+    for year in 2025..2029 {
+        for m in 1..=12u32 {
+            let length = match m {
+                2 if year % 4 == 0 => 29,
+                2 => 28,
+                4 | 6 | 9 | 11 => 30,
+                _ => 31,
+            };
+            for day in 1..=length {
+                let by_date = dom
+                    .split(',')
+                    .any(|i| date_matches(i, day, length, weekday));
+                let by_weekday = dow
+                    .split(',')
+                    .any(|i| weekday_matches(i, day, length, weekday));
+                let fires = match (dom.starts_with('*'), dow.starts_with('*')) {
+                    (false, false) => by_date || by_weekday,
+                    _ => by_date && by_weekday,
+                };
+                if fires && field_has(Kind::Month, month, m) {
+                    days += 1;
+                }
+                weekday = weekday % 7 + 1;
+            }
+        }
+    }
+    Some(times_a_day * f64::from(days) / 48.0)
+}
+
+/// Whether a valid field's plain items (`*`, a value, a range, a step) include `v`.
+fn field_has(kind: Kind, field: &str, v: u32) -> bool {
+    field.split(',').any(|item| item_has(kind, item, v))
+}
+
+fn item_has(kind: Kind, item: &str, v: u32) -> bool {
+    let (body, step) = match item.split_once('/') {
+        Some((b, st)) => (b, st.parse().unwrap_or(1)),
+        None => (item, 1),
+    };
+    let (lo, hi) = if body == "*" {
+        kind.range()
+    } else {
+        let (a, b) = body.split_once('-').unwrap_or((body, body));
+        match (value(kind, a), value(kind, b)) {
+            (Ok(a), Ok(b)) => (a, b),
+            _ => return false,
+        }
+    };
+    (lo..=hi).contains(&v) && (v - lo).is_multiple_of(step)
+}
+
+/// Whether a day-of-month item includes `day` of a month of `length` days, `weekday` its day of
+/// the week (`1` = Sunday). `W` is the weekday nearest a date, within the month.
+fn date_matches(item: &str, day: u32, length: u32, weekday: u32) -> bool {
+    let nearest = |target: u32| {
+        // The target date's own weekday, counted from this day's.
+        let on = (weekday + 35 + target - day - 1) % 7 + 1;
+        let moved = match on {
+            1 if target == length => target - 2,
+            1 => target + 1,
+            7 if target == 1 => target + 2,
+            7 => target - 1,
+            _ => target,
+        };
+        day == moved
+    };
+    match item.strip_suffix('W') {
+        Some("L") => nearest(length),
+        Some(date) => date.parse().is_ok_and(|d| d <= length && nearest(d)),
+        None if item == "L" => day == length,
+        None => item_has(Kind::DayOfMonth, item, day),
+    }
+}
+
+/// Whether a day-of-week item includes a day: `6#2` is the second such weekday of the month, `6L`
+/// the last.
+fn weekday_matches(item: &str, day: u32, length: u32, weekday: u32) -> bool {
+    let is = |d: &str| value(Kind::DayOfWeek, d) == Ok(weekday);
+    if let Some((d, nth)) = item.split_once('#') {
+        return is(d) && nth.parse() == Ok((day - 1) / 7 + 1);
+    }
+    match strip_suffix_ci(item, 'L') {
+        Some(d) => is(d) && day + 7 > length,
+        None => item_has(Kind::DayOfWeek, item, weekday),
+    }
+}
+
 /// #3874: what a cron handler's parameter receives. A handler may declare up to
 /// two, told apart by type, in either order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -615,5 +718,41 @@ mod corpus {
             "bynk-syntax/tests/cron_corpus.tsv is stale; regenerate with BYNK_BLESS=1 cargo test -p bynk-syntax cron"
         );
         assert!(want.contains("ok\t") && want.contains("bad\t"));
+    }
+
+    #[test]
+    fn a_schedules_firings_are_counted_over_an_average_month() {
+        let days = 1461.0 / 48.0;
+        let weeks = days / 7.0;
+        for (schedule, expected) in [
+            ("* * * * *", days * 1440.0),
+            ("*/5 * * * *", days * 288.0),
+            ("0 * * * *", days * 24.0),
+            ("0 6 * * *", days),
+            ("0,30 9-17 * * *", days * 18.0),
+            ("0 6 1 * *", 1.0),
+            ("0 6 31 * *", 7.0 / 12.0),
+            ("0 6 1 JAN *", 1.0 / 12.0),
+            ("0 6 L * *", 1.0),
+            ("0 6 LW * *", 1.0),
+            ("0 6 1W * *", 1.0),
+            ("0 6 15W * *", 1.0),
+            ("0 6 * * FRI#1", 1.0),
+            ("0 6 * * friL", 1.0),
+        ] {
+            let got = fires_per_month(schedule).unwrap();
+            assert!(
+                (got - expected).abs() < 1e-9,
+                "{schedule}: {got} not {expected}"
+            );
+        }
+        // 1461 days are 208 weeks and 5 days, so a weekday's count is within one of the average.
+        for (schedule, a_week) in [("0 6 * * MON", 1.0), ("0 6 * * 2-6", 5.0)] {
+            let got = fires_per_month(schedule).unwrap();
+            assert!((got - weeks * a_week).abs() < 0.05, "{schedule}: {got}");
+        }
+        // Both day fields: either matches.
+        assert!(fires_per_month("0 6 1 * MON").unwrap() > fires_per_month("0 6 * * MON").unwrap());
+        assert_eq!(fires_per_month("0 6 * *"), None);
     }
 }

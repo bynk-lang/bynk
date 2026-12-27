@@ -44,6 +44,7 @@ pub mod eval;
 pub mod explain;
 pub mod fetch;
 pub mod fmt;
+pub mod forecast;
 pub mod http_client;
 #[cfg(windows)]
 pub mod job;

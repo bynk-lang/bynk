@@ -193,6 +193,10 @@ fn run() -> ExitCode {
             Some(root) => bynk::openapi::run(&root, service.as_deref(), out.as_deref(), format),
             None => ExitCode::FAILURE,
         },
+        Command::Forecast(args) => match project_root(&args.input, args.lock.options()) {
+            Some(root) => bynk::forecast::run(&root, &args),
+            None => ExitCode::FAILURE,
+        },
         Command::Token {
             actor,
             sub,

@@ -272,6 +272,10 @@
         "link": "/reference/tooling/bynk-openapi/"
       },
       {
+        "label": "bynk forecast",
+        "link": "/reference/tooling/bynk-forecast/"
+      },
+      {
         "label": "tree-sitter-bynk",
         "link": "/reference/tooling/tree-sitter-bynk/"
       },
