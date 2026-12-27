@@ -2167,3 +2167,5 @@ int-overflow-lets 496805679e82f5ee #5642 level=patch surface=tooling
 string-normalisation 766e465f88a4e8e2 #5672 adr:1277 level=minor surface=experimental
 tail-exception-stack 303129ec17fa5303 #5673 adr:1278 level=minor surface=experimental
 tail-worker-group 505d14b448caa554 #5673 level=patch surface=experimental
+secrets-read-in-functions 09f2c2d6208838ba #5679 level=patch surface=tooling
+worker-group-routes 57817bd9f607162a #5679 adr:1279 level=patch surface=tooling

@@ -1,12 +1,6 @@
----
-level: patch
-surface: tooling
-changelog: `bynk deploy` attaches the `routes` and `custom_domains` of a `[deploy.workers.<key>]` group, which it planned and then left out. The next deploy to the default environment claims them, taking a custom domain from any other Worker that holds it. A named environment (`--env staging`) claims none (#5678)
----
+# 1279 — A worker group's routes and custom domains are the default environment's
 
-## ADR: routes-belong-to-the-default-environment
-title: A worker group's routes and custom domains are the default environment's
-summary: A named environment claims none, `workers.dev` stays on, and `bynk dev` ignores them
+- **Status:** Accepted (#5679)
 
 **Context.** `routes` and `custom_domains` were planned and never written to `wrangler.toml` (#5678).
 Writing them raises three questions the manifest does not answer: what `--env staging` does, what
