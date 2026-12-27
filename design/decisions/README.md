@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1280](1280-forecast-from-the-call-map.md) | **A cost forecast joins the call map to stated assumptions** (#5684) — What `bynk forecast` reads, what it asks for, and what it never guesses | Accepted (#5684) |
 | [1279](1279-routes-belong-to-the-default-environment.md) | **A worker group's routes and custom domains are the default environment's** (#5679) — A named environment claims none, `workers.dev` stays on, and `bynk dev` ignores them | Accepted (#5679) |
 | [1278](1278-tail-exception-stack.md) | **A `from tail` handler reads an exception's stack as text** (#5673) — `TraceException.stack` is the platform's text, already mapped by Cloudflare, not typed frames | Accepted (#5673) |
 | [1277](1277-string-normalisation-is-four-methods.md) | **Unicode normalisation is four `String` methods, and `==` does not normalise** (#5672) — `nfc`, `nfd`, `nfkc` and `nfkd`, behind one gate; comparison stays by code unit | Accepted (#5672) |
