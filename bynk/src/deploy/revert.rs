@@ -135,7 +135,7 @@ const GRADUAL: &str = "a gradual deployment is in progress (traffic is split bet
 pub(crate) fn locate(
     deployments: &[Deployment],
     to: Option<&str>,
-    created: &dyn Fn(&str) -> Option<String>,
+    created: &dyn Fn(&str) -> Result<Option<String>, String>,
 ) -> Result<Located, String> {
     let newest = deployments
         .first()
@@ -165,7 +165,10 @@ pub(crate) fn locate(
                     && !d.is_rollback()
                     && d.sole_version() == Some(live_code_version.as_str())
             });
-            let upload = upload.or_else(|| release_of(deployments, &live_code_version, created));
+            let upload = match upload {
+                Some(upload) => Some(upload),
+                None => release_of(deployments, &live_code_version, created)?,
+            };
             match (upload, promoted_from(deployments, &live_code_version)) {
                 (Some(upload), _) => {
                     if upload + 1 >= deployments.len() {
@@ -207,17 +210,23 @@ pub(crate) fn locate(
 /// an upload: the oldest listed deployment of it alone, if the version was uploaded after the
 /// deployment before that one. Nothing older can then have served the version, so this is its
 /// release and not a return to it. `None` when that can't be shown: the version is older than the
-/// deployment before, or that one or either time is missing.
+/// deployment before, or that one or either time is missing. `Err` when the time could not be read.
 fn release_of(
     deployments: &[Deployment],
     version: &str,
-    created: &dyn Fn(&str) -> Option<String>,
-) -> Option<usize> {
+    created: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Result<Option<usize>, String> {
     let first = deployments
         .iter()
-        .rposition(|d| !d.is_secret() && d.sole_version() == Some(version))?;
-    let before = instant(&deployments.get(first + 1)?.created_on)?;
-    (instant(&created(version)?)? > before).then_some(first)
+        .rposition(|d| !d.is_secret() && d.sole_version() == Some(version));
+    let before = first
+        .and_then(|first| deployments.get(first + 1))
+        .and_then(|d| instant(&d.created_on));
+    let Some(before) = before else {
+        return Ok(None);
+    };
+    let uploaded = created(version)?.as_deref().and_then(instant);
+    Ok(first.filter(|_| uploaded.is_some_and(|uploaded| uploaded > before)))
 }
 
 /// An RFC 3339 time, `None` when it is not one.
@@ -1216,7 +1225,8 @@ pub(crate) fn plan(
                     found.located.clone()
                 }
                 None => locate(&deployments, opts.to.as_deref(), &|version| {
-                    api.version_created(&script, version).ok().flatten()
+                    api.version_created(&script, version)
+                        .map_err(|e| format!("could not read version `{version}`: {e}"))
                 })?,
             };
             let read = |version: &str| -> Result<Option<Facts>, String> {
@@ -1981,7 +1991,7 @@ mod tests {
 
     /// [`super::locate`] where Cloudflare gives no version's upload time.
     fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Located, String> {
-        super::locate(deployments, to, &|_| None)
+        super::locate(deployments, to, &|_| Ok(None))
     }
 
     fn dep(id: &str, trigger: &str, version: &str) -> Deployment {
@@ -2124,7 +2134,7 @@ mod tests {
         };
         let v1 = at(dep("d1", "upload", "v1"), "2026-12-28T15:35:18.829221Z");
         let v2 = at(dep("d2", "deployment", "v2"), "2026-12-28T15:35:28.766358Z");
-        let uploaded = |time: &'static str| move |_: &str| Some(time.to_string());
+        let uploaded = |time: &'static str| move |_: &str| Ok(Some(time.to_string()));
         let release = uploaded("2026-12-28T15:35:27.686553Z");
 
         let h = [v2.clone(), v1.clone()];
@@ -2155,6 +2165,35 @@ mod tests {
                 "{err}"
             );
         }
+    }
+
+    /// #5704: a promoted candidate was uploaded before its split, which is the deployment before the
+    /// promotion, so it is not taken for a release and still goes back to the split's stable. A time
+    /// that could not be read is reported as that, not as a history that cannot be placed.
+    #[test]
+    fn a_promoted_candidate_is_not_taken_for_a_release() {
+        let at = |created_on: &str, d: Deployment| Deployment {
+            created_on: created_on.into(),
+            ..d
+        };
+        let h = [
+            at(
+                "2026-12-28T15:40:00Z",
+                deployed("d3", Some(PROMOTE_MESSAGE), &[("c", 100)]),
+            ),
+            at(
+                "2026-12-28T15:35:56Z",
+                deployed("d2", Some(SPLIT_MESSAGE), &[("s", 90), ("c", 10)]),
+            ),
+            at("2026-12-28T15:30:00Z", dep("d1", "upload", "s")),
+        ];
+        let uploaded = |_: &str| Ok(Some("2026-12-28T15:35:52Z".to_string()));
+        let l = super::locate(&h, None, &uploaded).unwrap();
+        assert_eq!(l.target_version, "s");
+
+        let failed = |_: &str| Err("could not read version `c`: 403".to_string());
+        let err = super::locate(&h, None, &failed).unwrap_err();
+        assert_eq!(err, "could not read version `c`: 403");
     }
 
     /// A deployment made by `wrangler versions deploy` with `message`, of `versions`.
