@@ -14,7 +14,7 @@ use super::*;
 use std::path::Path;
 
 /// The variable's name on the Worker.
-pub(crate) const FACTS_VAR: &str = "BYNK_DEPLOY_FACTS";
+pub(crate) const FACTS_VAR: &str = bynk_project::env_protocol::DEPLOY_FACTS;
 
 /// Cloudflare caps a variable's size (5 KB as documented); stay well inside.
 /// A record over this is not written, and that version cannot be reverted.

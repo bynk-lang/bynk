@@ -3244,7 +3244,9 @@ its route doesn't declare still passes, with a
 `bynk.test.smoke_undeclared_status` warning naming the route, the status and
 the declared statuses. See
 [Smoke-testing every route](/reference/tooling/bynk-cli/#smoke-testing-every-route) for
-the flags, and for which routes run against a deployment.
+the flags, and for which routes run against a deployment. To smoke a deploy you
+have just made, add
+[`--deployed <environment>`](/reference/tooling/bynk-cli/#right-after-a-deploy).
 
 ## Running
 

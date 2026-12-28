@@ -52,6 +52,19 @@ Three guards keep a run off production:
 - a case's `env` must agree with the target's `vars`, so a suite written for a
   fake payment processor can't run against one wired to the real one.
 
+If you have just deployed, add `--deployed <environment>`. For some seconds after
+a deploy a few requests still reach the version before it, so a plain run can pass
+on the old version. With the flag, only the build `bynk deploy` recorded in
+`bynk.deploy.lock` may answer:
+
+```sh
+bynk deploy --env staging
+AUTH_JWT_SECRET=… bynk test --against preview --deployed staging
+```
+
+See [Right after a deploy](/reference/tooling/bynk-cli/#right-after-a-deploy) for
+what it does with a write, and what it can't tell apart.
+
 See [`[test.targets]`](/reference/tooling/manifest/#test) and
 [Running against a deployment](/reference/tooling/bynk-cli/#running-against-a-deployment).
 

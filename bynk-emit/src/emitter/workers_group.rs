@@ -1121,7 +1121,9 @@ pub fn emit_group_entry(entry: &GroupEntry<'_>) -> TsProgram {
     );
     // The runtime import is a tree node, so the build's runtime-module pass
     // finds it, as it does a member entry's.
-    let mut runtime_names = vec!["__verifyCall".to_string(), "__enterTrace".to_string()];
+    let mut runtime_names = ["__verifyCall", "__confirmBuild", "__enterTrace"]
+        .map(String::from)
+        .to_vec();
     if has_queue {
         runtime_names.extend([
             "__bynkQueueRoute".to_string(),
@@ -1160,7 +1162,10 @@ pub fn emit_group_entry(entry: &GroupEntry<'_>) -> TsProgram {
     }
     handlers.extend(tail(&members));
     program.push(TsStmt::decl(
-        TsDecl::ExportDefault(super::workers_entry::trace_scope::export_default(handlers)),
+        TsDecl::ExportDefault(super::workers_entry::trace_scope::export_default(
+            handlers,
+            super::workers_entry::trace_scope::CalledBy::Platform,
+        )),
         None,
     ));
     program

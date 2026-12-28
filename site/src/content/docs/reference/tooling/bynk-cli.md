@@ -1789,6 +1789,7 @@ bynk test [INPUT] [--each] [--env NAME] [-o OUTPUT] [--no-run] [--require-tests]
 | `--against TARGET` | — | Run the `system` suites against a real runtime instead of in process: `dev`, a local `bynk dev` the runner starts itself, or a target named under [`[test.targets]`](/reference/tooling/manifest/#test) in `bynk.toml`. See [Running against a deployment](#running-against-a-deployment). Incompatible with `--inspect` and `--coverage`. |
 | `--skip-unsupported` | off | With `--against`, skip each `system` case a real runtime can't honour, naming it and why, instead of refusing the run. |
 | `--settle DURATION` | `5s` | With `--against`, how long a failing `expect` is retried before it fails, replaying the reads before it (see [Waiting for a real system](#waiting-for-a-real-system)). `500ms`, `5s`, `2m`, or `0` for no retry. |
+| `--deployed ENVIRONMENT` | — | With `--against <target>`, take an answer only from the build last deployed to `ENVIRONMENT`, as `bynk.deploy.lock` records it. For checking a deploy you have just made: see [Right after a deploy](#right-after-a-deploy). Refused with `--against dev`, and when the lock records no build for one of the target's Workers. |
 | `--smoke` | off | Run a smoke test of every `from http` route instead of the project's own suites. See [Smoke-testing every route](#smoke-testing-every-route). Combine with `--against` to smoke a running system. |
 | `--print` | off | With `--smoke`, print the synthesised suites as `.bynk` source and run nothing. |
 | `--no-install` | off | Do not install the build's npm packages; stop, naming the detected install command and `out`, when one is missing. Also `BYNK_NO_INSTALL=1`. See [Installing npm packages](#installing-npm-packages). |
@@ -2198,6 +2199,49 @@ harness, and each response is decoded exactly as in process.
 
 Under `--format json` the document gains `"transport": "remote:<name>"`, and
 a case that `--settle` retried carries `"retries"`.
+
+### Right after a deploy
+
+For the first seconds after `bynk deploy`, some requests still reach the version
+before it, and an ordinary answer doesn't say which version gave it. A run
+straight after a deploy can therefore pass on the old version while the new one
+is broken. `--deployed <environment>` closes that gap:
+
+```sh
+bynk deploy --env staging
+bynk test --smoke --against preview --deployed staging
+```
+
+`bynk deploy` gives each build an id and records it both on the Worker version
+and in `bynk.deploy.lock`. With `--deployed`, each request names the id recorded
+for its Worker in an `X-Bynk-Build` header:
+
+- the build of that id serves the request and repeats the header on its answer;
+- any other build answers `412` with `X-Bynk-Build-Refused: 1` before a handler
+  runs, without saying which build it is;
+- a version deployed by a `bynk` older than this check, or a Worker that isn't
+  reachable yet, gives an answer without the header.
+
+The runner sends a request again until the right build answers. It waits up to
+two minutes in all for each Worker, then fails the case and names the build it
+waited for. The answer it accepts is judged as usual, so a broken release fails
+its smoke test at once.
+
+A write (anything but `GET`, `HEAD` or `OPTIONS`) is sent again only when no
+handler ran: after a `412`, or after Cloudflare's own error page for an
+address whose Worker it can't find yet (1042 or 1104). Before each write the runner sends `HEAD` to the
+same path until the build answers. If the write itself is then answered without
+the header, the case fails rather than writing twice.
+
+What it can't tell you:
+
+- **The id counts the project's `.bynk` sources and the `bynk` version.** Two
+  deploys that differ only in a secret, a variable or a TypeScript binding have
+  the same id, so an answer may still come from the one before.
+- **Only the target's own Workers are checked**, not a Worker one of them calls
+  through a service binding.
+
+A request without the header is served as if none of this existed.
 
 ### Smoke-testing every route
 

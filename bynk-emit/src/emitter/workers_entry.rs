@@ -684,8 +684,13 @@ pub fn emit_worker_entry(
         fault_helpers(!cron_routes.is_empty(), &queue_routes),
         &[],
     ));
+    let called_by = if member_mode {
+        trace_scope::CalledBy::Dispatcher
+    } else {
+        trace_scope::CalledBy::Platform
+    };
     program.push(TsStmt::decl(
-        TsDecl::ExportDefault(trace_scope::export_default(default_entries)),
+        TsDecl::ExportDefault(trace_scope::export_default(default_entries, called_by)),
         None,
     ));
 
