@@ -638,7 +638,7 @@ nightly's `cargo audit`, `cargo-deny` and npm audit gate as a workflow of their 
 keeps running them too). Each started workflow echoes `via` into its run name (`... (due.yml)`), so
 `due-check.py --compare` (also in the job summary) tells the cron's runs from `due.yml`'s and a person's.
 `actions: write` is held by that one job; the canary keeps its secrets scope and does not deploy. The crons
-stay for two weeks side by side; removing them is S3.5.
+stay side by side with it.
 
 *Reviewed (16 December 2026).* The comparison, `due-check.py --compare --markdown` against live data on 16 December
 2026 (12:12 UTC), covers the two weeks from the lazy trigger going live (2 December 11:26 UTC; `ci-flaky.yml` from
@@ -665,6 +665,19 @@ issue (#4875) holds no "Quiet scheduler (due.yml)" report, and its one scan fail
 cleared before the window began. **The acceptance holds:** audit, canary, fuzz and trends ran from `due.yml` on
 merges for two weeks with the crons still in place, with no violation and no gap. S3.5's S3.2 dependency is now met;
 its others (S3.3, S3.4 and S5.3) are not touched here.
+
+*Dropped (the maintainer, 28 December 2026): the crons and the stamp batch stay.* S3.5 and S5.5, the
+two slices that would remove them, are not taken.
+
+- **The nightly (S3.5).** It is the only run of the complete `ci` profile on Windows and macOS: pull
+  requests and `main` run `ci-os` there, without the corpus-wide `tsc` and `node` passes. The release
+  leaves out its own Windows and macOS legs only when the latest nightly passed them, so without it
+  every release would run them itself.
+- **The stamp batch (S5.5).** Versions now move only at a release (#5586), so the batch no longer moves
+  one under a release. It keeps the Book's Unreleased page and the ledgers current between releases.
+- **What direction C asked for holds without them.** Nothing that matters depends on a cron: `due.yml`
+  starts the periodic checks on merges, the sweep runs on every push to `main`, a quiet schedule raises
+  an alert, and the release stamps whatever is still pending. The crons are a second trigger.
 
 **Answers audit §6 Q6.** A cron that fires late is a delay; a cron that never fires is detected by
 D10; and nothing correctness-bearing depends on it.
@@ -1006,8 +1019,8 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 4 | S2.5 | **Not taken for now (28 December 2026; D5).** Switch the pull request OS legs to the OS tier | Ready-stage Windows and macOS legs run only the OS tier, the post-merge full suite passes, and a revert has been rehearsed once | Yes (gated by S2.3 and S3.1) |
 | 4 | S5.3 | Replace `plan` and `test` with the suite record | **Met by reuse (28 December 2026):** `plan` and `test` stay, and a release cut by `release-cut.yml` takes its parent's results, so it runs no test the parent and the latest nightly passed. A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
 | 4 | S5.4 | Resumable release steps | **Built (28 December 2026):** the publishing steps were already safe to re-run, and a second dispatch is refused with the reason. A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
-| 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
-| 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
+| 5 | S3.5 | **Dropped (28 December 2026; see D9).** Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
+| 5 | S5.5 | **Dropped (28 December 2026; see D9).** Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
 Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1 and S0.2
 (S1.1, S1.3 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S0.1 (it measures whether a fix lowers the queue's ejections; S1.3 decided that the remaining ones get the one-click patch). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
