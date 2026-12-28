@@ -51,6 +51,57 @@ Calling `orZero` from a handler that does not declare `Logger` is
 `bynk.given.missing_for_call`. The error names the capabilities that are missing, and
 the quick fix adds them to the caller's `given`.
 
+## Call an agent from a function {#call-an-agent}
+
+:::caution[Experimental]
+This needs `[unstable] allow = ["bynk.given.agents"]` in `bynk.toml`.
+:::
+
+A step that several handlers repeat often asks an agent something first: is this person a
+manager here, are there seats left? Name the agent in the function's `given`, and call it as a
+handler does:
+
+```bynk,fragment
+context staff
+
+consumes bynk { Clock }
+
+agent Employer {
+	key id: String
+
+	store managers: Set[String]
+	store checkedAt: Cell[Option[Instant]] = None
+
+	on call isManager(person: String) -> Effect[Bool] given Clock {
+		let now <- Clock.now()
+		checkedAt := Some(now)
+		managers.contains(person)
+	}
+}
+
+fn managerOnly(employer: String, person: String) -> Effect[Result[(), String]] given Employer {
+	let allowed <- Employer(employer).isManager(person)
+	if allowed { Ok(()) } else { Err("only a manager can do this") }
+}
+
+service seats {
+	on call(employer: String, person: String) -> Effect[Result[Int, String]] by Caller {
+		let allowed <- managerOnly(employer, person)
+		let _ = allowed?
+		Ok(1)
+	}
+}
+```
+
+- `managerOnly` names `Employer`, but not `Clock`: the capabilities an agent uses are the
+  agent's own.
+- The handler names neither. It may call any agent of its context, so it may call a function
+  that does.
+- Another function that calls `managerOnly` names `Employer` too.
+
+The function is part of the handler that calls it, not a transaction of its own. If it calls two
+agents and the second fails, what the first one saved stays saved.
+
 ## Reshape an effect without `<-`
 
 A helper that is handed an effect can reshape it and hand it back, without being
@@ -97,4 +148,5 @@ returns an effect is an error (`bynk.types.combinator_return_mismatch`): use `an
 - Only a free function that returns `Effect[T]` may declare `given`; a method cannot,
   and `Events` cannot be named (`bynk.given.fn_unsupported`). Emit events from the handler.
 
-**See also:** [Reference — Capabilities in functions](/reference/capabilities/#capabilities-in-functions).
+**See also:** [Reference — Capabilities in functions](/reference/capabilities/#capabilities-in-functions)
+and [An agent in a function's `given`](/reference/capabilities/#agents-in-functions).

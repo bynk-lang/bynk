@@ -1681,7 +1681,21 @@ function is supplied the target's capabilities as it is for a handler. A provide
 MUST also list in its `given` every capability that handler is `given`, and,
 transitively, every capability `given` to the agent handlers it calls
 (`bynk.provider.agent_call_undeclared_capability`). A service or agent handler
-is exempt: its deps are widened to cover the agent handlers it calls. Providers MUST NOT form a dependency cycle
+is exempt: its deps are widened to cover the agent handlers it calls.
+
+A free function in a context MAY also name in its `given` an **agent** of that context
+(experimental: `[unstable] allow = ["bynk.given.agents"]`, else `bynk.stability.experimental`).
+An unprefixed entry that names a capability in scope is that capability, whether or not an agent
+has the same name. A function MUST name each agent it constructs
+(`bynk.given.missing_for_agent_call`), and MUST name the agents of each function it calls or
+references (`bynk.given.missing_for_call`). A handler, a provider and a test `case` are exempt from
+the second rule, and an agent in a handler's, a provider's or a commons function's `given` is
+rejected (`bynk.given.unknown_capability`). The capabilities an agent's handler is `given` are not
+required of a function that reaches it, nor of that function's callers, except that a provider
+MUST list them through any number of functions
+(`bynk.provider.agent_call_undeclared_capability`).
+
+Providers MUST NOT form a dependency cycle
 through `given` (`bynk.provider.dependency_cycle`).
 
 **Capability parameters** (experimental: `[unstable] allow =

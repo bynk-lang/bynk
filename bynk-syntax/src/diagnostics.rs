@@ -2611,6 +2611,21 @@ agent Cart {
         example: "consumes bynk.cloudflare { Kv }\n\nfn forget(id: String) -> Effect[()] given Kv {          // ✗ which `Kv`?\n\tKv.delete(id)\n}\n\nfn forget(id: String) -> Effect[()] given Store: Kv {   // ✓ the caller binds it\n\tStore.delete(id)\n}",
     },
     Explain {
+        code: "bynk.given.missing_for_agent_call",
+        blurb: "A function in a context may call the context's agents, and names each one in its `given`, \
+                so that its signature shows that calling it reaches stored state. This function calls an \
+                agent its `given` does not name. Add the agent there; the fix does it. Name only the \
+                agent, not the capabilities it uses, and leave the callers that are handlers as they \
+                are: a handler reaches every agent of its context without naming it. A function that \
+                calls this one names the agent too (`bynk.given.missing_for_call`). Only a free \
+                function that returns `Effect[T]` can declare `given`, so a method or a pure function \
+                is given the agent's answer as an argument instead.",
+        example: "fn seatsOf(id: String) -> Effect[Int] {\n    \
+                    Employer(id).seats()                               // ✗ `Employer` is not named\n}\n\n\
+                  fn seatsOf(id: String) -> Effect[Int] given Employer { // ✓\n    \
+                    Employer(id).seats()\n}",
+    },
+    Explain {
         code: "bynk.given.missing_for_call",
         blurb: "A free function in a context may declare `given`, and then uses those capabilities as a handler \
                 does. Because a `given` clause is the honest statement of everything a body can reach, a \
@@ -10658,6 +10673,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.given.kind_needs_parameter",
         "A commons function names an instantiable kind bare (`given Kv`); it must be a capability parameter (`given Store: Kv`).",
+        &["given_clause"],
+    ),
+    dg(
+        "bynk.given.missing_for_agent_call",
+        "A function calls an agent that its `given` does not name.",
         &["given_clause"],
     ),
     dg(

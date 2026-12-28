@@ -1,0 +1,15 @@
+context hotel
+
+agent Room {
+	key id: String
+
+	store guests: Cell[Int] = 0
+
+	on call count() -> Effect[Int] {
+		guests
+	}
+}
+
+fn countOf(room: Room) -> Effect[Int] {
+	room.count()
+}

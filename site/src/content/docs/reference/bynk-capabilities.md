@@ -3432,7 +3432,7 @@ The experimental items today, each as `[unstable] allow` names it:
 | Inbound email | `bynk.email` |
 | API keys | `bynk.actor.ApiKey` |
 | Text | `bynk.String.normalise` |
-| Language forms | `bynk.given.parameters`, `bynk.sql.typed` |
+| Language forms | `bynk.given.agents`, `bynk.given.parameters`, `bynk.sql.typed` |
 | HTML | `bynk.html.typed`, `bynk.html.rewriter` |
 | Cryptography | `bynk.crypto` |
 | `Kv` operations | `bynk.cloudflare.Kv.getWith`, `bynk.cloudflare.Kv.putWith`, `bynk.cloudflare.Kv.getBytes`, `bynk.cloudflare.Kv.putBytes`, `bynk.cloudflare.Kv.listPage`, `bynk.cloudflare.Kv.getValue`, `bynk.cloudflare.Kv.putValue` |

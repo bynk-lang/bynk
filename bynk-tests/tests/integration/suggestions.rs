@@ -751,6 +751,46 @@ fn missing_for_call_synthesises_the_clause_on_a_plain_function() {
     assert_clean("app/handlers.bynk", &fixed);
 }
 
+/// #5698: a function that calls an agent it does not name gains the entry, as a new clause or at
+/// the end of the one it has.
+#[test]
+fn missing_for_agent_call_adds_the_agent_to_the_clause() {
+    for (given, want) in [
+        ("", " given Tally"),
+        (" given Alpha", " given Alpha, Tally"),
+    ] {
+        let body = if given.is_empty() {
+            "  Tally(\"a\").read()"
+        } else {
+            "  let a <- Alpha.ping()\n  let n <- Tally(\"a\").read()\n  a + n"
+        };
+        let file = |clause: &str| {
+            handlers_file(" given Alpha, Beta", "    let a <- Alpha.ping()\n    let b <- Beta.ping()\n    a + b")
+                .replacen(
+                    "service handlers",
+                    &format!(
+                        "agent Tally {{\n  key id: String\n\n  store n: Cell[Int] = 0\n\n  on call read() -> Effect[Int] {{\n    n\n  }}\n}}\n\nfn total() -> Effect[Int]{clause} {{\n{body}\n}}\n\nservice handlers"
+                    ),
+                    1,
+                )
+        };
+        let text = file(given);
+        let s = sole_suggestion(
+            &diagnose_with("app/handlers.bynk", &text),
+            "bynk.given.missing_for_agent_call",
+        );
+        assert_eq!(s.message, "add `Tally` to the `given` clause");
+        let fixed = apply(&text, &s);
+        assert_eq!(fixed, file(want));
+        // This project does not opt in to the entry, which is all that is left to say.
+        let left: Vec<_> = diagnose_with("app/handlers.bynk", &fixed)
+            .iter()
+            .map(|d| d.error.category)
+            .collect();
+        assert_eq!(left, ["bynk.stability.experimental"]);
+    }
+}
+
 // -- #2881: the resolver's note on a capability a method or pure fn uses --
 
 fn note_for_fn(item: &str) -> String {

@@ -1,0 +1,12 @@
+context hotel
+
+// The agent is declared in a sibling file. The handler, which names no agent, is right as it is.
+fn countOf(id: String) -> Effect[Int] {
+	Room(id).count()
+}
+
+service count {
+	on call(id: String) -> Effect[Int] by Caller {
+		countOf(id)
+	}
+}

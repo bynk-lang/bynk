@@ -2,9 +2,11 @@
 
 - **Status:** Settled (21 December 2026). The maintainer accepted every
   recommendation as written: Q1 to Q8 (§9; the ruling is recorded in a comment
-  on #5534, comment 7908503411). Nothing here is built. Spine issue: #5534.
+  on #5534, comment 7908503411). Spine issue: #5534. S0 to S6 are built as one
+  increment (#5698), experimental behind `bynk.given.agents`; retiring the app's
+  marked sites is its own work.
 - **Realises:** #5534, *Track: calling an agent from a fn*. The slices (§7)
-  become sub-issues of it; none is built until its proposal is `accepted`.
+  were built together under #5698, a sub-issue of it.
 - **Posture:** Feature track per
   [ADR 0076](../decisions/0076-feature-track-posture.md), run per
   [ADR 0167](../decisions/0167-feature-tracks-run-github-native.md). It
@@ -26,7 +28,7 @@
   cross-context boundary the encapsulation track mirrors).
 - **Related tracks:**
   [`agent-capability-encapsulation.md`](agent-capability-encapsulation.md)
-  (Draft; an agent method provisions its own capabilities),
+  (Settled; an agent method provisions its own capabilities),
   the capability-parameters track ([`retired-tracks.md`](../archive/retired-tracks.md); a commons
   function binds a capability its caller names).
 - **Code on `main`:** cited by symbol, never by line, as of `fb3a7e24`. The
@@ -407,6 +409,8 @@ agent state shape. It reads the encapsulation track's `given`-function widening,
 it must not ship before that.
 
 ## 7. Slices
+
+All built in #5698, except S6's last part, which belongs to the app.
 
 | # | Slice | Depends on |
 |---|---|---|

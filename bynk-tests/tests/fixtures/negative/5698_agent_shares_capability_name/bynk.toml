@@ -1,0 +1,9 @@
+[project]
+name = "5698-agent-shares-capability-name"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.given.agents"]

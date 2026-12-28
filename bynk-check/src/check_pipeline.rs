@@ -590,6 +590,17 @@ fn unit_stability(
     }
 }
 
+/// `errors` with the names a reader may have expected to answer explained: a `private` declaration of
+/// a used commons, and an agent of this context (#5698).
+fn explain_names(
+    errors: Vec<bynk_syntax::error::CompileError>,
+    ctx: &UnitCheckCtx,
+    local_table: Option<&UnitTable>,
+) -> Vec<bynk_syntax::error::CompileError> {
+    let errors = resolver::rewrite_private_references(errors, &ctx.private_imports);
+    crate::agent_reach::explain_agent_names(errors, local_table)
+}
+
 /// The shared resolve+check+context-checks core for one file, factored out
 /// of `check_unit_files` (see this module's own doc comment). Returns
 /// `Some(FileCheckResult)` only on the fully-clean, non-blocked path — the
@@ -777,7 +788,7 @@ pub fn check_file_core(
         ctx.uses_commons_type_names.clone(),
     )
     .with_local_fns(local_fns)
-    .with_context_actors(local_table.map_or(&HashMap::new(), |t| &t.actors))
+    .with_context_decls(local_table)
     // #3959: a commons' free functions may declare `given`.
     .with_is_commons(kind == UnitKind::Commons)
     // #911: what a literal `message("code")` here is checked against.
@@ -870,7 +881,7 @@ pub fn check_file_core(
             resolver::split_broken_decl_echoes(resolve_errors.clone(), &ctx.visible_broken_names);
         errors.extend_for(
             Some(&pf.identity_path()),
-            resolver::rewrite_private_references(shown, &ctx.private_imports),
+            explain_names(shown, ctx, local_table),
         );
     }
     // Every diagnostic past the resolver goes out through this: the checker's
@@ -885,10 +896,8 @@ pub fn check_file_core(
             Some(r) => resolver::without_resolve_echoes(errs, r, &item_spans),
             None => errs,
         };
-        resolver::rewrite_private_references(
-            resolver::split_broken_decl_echoes(errs, &ctx.visible_broken_names).0,
-            &ctx.private_imports,
-        )
+        let (errs, _) = resolver::split_broken_decl_echoes(errs, &ctx.visible_broken_names);
+        explain_names(errs, ctx, local_table)
     };
     // #1663: the declaration stages walk the whole unit's handlers, so a file's
     // pass also meets another file's faults — and attributes them to this

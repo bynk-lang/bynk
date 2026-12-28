@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "provides": {
+    "desk": "23cbea9d1adc7f9d",
+    "greet": "4c6a9ecafcdafec7",
+    "many": "1851b1c4713f130e",
+    "rally": "303aec042a99eb57",
+    "stocked": "42c046e9b0327c71"
+  },
+  "expects": {
+    "stock": {
+      "level": "10ffb7f210558025"
+    }
+  },
+  "provides_shapes": {
+    "desk": "Svc(\"desk\",P(\"id\",B(\"String\")),Ret(B(\"Instant\")))",
+    "greet": "Svc(\"greet\",P(\"id\",B(\"String\")),Ret(B(\"Instant\")))",
+    "many": "Svc(\"many\",P(\"ids\",L(B(\"String\"))),Ret(L(B(\"Instant\"))))",
+    "rally": "Svc(\"rally\",P(\"n\",B(\"Int\")),Ret(B(\"Int\")))",
+    "stocked": "Svc(\"stocked\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))"
+  },
+  "expects_shapes": {
+    "stock": {
+      "level": "Svc(\"level\",P(\"id\",B(\"String\")),Ret(Rec(\"Level\",F(\"left\",B(\"Int\")))))"
+    }
+  },
+  "agent_shapes": {
+    "shop.Back": "ccefdfb2eff58cd7",
+    "shop.Front": "7c91226ea49c1b7d",
+    "shop.Watch": "56762ebc3c1ecb03"
+  }
+}

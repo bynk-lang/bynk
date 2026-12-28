@@ -378,6 +378,7 @@ fn single_file_ctx() -> EmitProjectCtx {
         cross_context: bynk_check::resolver::CrossContextInfo::default(),
         target: BuildTarget::Bundle,
         local_agents: HashSet::new(),
+        agent_callers: HashSet::new(),
         agent_given_deps: HashMap::new(),
         agent_given_deps_names: HashMap::new(),
         extra_imports: Vec::new(),

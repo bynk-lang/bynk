@@ -1084,6 +1084,10 @@
       "summary": "A commons function names an instantiable kind bare (`given Kv`); it must be a capability parameter (`given Store: Kv`)."
     },
     {
+      "code": "bynk.given.missing_for_agent_call",
+      "summary": "A function calls an agent that its `given` does not name."
+    },
+    {
       "code": "bynk.given.missing_for_call",
       "summary": "A call to a function that declares `given` from a body that does not declare those capabilities."
     },

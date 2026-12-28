@@ -1,0 +1,42 @@
+context shop
+
+consumes bynk { CallOutcome, Logger }
+
+// One function calls an agent, and names no capability of its.
+fn enter(id: String) -> Effect[Instant] given Front, Logger {
+	let _ <- Logger.info("enter")
+	Front(id).enter()
+}
+
+fn ping(n: Int) -> Effect[Int] given Front {
+	if n <= 0 { Effect.pure(0) } else { pong(n - 1) }
+}
+
+fn pong(n: Int) -> Effect[Int] given Front {
+	let front = Front("x")
+	let c <- front.count()
+	let r <- ping(n - 1)
+	c + r
+}
+
+fn countdown(n: Int) -> Effect[Int] given Front {
+	let _ <- Front("y").count()
+	if n <= 0 { Effect.pure(0) } else { countdown(n - 1) }
+}
+
+fn stockOf(id: String) -> Effect[Int] given Back {
+	Back(id).stock()
+}
+
+fn countOutcome(id: String) -> Effect[Int] given Front {
+	let r <- Front(id).count.outcome()
+	match r {
+		Handled(n) => Effect.pure(n),
+		_ => Effect.pure(-1),
+	}
+}
+
+// The other half of a cycle: `Front.around` calls this, and this calls `Front.around` again.
+fn around(id: String) -> Effect[Int] given Front {
+	Front(id).around()
+}

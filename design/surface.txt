@@ -51,6 +51,7 @@ experimental bynk.cloudflare.Vectorize 1.0
 experimental bynk.cloudflare.Version 1.0
 experimental bynk.crypto 1.0
 experimental bynk.email 1.1
+experimental bynk.given.agents 1.3
 experimental bynk.given.parameters 1.0
 experimental bynk.html.rewriter 1.0
 experimental bynk.html.typed 1.0

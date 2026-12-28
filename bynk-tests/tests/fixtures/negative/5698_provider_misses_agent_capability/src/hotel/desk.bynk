@@ -1,0 +1,12 @@
+context hotel
+
+capability Desk {
+	fn open(id: String) -> Effect[Instant]
+}
+
+// The provider hands on only what it names, through any number of functions.
+provides Desk = FrontDesk {
+	fn open(id: String) -> Effect[Instant] {
+		opened(id)
+	}
+}

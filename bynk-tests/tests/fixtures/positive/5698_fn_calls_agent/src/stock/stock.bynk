@@ -1,0 +1,13 @@
+context stock
+
+exports transparent { Level }
+
+type Level = {
+	left: Int,
+}
+
+service level {
+	on call(id: String) -> Effect[Level] by Caller {
+		Level { left: id.length() }
+	}
+}
