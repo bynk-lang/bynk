@@ -1,5 +1,5 @@
 suite hooks {
-	case "a push" {
+	case "a push, called directly" {
 		let e = GitHubEnvelope {
 			event: "push",
 			delivery: "d1",
@@ -8,7 +8,7 @@ suite hooks {
 		expect r is Ok("push d1 main")
 	}
 
-	case "anything else" {
+	case "anything else, called directly" {
 		let e = GitHubEnvelope {
 			event: "star",
 			delivery: "d2",
