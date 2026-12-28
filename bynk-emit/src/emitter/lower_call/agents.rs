@@ -11,6 +11,26 @@ use super::super::lower_ctx::LowerCtx;
 use super::super::*;
 use crate::ts_build::{call, ident, member, str_lit};
 
+impl LowerCtx<'_> {
+    /// #527: note that the body calls `agent.method`, folding the method's
+    /// `given` capabilities into this handler's requirement set. A no-op in a
+    /// body kind that has no deps shape to widen — those never read it back.
+    pub(crate) fn record_agent_call(&mut self, agent: &str, method: &str) {
+        let givens = self
+            .module
+            .agent_method_givens
+            .get(agent)
+            .and_then(|m| m.get(method))
+            .cloned()
+            .unwrap_or_default();
+        if let Some(h) = self.handler_mut() {
+            for c in givens {
+                h.agent_given_caps_used.entry(c.name.clone()).or_insert(c);
+            }
+        }
+    }
+}
+
 /// Lower an inline agent invocation, `Agent(<key>).method(args)`, or `None` when the call is not one. A node
 /// (`Call(Member(<construction>, method), args)`, wrapped in the trace step on a traced build).
 pub(in crate::emitter) fn lower_inline_agent_call(

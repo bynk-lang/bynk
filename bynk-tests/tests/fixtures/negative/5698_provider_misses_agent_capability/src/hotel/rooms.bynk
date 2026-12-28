@@ -1,0 +1,18 @@
+context hotel
+
+consumes bynk { Clock }
+
+agent Room {
+	key id: String
+
+	store guests: Cell[Int] = 0
+
+	on call opened() -> Effect[Instant] given Clock {
+		let _ <- guests.update((n) => n + 1)
+		Clock.now()
+	}
+}
+
+fn opened(id: String) -> Effect[Instant] given Room {
+	Room(id).opened()
+}

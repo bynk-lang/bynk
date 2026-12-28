@@ -1,0 +1,31 @@
+context shop
+
+consumes bynk { Logger }
+
+// Nothing here names an agent or a capability (ADR 1265).
+service desk {
+	on call(id: String) -> Effect[Instant] by Caller given Logger {
+		enter(id)
+	}
+}
+
+service many {
+	on call(ids: List[String]) -> Effect[List[Instant]] by Caller given Logger {
+		ids.traverse(enter)
+	}
+}
+
+service rally {
+	on call(n: Int) -> Effect[Int] by Caller {
+		ping(n)
+	}
+}
+
+service stocked {
+	on call(id: String) -> Effect[Int] by Caller {
+		let room = Front(id)
+		let a <- room.count()
+		let b <- stockOf(id)
+		a + b
+	}
+}

@@ -20,7 +20,7 @@ use bynk_model::{
     ActorSeamIr, HandlerSignatureIr, IrHandlerKind, ProtocolIr, SchemaVersionIr,
     is_effectful_return, lower_actor_seam_ir, lower_handler_kind_ir,
 };
-use bynk_syntax::ast::{CommonsItem, Expr, ExprKind, Handler, ServiceDecl};
+use bynk_syntax::ast::{CommonsItem, Expr, ExprKind, FnDecl, Handler, ServiceDecl};
 use std::collections::{HashMap, HashSet};
 
 /// v0.151: an `Oidc`-binding handler threads its `sub`-minted identity into `deps` exactly like `Bearer`, and (#2380, L5)
@@ -478,24 +478,14 @@ pub(crate) fn emit_service(
         // outbox), so a handler that only forwards to one has nothing to hand on.
         let needs_events_dispatch = cx.is_first_party(FirstPartyCap::Events)
             && (bynk_model::block_uses_emit(&handler.body, &commons.callees)
-                || (ctx.target != BuildTarget::Workers
-                    && cx
-                        .agent_given_caps_used()
-                        .is_some_and(|m| m.contains_key("Events"))));
+                || (ctx.target != BuildTarget::Workers && hands_agent_events_on(&cx)));
         if needs_events_dispatch {
             // Arc F, slice 4 (#1463): a bare function type has no way to name
             // its own parameter (`TsType::Fn`'s params are anonymous,
             // positional `a0`/`a1`/… — its own doc), the same real algebra
             // gap `emit_context_deps_interface`'s own identical field already
             // named (#1453) — stays opaque `Named` text, not a new pattern.
-            append_deps_field(
-                &mut deps_members,
-                "__eventsDispatch",
-                bynk_ts::TsType::named(format!(
-                    "(events: globalThis.Array<{}>) => globalThis.Promise<void>",
-                    crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE
-                )),
-            );
+            append_deps_field(&mut deps_members, "__eventsDispatch", events_dispatch_ty());
         }
         // Arc F, slice 4 (#1463): `deps`'s own type is now the real
         // `TsType::Object` `build_deps_object_ty_with_surface` builds,
@@ -751,7 +741,43 @@ fn sibling_agent_givens(commons: &TypedCommons, ctx: &EmitProjectCtx) -> Vec<byn
             out.extend(caps.iter().cloned());
         }
     }
+    // #5698: a function called here may be the one that constructs the agent, in a sibling file.
+    let agents = &commons.exec_plan.agents;
+    let mut reached: Vec<&FnDecl> = commons
+        .callees
+        .values()
+        .filter_map(|c| {
+            if let bynk_check::checker::Callee::Fn(f, _)
+            | bynk_check::checker::Callee::FnValue(f, _) = c
+                && agents.fn_constructs_agent(f)
+            {
+                Some(&**f)
+            } else {
+                None
+            }
+        })
+        .collect();
+    reached.sort_by_key(|f| f.name.display());
+    for f in reached {
+        out.extend(agents.fn_agent_needs(f).map(bynk_model::lower_cap_ref_ir));
+    }
     out
+}
+
+/// Whether an agent this body calls emits, so the body hands its own `__eventsDispatch` on to it.
+pub(super) fn hands_agent_events_on(cx: &LowerCtx<'_>) -> bool {
+    cx.is_first_party(FirstPartyCap::Events)
+        && cx
+            .agent_given_caps_used()
+            .is_some_and(|m| m.contains_key("Events"))
+}
+
+/// The type of `deps.__eventsDispatch`. Opaque text: `TsType::Fn` cannot name its parameter.
+pub(super) fn events_dispatch_ty() -> bynk_ts::TsType {
+    bynk_ts::TsType::named(format!(
+        "(events: globalThis.Array<{}>) => globalThis.Promise<void>",
+        crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE
+    ))
 }
 
 /// #527: a handler's *effective* `given` list — its declared capabilities
@@ -799,6 +825,17 @@ pub(super) fn build_deps_object_ty_with_surface(
         .iter()
         .map(|c| bynk_ts::TsTypeMember::prop(c.name.clone(), cap_ref_ty(c, cross_context)))
         .collect();
+    members.extend(deps_reach_member(cx, cross_context, target));
+    members
+}
+
+/// The `surface` (bundle) or `env` (Workers) member of `deps`, when the lowered body reaches another
+/// context or an agent.
+pub(super) fn deps_reach_member(
+    cx: &LowerCtx<'_>,
+    cross_context: &bynk_check::resolver::CrossContextInfo,
+    target: BuildTarget,
+) -> Option<bynk_ts::TsTypeMember> {
     match target {
         BuildTarget::Bundle => {
             // #1960: an agent method this body calls may itself call a
@@ -808,7 +845,7 @@ pub(super) fn build_deps_object_ty_with_surface(
             if cx.cross_context_used()
                 || (cx.agents_instantiated() && has_consumed_service(cross_context))
             {
-                members.push(bynk_ts::TsTypeMember::prop(
+                return Some(bynk_ts::TsTypeMember::prop(
                     "surface",
                     surface_ty(cross_context),
                 ));
@@ -825,14 +862,14 @@ pub(super) fn build_deps_object_ty_with_surface(
                 } else {
                     Vec::new()
                 };
-                members.push(bynk_ts::TsTypeMember::prop(
+                return Some(bynk_ts::TsTypeMember::prop(
                     "env",
                     workers_env_ty(&cx.cross_contexts_called(), &agents),
                 ));
             }
         }
     }
-    members
+    None
 }
 
 /// Local agent names in this commons, sorted — the DO bindings `env` exposes
@@ -1077,10 +1114,7 @@ fn emit_context_deps_interface(
     if is_first_party_events && (commons_uses_emit(commons) || hands_events_on()) {
         members.push(bynk_ts::TsTypeMember::readonly_prop(
             "__eventsDispatch",
-            bynk_ts::TsType::named(format!(
-                "(events: globalThis.Array<{}>) => globalThis.Promise<void>",
-                crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE
-            )),
+            events_dispatch_ty(),
         ));
     }
     // #2683: a surface `on call` handler that calls `within` (or sends with

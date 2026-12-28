@@ -547,6 +547,7 @@ mod tests {
                 "bynk.String.normalise",
                 "bynk.actor.ApiKey",
                 "bynk.email",
+                "bynk.given.agents",
                 "bynk.given.parameters",
                 "bynk.html.typed",
                 "bynk.http.ANY",

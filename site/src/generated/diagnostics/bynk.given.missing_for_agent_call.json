@@ -1,0 +1,12 @@
+{
+  "blurb": "A function in a context may call the context's agents, and names each one in its `given`, so that its signature shows that calling it reaches stored state. This function calls an agent its `given` does not name. Add the agent there; the fix does it. Name only the agent, not the capabilities it uses, and leave the callers that are handlers as they are: a handler reaches every agent of its context without naming it. A function that calls this one names the agent too (`bynk.given.missing_for_call`). Only a free function that returns `Effect[T]` can declare `given`, so a method or a pure function is given the agent's answer as an argument instead.",
+  "category": "Given capabilities",
+  "categoryAnchor": "given-capabilities",
+  "code": "bynk.given.missing_for_agent_call",
+  "constructs": [
+    "given_clause"
+  ],
+  "example": "fn seatsOf(id: String) -> Effect[Int] {\n    Employer(id).seats()                               // ✗ `Employer` is not named\n}\n\nfn seatsOf(id: String) -> Effect[Int] given Employer { // ✓\n    Employer(id).seats()\n}",
+  "severity": "error",
+  "summary": "A function calls an agent that its `given` does not name."
+}

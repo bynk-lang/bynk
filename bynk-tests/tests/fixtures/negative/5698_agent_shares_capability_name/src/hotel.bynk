@@ -1,0 +1,19 @@
+context hotel
+
+consumes bynk { Clock }
+
+agent Clock {
+	key id: String
+
+	store ticks: Cell[Int] = 0
+
+	on call count() -> Effect[Int] {
+		ticks
+	}
+}
+
+// `given Clock` is the capability, as before an agent could be named there.
+fn countOf(id: String) -> Effect[Int] given Clock {
+	let _ <- Clock.now()
+	Clock(id).count()
+}

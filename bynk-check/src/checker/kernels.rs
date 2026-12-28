@@ -2047,6 +2047,7 @@ fn signed_cookie_actor<'a>(name: &str, ctx: &Ctx<'a>) -> Option<&'a bynk_syntax:
     // The context's actor table first (an actor of any file of the context, as a handler's `by`
     // resolves it), then this file's own items (a unit that has no table, such as a system suite).
     ctx.input
+        .context
         .actors
         .get(name)
         .filter(|a| signed_cookie(a))
@@ -2088,6 +2089,7 @@ fn signed_cookie_binding_fix(recv_ty: TyId, method: &Ident, ctx: &Ctx) -> Option
     };
     let mut names: Vec<&str> = ctx
         .input
+        .context
         .actors
         .values()
         .filter(|a| {

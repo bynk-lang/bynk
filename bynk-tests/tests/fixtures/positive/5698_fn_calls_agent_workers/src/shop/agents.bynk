@@ -1,0 +1,82 @@
+// #5698: a function calls an agent it names in `given`. `Front` calls `hop`, a function, which calls
+// `Back`: what `Back` needs reaches every caller through agents and functions alike.
+context shop
+
+consumes bynk { Clock, Events, Random }
+consumes stock
+
+event Stamped = {
+	at: Instant,
+}
+
+agent Front {
+	key id: String
+
+	store visits: Cell[Int] = 0
+
+	on call enter() -> Effect[Instant] {
+		let _ <- visits.update((n) => n + 1)
+		hop(self.id)
+	}
+
+	on call count() -> Effect[Int] {
+		visits
+	}
+
+	on call around() -> Effect[Int] {
+		around(self.id)
+	}
+}
+
+fn hop(id: String) -> Effect[Instant] given Back {
+	Back(id).stamp()
+}
+
+agent Back {
+	key id: String
+
+	store last: Cell[Int] = 0
+
+	on call stamp() -> Effect[Instant] given Clock, Events {
+		let now <- Clock.now()
+		let _ <- last.update((n) => n + 1)
+		let _ <- Events.emit[Stamped](Stamped { at: now })
+		now
+	}
+
+	on call stock() -> Effect[Int] given Random {
+		let n <- stock.level(self.id)
+		let r <- Random.int(0, 9)
+		n.left + r
+	}
+}
+
+capability Greeter {
+	fn greet(id: String) -> Effect[Instant]
+}
+
+provides Greeter = LoudGreeter given Clock {
+	fn greet(id: String) -> Effect[Instant] {
+		time(id)
+	}
+}
+
+service greet {
+	on call(id: String) -> Effect[Instant] by Caller given Greeter {
+		Greeter.greet(id)
+	}
+}
+
+fn time(id: String) -> Effect[Instant] given Watch {
+	Watch(id).now()
+}
+
+agent Watch {
+	key id: String
+
+	store reads: Cell[Int] = 0
+
+	on call now() -> Effect[Instant] given Clock {
+		Clock.now()
+	}
+}

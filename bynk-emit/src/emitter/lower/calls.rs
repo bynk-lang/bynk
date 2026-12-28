@@ -707,6 +707,7 @@ pub(super) fn lower_call(
             args_lowered.push(bound_deps(&decl.given, e, cx));
         } else if !decl.given.is_empty() {
             args_lowered.push(cx.cap_deps_node());
+            cx.record_fn_reach(decl);
         }
         // #2719: a function in the needs-context set takes the context last.
         if cx.commons().exec_plan.fn_needs(decl) {
@@ -798,4 +799,25 @@ fn lower_predicate_size(
     Some(bynk_ts::TsExpr::Ident(
         super::super::lower_ctx::size_binding(old, &field),
     ))
+}
+
+impl LowerCtx<'_> {
+    /// #5698: note that the body calls `f`, or names it as a value: an agent `f` constructs is
+    /// reached through this body's `deps`, as if this body had called it.
+    pub(crate) fn record_fn_reach(&mut self, f: &bynk_syntax::ast::FnDecl) {
+        let agents = &self.module.commons.exec_plan.agents;
+        if !agents.fn_constructs_agent(f) {
+            return;
+        }
+        let needs: Vec<_> = agents
+            .fn_agent_needs(f)
+            .map(bynk_model::lower_cap_ref_ir)
+            .collect();
+        if let Some(h) = self.handler_mut() {
+            h.agents_instantiated = true;
+            for c in needs {
+                h.agent_given_caps_used.entry(c.name.clone()).or_insert(c);
+            }
+        }
+    }
 }

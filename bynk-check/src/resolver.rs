@@ -190,6 +190,19 @@ pub struct MethodTable {
     pub statics: HashMap<String, Arc<FnDecl>>,
 }
 
+/// What a unit's context declares across all its files, for the names a body reaches in it. Empty
+/// for a unit with none.
+#[derive(Debug, Clone, Default)]
+pub struct ContextDecls {
+    /// The table a handler's `by` clause resolves through, so `Actor.issue(…)`, `Actor.expire()`
+    /// and `Actor.revokeAll(…)` find an actor another file declares.
+    pub actors: Arc<HashMap<String, ActorDecl>>,
+    /// #5698: the agents a context function reaches by naming them in `given`. Unlike
+    /// [`ResolvedCommons::agents`], set where a plain function is checked too, so that one calling
+    /// an agent is told how.
+    pub(crate) agents: Arc<HashSet<String>>,
+}
+
 /// Output of resolution: the AST plus the symbol tables the checker needs.
 pub struct ResolvedCommons {
     pub commons: Arc<Commons>,
@@ -286,11 +299,9 @@ pub struct ResolvedCommons {
     /// is a value of its annotated type. Empty unless set with
     /// [`ResolvedCommons::with_consts`].
     pub consts: HashMap<String, ConstDecl>,
-    /// The actors declared anywhere in this unit's context, across all its files: the table a
-    /// handler's `by` clause resolves through, so `Actor.issue(…)`, `Actor.expire()` and
-    /// `Actor.revokeAll(…)` find an actor another file declares. Empty for a unit with none.
-    /// Set with [`ResolvedCommons::with_context_actors`].
-    pub actors: Arc<HashMap<String, ActorDecl>>,
+    /// What this unit's whole context declares, for a name written in any of its files. Set with
+    /// [`ResolvedCommons::with_context_decls`].
+    pub context: ContextDecls,
     /// #1925: the `uses`-imported values this unit's own declarations of
     /// another kind shadow, by name. Empty unless set with
     /// [`ResolvedCommons::with_shadowed_imports`]; read through
@@ -558,7 +569,7 @@ impl ResolvedCommons {
             assets: HashMap::new(),
             embeds: HashMap::new(),
             consts: HashMap::new(),
-            actors: Arc::default(),
+            context: ContextDecls::default(),
             shadowed_imports: HashMap::new(),
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
@@ -623,12 +634,43 @@ impl ResolvedCommons {
         self
     }
 
-    /// The actors of this unit's whole context, a builder like [`ResolvedCommons::with_consts`].
+    /// The actors and agents of this unit's whole context, a builder like
+    /// [`ResolvedCommons::with_consts`].
+    pub fn with_context_decls(self, table: Option<&crate::symbols::UnitTable>) -> Self {
+        let Some(table) = table else {
+            return self;
+        };
+        let mut this = self.with_context_actors(&table.actors);
+        if !table.agents.is_empty() {
+            this.context.agents = Arc::new(
+                table
+                    .agents
+                    .keys()
+                    .filter(|name| !table.capabilities.contains_key(*name))
+                    .cloned()
+                    .collect(),
+            );
+        }
+        this
+    }
+
+    /// The actors alone, for a suite, whose helper functions name no agent in a `given`.
     pub fn with_context_actors(mut self, actors: &HashMap<String, ActorDecl>) -> Self {
         if !actors.is_empty() {
-            self.actors = Arc::new(actors.clone());
+            self.context.actors = Arc::new(actors.clone());
         }
         self
+    }
+
+    /// #5698: whether the `given` entry `cap` names an agent of this context. A capability the
+    /// file selects under that name wins, as it did before an agent could be named there.
+    pub(crate) fn given_names_agent(&self, cap: &CapRef) -> bool {
+        cap.prefix().is_none() && !cap.is_parameter() && self.is_context_agent(cap.key())
+    }
+
+    /// Whether the bare name `name` in a `given` clause is an agent of this context.
+    pub(crate) fn is_context_agent(&self, name: &str) -> bool {
+        self.context.agents.contains(name) && !self.cross_context.flattened_caps.contains_key(name)
     }
 
     /// #2617: the constants visible in this unit, a builder like
@@ -1129,7 +1171,7 @@ pub fn resolve_recovering(commons: Commons) -> (ResolvedCommons, Vec<CompileErro
             assets: local_assets,
             embeds: local_embeds,
             consts: local_consts,
-            actors: Arc::default(),
+            context: ContextDecls::default(),
             shadowed_imports: HashMap::new(),
             extensible_enums: HashSet::new(),
             unselected_types: HashSet::new(),
@@ -1479,7 +1521,8 @@ pub fn resolve_file_record(
                     &resolved.shadowed_imports,
                     &resolved.unselected_types,
                     &declared_caps,
-                    &resolved.actors,
+                    &resolved.context.actors,
+                    &resolved.context.agents,
                     &mut sinks,
                 );
             }
@@ -1521,7 +1564,7 @@ pub fn resolve_file_record(
                         shadowed: &resolved.shadowed_imports,
                         unselected: &resolved.unselected_types,
                         declared_caps: &declared_caps,
-                        actors: &resolved.actors,
+                        actors: &resolved.context.actors,
                     },
                     &mut sinks,
                 );
@@ -1762,6 +1805,8 @@ fn check_body_refs<'c>(
         cap_advice: "",
         declared_caps: &HashSet::new(),
         actors: env.actors,
+        agents: &HashSet::new(),
+        agent_fix: None,
         eq_scope: None,
         defer_names: true,
         scopes: Vec::new(),
@@ -2301,6 +2346,7 @@ fn check_fn_refs(
         &none,
         declared_caps,
         &HashMap::new(),
+        &HashSet::new(),
         errors,
     );
 }
@@ -2330,6 +2376,8 @@ fn check_fn_refs_with(
     unselected: &HashSet<String>,
     declared_caps: &HashSet<String>,
     actors: &HashMap<String, ActorDecl>,
+    // #5698: the agents of the function's context, reached through `given`.
+    agents: &HashSet<String>,
     errors: &mut Sinks,
 ) {
     // #2868: a `given` function reaches the capabilities it names. A consumed
@@ -2435,6 +2483,17 @@ fn check_fn_refs_with(
     check_type_ref_resolves_in(&f.return_type, types, &type_params, errors);
     check_applied_bounds_at(&f.return_type, &type_params, &fn_scope, types, errors);
 
+    // #5698: an agent the body calls joins the clause after its last entry, or starts one after
+    // the return type. Only a free function that returns `Effect[T]` may have one.
+    let agent_fix = (matches!(f.name, FnName::Free(_))
+        && matches!(f.return_type, TypeRef::Effect(..)))
+    .then(|| match f.given.last() {
+        Some(last) => (Span::new(last.span.end, last.span.end), ", "),
+        None => {
+            let end = f.return_type.span().end;
+            (Span::new(end, end), " given ")
+        }
+    });
     // Build the initial scope: parameters plus `self` (for instance methods).
     let mut params: HashMap<String, ()> =
         f.params.iter().map(|p| (p.name.name.clone(), ())).collect();
@@ -2459,6 +2518,8 @@ fn check_fn_refs_with(
         cap_advice: &cap_advice,
         declared_caps,
         actors,
+        agents,
+        agent_fix: agent_fix.as_ref(),
         eq_scope: Some(&fn_scope),
         defer_names: false,
         scopes: Vec::new(),
@@ -2534,6 +2595,8 @@ fn check_const_refs_with(
         cap_advice: "",
         declared_caps: &HashSet::new(),
         actors: &HashMap::new(),
+        agents: &HashSet::new(),
+        agent_fix: None,
         eq_scope: None,
         defer_names: false,
         scopes: Vec::new(),
@@ -4552,6 +4615,12 @@ struct RefCheckCtx<'a, 'b> {
     /// The actors of the unit's whole context: `Actor.issue(…)`, `.expire()` and `.revokeAll(…)` name one
     /// as a receiver in a `fn` body.
     actors: &'a HashMap<String, ActorDecl>,
+    /// #5698: the agents of the function's context. Empty for a handler or provider body, which
+    /// names none of the agents it calls and leaves the call to the checker.
+    agents: &'a HashSet<String>,
+    /// #5698: where an agent the body calls is added to the function's `given`; `None` where the
+    /// function cannot declare one.
+    agent_fix: Option<&'a (Span, &'static str)>,
     /// #3958: the bounds the enclosing function's parameters carry, for the
     /// bounded types an annotation applies to them; none for a constant.
     eq_scope: Option<&'a crate::checker::equality::EqScope>,
@@ -4728,6 +4797,70 @@ fn report_unknown_call(name: &bynk_syntax::ast::Ident, cx: &mut RefCheckCtx) -> 
         );
     }
     false
+}
+
+/// A call to `name` where it is an agent of the context (#5698), or where this unit's own declaration
+/// of another kind hides an import (#1925). Returns whether it is either, having pushed any error.
+fn reports_agent_or_hidden_import(name: &Ident, cx: &mut RefCheckCtx) -> bool {
+    let hidden = cx.shadowed.get(&name.name);
+    let err = if cx.agents.contains(&name.name) {
+        // The checker types the construction, as in a handler. Where the agent hides an import and
+        // `given` does not name it, the call more likely meant the import.
+        let Some(missing) = missing_agent_error(name, cx) else {
+            return true;
+        };
+        hidden.map_or(missing, |s| shadowed_import_error(&name.name, name.span, s))
+    } else if let Some(s) = hidden
+        && !(cx.defer_names && s.local == "agent")
+    {
+        // No local function answers the call (one would have matched before this), and the local
+        // declaration of another kind hides the import. Not in a handler (#4719): a local agent
+        // answers its own call there, which the checker settles.
+        shadowed_import_error(&name.name, name.span, s)
+    } else {
+        return false;
+    };
+    cx.errors.push(err);
+    true
+}
+
+/// `bynk.given.missing_for_agent_call` (#5698): a function body constructs an agent its `given` does
+/// not name. `None` when it names it.
+fn missing_agent_error(name: &Ident, cx: &RefCheckCtx) -> Option<CompileError> {
+    let agent = &name.name;
+    let listed = cx
+        .given
+        .iter()
+        .any(|g| g.prefix().is_none() && g.key() == agent);
+    let is_capability = cx.declared_caps.contains(agent);
+    if listed && !is_capability {
+        return None;
+    }
+    let err = CompileError::new(
+        "bynk.given.missing_for_agent_call",
+        name.span,
+        format!("this function calls agent `{agent}`, which its `given` clause does not name"),
+    );
+    if is_capability {
+        return Some(err.with_note(format!(
+            "`given {agent}` names the capability `{agent}`, not the agent: rename the agent to call it from a function"
+        )));
+    }
+    let Some((at, lead)) = cx.agent_fix else {
+        return Some(err.with_note(
+            "only a free function that returns `Effect[T]` can declare `given`: call the agent there, or in a handler, and pass the result in",
+        ));
+    };
+    Some(
+        err.with_note(
+            "a function names each agent it calls, but none of the capabilities the agent uses; a handler that calls the function names neither",
+        )
+        .with_suggestion(
+            format!("add `{agent}` to the `given` clause"),
+            vec![(*at, format!("{lead}{agent}"))],
+            Applicability::MachineApplicable,
+        ),
+    )
 }
 
 /// `let name` where `name` is a declared type (#4712: shared with the checker, which reports it
@@ -5122,15 +5255,9 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                     } else if owners.len() > 1 {
                         // #3344: the checker picks the owner from the
                         // expected type, or reports the ambiguity.
-                    } else if let Some(s) = cx.shadowed.get(&name.name)
-                        && !(cx.defer_names && s.local == "agent")
-                    {
-                        // #1925: no local function answers the call (one would
-                        // have matched above), and the local declaration of
-                        // another kind hides the import. Not in a handler (#4719): a local
-                        // agent answers its own call there, which the checker settles.
-                        cx.errors
-                            .push(shadowed_import_error(&name.name, name.span, s));
+                    } else if reports_agent_or_hidden_import(name, cx) {
+                        // #5698, #1925: an agent of the context, or a declaration that hides an
+                        // import; an error is already reported.
                     } else if cx.types.contains_key(&name.name) {
                         cx.errors.push(CompileError::new(
                             "bynk.resolve.type_as_function",

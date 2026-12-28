@@ -1823,6 +1823,7 @@
 /reference/diagnostics/bynk.given.fn_outside_context/
 /reference/diagnostics/bynk.given.fn_unsupported/
 /reference/diagnostics/bynk.given.kind_needs_parameter/
+/reference/diagnostics/bynk.given.missing_for_agent_call/
 /reference/diagnostics/bynk.given.missing_for_call/
 /reference/diagnostics/bynk.given.parameter_name_conflict/
 /reference/diagnostics/bynk.given.parameter_outside_commons/

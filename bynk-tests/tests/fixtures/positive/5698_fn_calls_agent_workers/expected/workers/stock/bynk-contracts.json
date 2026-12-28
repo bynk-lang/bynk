@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {
+    "level": "10ffb7f210558025"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "level": "Svc(\"level\",P(\"id\",B(\"String\")),Ret(Rec(\"Level\",F(\"left\",B(\"Int\")))))"
+  }
+}

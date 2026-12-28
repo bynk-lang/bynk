@@ -774,6 +774,64 @@ fn a_call_inside_a_helper_crosses_the_wire_in_a_frame_with_its_own_file() {
     assert_eq!(inner["block"], 0);
 }
 
+const TALLIED_TOML: &str = "[project]\nname = \"tallied\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[unstable]\nallow = [\"bynk.given.agents\"]\n";
+
+const TALLIED_SRC: &str = r#"context tallied
+
+agent Tally {
+  key id: String
+
+  store n: Cell[Int] = 0
+
+  on call read() -> Effect[Int] {
+    n
+  }
+}
+
+fn total(id: String) -> Effect[Int] given Tally {
+  Tally(id).read()
+}
+
+service api {
+  on call(id: String) -> Effect[Int] by Caller {
+    total(id)
+  }
+}
+"#;
+
+/// #5698: an agent called by a function is a participant of the handler's diagram, and the call
+/// sits in the function's frame.
+#[test]
+fn an_agent_called_by_a_function_is_drawn_in_the_functions_frame() {
+    let root = scratch(
+        "fn_agent",
+        &[
+            ("bynk.toml", TALLIED_TOML),
+            ("src/tallied.bynk", TALLIED_SRC),
+        ],
+    );
+    let roots = bynk_ide::AnalysisRoots::SingleTree(root.0.clone());
+    let sources = bynk_testkit::read_project_sources(&roots);
+    let diag = bynk_ide::diagnose_project_with(&roots, &sources, &bynk_ide::SchemaLock::Off);
+    let info = diag.sequence_info.get("tallied").expect("sequence_info");
+    let offset = TALLIED_SRC.find("    total(id)").expect("fixture shape") + 4;
+
+    let model = bynk_lsp::sequence_request::sequence_model_at(TALLIED_SRC, offset, Some(info))
+        .expect("the handler encloses this offset");
+    let wire =
+        bynk_lsp::sequence_request::to_wire_with_sources(&model, TALLIED_SRC, |_| None, |_| None);
+    let json = serde_json::to_value(&wire).expect("serializes");
+
+    assert_eq!(json["blocks"][0]["helper"]["name"], "total", "{json:#}");
+    let call = json["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["kind"] == "Call" && m["head"] == "read")
+        .unwrap_or_else(|| panic!("the agent call is drawn: {json:#}"));
+    assert_eq!(call["block"], 0);
+}
+
 const CONCURRENCY_TOML: &str =
     "[project]\nname = \"concurrency\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n";
 

@@ -1,0 +1,6 @@
+[project]
+name = "5698-experimental-gate"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
