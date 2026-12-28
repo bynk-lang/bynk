@@ -25,7 +25,7 @@ use bynk_emit::emit_model::UnitSource;
 use bynk_emit::emitter;
 use bynk_model::EventSubscriberShape;
 use bynk_model::FnSig;
-use bynk_model::{lower_attached_fn_sig_ir_from_types, lower_handler_given_ir};
+use bynk_model::{lower_agent_call_needs_ir, lower_attached_fn_sig_ir_from_types};
 use bynk_project::UnitKind;
 use bynk_project::discovery::ParsedFile;
 use bynk_project::paths::ts_output_path;
@@ -480,9 +480,12 @@ pub(super) fn emit_unit(
                     a.handlers
                         .iter()
                         .filter_map(|h| {
-                            h.method_name
-                                .as_ref()
-                                .map(|m| (m.name.clone(), lower_handler_given_ir(h)))
+                            h.method_name.as_ref().map(|m| {
+                                (
+                                    m.name.clone(),
+                                    lower_agent_call_needs_ir(h, &typed.exec_plan),
+                                )
+                            })
                         })
                         .collect(),
                 )

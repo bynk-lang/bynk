@@ -23,6 +23,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::agent_reach::AgentReach;
 use crate::kernel_op::KernelOp;
 
 use bynk_syntax::ast::{
@@ -59,6 +60,9 @@ pub struct ExecPlan {
     /// harness clock.
     timed_fns: HashSet<Span>,
     timed_handlers: HashSet<Span>,
+    /// #5697: the capabilities each agent handler needs from its caller's `deps`. Kept here because it
+    /// is settled at the same point, from the same files, and read off the same snapshot.
+    pub agents: AgentReach,
 }
 
 impl ExecPlan {
@@ -135,6 +139,7 @@ impl ExecPlan {
             .iter()
             .flat_map(|f| f.callees.iter().map(|(id, c)| (*id, c)))
             .collect();
+        self.agents.extend(files, &callees);
 
         struct Node<'a> {
             key: Span,
@@ -412,7 +417,7 @@ fn scan_with<'a>(
 /// Every expression of `b`, lambdas included. A block
 /// reached through [`expr_children`] would lose its statements' kind, so
 /// `Block`, `If` and `Match` are descended by hand, as `block_needs_exec` does.
-fn visit_block<'a>(b: &'a Block, f: &mut dyn FnMut(&'a bynk_syntax::ast::Expr)) {
+pub(crate) fn visit_block<'a>(b: &'a Block, f: &mut dyn FnMut(&'a bynk_syntax::ast::Expr)) {
     for s in &b.statements {
         visit_stmt(s, f);
     }
