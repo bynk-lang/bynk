@@ -461,8 +461,8 @@ fn the_pr_gate_runs_the_linux_tiers_as_parallel_jobs() {
     );
 }
 
-/// S2.3: the OS tier runs beside the full suite on the Windows leg as an observation (`continue-on-error`),
-/// bounded by its own step limit. It is not a gating run step, so it does not have to clear the hang
+/// A step may run a second profile beside the suite as an observation (`continue-on-error`), bounded by its
+/// own step limit, as the OS-tier comparison of S2.3 (#4899) did. It is not a gating run step, so it does not have to clear the hang
 /// budget, and it is recorded apart from the run steps.
 #[test]
 fn an_observation_step_is_told_apart_from_the_gating_run_step() {
