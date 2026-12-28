@@ -1,13 +1,6 @@
----
-level: minor
-surface: tooling
-probes: env_protocol_literals
-changelog: `bynk test --against <target> --deployed <environment>` takes answers only from the build last deployed there, so a smoke test run straight after a deploy can't pass on the version before it. Every deployed Worker now refuses, with a `412`, a request that names another build in `X-Bynk-Build`
----
+# 1282 — A request may name the build that must answer it
 
-## ADR: requests-may-name-a-build
-title: A request may name the build that must answer it
-summary: How a run against a fresh deploy avoids judging the version before it
+- **Status:** Accepted (#5712)
 
 **Context.** For a while after a deploy, Cloudflare still sends some requests to the version before
 it. Measured on a live account, 8 to 38% of requests in the first 9 to 14 seconds reached the older

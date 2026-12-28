@@ -1,13 +1,6 @@
----
-level: minor
-surface: experimental
-changelog: A function in a context can call the context's agents by naming them in its `given` (`fn seatsLeft(id: String) -> Effect[Int] given Employer`), behind `[unstable] allow = ["bynk.given.agents"]` (#5698)
-probes: emit_diagnostics, ts_writes, diagnostic_coverage, explained_codes
----
+# 1281 — A context function calls an agent it names in `given`
 
-## ADR: fn-given-agents
-title: A context function calls an agent it names in `given`
-summary: The agent is named, its capabilities are not, and handlers name neither
+- **Status:** Accepted (#5709)
 
 **Context.** A step that several handlers share could use capabilities (ADR 0726), but not call
 an agent, so any step that began by asking an agent something was copied into each handler
