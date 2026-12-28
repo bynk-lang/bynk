@@ -265,11 +265,17 @@ impl<'a> Calc<'a> {
                     Section::Routes => assumed.routes.get(&entry.key),
                     _ => assumed.handlers.get(&entry.key),
                 };
-                let default = assumed.defaults.service_binding;
-                bound = own
-                    .and_then(|e| e.service_binding)
-                    .or(default.filter(|_| entry.section == Section::Routes))
-                    .unwrap_or(false);
+                let own_bound = own.and_then(|e| e.service_binding);
+                if entry.section == Section::Routes {
+                    bound = own_bound
+                        .or(assumed.defaults.service_binding)
+                        .unwrap_or(false);
+                } else if own_bound.is_some() {
+                    return Err(format!(
+                        "`{section}.\"{}\"`: `service_binding` is for a route",
+                        entry.key
+                    ));
+                }
                 let own_runs = own.and_then(|e| e.per_month.as_ref());
                 let runs = match own_runs.or(assumed.defaults.per_month.as_ref()) {
                     Some(value) => Some(at(section, &entry.key, assumed.eval(value))?),
@@ -771,6 +777,30 @@ kv_storage_gb = 1
             !entry(&f, "POST /basket/:id")
                 .usage
                 .contains_key("workers_requests")
+        );
+    }
+
+    #[test]
+    fn only_a_route_takes_a_service_binding() {
+        let model: CostModel = serde_json::from_str(
+            r#"{
+              "entries": [{ "key": "paid", "section": "handlers", "billed_request": true,
+                            "steps": [] }],
+              "operations": {},
+              "notes": []
+            }"#,
+        )
+        .unwrap();
+        let handler = "[handlers.paid]\nper_month = 1\nservice_binding = true\n";
+        let assumed = Assumptions::parse(handler, None).unwrap();
+        let e = forecast(&model, &assumed, &PriceTable::shipped()).unwrap_err();
+        assert!(e.contains("`service_binding` is for a route"), "{e}");
+        // The default is about the routes, so a handler is billed as before.
+        let default = "[defaults]\nper_month = 1\nservice_binding = true\n";
+        let f = run(&model, default);
+        assert_eq!(
+            entry(&f, "paid").usage["workers_requests"],
+            Range::exact(1.0)
         );
     }
 

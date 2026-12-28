@@ -117,7 +117,7 @@ pub struct Entry {
     pub per_month: Option<Value>,
     pub cpu_ms: Option<Value>,
     pub log_bytes: Option<Value>,
-    /// In place of the default, for this one.
+    /// In place of the default, for this route. A handler can't have it.
     pub service_binding: Option<bool>,
 }
 

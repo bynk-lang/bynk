@@ -277,7 +277,15 @@ fn assumptions(out: &mut String, a: &Assumptions) {
         }
     }
     if a.defaults.service_binding == Some(true) {
-        out.push_str("  routes are called through a service binding, with no request charge\n");
+        out.push_str("  no request charge (service binding): routes, unless listed here\n");
+    }
+    for (route, entry) in &a.routes {
+        let charge = match entry.service_binding {
+            Some(true) => "no request charge (service binding)",
+            Some(false) => "request charge",
+            None => continue,
+        };
+        let _ = writeln!(out, "  {charge}: {route}");
     }
     for (name, value) in &a.account {
         let _ = writeln!(out, "  used elsewhere on the account, {name}: {value}");

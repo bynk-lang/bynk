@@ -94,7 +94,7 @@ left out is listed as missing and not counted, and the total then reads "at leas
 | `[usage]` | Your own names, such as `clients`, for the expressions to use. |
 | `[defaults]` | For each run: `cpu_ms`, and `log_bytes`. For each agent call: `agent_ms`, how long the agent is active. `per_month` and `list_size` stand in for each route and list that has no number of its own. `service_binding = true` says that another of your Workers calls the routes. |
 | `[routes."GET /path"]` | `per_month`, how often it is called. Also `cpu_ms`, `log_bytes` and `service_binding`, in place of the defaults. |
-| `[handlers.name]` | The same, for handlers of events, queues, email and WebSockets. |
+| `[handlers.name]` | `per_month`, `cpu_ms` and `log_bytes`, for handlers of events, queues, email and WebSockets. |
 | `[schedules]` | Nothing is required. `name = "0 6 * * *"` tries another schedule. |
 | `[loops."handler.list"]` | `size`, the average number of items in the list. |
 | `[capabilities.Name]` | For D1, `rows_read` and `rows_written` for an average statement. For any platform capability, `per_month` is the month's calls, and replaces the count from the code. A key can name one operation: `[capabilities."Pages.put"]`. |
