@@ -123,7 +123,8 @@ given_clause ::= "given" (qualified_name | capability_parameter) ("," (qualified
 capability_parameter ::= identifier ":" identifier
 capability_bindings ::= "given" capability_binding ("," capability_binding)*
 capability_binding ::= identifier "=" qualified_name
-actor_decl ::= "actor" identifier ("{" "auth" "=" scheme scheme_config? ("," "identity" "=" type_ref)? "}" | "=" identifier "where" expression)
+actor_decl ::= "actor" identifier ("{" "auth" "=" scheme scheme_config? ","? ("identity" "=" type_ref ","?)? (envelope_field ","?)* "}" | "=" identifier "where" expression)
+envelope_field ::= "envelope" identifier ":" type_ref "=" identifier "(" string_literal ")"
 scheme ::= "None" | "Internal" | "Bearer" | "Signature" | "Oidc" | "Foreign" | "SignedCookie" | "ApiKey"
 scheme_config ::= "(" scheme_arg ("," scheme_arg)* ")"
 scheme_duration ::= number_literal "." identifier

@@ -1164,6 +1164,7 @@ service api from http {
         assert_eq!(
             model.kind,
             BoundaryKind::Http {
+                arm: None,
                 method: IrHttpMethod::Get,
                 path: "/check/:client".to_string(),
             }

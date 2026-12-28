@@ -607,6 +607,64 @@ fn refused_admission_fn(actor: &bynk_syntax::ast::ActorDecl) -> bynk_ts::TsStmt 
     )
 }
 
+/// A discriminator over an actor's envelope (ADR 1206), as the pure function the router asks,
+///
+/// ```ts
+/// export function __admit_Push(__envelope: GitHubEnvelope): boolean {
+///   const event = __envelope.event;
+///   return event === "push";
+/// }
+/// ```
+///
+/// binding each envelope field the predicate reads. The router evaluates it inside a `try`, after
+/// the signature is verified, so a throw sends the delivery on to the route's next handler.
+fn emit_discriminator_fn(
+    actor: &bynk_syntax::ast::ActorDecl,
+    refinement: &bynk_syntax::ast::ActorRefinement,
+    base: &bynk_syntax::ast::ActorDecl,
+    commons: &TypedCommons,
+    ctx: &EmitProjectCtx,
+) -> bynk_ts::TsStmt {
+    const ENVELOPE: &str = "__envelope";
+    let mut module = ModuleCtx::for_unit(commons, ctx);
+    module.target = ctx.target;
+    module.consumed_type_ns = consumed_type_ns(ctx);
+    module.consumed_type_declared = ctx.consumed_type_aliases.clone();
+    module.consumed_context_types = ctx.consumed_context_types();
+    let mut cx = LowerCtx::new(module, BodyMode::FreeFn);
+    let mut body = Vec::new();
+    for field in &base.envelope {
+        let name = &field.name.name;
+        cx.declare_binder(name);
+        if bynk_check::checker::expr_reads_ident(&refinement.predicate, name) {
+            body.push(crate::ts_build::const_(
+                ts_ident(name),
+                crate::ts_build::member(crate::ts_build::ident(ENVELOPE), name.clone()),
+            ));
+        }
+    }
+    let mut pre = Pre::new();
+    let predicate = pre.lower_node(&refinement.predicate, &mut cx);
+    body.extend(pre.ts_stmts());
+    body.push(bynk_ts::TsStmt::return_stmt(Some(predicate), None));
+    let function = bynk_ts::TsDecl::Function {
+        name: bynk_check::actors::admission_fn_name(&actor.name.name),
+        generics: Vec::new(),
+        params: vec![bynk_ts::TsParam::new(
+            ENVELOPE.to_string(),
+            Some(bynk_ts::TsType::named(base.envelope_type_name())),
+        )],
+        return_type: Some(bynk_ts::TsType::named("boolean")),
+        body,
+        is_async: false,
+        inline: false,
+    };
+    bynk_ts::TsStmt::decl(
+        bynk_ts::TsDecl::Export(Box::new(function)),
+        Some(actor.span),
+    )
+}
+
 /// The envelope-refinement track (S1): each open admission predicate of a refinement over a
 /// `Bearer` actor, as one exported pure function the seam calls,
 ///
@@ -640,6 +698,10 @@ pub(crate) fn emit_admission_fns(
         if matches!(r.base.name.as_str(), "Caller" | "Producer" | "Sender")
             && !declared_base(&r.base.name)
         {
+            continue;
+        }
+        if let Some(base) = bynk_check::envelope::discriminator_base(actor, &ctx.actors) {
+            stmts.push(emit_discriminator_fn(actor, r, base, commons, ctx));
             continue;
         }
         // The identity type is the unrefined `Bearer` base's. A base elsewhere, or one that is not

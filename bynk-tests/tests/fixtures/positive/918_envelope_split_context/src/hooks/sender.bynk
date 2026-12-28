@@ -1,0 +1,11 @@
+context hooks
+
+// The actor, the refinements that select a handler and the service are each in a file of their own.
+
+type HeaderText = String where NonEmpty
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: HeaderText = Header("X-GitHub-Event")
+	envelope delivery: HeaderText = Header("X-GitHub-Delivery")
+}

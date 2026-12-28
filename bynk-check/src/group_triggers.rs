@@ -76,7 +76,7 @@ pub fn group_trigger_conflicts(
                     continue;
                 };
                 for handler in &service.handlers {
-                    let HandlerKind::Http { method, path } = &handler.kind else {
+                    let HandlerKind::Http { method, path, .. } = &handler.kind else {
                         continue;
                     };
                     all_routes.push(GroupRoute {

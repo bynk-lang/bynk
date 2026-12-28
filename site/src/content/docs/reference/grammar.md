@@ -1124,16 +1124,26 @@ before the body runs.
 {{#grammar actor_decl}}
 
 A boundary contract: `actor Name { auth = <Scheme> }`, optionally
-`, identity = <Type>` (a context-ownable, sealed identity type). The **refinement
+`, identity = <Type>` (a context-ownable, sealed identity type) and any number of
+[`envelope`](#rule-envelope_field) clauses (experimental). Entries are separated by commas or new lines. The **refinement
 form** `actor Admin = Base where <predicate>` narrows a base actor by an
 admission predicate — e.g. `actor Admin = User where claims.getBool("admin") == Some(true)`. The
 predicate is a full expression (like a function contract), restricted by a
 static-semantics rule to the vocabulary of its base: an ordinary pure `Bool` expression over
 `identity` and `claims` over a `Bearer` or `Oidc` base, a closed descriptor over `Caller`, `Producer` or
-`Sender` (`bynk.actor.refinement_predicate_unsupported` / `…refinement_base_unsupported`). The retired
+`Sender`, and an expression over the envelope over a `Signature` base that has one
+(`bynk.actor.refinement_predicate_unsupported` / `…refinement_base_unsupported`). The retired
 claim catalogue is `bynk.actor.claim_predicate_retired`.
 This is one of the three `where` predicate tiers (see
 [refinement](#rule-refinement)). Actors are context-only.
+
+### envelope_field {#rule-envelope_field}
+
+{{#grammar envelope_field}}
+
+A header that a `Signature` actor names and types, read once its signature is verified:
+`envelope event: String = Header("X-GitHub-Event")`. `Header` is the only source. Experimental, behind
+`bynk.actor.envelope`. See [Envelope](/reference/actors/#envelope).
 
 ### scheme {#rule-scheme}
 

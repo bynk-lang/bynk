@@ -59,6 +59,8 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     "bynk.text.shout",
     // #3752: the rest segment's `[unstable] allow` entry, a route form's item path.
     "bynk.http.rest",
+    // #918: the envelope clauses' `[unstable] allow` entry, a built-in experimental item.
+    "bynk.actor.envelope",
     // #5698: the `[unstable] allow` entry for an agent in a function's `given`, built-in experimental.
     "bynk.given.agents",
     // #3959: the `[unstable] allow` entry for capability parameters, a

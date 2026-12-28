@@ -674,7 +674,7 @@ pub(crate) fn wc_inst(inst: &WireInst, types: &HashMap<String, Arc<TypeDecl>>) -
 
 fn boundary_kind_wire(k: &BoundaryKind) -> WcBoundaryKind {
     match k {
-        BoundaryKind::Http { method, path } => WcBoundaryKind::Http {
+        BoundaryKind::Http { method, path, .. } => WcBoundaryKind::Http {
             method: method.as_str(),
             path: path.clone(),
         },

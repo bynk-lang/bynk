@@ -440,7 +440,7 @@ fn routes_of(
         ) else {
             continue;
         };
-        let BoundaryKind::Http { method, path } = &model.kind else {
+        let BoundaryKind::Http { method, path, .. } = &model.kind else {
             continue;
         };
         // #3752: a rest (D6) binds a path with `/` in it, which one encoded segment

@@ -47,6 +47,15 @@ pub(crate) fn event_driver_name(service: &str) -> String {
     format!("__sysdrive_event_{service}")
 }
 
+/// The path a service route is recorded under: its own, and the discriminator that tells it from
+/// the other handlers of its method and path (ADR 1206).
+pub(crate) fn route_address(path: &str, arm: Option<&str>) -> String {
+    match arm {
+        Some(actor) => [path, "#", actor].concat(),
+        None => path.to_string(),
+    }
+}
+
 /// A service route's key with a suffix (`?query`, `?cookies`, `?form`, `?extra-headers`), the
 /// key under which the harness records the route's extra slots.
 pub(crate) fn route_with(path: &str, suffix: &str) -> String {

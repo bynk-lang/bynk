@@ -39,7 +39,7 @@ use crate::emitter;
 use crate::emitter::RuntimeUse;
 use crate::emitter::bindings::WorkerBinding;
 use crate::emitter::harness_names::{
-    SysdriveKind, route_with, sysdrive_name, wrong_method_driver_name,
+    SysdriveKind, route_address, route_with, sysdrive_name, wrong_method_driver_name,
 };
 use bynk_check::checker;
 use bynk_check::checker::ExprId;

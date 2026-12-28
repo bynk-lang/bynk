@@ -33,7 +33,7 @@ pub(super) fn emit_http_sum_wrapper(
     runtime_use: &RuntimeUse,
 ) -> TsObjectEntry {
     use bynk_check::actors::SumMemberSeam;
-    let method_key = http_handler_method_name_ir(method, path);
+    let method_key = http_handler_method_name_ir(method, path, None);
     // The wrapper takes the request first (it reads the body / headers), then
     // the path params (parsed in the entry and passed through); the `body`
     // param is parsed here, not passed in.

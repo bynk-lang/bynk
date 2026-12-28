@@ -1,0 +1,2 @@
+bynk.http.discriminated_route_no_catch_all
+# exact

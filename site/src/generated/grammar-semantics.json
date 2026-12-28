@@ -1,5 +1,27 @@
 {
   "_generated": "Generated from the grammar_symbol field of bynk-syntax/src/diagnostics.rs. Do not edit by hand. Regenerate with: BYNK_BLESS=1 cargo test -p xtask --test docs_consistency diagnostics_registry::",
+  "actor_decl": [
+    {
+      "code": "bynk.actor.envelope_in_sum",
+      "summary": "An actor that declares an `envelope` is a member of an actor sum."
+    },
+    {
+      "code": "bynk.actor.envelope_name_reserved",
+      "summary": "An `envelope` field is named `identity` or `claims`."
+    },
+    {
+      "code": "bynk.actor.envelope_scheme_unsupported",
+      "summary": "An actor other than a `Signature` one declares an `envelope`."
+    },
+    {
+      "code": "bynk.actor.envelope_source_unsupported",
+      "summary": "An `envelope` field is read from something other than `Header(\"<name>\")`."
+    },
+    {
+      "code": "bynk.actor.predicate_mixes_admission_and_envelope",
+      "summary": "A refinement's predicate reads both what the scheme verified (`identity`, `claims`) and the actor's `envelope`."
+    }
+  ],
   "adapter_decl": [
     {
       "code": "bynk.adapter.disallowed_item",
@@ -1218,6 +1240,18 @@
     {
       "code": "bynk.http.cors_with_pass_through",
       "summary": "A service that declares an `on ANY` pass-through route also declares `cors { }`."
+    },
+    {
+      "code": "bynk.http.discriminated_arm_rate_limit",
+      "summary": "`@rateLimit` is on a handler selected by an envelope field, not on its route's catch-all."
+    },
+    {
+      "code": "bynk.http.discriminated_route_no_catch_all",
+      "summary": "A route whose handlers are selected by an envelope field does not end with a handler `by` the actor itself."
+    },
+    {
+      "code": "bynk.http.discriminator_overlap_unproven",
+      "summary": "Two handlers of one route are selected by envelope predicates that are not shown to be exclusive."
     },
     {
       "code": "bynk.http.duplicate_route",

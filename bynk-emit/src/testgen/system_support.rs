@@ -258,11 +258,13 @@ pub(super) fn emit_system_http_support(
         }
         http_services.insert(sname.clone());
         for h in &decl.handlers {
-            let IrHandlerKind::Http { method, path } = lower_handler_kind_ir(&h.kind) else {
+            let IrHandlerKind::Http { method, path, arm } = lower_handler_kind_ir(&h.kind) else {
                 continue;
             };
-            declared.insert((sname.clone(), method.as_str().to_string(), path.clone()));
-            let key = crate::emitter::http_handler_method_name_ir(method, &path);
+            // What the case's calls to this handler are looked up under.
+            let address = route_address(&path, arm.as_deref());
+            declared.insert((sname.clone(), method.as_str().to_string(), address.clone()));
+            let key = crate::emitter::http_handler_method_name_ir(method, &path, arm.as_deref());
             // Split the handler's params into path params (matching `:name` in
             // the pattern, in order) and the optional body (the remaining param).
             let path_params: Vec<&str> = path
@@ -285,7 +287,7 @@ pub(super) fn emit_system_http_support(
                 declared.insert((
                     sname.clone(),
                     method.as_str().to_string(),
-                    route_with(&path, emitter::EXTRA_HEADERS_ROUTE_SUFFIX),
+                    route_with(&address, emitter::EXTRA_HEADERS_ROUTE_SUFFIX),
                 ));
                 TsParam::new(
                     "__extraHeaders".to_string(),
@@ -356,7 +358,7 @@ pub(super) fn emit_system_http_support(
                 cookie_headers(cookies_param, &type_ns, &table.types, runtime_use);
             register_headers_route(
                 &mut route_body,
-                (sname, method.as_str(), &path),
+                (sname, method.as_str(), &address),
                 h,
                 typed_headers,
             );
@@ -364,7 +366,7 @@ pub(super) fn emit_system_http_support(
                 let key = (
                     sname.clone(),
                     method.as_str().to_string(),
-                    route_with(&path, emitter::COOKIES_ROUTE_SUFFIX),
+                    route_with(&address, emitter::COOKIES_ROUTE_SUFFIX),
                 );
                 register_param_route(&mut route_body, key, h, cp);
             }
@@ -380,7 +382,7 @@ pub(super) fn emit_system_http_support(
                     (
                         sname.clone(),
                         method.as_str().to_string(),
-                        route_with(&path, emitter::QUERY_ROUTE_SUFFIX),
+                        route_with(&address, emitter::QUERY_ROUTE_SUFFIX),
                     ),
                     (idx, qp.type_ref.clone()),
                 );
@@ -396,7 +398,7 @@ pub(super) fn emit_system_http_support(
                     .position(|p| p.name.name == bp.name.name)
                     .expect("body param is drawn from h.params");
                 route_body.insert(
-                    (sname.clone(), method.as_str().to_string(), path.clone()),
+                    (sname.clone(), method.as_str().to_string(), address.clone()),
                     (idx, bp.type_ref.clone()),
                 );
                 // #3276: a `@form` route's typed body is written as a form.
@@ -405,7 +407,7 @@ pub(super) fn emit_system_http_support(
                         (
                             sname.clone(),
                             method.as_str().to_string(),
-                            route_with(&path, emitter::FORM_ROUTE_SUFFIX),
+                            route_with(&address, emitter::FORM_ROUTE_SUFFIX),
                         ),
                         (idx, bp.type_ref.clone()),
                     );
@@ -425,7 +427,7 @@ pub(super) fn emit_system_http_support(
                 Some(seam) => {
                     secrets.insert(seam.secret.clone());
                     signs_claims = claims.register_bearer(
-                        (sname.clone(), method.as_str().to_string(), path.clone()),
+                        (sname.clone(), method.as_str().to_string(), address.clone()),
                         seam.admission.is_some(),
                         bynk_check::actors::claims_binder_for(h, &table.actors).is_some(),
                     );
@@ -466,7 +468,8 @@ pub(super) fn emit_system_http_support(
                         let trust = system_request::oidc_trust(&seam, &secret_read_of);
                         oidc_trust = Some(trust.clone());
                         signs_claims = true;
-                        let oidc_route = (sname.clone(), method.as_str().to_string(), path.clone());
+                        let oidc_route =
+                            (sname.clone(), method.as_str().to_string(), address.clone());
                         if seam.admission.is_some() {
                             // S3: an `Oidc` refinement signs its actor's witness claims too.
                             claims.routes.insert(oidc_route.clone());
@@ -493,7 +496,7 @@ pub(super) fn emit_system_http_support(
             // #2155: an actor-sum route's credential depends on the member a
             // call acts as, so its drivers take that actor (`__as`) and build
             // the credential per call, rather than the primary member's.
-            let route_key = (sname.clone(), method.as_str().to_string(), path.clone());
+            let route_key = (sname.clone(), method.as_str().to_string(), address.clone());
             let sum = sum_auth_for(
                 (h, &ns),
                 &table.actors,
@@ -555,10 +558,13 @@ pub(super) fn emit_system_http_support(
                 .or_else(|| sum.as_ref().and_then(SumAuth::signature));
             // The signed drivers' own headers: a lone `Signature` actor's, or
             // a sum's per-call `__auth`.
-            let sig_header: Entries = match (&lone_sig, &sum) {
-                (Some(z), _) => z.headers(),
-                (None, Some(_)) => vec![TsObjectEntry::Spread(ident("__auth"))],
-                (None, None) => Vec::new(),
+            let sig_header: Entries = match &lone_sig {
+                Some(z) => {
+                    let route = (sname.as_str(), method.as_str(), address.as_str());
+                    signed_route_headers(z, h, table, route, &mut route_body)
+                }
+                None if sum.is_some() => vec![TsObjectEntry::Spread(ident("__auth"))],
+                None => Vec::new(),
             };
             let bad_sig_header = sig.map(SigDriver::headers).unwrap_or_default();
             signs_hmac |= sig.is_some();
@@ -1505,6 +1511,49 @@ fn headers_spread_of(
         ),
         None => request_headers_spread(declares_headers),
     }
+}
+
+/// What the driver of a lone `Signature` actor's route sends: the signature, and the envelope.
+fn signed_route_headers(
+    driver: &SigDriver,
+    h: &bynk_syntax::ast::Handler,
+    table: &UnitTable,
+    route: (&str, &str, &str),
+    route_body: &mut RouteBodyMap,
+) -> Entries {
+    let mut headers = driver.headers();
+    headers.extend(envelope_headers(h, table, route, route_body));
+    headers
+}
+
+/// The headers a principal's envelope is sent as (ADR 1205), when the route's actor declares one:
+/// `__sub` is then the envelope's wire form as JSON text, and `""` for a case that sends its own.
+fn envelope_headers(
+    h: &bynk_syntax::ast::Handler,
+    table: &UnitTable,
+    (service, method, address): (&str, &str, &str),
+    route_body: &mut RouteBodyMap,
+) -> Option<TsObjectEntry> {
+    let seam = bynk_check::envelope::envelope_seam_for(h, &table.actors)?;
+    let ty = bynk_syntax::ast::TypeRef::Named(bynk_syntax::ast::Ident {
+        name: seam.type_name,
+        span: h.span,
+    });
+    let key = (
+        service.to_string(),
+        method.to_string(),
+        route_with(address, emitter::ENVELOPE_ROUTE_SUFFIX),
+    );
+    // Its place in the map says the type alone: an envelope is no argument of the call.
+    let mut args = vec![call(
+        crate::ts_build::raw_lit("globalThis.JSON.parse"),
+        vec![binary(TsBinaryOp::Or, ident("__sub"), str_lit("{}"))],
+    )];
+    args.extend(
+        crate::emitter::renamed_specs_source(&ty, &table.types).map(crate::ts_build::raw_lit),
+    );
+    route_body.insert(key, (usize::MAX, ty));
+    Some(TsObjectEntry::Spread(call(ident("__headerPairs"), args)))
 }
 
 /// #3911: the handler's typed `headers` record parameter, if it has one.

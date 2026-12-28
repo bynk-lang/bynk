@@ -1,0 +1,6 @@
+[project]
+name = "918-envelope-duplicate-field"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.actor.envelope"]

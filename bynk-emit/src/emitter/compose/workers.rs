@@ -21,6 +21,7 @@ use crate::emit_model::{ImportExt, LocaleNegotiationArgs};
 use crate::emitter::RuntimeUse;
 use crate::emitter::bindings::{BindingSource, WorkerBinding};
 use crate::emitter::workers::*;
+use crate::emitter::workers_envelope::emit_http_envelope_wrapper;
 use crate::emitter::workers_sum::emit_http_sum_wrapper;
 use crate::emitter::workers_ws_auth::WsCredential;
 use crate::emitter::wrangler::binding_ts_type;
@@ -152,6 +153,9 @@ fn http_route_wrappers(
         }
         bynk_model::ActorSeamIr::Bearer(seam) => {
             return_entries.push(emit_http_wrapper(sname, h, method, path, Some(&seam)));
+        }
+        bynk_model::ActorSeamIr::Envelope(seam) => {
+            return_entries.push(emit_http_envelope_wrapper(sname, h, method, path, &seam));
         }
         bynk_model::ActorSeamIr::Caller(_)
         | bynk_model::ActorSeamIr::Sender(_)
@@ -484,7 +488,7 @@ pub fn emit_worker_compose(
                 bynk_model::IrHandlerKind::Call => {
                     return_entries.push(emit_call_wrapper(sname, h, &table.actors));
                 }
-                bynk_model::IrHandlerKind::Http { method, path } => {
+                bynk_model::IrHandlerKind::Http { method, path, .. } => {
                     return_entries.extend(http_route_wrappers(
                         service,
                         sname,

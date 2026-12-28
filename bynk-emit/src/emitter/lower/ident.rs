@@ -12,7 +12,7 @@ use super::super::lower_ctx::LowerCtx;
 use super::super::ts_types::{TyRender, ts_base, ts_ty_to_ts_type};
 use super::super::{RAW, map_query, ts_ident};
 use super::{Lowered, Pre, consumed_variant_literal, member_node, one, type_member_node};
-use crate::ts_build::ident;
+use crate::ts_build::{ident, member};
 
 /// `(() => values)`: a store read used as a value, the deferred `Query` thunk (1A.23, #3724).
 fn store_thunk(values: bynk_ts::TsExpr) -> bynk_ts::TsExpr {
@@ -366,6 +366,27 @@ pub(super) fn lower_field_access(
     // threaded through `deps`, so `<binder>.identity` reads `deps.identity`.
     // Other (unit) identities — `None`/`Internal` actors — carry no payload and
     // stay the unit value `undefined`.
+    //
+    // The binder of an actor with an `envelope` is the record the router decoded, threaded the
+    // same way, so a field of it reads `deps.identity.<field>`. The checker lets nothing else than
+    // `identity` and `claims`, which no envelope field may be named, be read off an actor. Its
+    // `.identity` is still the unit value.
+    if let ExprKind::Ident(id) = &receiver.kind
+        && cx.deps_identity_binder() == Some(id.name.as_str())
+        && matches!(
+            cx.commons().expr_ty(receiver.id).as_deref(),
+            Some(Ty::Actor(_))
+        )
+    {
+        if !matches!(field.name.as_str(), "identity" | "claims") {
+            return pre.finish(member(member_node("deps", "identity"), field.name.clone()));
+        }
+        if field.name == "identity"
+            && matches!(cx.commons().expr_ty(e.id).as_deref(), Some(Ty::Unit))
+        {
+            return pre.finish(ident("undefined"));
+        }
+    }
     if field.name == "identity"
         && matches!(
             cx.commons().expr_ty(receiver.id).as_deref(),

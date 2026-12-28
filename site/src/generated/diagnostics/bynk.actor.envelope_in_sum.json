@@ -1,0 +1,12 @@
+{
+  "blurb": "The router decodes an actor's `envelope` for a route that names the actor alone. An actor sum hands its handler the member that matched, with that member's identity and nothing else, so an envelope would be required of the sender and then lost. Give the webhook a route of its own.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.envelope_in_sum",
+  "constructs": [
+    "actor_decl"
+  ],
+  "example": "service api from http {\n  on POST(\"/github\") (body: Bytes) -> … by who: GitHub | User { … }   // ✗ `GitHub` declares an envelope\n\nservice api from http {\n  on POST(\"/github\") (body: Bytes) -> … by h: GitHub { … }   // ✓ its own route\n  on POST(\"/import\") (body: Bytes) -> … by u: User { … }",
+  "severity": "error",
+  "summary": "An actor that declares an `envelope` is a member of an actor sum."
+}

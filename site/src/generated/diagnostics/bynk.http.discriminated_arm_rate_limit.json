@@ -1,0 +1,12 @@
+{
+  "blurb": "The limiter is asked before a request is read, so that a flood costs a counter and no more. At that point the signature is unverified and nothing says which handler the request is for. A limit on one handler of a route would therefore count requests meant for the others. Write `@rateLimit` on the route's last handler, the one `by` the actor itself, where it counts every request to the route.",
+  "category": "HTTP",
+  "categoryAnchor": "http",
+  "code": "bynk.http.discriminated_arm_rate_limit",
+  "constructs": [
+    "http_handler"
+  ],
+  "example": "@rateLimit(PerIp, key: clientIp)   // ✗ before the event is known\non POST(\"/github\") (body: Push) -> … by PushEvent { … }\non POST(\"/github\") () -> … by GitHub { … }\n\non POST(\"/github\") (body: Push) -> … by PushEvent { … }\n@rateLimit(PerIp, key: clientIp)   // ✓ counts the route\non POST(\"/github\") () -> … by GitHub { … }",
+  "severity": "error",
+  "summary": "`@rateLimit` is on a handler selected by an envelope field, not on its route's catch-all."
+}

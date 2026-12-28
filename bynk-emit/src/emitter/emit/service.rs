@@ -159,7 +159,9 @@ pub(crate) fn emit_service(
         // object_entry`'s own `Method` arm at the right depth/position.
         let kind_name = match &handler_kind_ir {
             IrHandlerKind::Call => "call".to_string(),
-            IrHandlerKind::Http { method, path } => http_handler_method_name_ir(*method, path),
+            IrHandlerKind::Http { method, path, arm } => {
+                http_handler_method_name_ir(*method, path, arm.as_deref())
+            }
             IrHandlerKind::Cron { .. } => {
                 let name = cron_handler_method_name(&s.name.name, cron_idx);
                 cron_idx += 1;
@@ -383,7 +385,11 @@ pub(crate) fn emit_service(
         // rather than the type system).
         match &seam {
             // #3386: a `SignedCookie` seam mints its identity from `sub` just the same.
-            ActorSeamIr::Bearer(_) | ActorSeamIr::SignedCookie(_) | ActorSeamIr::ApiKey(_) => {
+            // The envelope-refinement track (S5): and an envelope is threaded as an identity is.
+            ActorSeamIr::Bearer(_)
+            | ActorSeamIr::SignedCookie(_)
+            | ActorSeamIr::ApiKey(_)
+            | ActorSeamIr::Envelope(_) => {
                 if let Some(id) = seam.captured_identity_type() {
                     append_deps_field(&mut deps_members, "identity", bynk_ts::TsType::named(id));
                     // #3937: an HTTP `Bearer` binder reads the verified token's claims too.

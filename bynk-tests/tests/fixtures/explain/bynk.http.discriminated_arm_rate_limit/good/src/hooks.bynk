@@ -1,0 +1,27 @@
+context hooks
+
+consumes bynk.cloudflare { RateLimit }
+
+type Push = {
+	ref: String,
+}
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: String = Header("X-GitHub-Event")
+}
+
+actor PushEvent = GitHub where event == "push"
+
+capability PerIp = RateLimit @limit(60) @period(60.seconds)
+
+service api from http {
+	on POST("/github") (body: Push) -> Effect[HttpResult[()]] by PushEvent {
+		NoContent
+	}
+
+	@rateLimit(PerIp, key: clientIp)
+	on POST("/github") () -> Effect[HttpResult[()]] by GitHub {
+		NoContent
+	}
+}

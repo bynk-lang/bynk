@@ -195,7 +195,7 @@ pub enum HandlerKindSignature {
 fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
     match k {
         HandlerKind::Call => HandlerKindSignature::Call,
-        HandlerKind::Http { method, path } => HandlerKindSignature::Http {
+        HandlerKind::Http { method, path, .. } => HandlerKindSignature::Http {
             method: method.as_str().to_string(),
             path: path.clone(),
         },

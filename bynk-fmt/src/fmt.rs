@@ -2669,6 +2669,16 @@ impl<'a> Formatter<'a> {
         self.emit_trailing_comment_or_newline(m.trivia.trailing.as_deref());
     }
 
+    /// `envelope <name>: <Type> = Header("X-Name")`, on its own line.
+    fn format_envelope_field(&mut self, field: &EnvelopeField) {
+        self.emit_leading_comments(&field.trivia.leading);
+        if let Some(doc) = &field.documentation {
+            self.emit_doc(doc);
+        }
+        self.push(&envelope_field_to_string(field));
+        self.emit_trailing_comment_or_newline(field.trivia.trailing.as_deref());
+    }
+
     fn format_actor(&mut self, a: &ActorDecl) {
         self.emit_leading_comments(&a.trivia.leading);
         if let Some(doc) = &a.documentation {
@@ -2727,7 +2737,7 @@ impl<'a> Formatter<'a> {
                 || [&a.auth_trivia, &a.identity_trivia]
                     .iter()
                     .any(|t| !t.leading.is_empty() || t.trailing.is_some());
-            if !break_args && !has_comments {
+            if !break_args && !has_comments && a.envelope.is_empty() {
                 self.push(&oneline);
             } else {
                 self.push(&format!("actor {} {{", a.name.name));
@@ -2752,14 +2762,20 @@ impl<'a> Formatter<'a> {
                     }
                     if let Some(id) = &identity {
                         // `identity` is a sibling of `auth`, so its comma stays
-                        // with `auth`'s line and it starts a new line.
-                        f.push(",");
+                        // with `auth`'s line and it starts a new line. An actor with an
+                        // envelope is written one entry to a line, with no commas (ADR 1204).
+                        if a.envelope.is_empty() {
+                            f.push(",");
+                        }
                         f.emit_trailing_comment_or_newline(a.auth_trivia.trailing.as_deref());
                         f.emit_leading_comments(&a.identity_trivia.leading);
                         f.push(&format!("identity = {id}"));
                         f.emit_trailing_comment_or_newline(a.identity_trivia.trailing.as_deref());
                     } else {
                         f.emit_trailing_comment_or_newline(a.auth_trivia.trailing.as_deref());
+                    }
+                    for field in &a.envelope {
+                        f.format_envelope_field(field);
                     }
                     f.emit_trailing_comments(&a.trailing_comments);
                 });
@@ -2790,7 +2806,7 @@ impl<'a> Formatter<'a> {
                     self.push(&format!(" {}", m.name));
                 }
             }
-            HandlerKind::Http { method, path } => {
+            HandlerKind::Http { method, path, .. } => {
                 // Trailing space: the path string is followed by the param list,
                 // which reads better separated (`… "/path" (params)`).
                 self.push(&format!(
@@ -3821,6 +3837,17 @@ fn payload_field_text(p: &VariantField) -> String {
         type_ref_to_string(&p.type_ref)
     ));
     out
+}
+
+/// `envelope <name>: <Type> = <Source>("…")`, as hover shows it too.
+pub fn envelope_field_to_string(field: &EnvelopeField) -> String {
+    format!(
+        "envelope {}: {} = {}({})",
+        field.name.name,
+        type_ref_to_string(&field.type_ref),
+        field.source.name,
+        expr_to_string(&field.source_arg)
+    )
 }
 
 /// Render a storage annotation (v0.85; ADR 0111): `@name`, or `@name(arg, …)`

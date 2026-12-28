@@ -1,0 +1,22 @@
+context hooks
+
+type Push = {
+	ref: String,
+}
+
+fn describe(event: String, delivery: String) -> String {
+	"\(event) \(delivery)"
+}
+
+service api from http {
+	on POST("/github") (body: Push) -> Effect[HttpResult[String]] by d: PushEvent {
+		Ok("\(describe(d.event, d.delivery)) \(body.ref)")
+	}
+
+	@limit(maxBody: 65_536)
+	@raw(contentType: "application/json")
+	on POST("/github") (body: Bytes) -> Effect[HttpResult[String]] by d: GitHub {
+		let _ = d.identity
+		Ok("\(describe(d.event, d.delivery)) \(body.length())")
+	}
+}

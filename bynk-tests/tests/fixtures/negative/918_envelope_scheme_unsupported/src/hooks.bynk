@@ -1,0 +1,12 @@
+context hooks
+
+actor Any {
+	auth = None
+	envelope trace: String = Header("X-Trace")
+}
+
+service api from http {
+	on POST("/github") () -> Effect[HttpResult[()]] by Any {
+		NoContent
+	}
+}

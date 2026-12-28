@@ -1135,9 +1135,10 @@ pub fn lower_attached_fn_sig_ir_from_types(
 pub fn lower_handler_kind_ir(k: &HandlerKind) -> IrHandlerKind {
     match k {
         HandlerKind::Call => IrHandlerKind::Call,
-        HandlerKind::Http { method, path } => IrHandlerKind::Http {
+        HandlerKind::Http { method, path, arm } => IrHandlerKind::Http {
             method: lower_http_method_ir(*method),
             path: path.clone(),
+            arm: arm.clone(),
         },
         HandlerKind::Cron { expr } => IrHandlerKind::Cron { expr: expr.clone() },
         HandlerKind::Message => IrHandlerKind::Message,
@@ -1249,6 +1250,9 @@ pub fn lower_actor_seam_ir(handler: &Handler, actors: &HashMap<String, ActorDecl
     }
     if let Some(seam) = bynk_check::api_key::api_key_seam_for(handler, actors) {
         return ActorSeamIr::ApiKey(seam);
+    }
+    if let Some(seam) = bynk_check::envelope::envelope_seam_for(handler, actors) {
+        return ActorSeamIr::Envelope(seam);
     }
     if let Some(binder) = bynk_check::actors::caller_binder_for(handler, actors) {
         return ActorSeamIr::Caller(binder);
@@ -1767,6 +1771,7 @@ service Api from http {
         let handler = find_service_handler(
             service,
             &HandlerKind::Http {
+                arm: None,
                 method: bynk_syntax::ast::HttpMethod::Get,
                 path: "/ping".to_string(),
             },
@@ -2871,6 +2876,7 @@ service Api from http {
         assert_eq!(
             lower_handler_kind_ir(&service.handlers[0].kind),
             IrHandlerKind::Http {
+                arm: None,
                 method: IrHttpMethod::Get,
                 path: "/ping".to_string(),
             },

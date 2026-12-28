@@ -1,0 +1,89 @@
+================================================================================
+#918: a webhook actor's envelope, on lines of their own
+================================================================================
+
+context demo {
+  actor GitHub {
+    auth = Signature(secret = "S", header = "X-Hub-Signature-256")
+    --- The kind of event delivered.
+    envelope event: EventName = Header("X-GitHub-Event")
+    envelope attempt: Option[Int] = Header("X-GitHub-Attempt")
+  }
+  actor Push = GitHub where event == "push"
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (context_decl
+    (qualified_name
+      (identifier))
+    (actor_decl
+      (identifier)
+      (scheme)
+      (scheme_config
+        (scheme_arg
+          (identifier)
+          (string_literal))
+        (scheme_arg
+          (identifier)
+          (string_literal)))
+      (doc_line)
+      (envelope_field
+        (identifier)
+        (identifier)
+        (identifier)
+        (string_literal))
+      (envelope_field
+        (identifier)
+        (generic_type_ref
+          (builtin_type)
+          (base_type))
+        (identifier)
+        (string_literal)))
+    (actor_decl
+      (identifier)
+      (identifier)
+      (binary_expr
+        (identifier)
+        (string_literal)))))
+
+================================================================================
+#918: envelope clauses separated by commas, and the word used as a name
+================================================================================
+
+context demo {
+  actor GitHub { auth = Signature(secret = "S", header = "X-Sig"), envelope event: String = Header("X-Event"), }
+
+  fn first(envelope: String) -> String { envelope }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (context_decl
+    (qualified_name
+      (identifier))
+    (actor_decl
+      (identifier)
+      (scheme)
+      (scheme_config
+        (scheme_arg
+          (identifier)
+          (string_literal))
+        (scheme_arg
+          (identifier)
+          (string_literal)))
+      (envelope_field
+        (identifier)
+        (base_type)
+        (identifier)
+        (string_literal)))
+    (fn_decl
+      (identifier)
+      (param
+        (identifier)
+        (base_type))
+      (base_type)
+      (block
+        (identifier)))))

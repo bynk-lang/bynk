@@ -1051,7 +1051,7 @@ pub fn describe_route_at(source: &str, offset: usize) -> Option<String> {
             .handlers
             .iter()
             .filter_map(|h| match &h.kind {
-                HandlerKind::Http { method, path } => {
+                HandlerKind::Http { method, path, .. } => {
                     Some((method.as_str(), path.as_str(), h.span))
                 }
                 _ => None,
@@ -3359,7 +3359,18 @@ pub(crate) fn describe_actor(a: &ActorDecl) -> String {
             if let Some(id) = &a.identity {
                 out.push_str(&format!(", identity = {}", type_ref_str(id)));
             }
-            out.push_str(" }");
+            if a.envelope.is_empty() {
+                out.push_str(" }");
+            } else {
+                out = out.replacen("{ auth", "{\n\tauth", 1);
+                for field in &a.envelope {
+                    out.push_str(&format!(
+                        "\n\t{}",
+                        bynk_fmt::envelope_field_to_string(field)
+                    ));
+                }
+                out.push_str("\n}");
+            }
         }
     }
     out.push_str("\n```\n");
@@ -4281,7 +4292,7 @@ pub(crate) fn handler_line(h: &Handler) -> String {
     use bynk_model::IrHandlerKind;
     match bynk_model::lower_handler_kind_ir(&h.kind) {
         IrHandlerKind::Call => "on call".to_string(),
-        IrHandlerKind::Http { method, path } => format!("on {}(\"{}\")", method.as_str(), path),
+        IrHandlerKind::Http { method, path, .. } => format!("on {}(\"{}\")", method.as_str(), path),
         IrHandlerKind::Cron { expr } => format!("on schedule(\"{expr}\")"),
         IrHandlerKind::Message => "on message".to_string(),
         IrHandlerKind::Batch => "on batch".to_string(),

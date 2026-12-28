@@ -2376,6 +2376,9 @@ fn check_by_clause_contracts(
         if local.is_some() {
             refs.record(actor_ref.span, SymbolKind::Actor, &actor_ref.name);
         }
+        if by.is_sum() {
+            crate::envelope::check_sum_member(actor_ref, &table.actors, errors);
+        }
         let contract = by_actor_contract(&actor_ref.name, local, table);
         let Some(contract) = contract else {
             if local.is_none() {
@@ -2485,6 +2488,9 @@ fn check_by_clause_contracts(
             .iter()
             .any(|(_, c)| c.scheme == actors::Scheme::Signature)
         && !params.iter().any(|p| p.name.name == "body")
+        // The envelope-refinement track (S6): a route whose actor declares an envelope is verified
+        // over the bytes the router read, so a handler that does not read the body takes none.
+        && crate::envelope::envelope_seam_for_by(by, &table.actors).is_none()
     {
         errors.push(
             CompileError::new(
@@ -3476,6 +3482,15 @@ fn check_refinement_actor(
         }
         return;
     }
+    // The envelope-refinement track (S6): a refinement of an actor that declares an envelope is a
+    // discriminator, type-checked by `check_admission_predicates`.
+    if let Some(r) = &actor.refinement
+        && let Some(base) = crate::envelope::discriminator_base(actor, &table.actors)
+    {
+        refs.record(r.base.span, SymbolKind::Actor, &r.base.name);
+        crate::envelope::check_discriminator(actor, base, errors);
+        return;
+    }
     if let Some(r) = &actor.refinement {
         let base = table.actors.get(&r.base.name);
         // The base must be a declared, unrefined actor that carries claims: `Bearer`, or (S2)
@@ -3500,6 +3515,9 @@ fn check_refinement_actor(
                 .with_note(
                     "authorisation invariants test token claims, which only a `Bearer` or an \
                          `Oidc` actor carries — refine one of those, not `None`/`Internal`/`Signature`",
+                )
+                .with_note(
+                    "a refinement of a `Signature` actor selects a handler by an `envelope` field the actor declares",
                 ),
             );
         }
@@ -3555,6 +3573,12 @@ fn check_admission_predicates(
         if !actors::is_open_admission(&r.predicate) {
             continue;
         }
+        let discriminates = crate::envelope::discriminator_base(actor, &table.actors);
+        if let Some(base) = discriminates
+            && !crate::envelope::check_discriminator(actor, base, &mut Vec::new())
+        {
+            continue;
+        }
         // Only a refinement of a declared, unrefined `Bearer` or `Oidc` actor carries claims to read; any
         // other base is `bynk.actor.refinement_base_unsupported`.
         let base_is_token = table.actors.get(&r.base.name).is_some_and(|b| {
@@ -3564,15 +3588,28 @@ fn check_admission_predicates(
                     Some(Scheme::Bearer | Scheme::Oidc)
                 )
         });
-        if !base_is_token {
+        if !base_is_token && discriminates.is_none() {
             continue;
         }
         refs.set_owner(&actor.name.name);
-        let identity_ty = actor_identity_ty(name, table, resolved, tys);
+        let scope = match discriminates {
+            Some(base) => checker::PredicateScope::Envelope {
+                type_name: base.envelope_type_name(),
+                fields: base
+                    .envelope
+                    .iter()
+                    .filter_map(|f| {
+                        let ty = checker::resolve_type_ref(&f.type_ref, &resolved.types, tys)?;
+                        Some((f.name.name.clone(), ty))
+                    })
+                    .collect(),
+            },
+            None => checker::PredicateScope::Token(actor_identity_ty(name, table, resolved, tys)),
+        };
         checker::check_admission_predicate(
             name,
             &r.predicate,
-            identity_ty,
+            scope,
             resolved,
             tys,
             &mut typed.expr_types,
@@ -3605,6 +3642,12 @@ fn check_actor_contracts(
             continue;
         };
         check_scheme_arg_kinds(actor, errors);
+        crate::envelope::check_actor_envelope(
+            actor,
+            &resolved.stability.policy,
+            &resolved.types,
+            errors,
+        );
         match Scheme::from_name(&auth.name) {
             None => errors.push(
                 CompileError::new(
@@ -4015,7 +4058,7 @@ fn check_unreachable_routes(table: &UnitTable, errors: &mut Vec<CompileError>) {
     let mut routes: Vec<(HttpMethod, &str, Span)> = Vec::new();
     for service in table.services.values() {
         for handler in &service.handlers {
-            if let HandlerKind::Http { method, path } = &handler.kind {
+            if let HandlerKind::Http { method, path, .. } = &handler.kind {
                 routes.push((*method, path.as_str(), handler.span));
             }
         }
@@ -4086,15 +4129,25 @@ fn check_service_decls(
     let cf_is_std = cf_type_is_std(cross_context, table);
     // v0.9: validate HTTP handler shape and check for duplicate routes
     // across all services in this context.
-    let mut route_first_span: HashMap<(HttpMethod, String), Span> = HashMap::new();
+    let discriminated = crate::envelope::discriminated_route_keys(table);
+    let mut route_first_span: HashMap<(HttpMethod, String), (Span, &str)> = HashMap::new();
     for service in table.services.values() {
         for handler in &service.handlers {
-            let HandlerKind::Http { method, path } = &handler.kind else {
+            let HandlerKind::Http { method, path, .. } = &handler.kind else {
                 continue;
             };
             validate_http_handler(handler, *method, path, &typed.types, cf_is_std, errors);
             let key = (*method, path.clone());
-            if let Some(prev) = route_first_span.get(&key).copied() {
+            // The envelope-refinement track (S6): handlers `by` refinements of one actor share a
+            // route, by the rules of `check_envelope_routes`.
+            let shared = |owner: &str| {
+                owner == service.name.name
+                    && discriminated.contains(&(owner.to_string(), method.as_str(), path.clone()))
+            };
+            if let Some((prev, owner)) = route_first_span.get(&key).copied() {
+                if shared(owner) {
+                    continue;
+                }
                 errors.push(
                     CompileError::new(
                         "bynk.http.duplicate_route",
@@ -4108,11 +4161,12 @@ fn check_service_decls(
                     .with_label(prev, "previously declared here"),
                 );
             } else {
-                route_first_span.insert(key, handler.span);
+                route_first_span.insert(key, (handler.span, &service.name.name));
             }
         }
     }
 
+    crate::envelope::check_envelope_routes(table, errors);
     check_unreachable_routes(table, errors);
     crate::http_rest::check_rest_routes(table, &typed.stability, errors);
     check_pass_through_routes(table, &typed.types, &typed.stability, errors);
@@ -4464,6 +4518,17 @@ fn actor_identity_ty_guarded<'a>(
                 return actor_identity_ty_guarded("Sender", table, resolved, seen, tys);
             }
             return tys.intern(checker::Ty::Unit);
+        }
+        // The envelope-refinement track (S5): what a handler reads off a `Signature` actor's binder
+        // is its envelope.
+        if let Some(name) = crate::envelope::envelope_type_of(actor_name, &table.actors) {
+            let span = local.name.span;
+            return checker::resolve_type_ref(
+                &bynk_syntax::ast::TypeRef::Named(bynk_syntax::ast::Ident { name, span }),
+                &resolved.types,
+                tys,
+            )
+            .unwrap_or_else(|| tys.intern(checker::Ty::Unit));
         }
         return match &local.identity {
             Some(id) => checker::resolve_type_ref(id, &resolved.types, tys)
@@ -7332,6 +7397,12 @@ pub(crate) fn validate_field_names(
             }
         }
     }
+    // The envelope-refinement track (S5): an envelope is a record of headers.
+    for actor in table.actors.values().filter(|a| !a.envelope.is_empty()) {
+        uses.entry(actor.envelope_type_name())
+            .or_default()
+            .push(RequestSurface::Headers);
+    }
     // #3975: the wire names themselves (the argument, an empty or repeated name) are checked on
     // the unit's own types (`wire_names::validate_record`); what is left here is what a request
     // surface adds: a cookie or header name must be a token, and names that differ only in case.
@@ -7931,7 +8002,7 @@ fn note_service_defaulted_body_caps(service: &ServiceDecl, errors: &mut Vec<Comp
         .filter(|h| h.limit_max_body().is_none() && h.raw_content_type().is_none())
         .filter(|h| h.effective_max_body(None).is_some())
         .filter_map(|h| match &h.kind {
-            HandlerKind::Http { method, path } => Some(format!("{} {path}", method.as_str())),
+            HandlerKind::Http { method, path, .. } => Some(format!("{} {path}", method.as_str())),
             _ => None,
         })
         .collect();

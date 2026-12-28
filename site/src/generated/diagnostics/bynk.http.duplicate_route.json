@@ -1,5 +1,5 @@
 {
-  "blurb": "A route is a method and a path, and the router needs exactly one handler to answer it. Two handlers that declare the same pair, in one service or in two services of a context, leave it nothing to choose between, so the later one is refused. Merge them, or give one a different path or method.",
+  "blurb": "A route is a method and a path, and the router needs exactly one handler to answer it. Two handlers that declare the same pair, in one service or in two services of a context, leave it nothing to choose between, so the later one is refused. Merge them, or give one a different path or method. Webhook handlers may share a route when each is `by` a refinement of one `Signature` actor over its `envelope`, and the last is `by` that actor itself.",
   "category": "HTTP",
   "categoryAnchor": "http",
   "code": "bynk.http.duplicate_route",

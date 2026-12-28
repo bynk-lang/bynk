@@ -505,7 +505,7 @@ fn discriminator(handler: &Handler) -> String {
             Some(m) => m.name.clone(),
             None => "call".to_string(),
         },
-        IrHandlerKind::Http { method, path } => format!("{} {}", method.as_str(), path),
+        IrHandlerKind::Http { method, path, .. } => format!("{} {}", method.as_str(), path),
         IrHandlerKind::Cron { expr } => format!("cron \"{expr}\""),
         IrHandlerKind::Message => "message".to_string(),
         IrHandlerKind::Batch => "batch".to_string(),

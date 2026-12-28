@@ -1,5 +1,5 @@
 {
-  "blurb": "A `Signature` is an HMAC over the raw request body, so the handler must take that body: one with no `body` parameter would vouch for data it never reads. Add `(body: T)`, where `T` is the payload's type. A route that takes no payload has nothing for a signature to protect.",
+  "blurb": "A `Signature` is an HMAC over the raw request body, so the handler must take that body: one with no `body` parameter would vouch for data it never reads. Add `(body: T)`, where `T` is the payload's type. A route that takes no payload has nothing for a signature to protect. An actor that declares an `envelope` is the exception: its route is verified over the bytes the router read, so a handler that ignores a delivery's body takes none (a `GET` request still has none to sign).",
   "category": "Actors",
   "categoryAnchor": "actors",
   "code": "bynk.actor.signature_requires_body",

@@ -161,7 +161,7 @@ pub struct FnSig {
 /// (`:1959`) — field names taken verbatim from those two rows. `Call`/
 /// `Http`/`Cron` carry no payload, not because one was dropped: the actual
 /// per-trigger binding (a route, a schedule) lives on each *handler*
-/// (`HandlerKind::Http { method, path }`/`Cron { expr }`), already
+/// (`HandlerKind::Http { method, path, .. }`/`Cron { expr }`), already
 /// reachable through [`IrHandlerKind`] — `ServiceProtocol`'s own doc
 /// comment says this in as many words ("the endpoint lives on each
 /// handler"), which is why the reference never spells these three out
@@ -529,7 +529,8 @@ mod store_kind_accessor_tests {
 /// match one specific `Scheme` variant, a closed set — so their relative
 /// order here is a no-op, not a second load-bearing decision.
 ///
-/// No `Signature` variant, deliberately: neither call site this slice
+/// No `Signature` variant, deliberately (an [`ActorSeamIr::Envelope`] carries what such an
+/// actor's envelope puts in `deps`, not its verification): neither call site this slice
 /// converts (`emit_service`'s `deps`-identity-binder chain, `emit.rs`;
 /// `emit_worker_compose`'s HTTP-dispatch match, `workers.rs`) ever consults
 /// `signature_seam_for` as part of this priority chain — Signature is a
@@ -562,6 +563,10 @@ pub enum ActorSeamIr {
     /// `caller_binder_for`'s return type is already the bare `Option<String>`
     /// the other four resolvers reduce a whole struct down to one field for.
     Caller(String),
+    /// The envelope-refinement track (S5): a `Signature` actor that declares an envelope. The
+    /// entry verifies the signature and decodes the envelope, and the record is what `deps.identity`
+    /// carries for the binder's fields to be read from.
+    Envelope(bynk_check::envelope::EnvelopeSeam),
     /// #3328: a `from email` handler's `by s: Sender` binder. The Worker's
     /// `email()` entry mints the `SenderIdentity` and threads it through
     /// `deps.identity`, as `Caller` threads the calling context's name.
@@ -578,6 +583,7 @@ impl ActorSeamIr {
             ActorSeamIr::Oidc(s) => s.binder.clone(),
             ActorSeamIr::SignedCookie(s) => s.binder.clone(),
             ActorSeamIr::ApiKey(s) => s.binder.clone(),
+            ActorSeamIr::Envelope(s) => s.binder.clone(),
             ActorSeamIr::Sum(_) | ActorSeamIr::CallSum(_) | ActorSeamIr::None => None,
         }
     }
@@ -589,6 +595,7 @@ impl ActorSeamIr {
             ActorSeamIr::Bearer(s) if s.binder.is_some() => Some(&s.identity_type),
             ActorSeamIr::SignedCookie(s) if s.binder.is_some() => Some(&s.identity_type),
             ActorSeamIr::ApiKey(s) if s.binder.is_some() => Some(&s.identity_type),
+            ActorSeamIr::Envelope(s) if s.binder.is_some() => Some(&s.type_name),
             ActorSeamIr::None
             | ActorSeamIr::Sum(_)
             | ActorSeamIr::CallSum(_)
@@ -596,6 +603,7 @@ impl ActorSeamIr {
             | ActorSeamIr::Oidc(_)
             | ActorSeamIr::SignedCookie(_)
             | ActorSeamIr::ApiKey(_)
+            | ActorSeamIr::Envelope(_)
             | ActorSeamIr::Caller(_)
             | ActorSeamIr::Sender(_) => None,
         }
@@ -622,6 +630,8 @@ pub enum IrHandlerKind {
     Http {
         method: IrHttpMethod,
         path: String,
+        /// The discriminator that picks this handler among its route's (S6).
+        arm: Option<String>,
     },
     Cron {
         expr: String,

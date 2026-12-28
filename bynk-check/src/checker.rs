@@ -1247,6 +1247,9 @@ pub enum HandlerAddress {
     Http {
         verb: bynk_syntax::ast::HttpMethod,
         path: Option<String>,
+        /// The envelope-refinement track (S6): the discriminator of the addressed handler, which
+        /// the case's `by` names, on a route several handlers share.
+        arm: Option<String>,
         request: Option<PassThroughRequest>,
     },
     /// `svc.schedule(expr, …)`: a cron handler, matched by its schedule once `expr` is known.
@@ -2322,6 +2325,9 @@ pub struct HandlerBodyCheck<'a> {
     pub borrowed_held: HashSet<String>,
     /// #2380 (L5): the binder name when the `by` actor is an `Oidc` one.
     pub claims_binder: Option<String>,
+    /// The envelope-refinement track (S5): the binder of an actor that declares an envelope, whose
+    /// fields the body reads.
+    pub envelope_binder: Option<String>,
     /// #4344: the `Bearer` arms of an HTTP handler's actor sum, whose pattern also binds the verified
     /// claims (`User(u, c)`).
     pub claims_sum_arms: Vec<String>,
@@ -2361,6 +2367,7 @@ impl<'a> HandlerBodyCheck<'a> {
             store_names: None,
             borrowed_held: HashSet::new(),
             claims_binder: None,
+            envelope_binder: None,
             claims_sum_arms: Vec::new(),
             service_handler: false,
             http_non_get: false,
@@ -2391,6 +2398,7 @@ pub fn check_handler_body(
         store_names,
         borrowed_held,
         claims_binder,
+        envelope_binder,
         claims_sum_arms,
         service_handler: in_service_handler,
         http_non_get,
@@ -2496,8 +2504,10 @@ pub fn check_handler_body(
         in_test_body: false,
         lambda_depth: 0,
         claims_binder,
+        envelope_binder,
         claims_sum_arms,
         test_services: HashMap::new(),
+        call_site_actor: None,
         test_actors: HashMap::new(),
         type_vars: HashSet::new(),
         eq: EqScope::default(),
@@ -2714,8 +2724,10 @@ pub fn check_body(
         in_test_body: true,
         lambda_depth: 0,
         claims_binder: None,
+        envelope_binder: None,
         claims_sum_arms: Vec::new(),
         test_services,
+        call_site_actor: None,
         test_actors,
         type_vars: HashSet::new(),
         eq: EqScope::default(),
@@ -3104,8 +3116,10 @@ pub fn check_invariants(
             in_test_body: false,
             lambda_depth: 0,
             claims_binder: None,
+            envelope_binder: None,
             claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
+            call_site_actor: None,
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
             eq: EqScope::default(),
@@ -3278,8 +3292,10 @@ pub(crate) fn check_contracts(
             in_test_body: false,
             lambda_depth: 0,
             claims_binder: None,
+            envelope_binder: None,
             claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
+            call_site_actor: None,
             test_actors: HashMap::new(),
             type_vars: type_vars.clone(),
             eq: eq.clone(),
@@ -3532,8 +3548,10 @@ pub fn check_transitions(
             in_test_body: false,
             lambda_depth: 0,
             claims_binder: None,
+            envelope_binder: None,
             claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
+            call_site_actor: None,
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
             eq: EqScope::default(),
@@ -3743,8 +3761,10 @@ pub fn check_migrations(
             in_test_body: false,
             lambda_depth: 0,
             claims_binder: None,
+            envelope_binder: None,
             claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
+            call_site_actor: None,
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
             eq: EqScope::default(),
@@ -3896,6 +3916,45 @@ pub(crate) fn predicate_impure_construct(e: &Expr) -> Option<Span> {
     }
 }
 
+/// The names a refinement's `where` may read (ADR 1203).
+pub(crate) enum PredicateScope {
+    /// `identity`, of this type, and `claims`: a refinement of a token's actor.
+    Token(TyId),
+    /// The fields of an actor's envelope, and the record type that declares them: a discriminator.
+    Envelope {
+        type_name: String,
+        fields: Vec<(String, TyId)>,
+    },
+}
+
+/// How a diagnostic names a refinement's predicate, by what it decides.
+#[derive(Clone, Copy)]
+struct PredicateSubject {
+    name: &'static str,
+    a: &'static str,
+    reads: &'static str,
+    example: &'static str,
+}
+
+impl PredicateScope {
+    fn subject(&self) -> PredicateSubject {
+        match self {
+            PredicateScope::Token(_) => PredicateSubject {
+                name: "admission predicate",
+                a: "an admission predicate",
+                reads: "`identity` and `claims`",
+                example: "claims.get(\"role\") == Some(\"admin\")",
+            },
+            PredicateScope::Envelope { .. } => PredicateSubject {
+                name: "discriminator",
+                a: "a discriminator",
+                reads: "its actor's envelope fields",
+                example: "actor Push = GitHub where event == \"push\"",
+            },
+        }
+    }
+}
+
 /// The envelope-refinement track's admission predicate (S1, ADR `admission-predicate-open-pure`): the
 /// `where` of a refinement over a `Bearer` actor, as an open pure `Bool` expression over `identity`
 /// (the base actor's identity type) and `claims` (a `TokenClaims`). Typed into `expr_types` and
@@ -3913,7 +3972,7 @@ pub(crate) fn predicate_impure_construct(e: &Expr) -> Option<Span> {
 pub(crate) fn check_admission_predicate(
     actor_name: &str,
     predicate: &Expr,
-    identity_ty: TyId,
+    names: PredicateScope,
     input: &ResolvedCommons,
     tys: &Types,
     expr_types: &mut HashMap<ExprId, TypedExpr>,
@@ -3927,6 +3986,7 @@ pub(crate) fn check_admission_predicate(
     if let Some(span) = predicate_impure_construct(predicate) {
         errors.push(admission_impure_error(
             actor_name,
+            names.subject(),
             span,
             "an effectful or test-only construct",
         ));
@@ -3934,9 +3994,24 @@ pub(crate) fn check_admission_predicate(
     }
     let bool_ty = tys.intern(Ty::Base(BaseType::Bool));
     let errors_before = errors.len();
-    let mut scope: HashMap<String, TyId> = HashMap::new();
-    scope.insert("identity".to_string(), identity_ty);
-    scope.insert("claims".to_string(), tys.intern(Ty::TokenClaims));
+    let subject = names.subject();
+    // A bare name in a discriminator is a use of the envelope's field, as one in an agent's handler
+    // is a use of its `store` field.
+    let field_owner = match &names {
+        PredicateScope::Token(_) => None,
+        PredicateScope::Envelope { type_name, fields } => Some(StoreNames {
+            agent: type_name.clone(),
+            cells: fields.iter().map(|(name, _)| name.clone()).collect(),
+            collections: HashSet::new(),
+        }),
+    };
+    let scope: HashMap<String, TyId> = match names {
+        PredicateScope::Token(identity) => HashMap::from([
+            ("identity".to_string(), identity),
+            ("claims".to_string(), tys.intern(Ty::TokenClaims)),
+        ]),
+        PredicateScope::Envelope { fields, .. } => fields.into_iter().collect(),
+    };
     let mut ctx = Ctx {
         input,
         tys,
@@ -3980,15 +4055,17 @@ pub(crate) fn check_admission_predicate(
         in_test_body: false,
         lambda_depth: 0,
         claims_binder: None,
+        envelope_binder: None,
         claims_sum_arms: Vec::new(),
         test_services: HashMap::new(),
+        call_site_actor: None,
         test_actors: HashMap::new(),
         type_vars: HashSet::new(),
         eq: EqScope::default(),
         last_witness: None,
         store_fields: HashMap::new(),
         unrecorded_args: None,
-        store_names: None,
+        store_names: field_owner,
         in_agent_handler: false,
         in_service_handler: false,
         http_non_get: false,
@@ -4005,28 +4082,33 @@ pub(crate) fn check_admission_predicate(
                 "bynk.actor.not_bool",
                 predicate.span,
                 format!(
-                    "the admission predicate of `{actor_name}` has type `{}`, but it must be `Bool`",
+                    "the {} of `{actor_name}` has type `{}`, but it must be `Bool`",
+                    subject.name,
                     t.display(tys)
                 ),
             )
-            .with_note(
-                "an admission predicate is a `Bool` over `identity` and `claims`, \
-                 e.g. `claims.get(\"role\") == Some(\"admin\")`",
-            ),
+            .with_note(format!(
+                "{} is a `Bool` over {}, e.g. `{}`",
+                subject.a, subject.reads, subject.example
+            )),
         );
     }
     let clean = ctx.errors.len() == errors_before && typed_bool;
     if clean {
         // The predicate typed cleanly: now the purity walks that read the checked types.
         if let Some(span) = effect_in_predicate(predicate, ctx.expr_types, tys) {
-            ctx.errors
-                .push(admission_impure_error(actor_name, span, "an effect"));
+            ctx.errors.push(admission_impure_error(
+                actor_name,
+                subject,
+                span,
+                "an effect",
+            ));
             return false;
         }
         if let Some(span) = admission_disallowed_call(predicate, ctx.callees) {
             ctx.errors.push(
-                admission_impure_error(actor_name, span, "a call to a user function")
-                    .with_note("an admission predicate may use variant constructors, refined-type `of` and built-in methods; calling a function is an additive extension for later"),
+                admission_impure_error(actor_name, subject, span, "a call to a user function")
+                    .with_note(format!("{} may use variant constructors, refined-type `of` and built-in methods; calling a function is an additive extension for later", subject.a)),
             );
             return false;
         }
@@ -4034,15 +4116,24 @@ pub(crate) fn check_admission_predicate(
     clean
 }
 
-fn admission_impure_error(actor_name: &str, span: Span, what: &str) -> CompileError {
+fn admission_impure_error(
+    actor_name: &str,
+    subject: PredicateSubject,
+    span: Span,
+    what: &str,
+) -> CompileError {
     CompileError::new(
         "bynk.actor.impure_predicate",
         span,
         format!(
-            "the admission predicate of `{actor_name}` contains {what}; an admission predicate must be pure"
+            "the {} of `{actor_name}` contains {what}; {} must be pure",
+            subject.name, subject.a
         ),
     )
-    .with_note("an admission predicate reads `identity` and `claims` and uses pure built-in methods")
+    .with_note(format!(
+        "{} reads {} and uses pure built-in methods",
+        subject.a, subject.reads
+    ))
 }
 
 /// The first call in `e` whose resolved callee is not a variant constructor, a refined type's `of`
@@ -4114,7 +4205,7 @@ pub(crate) fn expect_impure_error(span: Span) -> CompileError {
 
 /// Whether `e` reads the identifier `name` anywhere — used by the `:=`
 /// read-modify-write rule (a cell write whose RHS reads its own LHS).
-pub(crate) fn expr_reads_ident(e: &Expr, name: &str) -> bool {
+pub fn expr_reads_ident(e: &Expr, name: &str) -> bool {
     match &e.kind {
         ExprKind::Ident(id) => id.name == name,
         _ => bynk_syntax::ast::expr_children(e)
@@ -4249,6 +4340,27 @@ pub struct TestHandler {
 }
 
 impl TestServiceSig {
+    /// The handler of `<method> <path>` a case acting as `actor` addresses. The envelope-refinement
+    /// track (S6): on a route several handlers share, the one that actor discriminates, else the
+    /// one `by` their base.
+    pub fn http_handler(
+        &self,
+        method: &str,
+        path: &str,
+        actor: Option<&str>,
+    ) -> Option<&TestHandler> {
+        use bynk_syntax::ast::HandlerKind;
+        let of_route = |wanted: Option<&str>| {
+            self.handlers.iter().find(|h| {
+                matches!(&h.kind, HandlerKind::Http { method: m, path: p, arm }
+                    if m.as_str() == method && p == path && arm.as_deref() == wanted)
+            })
+        };
+        actor
+            .and_then(|a| of_route(Some(a)))
+            .or_else(|| of_route(None))
+    }
+
     /// The `on call` handler, if the service declares one.
     pub fn call_handler(&self) -> Option<&TestHandler> {
         self.handlers
@@ -4450,6 +4562,9 @@ pub(crate) struct Ctx<'a> {
     /// #2380 (L5): the binder of an `Oidc` actor (`by who: Workload`), whose
     /// `.claims` reads the verified token's claims. `None` elsewhere.
     pub claims_binder: Option<String>,
+    /// The envelope-refinement track (S5): the binder of an actor that declares an envelope, whose
+    /// fields the body reads.
+    pub envelope_binder: Option<String>,
     /// #4344: the `Bearer` arms of an HTTP handler's actor sum, whose pattern also binds the verified
     /// claims (`User(u, c)`). Empty elsewhere.
     pub claims_sum_arms: Vec<String>,
@@ -4461,6 +4576,9 @@ pub(crate) struct Ctx<'a> {
     /// / `cron` / `queue` service) carries `None` for `call_handler`, which
     /// makes `svc.call(...)` a diagnostic rather than a silent runtime crash.
     pub test_services: HashMap<String, TestServiceSig>,
+    /// The envelope-refinement track (S6): the actor the call being typed acts as (`by Push(…)`),
+    /// which picks among the handlers of one route. `None` outside such a statement.
+    pub call_site_actor: Option<String>,
     /// v0.182 (Slice A, #664): the target unit's actor declarations, so a
     /// call-site `by <Actor>(<identity>)` can resolve the actor and type the
     /// identity value against its declared identity type. Prelude actors
@@ -5915,7 +6033,9 @@ pub(super) fn check_effect_let(l: &LetStmt, check_context: bool, ctx: &mut Ctx) 
     });
     // The expected type for the RHS is `Effect[annot]` if annot present.
     let rhs_expected = annot_ty.map(|t| tys.intern(Ty::Effect(t)));
+    ctx.call_site_actor = l.principal.as_ref().map(|p| p.actor.name.clone());
     let mut rhs_ty = type_of(&l.value, rhs_expected, ctx);
+    ctx.call_site_actor = None;
     // #1934: a test-service address driven `by Nobody` observes the
     // auth seam, so it yields an `HttpOutcome`. The principal is on
     // the statement, so the call alone cannot say so.

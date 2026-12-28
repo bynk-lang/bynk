@@ -240,6 +240,26 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "type UserId = String where NonEmpty\nactor One { auth = Bearer(secret = \"KEY_A\"), identity = UserId }\nactor Two { auth = Bearer(secret = \"KEY_B\"), identity = UserId }\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: One | Two {   // ✗ two `Bearer` peers\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by who: One | Visitor {   // ✓ one peer per scheme",
     },
     Explain {
+        code: "bynk.actor.envelope_in_sum",
+        blurb: "The router decodes an actor's `envelope` for a route that names the actor alone. An actor sum hands its handler the member that matched, with that member's identity and nothing else, so an envelope would be required of the sender and then lost. Give the webhook a route of its own.",
+        example: "service api from http {\n  on POST(\"/github\") (body: Bytes) -> … by who: GitHub | User { … }   // ✗ `GitHub` declares an envelope\n\nservice api from http {\n  on POST(\"/github\") (body: Bytes) -> … by h: GitHub { … }   // ✓ its own route\n  on POST(\"/import\") (body: Bytes) -> … by u: User { … }",
+    },
+    Explain {
+        code: "bynk.actor.envelope_name_reserved",
+        blurb: "In an actor's predicate, `identity` and `claims` are what its scheme verified, and an envelope field is only what the request said. One name for both would hide which is which, so the two are kept for the scheme. Give the envelope field another name.",
+        example: "actor GitHub {\n  auth = Signature(secret = \"GITHUB_SECRET\", header = \"X-Hub-Signature-256\")\n  envelope identity: String = Header(\"X-GitHub-Hook-ID\")   // ✗ kept for the scheme\n  envelope hook: String = Header(\"X-GitHub-Hook-ID\")       // ✓\n}",
+    },
+    Explain {
+        code: "bynk.actor.envelope_scheme_unsupported",
+        blurb: "An `envelope` names the headers of a signed delivery, and for now only a `Signature` actor has one: a webhook is where a header says what a request is. On any other route, take the headers the handler reads as a typed `headers` record, which is checked in the same way.",
+        example: "actor User {\n  auth = Bearer(secret = \"JWT_KEY\")\n  identity = UserId\n  envelope trace: String = Header(\"X-Trace\")   // ✗ only a `Signature` actor\n}\n\ntype Traced = {\n  @name(\"X-Trace\") trace: String,\n}\non GET(\"/me\") (headers: Traced) -> … by u: User { … }   // ✓ a typed `headers` record",
+    },
+    Explain {
+        code: "bynk.actor.envelope_source_unsupported",
+        blurb: "An envelope field says where in the request it comes from, and the one source is `Header(\"<name>\")`, with the header's name as a string literal. Anything in the body belongs to the handler's `body` type, which is read once a handler is chosen.",
+        example: "envelope action: String = Body(\"action\")          // ✗ not a source\nenvelope event: String = Header(\"X-GitHub-Event\")   // ✓ a header, by name",
+    },
+    Explain {
         code: "bynk.actor.foreign_context_name_unkeyable",
         blurb: "A foreign caller signs its calls under a key named from the context's name, `BYNK_CALL_TO_<CONTEXT>`. The name must therefore be lower-case letters and digits in dot-separated segments, each starting with a letter, with single underscores between runs: no `__`, and no trailing `_`. Rename the context, or move the foreign actor to one whose name qualifies.",
         example: "context shop.orders_\nactor Legacy { auth = Foreign(secret = \"LEGACY_CALL_KEY\") }   // ✗ no key can be named from `shop.orders_`\n\ncontext shop.orders\nactor Legacy { auth = Foreign(secret = \"LEGACY_CALL_KEY\") }   // ✓",
@@ -361,13 +381,18 @@ pub const EXPLANATIONS: &[Explain] = &[
         example: "commons shop\n\nactor User { auth = None }   // ✗ a commons has no handlers\n\ncontext shop\n\nactor User { auth = None }   // ✓ declared where it is used",
     },
     Explain {
+        code: "bynk.actor.predicate_mixes_admission_and_envelope",
+        blurb: "A refinement does one of two jobs. Over a token's `identity` and `claims` it decides who is admitted; over an `envelope` it selects which handler runs, and refuses nobody. A header is the sender's to choose, so a predicate that read both would let a header take part in an authorisation decision. Select by the envelope alone, and test who is calling in the handler.",
+        example: "actor Mine = GitHub where event == \"push\" && identity == \"me\"   // ✗ who, and which\n\nactor Push = GitHub where event == \"push\"   // ✓ which handler runs",
+    },
+    Explain {
         code: "bynk.actor.queue_actor_not_enforced",
         blurb: "A queue consumer can narrow who may send to it with `Foreign` actors, which admit only messages signed under the actor's secret, and with refinements of `Producer`, which admit only messages a Bynk producer in the named contexts signed. Two forms are not enforced, and the compiler refuses them rather than read as a restriction while admitting unsigned messages: one of those beside the unsigned `Producer` in a sum, because an unsigned message carries no signature to tell it from a signed one, and a lone one with a binder, because it identifies no one for the body to read. Write `by Producer`, which says what is true (any producer on the account may send), or name only `Foreign` actors and `Producer` refinements, a lone one with no binder.",
         example: "context shop\n\ntype Order = { id: String }\nactor Legacy { auth = Foreign(secret = \"LEGACY_QUEUE_KEY\") }\n\nservice fulfil from queue(\"orders\") {\n  delivery { deadLetter: None }\n  on message(order: Order) -> Effect[QueueResult] by who: Legacy | Producer {   // ✗ an unsigned message cannot be told from a signed one\n    match who {\n      Legacy => Ack\n      Producer => Ack\n    }\n  }\n}\n\nservice fulfil from queue(\"orders\") {\n  delivery { deadLetter: None }\n  on message(order: Order) -> Effect[QueueResult] by Legacy {   // ✓ only messages signed under its secret\n    Ack\n  }\n}",
     },
     Explain {
         code: "bynk.actor.refinement_base_unsupported",
-        blurb: "`actor Admin = User where …` adds an authorisation check on a token's claims, and only a `Bearer` or an `Oidc` actor carries claims. So the base must be a declared `Bearer` or `Oidc` actor: not `Visitor`, `Internal` or `Signature`, and not another refinement. Name a `Bearer` or `Oidc` actor as the base, declaring it if need be.",
+        blurb: "`actor Admin = User where …` adds an authorisation check on a token's claims, and only a `Bearer` or an `Oidc` actor carries claims. So the base must be a declared `Bearer` or `Oidc` actor: not `Visitor`, `Internal` or `Signature`, and not another refinement. Name a `Bearer` or `Oidc` actor as the base, declaring it if need be. A `Signature` actor may be a base only when it declares an `envelope`, and the refinement then selects a handler by it.",
         example: "type UserId = String where NonEmpty\nactor User { auth = Bearer(secret = \"JWT_KEY\"), identity = UserId }\n\nactor Admin = Visitor where claims.has(\"admin\")   // ✗ `Visitor` carries no claims\n\nactor Admin = User where claims.has(\"admin\")   // ✓ a `Bearer` actor",
     },
     Explain {
@@ -438,7 +463,7 @@ pub const EXPLANATIONS: &[Explain] = &[
     },
     Explain {
         code: "bynk.actor.signature_requires_body",
-        blurb: "A `Signature` is an HMAC over the raw request body, so the handler must take that body: one with no `body` parameter would vouch for data it never reads. Add `(body: T)`, where `T` is the payload's type. A route that takes no payload has nothing for a signature to protect.",
+        blurb: "A `Signature` is an HMAC over the raw request body, so the handler must take that body: one with no `body` parameter would vouch for data it never reads. Add `(body: T)`, where `T` is the payload's type. A route that takes no payload has nothing for a signature to protect. An actor that declares an `envelope` is the exception: its route is verified over the bytes the router read, so a handler that ignores a delivery's body takes none (a `GET` request still has none to sign).",
         example: "actor Hook { auth = Signature(secret = \"WEBHOOK_KEY\", header = \"X-Sig\") }\n\nservice api from http {\n  on POST(\"/x\") () -> Effect[HttpResult[String]] by Hook {   // ✗ no `body` parameter\n  on POST(\"/x\") (body: String) -> Effect[HttpResult[String]] by Hook {   // ✓ the signed payload",
     },
     Explain {
@@ -2997,13 +3022,28 @@ agent Cart {
         example: "service site from http {\n    security { csp: computed }   // ✗ the pages hold more than 8 KiB of hashes\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}\n\nservice site from http {\n    security { csp: computed }   // ✓ a few inline scripts, the rest in files\n    on GET(\"/\") () -> Effect[HttpResult[()]] by v: Visitor { … }\n}",
     },
     Explain {
+        code: "bynk.http.discriminated_arm_rate_limit",
+        blurb: "The limiter is asked before a request is read, so that a flood costs a counter and no more. At that point the signature is unverified and nothing says which handler the request is for. A limit on one handler of a route would therefore count requests meant for the others. Write `@rateLimit` on the route's last handler, the one `by` the actor itself, where it counts every request to the route.",
+        example: "@rateLimit(PerIp, key: clientIp)   // ✗ before the event is known\non POST(\"/github\") (body: Push) -> … by PushEvent { … }\non POST(\"/github\") () -> … by GitHub { … }\n\non POST(\"/github\") (body: Push) -> … by PushEvent { … }\n@rateLimit(PerIp, key: clientIp)   // ✓ counts the route\non POST(\"/github\") () -> … by GitHub { … }",
+    },
+    Explain {
+        code: "bynk.http.discriminated_route_no_catch_all",
+        blurb: "A sender adds new kinds of event, and sends kinds you never asked for. A webhook that answers those with an error is retried, and in the end may be switched off. So a route whose handlers are each `by` a refinement ends with one `by` the actor itself, which takes every delivery the others do not and is written last, since any handler after it could never run. Answer `NoContent` there for an event you ignore.",
+        example: "on POST(\"/github\") (body: Push) -> … by PushEvent { … }   // ✗ and a `star` event?\n\non POST(\"/github\") (body: Push) -> … by PushEvent { … }\non POST(\"/github\") () -> … by GitHub { … }   // ✓ everything else",
+    },
+    Explain {
+        code: "bynk.http.discriminator_overlap_unproven",
+        blurb: "Which handler answers a delivery must not depend on the order they are written in, so no request may match two. The compiler looks for one thing: an envelope field that each predicate compares with string literals, sharing none. An `||` of such equalities counts, and so does one beside other tests under `&&`. A predicate over a prefix, or over two different fields, can match beside another, so it is refused even where the sender would never do so. Compare the same field with different values, or make one handler of the two and branch inside it.",
+        example: "actor Push = GitHub where event == \"push\"\nactor Refs = GitHub where event.startsWith(\"pu\")\non POST(\"/github\") () -> … by Push { … }\non POST(\"/github\") () -> … by Refs { … }   // ✗ also matches \"push\"\n\nactor Push = GitHub where event == \"push\"\nactor Refs = GitHub where event == \"create\" || event == \"delete\"   // ✓ no value in common",
+    },
+    Explain {
         code: "bynk.http.duplicate_rejected",
         blurb: "`on rejected` renders every refusal the router makes for a service's routes, so a service has one and it must handle every case: a second would leave the router choosing between them. Merge the two into one that matches on `why`. Its required shape is `bynk.http.rejected_signature`.",
         example: "on rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] { … }\non rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] { … }   // ✗ already declared above\n\non rejected(why: BoundaryRejection) -> Effect[HttpResult[()]] {\n    match why {\n        MethodNotAllowed => RawError(MethodNotAllowed, Bytes.empty(), \"text/plain\")   // ✓ one hook, all cases\n        _ => RawError(BadRequest, Bytes.empty(), \"text/plain\")\n    }\n}",
     },
     Explain {
         code: "bynk.http.duplicate_route",
-        blurb: "A route is a method and a path, and the router needs exactly one handler to answer it. Two handlers that declare the same pair, in one service or in two services of a context, leave it nothing to choose between, so the later one is refused. Merge them, or give one a different path or method.",
+        blurb: "A route is a method and a path, and the router needs exactly one handler to answer it. Two handlers that declare the same pair, in one service or in two services of a context, leave it nothing to choose between, so the later one is refused. Merge them, or give one a different path or method. Webhook handlers may share a route when each is `by` a refinement of one `Signature` actor over its `envelope`, and the last is `by` that actor itself.",
         example: "on GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }\non GET(\"/items\") () -> Effect[HttpResult[String]] by v: Visitor { … }        // ✗ already declared above\n\non GET(\"/items/:id\") (id: String) -> Effect[HttpResult[String]] by v: Visitor { … }   // ✓ a different path",
     },
     Explain {
@@ -9082,6 +9122,26 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.actor.duplicate_sum_scheme",
         "Two peers in a multi-actor sum share an authentication scheme.",
     ),
+    dg(
+        "bynk.actor.envelope_in_sum",
+        "An actor that declares an `envelope` is a member of an actor sum.",
+        &["actor_decl"],
+    ),
+    dg(
+        "bynk.actor.envelope_name_reserved",
+        "An `envelope` field is named `identity` or `claims`.",
+        &["actor_decl"],
+    ),
+    dg(
+        "bynk.actor.envelope_scheme_unsupported",
+        "An actor other than a `Signature` one declares an `envelope`.",
+        &["actor_decl"],
+    ),
+    dg(
+        "bynk.actor.envelope_source_unsupported",
+        "An `envelope` field is read from something other than `Header(\"<name>\")`.",
+        &["actor_decl"],
+    ),
     d(
         "bynk.actor.foreign_context_name_unkeyable",
         "A context declaring a `Foreign` actor has a name no call key can be named from.",
@@ -9165,6 +9225,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.actor.outside_context",
         "An `actor` was declared outside a context (e.g. in a commons).",
+    ),
+    dg(
+        "bynk.actor.predicate_mixes_admission_and_envelope",
+        "A refinement's predicate reads both what the scheme verified (`identity`, `claims`) and the actor's `envelope`.",
+        &["actor_decl"],
     ),
     d(
         "bynk.actor.queue_actor_not_enforced",
@@ -10979,6 +11044,21 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.http.csp_too_large",
         "A service with `csp: computed` would send a Content-Security-Policy over 8 KiB, listing too many distinct inline scripts and styles.",
+    ),
+    dg(
+        "bynk.http.discriminated_arm_rate_limit",
+        "`@rateLimit` is on a handler selected by an envelope field, not on its route's catch-all.",
+        &["http_handler"],
+    ),
+    dg(
+        "bynk.http.discriminated_route_no_catch_all",
+        "A route whose handlers are selected by an envelope field does not end with a handler `by` the actor itself.",
+        &["http_handler"],
+    ),
+    dg(
+        "bynk.http.discriminator_overlap_unproven",
+        "Two handlers of one route are selected by envelope predicates that are not shown to be exclusive.",
+        &["http_handler"],
     ),
     dg(
         "bynk.http.duplicate_rejected",

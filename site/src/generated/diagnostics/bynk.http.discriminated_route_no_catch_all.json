@@ -1,0 +1,12 @@
+{
+  "blurb": "A sender adds new kinds of event, and sends kinds you never asked for. A webhook that answers those with an error is retried, and in the end may be switched off. So a route whose handlers are each `by` a refinement ends with one `by` the actor itself, which takes every delivery the others do not and is written last, since any handler after it could never run. Answer `NoContent` there for an event you ignore.",
+  "category": "HTTP",
+  "categoryAnchor": "http",
+  "code": "bynk.http.discriminated_route_no_catch_all",
+  "constructs": [
+    "http_handler"
+  ],
+  "example": "on POST(\"/github\") (body: Push) -> … by PushEvent { … }   // ✗ and a `star` event?\n\non POST(\"/github\") (body: Push) -> … by PushEvent { … }\non POST(\"/github\") () -> … by GitHub { … }   // ✓ everything else",
+  "severity": "error",
+  "summary": "A route whose handlers are selected by an envelope field does not end with a handler `by` the actor itself."
+}

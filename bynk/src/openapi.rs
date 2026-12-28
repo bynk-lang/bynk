@@ -63,8 +63,8 @@ use bynk_ide::wire_contract::{
 use bynk_ide::{AnalysisRoots, ContextBoundaryInfo, ProjectDiagnostics, SchemaLock};
 use bynk_model::{IrHandlerKind, lower_handler_kind_ir};
 use bynk_syntax::ast::{
-    ErrorFormat, Handler, HttpVariantPayload, JsonOptions, ServiceDecl, ServiceProtocol, TypeDecl,
-    TypeRef, effective_error_format, effective_json_options, http_variant,
+    ErrorFormat, Handler, HttpVariantPayload, Ident, JsonOptions, ServiceDecl, ServiceProtocol,
+    TypeDecl, TypeRef, effective_error_format, effective_json_options, http_variant,
 };
 use bynk_syntax::error::Severity;
 use serde_json::{Map, Value, json};
@@ -224,7 +224,7 @@ pub fn declared_statuses(root: &Path) -> BTreeMap<String, Vec<u16>> {
                 ) else {
                     continue;
                 };
-                let BoundaryKind::Http { method, path } = &model.kind else {
+                let BoundaryKind::Http { method, path, .. } = &model.kind else {
                     continue;
                 };
                 let mut statuses: Vec<u16> = model.responses.iter().map(|r| r.status).collect();
@@ -360,7 +360,7 @@ fn warn_incomplete(analysis: &ProjectDiagnostics, service: Option<&str>) {
     for sel in &selected {
         let expr_types = unit_expr_types(analysis, sel.unit);
         for h in &sel.service.handlers {
-            if left_out::not_described(h) {
+            if left_out::not_described(sel.service, h) {
                 continue;
             }
             let Some(m) = wire_contract_for_service(
@@ -375,7 +375,7 @@ fn warn_incomplete(analysis: &ProjectDiagnostics, service: Option<&str>) {
             ) else {
                 continue;
             };
-            if let (Some(call), BoundaryKind::Http { method, path }) =
+            if let (Some(call), BoundaryKind::Http { method, path, .. }) =
                 (m.unresolved_calls.first(), &m.kind)
             {
                 emsg!(
@@ -410,7 +410,7 @@ pub fn document(
     for sel in &selected {
         let expr_types = unit_expr_types(analysis, sel.unit);
         for h in &sel.service.handlers {
-            if left_out::not_described(h) {
+            if left_out::not_described(sel.service, h) {
                 continue;
             }
             if let Some(m) = wire_contract_for_service(
@@ -434,7 +434,7 @@ pub fn document(
     let mut routes: BTreeSet<(String, String)> = BTreeSet::new();
 
     for (sel, handler, model) in &models {
-        let BoundaryKind::Http { method, path } = &model.kind else {
+        let BoundaryKind::Http { method, path, .. } = &model.kind else {
             continue;
         };
         let r = Renderer {
@@ -648,6 +648,22 @@ fn operation(
         }
         // Any other param is the raw `RequestHeaders` view (read-only and untyped here); the
         // checker admits no other.
+    }
+    // The headers the route's actor names in its `envelope`, less any the handler also takes.
+    if let Some(seam) = bynk_check::envelope::envelope_seam_for(handler, &sel.info.actors) {
+        let ty = TypeRef::Named(Ident {
+            name: seam.type_name,
+            span: handler.span,
+        });
+        for p in query_parameters(r, components, &ty, "header") {
+            let same = |q: &Value| {
+                let name = |v: &Value| v["name"].as_str().map(str::to_ascii_lowercase);
+                q["in"] == "header" && name(q) == name(&p)
+            };
+            if !parameters.iter().any(same) {
+                parameters.push(p);
+            }
+        }
     }
     if !parameters.is_empty() {
         op.insert("parameters".into(), Value::Array(parameters));

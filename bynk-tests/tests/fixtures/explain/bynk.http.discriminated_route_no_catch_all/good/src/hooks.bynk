@@ -1,0 +1,22 @@
+context hooks
+
+type Push = {
+	ref: String,
+}
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: String = Header("X-GitHub-Event")
+}
+
+actor PushEvent = GitHub where event == "push"
+
+service api from http {
+	on POST("/github") (body: Push) -> Effect[HttpResult[()]] by PushEvent {
+		NoContent
+	}
+
+	on POST("/github") () -> Effect[HttpResult[()]] by GitHub {
+		NoContent
+	}
+}

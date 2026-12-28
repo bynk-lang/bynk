@@ -617,7 +617,7 @@ fn add_service_defs(
     for h in &service.handlers {
         let label = match &h.kind {
             HandlerKind::Call => "call".to_string(),
-            HandlerKind::Http { method, path } => format!("{} {path}", method.as_str()),
+            HandlerKind::Http { method, path, .. } => format!("{} {path}", method.as_str()),
             _ => continue,
         };
         let start = on_keyword_start(source, h);

@@ -595,7 +595,7 @@ pub fn wire_contract(
     type_locs: &dyn Fn(&str) -> Option<String>,
 ) -> String {
     let route = match &model.kind {
-        BoundaryKind::Http { method, path } => format!("{} {path}", method.as_str()),
+        BoundaryKind::Http { method, path, .. } => format!("{} {path}", method.as_str()),
         BoundaryKind::Cron { expr } => format!("cron \"{expr}\""),
         BoundaryKind::Call => "call".to_string(),
         BoundaryKind::Message => "message".to_string(),

@@ -460,6 +460,51 @@ pub fn normalize_service_defaults(parsed: &mut [ParsedFile]) {
             }
         }
     }
+    normalize_envelope_arms(parsed);
+}
+
+/// The envelope-refinement track (S6): give each HTTP handler `by` a discriminator that actor as
+/// its [`HandlerKind::Http::arm`]. A context's actors may be declared in any of its files, and a
+/// service's default `by` is injected first.
+fn normalize_envelope_arms(parsed: &mut [ParsedFile]) {
+    let mut actors: HashMap<String, HashMap<String, ActorDecl>> = HashMap::new();
+    for pf in parsed.iter() {
+        if let SourceUnit::Context(c) = pf.unit() {
+            for a in c.items.iter().filter_map(CommonsItem::as_actor) {
+                actors
+                    .entry(c.name.joined())
+                    .or_default()
+                    .insert(a.name.name.clone(), a.clone());
+            }
+        }
+    }
+    actors.retain(|_, m| m.values().any(|a| !a.envelope.is_empty()));
+    if actors.is_empty() {
+        return;
+    }
+    for pf in parsed.iter_mut() {
+        let SourceUnit::Context(c) = pf.unit() else {
+            continue;
+        };
+        let Some(declared) = actors.get(&c.name.joined()) else {
+            continue;
+        };
+        let SourceUnit::Context(c) = pf.unit_mut() else {
+            continue;
+        };
+        for item in c.items.iter_mut() {
+            let CommonsItem::Service(svc) = item else {
+                continue;
+            };
+            for h in &mut svc.handlers {
+                let by = h.by_clause.as_ref();
+                let named = by.and_then(|by| crate::envelope::arm_of(by, declared));
+                if let HandlerKind::Http { arm, .. } = &mut h.kind {
+                    *arm = named;
+                }
+            }
+        }
+    }
 }
 
 /// Inject a single service's `by`/`given` defaults into its handlers. A handler

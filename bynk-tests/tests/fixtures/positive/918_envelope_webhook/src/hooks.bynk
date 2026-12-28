@@ -1,0 +1,52 @@
+context hooks
+
+// One webhook URL, a handler per kind of delivery: the signature is verified, the named headers
+// are decoded, and the event picks the handler, which alone decides how its body is read.
+
+type EventName = String where NonEmpty
+
+type Push = {
+	@name("ref") branch: String,
+}
+
+type PullRequest = {
+	action: String,
+	number: Int,
+}
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	--- The kind of event delivered.
+	envelope event: EventName = Header("X-GitHub-Event")
+	envelope delivery: String = Header("X-GitHub-Delivery")
+	envelope attempt: Option[Int] = Header("X-GitHub-Attempt")
+}
+
+actor PushEvent = GitHub where event == "push"
+
+actor PullEvent = GitHub where event == "pull_request" || event == "pull_request_review"
+
+service api from http {
+	on POST("/github") (body: Push) -> Effect[HttpResult[String]] by d: PushEvent {
+		Ok("push \(d.delivery) \(body.branch)")
+	}
+
+	on POST("/github") (body: PullRequest) -> Effect[HttpResult[String]] by d: PullEvent {
+		Ok("\(d.event) \(body.action) \(body.number)")
+	}
+
+	on POST("/github") () -> Effect[HttpResult[String]] by d: GitHub {
+		let attempt = d.attempt.getOrElse(1)
+		Ok("ignored \(d.event) \(attempt)")
+	}
+
+	// An envelope with one handler: the named headers, and no routing by them.
+	on POST("/deliveries/:id") (id: String, body: Push) -> Effect[HttpResult[String]] by d: GitHub {
+		Ok("\(id) \(d.event) \(body.branch)")
+	}
+
+	// With no binder the headers are still required.
+	on POST("/ping") () -> Effect[HttpResult[String]] by GitHub {
+		Ok("pong")
+	}
+}

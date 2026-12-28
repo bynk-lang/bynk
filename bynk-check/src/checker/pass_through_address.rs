@@ -39,7 +39,9 @@ pub(super) fn check_any_address(
     }
     let at = |any: bool| {
         sig.handlers.iter().find(|h| match &h.kind {
-            HandlerKind::Http { method: m, path: p } if p == path => {
+            HandlerKind::Http {
+                method: m, path: p, ..
+            } if p == path => {
                 if any {
                     *m == HttpMethod::Any
                 } else {
@@ -82,6 +84,7 @@ pub(super) fn check_any_address(
             address: HandlerAddress::Http {
                 verb: HttpMethod::Any,
                 path: Some(path.clone()),
+                arm: None,
                 request: handler
                     .params
                     .iter()

@@ -5,7 +5,7 @@ use super::{Selected, select_services};
 use bynk_driver::emsg;
 use bynk_ide::ProjectDiagnostics;
 use bynk_model::{IrHandlerKind, lower_handler_kind_ir};
-use bynk_syntax::ast::ServiceProtocol;
+use bynk_syntax::ast::{Handler, ServiceDecl, ServiceProtocol};
 
 /// #3752 (D6): why a route with a `*name` rest is left out. An OpenAPI path
 /// parameter can't contain `/`, and a client that sent the rest as one segment
@@ -16,6 +16,26 @@ pub(crate) const REST_LEFT_OUT: &str = "a `*` rest segment matches any number of
 /// statuses and bodies are the upstream's.
 pub(crate) const PASS_THROUGH_LEFT_OUT: &str =
     "a pass-through route answers with whatever its upstream does, which no operation describes";
+
+/// ADR 1206: why a route with a handler per kind of delivery is left out. Which body it takes
+/// depends on a header, and an operation has one request body for each media type.
+pub(crate) const DISCRIMINATED_LEFT_OUT: &str = "its handler is chosen by a request header, and an operation can't describe a body that depends on one";
+
+/// Why handler `h` of `service` is left out of the document, or `None` when it is described.
+fn left_out(service: &ServiceDecl, h: &Handler) -> Option<&'static str> {
+    let IrHandlerKind::Http { method, path, .. } = lower_handler_kind_ir(&h.kind) else {
+        return None;
+    };
+    left_out_because(method.as_str(), &path).or_else(|| {
+        let discriminated = service.handlers.iter().any(|other| {
+            matches!(
+                lower_handler_kind_ir(&other.kind),
+                IrHandlerKind::Http { method: m, path: p, arm: Some(_) } if m == method && p == path
+            )
+        });
+        discriminated.then_some(DISCRIMINATED_LEFT_OUT)
+    })
+}
 
 /// Why the route `method path` is left out of the document and the client, or
 /// `None` when it is described.
@@ -33,14 +53,17 @@ fn routes_left_out(selected: &[Selected]) -> Vec<String> {
     let mut out = Vec::new();
     for sel in selected {
         for h in &sel.service.handlers {
-            if let IrHandlerKind::Http { method, path } = lower_handler_kind_ir(&h.kind)
-                && let Some(why) = left_out_because(method.as_str(), &path)
+            if let IrHandlerKind::Http { method, path, .. } = lower_handler_kind_ir(&h.kind)
+                && let Some(why) = left_out(sel.service, h)
             {
-                out.push(format!(
+                let line = format!(
                     "`{} {path}` of `{}`: {why}",
                     method.as_str(),
                     sel.service.name.name
-                ));
+                );
+                if !out.contains(&line) {
+                    out.push(line);
+                }
             }
         }
     }
@@ -49,9 +72,9 @@ fn routes_left_out(selected: &[Selected]) -> Vec<String> {
 
 /// Whether the document skips `h`: it is not an HTTP route, or it is one the
 /// document leaves out (and [`warn`] names).
-pub(super) fn not_described(h: &bynk_syntax::ast::Handler) -> bool {
+pub(super) fn not_described(service: &ServiceDecl, h: &Handler) -> bool {
     match lower_handler_kind_ir(&h.kind) {
-        IrHandlerKind::Http { method, path } => left_out_because(method.as_str(), &path).is_some(),
+        IrHandlerKind::Http { .. } => left_out(service, h).is_some(),
         IrHandlerKind::Call
         | IrHandlerKind::Cron { .. }
         | IrHandlerKind::Message

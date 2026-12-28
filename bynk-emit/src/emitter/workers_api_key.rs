@@ -215,7 +215,7 @@ pub(super) fn emit_http_api_key_wrapper(
     path: &str,
     seam: &ApiKeySeam,
 ) -> TsObjectEntry {
-    let method_key = http_handler_method_name_ir(method, path);
+    let method_key = http_handler_method_name_ir(method, path, None);
     let param_args: Vec<TsExpr> = h
         .params
         .iter()

@@ -2166,7 +2166,8 @@ is `bynk.service.duplicate_call_handler`.
 An HTTP handler MUST return `Effect[HttpResult[T]]`
 (`bynk.http.return_not_effect_http_result`); its route MUST be well-formed and
 unique, MUST NOT use the reserved `/_bynk/` prefix
-(`bynk.http.invalid_path`, `bynk.http.duplicate_route`, `bynk.http.reserved_prefix`),
+(`bynk.http.invalid_path`, `bynk.http.duplicate_route`, `bynk.http.reserved_prefix`; the one
+exception to uniqueness is [§5.7a.2](#57a2-the-envelope)),
 MUST NOT contain `{` or `}` in any segment, or `*` other than as a final `*name`
 rest segment, which are reserved for a future route form
 (`bynk.http.reserved_route_syntax`, `bynk.http.rest_unnamed`); a rest segment (experimental) MUST bind a `String` parameter of its name (`bynk.http.rest_param_type`),
@@ -2851,7 +2852,8 @@ and `call` admits `Foreign` too (`bynk.actor.scheme_not_admissible`). In a sum,
 `Foreign` peers are exempt from the one-peer-per-scheme rule, since each is told
 apart by name. A `Signature` handler MUST take a `body`
 parameter — the signature is computed over the request body, so a bodyless signed
-request is meaningless (`bynk.actor.signature_requires_body`). A handler that
+request is meaningless (`bynk.actor.signature_requires_body`) — unless its actor declares an
+[envelope](#57a2-the-envelope). A handler that
 omits `by` inherits its service header's default, else its protocol's default
 actor (cron `Scheduler`, email `Sender`); an **HTTP handler has
 no safe default and MUST declare `by`** (`bynk.actor.missing_by_on_http`), as MUST
@@ -2929,6 +2931,38 @@ verifies) is **fail-closed → 401**; a sum's members carry no invariants, so th
 only 403 is a `SignedCookie` member's cross-site refusal above. Verification is side-effect-free and idempotent: first-wins
 short-circuits, so the set and order of verifications attempted is observable, and
 audit/logging belongs *after* resolution.
+
+### §5.7a.2 The envelope {#57a2-the-envelope}
+
+This section is experimental (`bynk.actor.envelope`).
+
+A `Signature` actor MAY declare `envelope` clauses, each naming a field, its type and a request header. Another
+scheme MUST NOT (`bynk.actor.envelope_scheme_unsupported`). `Header` MUST be the source
+(`bynk.actor.envelope_source_unsupported`). A field MUST NOT be named `identity` or `claims`
+(`bynk.actor.envelope_name_reserved`), and MUST NOT read the actor's `header` or `timestamp` header. Names
+and headers (compared without case) MUST each be unique in the actor. A field's type MUST be one a typed
+`headers` record admits. The clauses declare the record type `<Actor>Envelope`, whose fields the binder of a
+handler `by` the actor, or `by` a refinement of it, reads. An actor with an envelope MUST NOT be a member of
+a sum (`bynk.actor.envelope_in_sum`), and its handler MAY omit `body`; a `GET` handler MUST NOT name it.
+
+The router MUST verify the signature first (`401`), then decode the envelope as it decodes typed headers
+(`400`, naming the header), before it evaluates any predicate or decodes the body.
+
+A refinement of such an actor is a **discriminator**: its predicate is a pure `Bool` expression that MUST read
+an envelope field (`bynk.actor.refinement_predicate_unsupported`) and MUST NOT read `identity` or `claims`
+(`bynk.actor.predicate_mixes_admission_and_envelope`). Handlers of one method and path MAY each be `by` a
+discriminator of one actor. Then:
+
+- The last of them MUST be `by` the actor itself, and no other may be. A route with one discriminated
+  handler needs it too (`bynk.http.discriminated_route_no_catch_all`).
+- Any two discriminators MUST be disjoint by inspection (`bynk.http.discriminator_overlap_unproven`): for some
+  field *f*, each predicate has a top-level conjunct that is `f == L`, or an `||` of such equalities, where
+  each `L` is a string literal, `Some` of one or `None`, and the two sets of literals share no member.
+- `@rateLimit` MAY annotate only the last handler (`bynk.http.discriminated_arm_rate_limit`).
+
+The router MUST run the one handler whose predicate holds, or the last when none does, and MUST decode the body
+only as that handler declares it. A predicate that is false is never a refusal. The body limit of the route is
+the largest of its handlers' limits.
 
 ## §5.7b Events {#events}
 

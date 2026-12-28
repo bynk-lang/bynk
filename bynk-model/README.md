@@ -87,12 +87,12 @@ use bynk_syntax::ast::{HandlerKind, HttpMethod};
 
 fn route(kind: &HandlerKind) -> Option<String> {
     match lower_handler_kind_ir(kind) {
-        IrHandlerKind::Http { method, path } => Some(format!("{} {path}", method.as_str())),
+        IrHandlerKind::Http { method, path, .. } => Some(format!("{} {path}", method.as_str())),
         _ => None,
     }
 }
 
-let kind = HandlerKind::Http { method: HttpMethod::Get, path: "/orders".to_string() };
+let kind = HandlerKind::Http { method: HttpMethod::Get, path: "/orders".to_string(), arm: None };
 assert_eq!(route(&kind).as_deref(), Some("GET /orders"));
 ```
 

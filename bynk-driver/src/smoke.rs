@@ -250,7 +250,7 @@ impl Smoke {
                 .iter()
                 .any(|h| matches!(lower_handler_kind_ir(&h.kind), IrHandlerKind::Rejected));
             for handler in &service.handlers {
-                let IrHandlerKind::Http { method, path } = lower_handler_kind_ir(&handler.kind)
+                let IrHandlerKind::Http { method, path, .. } = lower_handler_kind_ir(&handler.kind)
                 else {
                     continue;
                 };
