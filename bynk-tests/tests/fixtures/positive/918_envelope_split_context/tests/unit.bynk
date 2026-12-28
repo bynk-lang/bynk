@@ -1,0 +1,19 @@
+suite hooks {
+	case "a push" {
+		let e = GitHubEnvelope {
+			event: "push",
+			delivery: "d1",
+		}
+		let r <- api.POST("/github", Push { ref: "main" }) by PushEvent(e)
+		expect r is Ok("push d1 main")
+	}
+
+	case "anything else" {
+		let e = GitHubEnvelope {
+			event: "star",
+			delivery: "d2",
+		}
+		let r <- api.POST("/github", Bytes.fromUtf8("{}")) by GitHub(e)
+		expect r is Ok("star d2 2")
+	}
+}

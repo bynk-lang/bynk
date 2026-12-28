@@ -12,7 +12,6 @@ use crate::emitter::{Pre, RuntimeUse, TyRender, UnitFacts, ts_ident};
 use bynk_check::checker::TypedCommons;
 use bynk_model::{FnSig, is_effectful_return};
 use bynk_syntax::ast::{CommonsItem, ConstDecl, FnDecl, FnName, Ident, TypeParam};
-use std::collections::HashMap;
 
 /// #1337: returns real `bynk_ts::TsObjectEntry`s (was `out: &mut String`) —
 /// #1478's own `emit_refined_type`/`emit_record_type`/`emit_sum_type`
@@ -655,13 +654,6 @@ pub(crate) fn emit_admission_fns(
     ctx: &EmitProjectCtx,
 ) -> Vec<bynk_ts::TsStmt> {
     let mut stmts = Vec::new();
-    let actors: HashMap<String, bynk_syntax::ast::ActorDecl> = commons
-        .commons
-        .items
-        .iter()
-        .filter_map(CommonsItem::as_actor)
-        .map(|a| (a.name.name.clone(), a.clone()))
-        .collect();
     for item in &commons.commons.items {
         let CommonsItem::Actor(actor) = item else {
             continue;
@@ -682,7 +674,7 @@ pub(crate) fn emit_admission_fns(
         {
             continue;
         }
-        if let Some(base) = bynk_check::envelope::discriminator_base(actor, &actors) {
+        if let Some(base) = bynk_check::envelope::discriminator_base(actor, &ctx.actors) {
             stmts.push(emit_discriminator_fn(actor, r, base, commons, ctx));
             continue;
         }

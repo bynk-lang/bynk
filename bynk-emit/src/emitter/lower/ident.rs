@@ -14,16 +14,6 @@ use super::super::{RAW, map_query, ts_ident};
 use super::{Lowered, Pre, consumed_variant_literal, member_node, one, type_member_node};
 use crate::ts_build::{ident, member};
 
-/// Whether `name` is the record an actor of this unit decodes its `envelope` into.
-fn is_envelope_type(name: &str, cx: &LowerCtx) -> bool {
-    cx.commons()
-        .commons
-        .items
-        .iter()
-        .filter_map(bynk_syntax::ast::CommonsItem::as_actor)
-        .any(|a| !a.envelope.is_empty() && a.envelope_type_name() == name)
-}
-
 /// `(() => values)`: a store read used as a value, the deferred `Query` thunk (1A.23, #3724).
 fn store_thunk(values: bynk_ts::TsExpr) -> bynk_ts::TsExpr {
     bynk_ts::TsExpr::Paren(Box::new(bynk_ts::TsExpr::Arrow {
@@ -377,19 +367,24 @@ pub(super) fn lower_field_access(
     // stay the unit value `undefined`.
     //
     // The binder of an actor with an `envelope` is the record the router decoded, threaded the
-    // same way, so a field of it reads `deps.identity.<field>`.
-    // Its `.identity` is still the unit value.
+    // same way, so a field of it reads `deps.identity.<field>`. The checker lets nothing else than
+    // `identity` and `claims`, which no envelope field may be named, be read off an actor. Its
+    // `.identity` is still the unit value.
     if let ExprKind::Ident(id) = &receiver.kind
         && cx.deps_identity_binder() == Some(id.name.as_str())
-        && let Some(Ty::Actor(principal)) = cx.commons().expr_ty(receiver.id).as_deref()
-        && let Ty::Named { name, .. } = &*cx.commons().tys().get(*principal)
-        && is_envelope_type(name, cx)
+        && matches!(
+            cx.commons().expr_ty(receiver.id).as_deref(),
+            Some(Ty::Actor(_))
+        )
     {
-        return pre.finish(if field.name == "identity" {
-            ident("undefined")
-        } else {
-            member(member_node("deps", "identity"), field.name.clone())
-        });
+        if !matches!(field.name.as_str(), "identity" | "claims") {
+            return pre.finish(member(member_node("deps", "identity"), field.name.clone()));
+        }
+        if field.name == "identity"
+            && matches!(cx.commons().expr_ty(e.id).as_deref(), Some(Ty::Unit))
+        {
+            return pre.finish(ident("undefined"));
+        }
     }
     if field.name == "identity"
         && matches!(
