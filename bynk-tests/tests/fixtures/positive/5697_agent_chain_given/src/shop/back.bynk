@@ -1,0 +1,16 @@
+context shop
+
+consumes bynk { Clock, Events }
+
+agent Back {
+	key id: String
+
+	store last: Cell[Int] = 0
+
+	on call stamp() -> Effect[Instant] given Clock, Events {
+		let now <- Clock.now()
+		let _ <- last.update((n) => n + 1)
+		let _ <- Events.emit[Stamped](Stamped { at: now })
+		now
+	}
+}

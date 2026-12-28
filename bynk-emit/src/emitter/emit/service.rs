@@ -1067,7 +1067,14 @@ fn emit_context_deps_interface(
         &ctx.commons_name,
         &ctx.cross_context.flattened_caps,
     ) == Some(FirstPartyCap::Events);
-    if is_first_party_events && commons_uses_emit(commons) {
+    // #5697: or one that calls an agent in a sibling file of this context whose handler emits, itself
+    // or through another agent: the service handler's `deps` name the callback to hand it on.
+    let hands_events_on = || {
+        sibling_agent_givens(commons, ctx)
+            .iter()
+            .any(|c| c.name == FirstPartyCap::Events.name())
+    };
+    if is_first_party_events && (commons_uses_emit(commons) || hands_events_on()) {
         members.push(bynk_ts::TsTypeMember::readonly_prop(
             "__eventsDispatch",
             bynk_ts::TsType::named(format!(

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "provides": {
+    "desk": "23cbea9d1adc7f9d",
+    "rally": "303aec042a99eb57"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "desk": "Svc(\"desk\",P(\"id\",B(\"String\")),Ret(B(\"Instant\")))",
+    "rally": "Svc(\"rally\",P(\"n\",B(\"Int\")),Ret(B(\"Int\")))"
+  },
+  "agent_shapes": {
+    "shop.Back": "da71af0c42ac1bc2",
+    "shop.Front": "ca0b967515dfc171",
+    "shop.Middle": "6be25526c9c45b5c"
+  }
+}

@@ -1,0 +1,14 @@
+context shop
+
+// Neither handler declares a capability (ADR 1265), and this file consumes none.
+service desk {
+	on call(id: String) -> Effect[Instant] by Caller {
+		Front(id).enter()
+	}
+}
+
+service rally {
+	on call(n: Int) -> Effect[Int] by Caller {
+		Front("first").ping(n)
+	}
+}
