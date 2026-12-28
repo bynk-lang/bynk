@@ -78,6 +78,12 @@ pub(crate) trait Account {
     -> Result<Option<String>, CloudflareError>;
     /// The migration files a D1 database has applied, in order.
     fn applied_migrations(&self, database_id: &str) -> Result<Vec<String>, CloudflareError>;
+    /// When a version was uploaded (RFC 3339), `None` when Cloudflare does not say.
+    fn version_created(
+        &self,
+        script: &str,
+        version: &str,
+    ) -> Result<Option<String>, CloudflareError>;
     /// Whether any instance of agent `class` on `script` holds stored data.
     fn has_stored_data(&self, script: &str, class: &str) -> Result<bool, CloudflareError>;
     /// Make `version` the Worker's live deployment.
@@ -122,7 +128,15 @@ const GRADUAL: &str = "a gradual deployment is in progress (traffic is split bet
 /// activation is the promotion, a `versions deploy`, and the target is the
 /// stable of the split it promoted ([`promoted_from`]); `secret_changes` then
 /// counts from that split.
-pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Located, String> {
+///
+/// #5704: wrangler publishes most releases of an existing Worker in two steps, a version upload and
+/// a deployment of it, and Cloudflare records that deployment as it does a rollback. `created` (when
+/// a version was uploaded) tells them apart: see [`release_of`].
+pub(crate) fn locate(
+    deployments: &[Deployment],
+    to: Option<&str>,
+    created: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Result<Located, String> {
     let newest = deployments
         .first()
         .ok_or("Cloudflare lists no deployment for it")?;
@@ -151,6 +165,10 @@ pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Loc
                     && !d.is_rollback()
                     && d.sole_version() == Some(live_code_version.as_str())
             });
+            let upload = match upload {
+                Some(upload) => Some(upload),
+                None => release_of(deployments, &live_code_version, created)?,
+            };
             match (upload, promoted_from(deployments, &live_code_version)) {
                 (Some(upload), _) => {
                     if upload + 1 >= deployments.len() {
@@ -186,6 +204,34 @@ pub(crate) fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Loc
         target_version: target.to_string(),
         secret_changes,
     })
+}
+
+/// #5704: the deployment that first made `version` live, when it is one Cloudflare does not mark as
+/// an upload: the oldest listed deployment of it alone, if the version was uploaded after the
+/// deployment before that one. Nothing older can then have served the version, so this is its
+/// release and not a return to it. `None` when that can't be shown: the version is older than the
+/// deployment before, or that one or either time is missing. `Err` when the time could not be read.
+fn release_of(
+    deployments: &[Deployment],
+    version: &str,
+    created: &dyn Fn(&str) -> Result<Option<String>, String>,
+) -> Result<Option<usize>, String> {
+    let first = deployments
+        .iter()
+        .rposition(|d| !d.is_secret() && d.sole_version() == Some(version));
+    let before = first
+        .and_then(|first| deployments.get(first + 1))
+        .and_then(|d| instant(&d.created_on));
+    let Some(before) = before else {
+        return Ok(None);
+    };
+    let uploaded = created(version)?.as_deref().and_then(instant);
+    Ok(first.filter(|_| uploaded.is_some_and(|uploaded| uploaded > before)))
+}
+
+/// An RFC 3339 time, `None` when it is not one.
+fn instant(text: &str) -> Option<time::OffsetDateTime> {
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).ok()
 }
 
 /// #5132: when `live_code_version` was made live by Bynk's own promotion (a `versions deploy`
@@ -1178,7 +1224,10 @@ pub(crate) fn plan(
                     }
                     found.located.clone()
                 }
-                None => locate(&deployments, opts.to.as_deref())?,
+                None => locate(&deployments, opts.to.as_deref(), &|version| {
+                    api.version_created(&script, version)
+                        .map_err(|e| format!("could not read version `{version}`: {e}"))
+                })?,
             };
             let read = |version: &str| -> Result<Option<Facts>, String> {
                 Ok(api
@@ -1303,15 +1352,11 @@ pub(crate) fn plan(
                 }
                 // An unreadable time cannot show the live code is old enough
                 // for an empty listing to count, so it reads as just deployed.
-                let inside_margin = time::OffsetDateTime::parse(
-                    &loc.live_code_created,
-                    &time::format_description::well_known::Rfc3339,
-                )
-                .ok()
-                .map(std::time::SystemTime::from)
-                .and_then(|settled| now.duration_since(settled).ok())
-                .map(|age| age < SETTLING_MARGIN)
-                .unwrap_or(true);
+                let inside_margin = instant(&loc.live_code_created)
+                    .map(std::time::SystemTime::from)
+                    .and_then(|settled| now.duration_since(settled).ok())
+                    .map(|age| age < SETTLING_MARGIN)
+                    .unwrap_or(true);
                 let mut stored = BTreeMap::new();
                 for class in classes_to_probe(live, target) {
                     let agent = class.rsplit_once('.').map_or(class.as_str(), |(_, a)| a);
@@ -1589,6 +1634,18 @@ pub(crate) fn rest_version_facts(
         .map(str::to_string))
 }
 
+/// When a version was uploaded (RFC 3339), `None` when Cloudflare does not say (over REST only).
+fn rest_version_created(
+    rest: &Rest,
+    script: &str,
+    version: &str,
+) -> Result<Option<String>, CloudflareError> {
+    let body = rest.get(&format!("/workers/scripts/{script}/versions/{version}"))?;
+    Ok(body["result"]["metadata"]["created_on"]
+        .as_str()
+        .map(str::to_string))
+}
+
 /// The migration files a D1 database has applied, in order (over REST only; `bynk deploy
 /// --dry-run` reads them too, for the gradual deployment checks).
 pub(crate) fn rest_applied_migrations(
@@ -1630,6 +1687,14 @@ impl Account for LiveAccount<'_> {
         version: &str,
     ) -> Result<Option<String>, CloudflareError> {
         rest_version_facts(&self.rest, script, version)
+    }
+
+    fn version_created(
+        &self,
+        script: &str,
+        version: &str,
+    ) -> Result<Option<String>, CloudflareError> {
+        rest_version_created(&self.rest, script, version)
     }
 
     fn applied_migrations(&self, database_id: &str) -> Result<Vec<String>, CloudflareError> {
@@ -1924,6 +1989,11 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    /// [`super::locate`] where Cloudflare gives no version's upload time.
+    fn locate(deployments: &[Deployment], to: Option<&str>) -> Result<Located, String> {
+        super::locate(deployments, to, &|_| Ok(None))
+    }
+
     fn dep(id: &str, trigger: &str, version: &str) -> Deployment {
         Deployment {
             id: id.into(),
@@ -2052,6 +2122,78 @@ mod tests {
         assert!(err.contains("--to"), "the refusal names the way out: {err}");
         // And it is the way out: `--to` names the earlier version.
         assert_eq!(locate(&h, Some("v1")).unwrap().target_version, "v1");
+    }
+
+    /// #5704: `wrangler deploy` of an existing Worker uploads a version, then deploys it, and
+    /// Cloudflare lists that release with the trigger a rollback has. Times as on a live account.
+    #[test]
+    fn a_release_published_in_two_steps_is_told_from_a_rollback() {
+        let at = |d: Deployment, created_on: &str| Deployment {
+            created_on: created_on.into(),
+            ..d
+        };
+        let v1 = at(dep("d1", "upload", "v1"), "2026-12-28T15:35:18.829221Z");
+        let v2 = at(dep("d2", "deployment", "v2"), "2026-12-28T15:35:28.766358Z");
+        let uploaded = |time: &'static str| move |_: &str| Ok(Some(time.to_string()));
+        let release = uploaded("2026-12-28T15:35:27.686553Z");
+
+        let h = [v2.clone(), v1.clone()];
+        let l = super::locate(&h, None, &release).unwrap();
+        assert_eq!(
+            (l.live_version.as_str(), l.target_version.as_str()),
+            ("v2", "v1")
+        );
+
+        // Gone back to since: the release is still its first deployment, not the return to it.
+        let h = [
+            at(dep("d4", "deployment", "v2"), "2026-12-28T15:50:00Z"),
+            at(dep("d3", "deployment", "v1"), "2026-12-28T15:40:00Z"),
+            v2.clone(),
+            v1.clone(),
+        ];
+        assert_eq!(
+            super::locate(&h, None, &release).unwrap().target_version,
+            "v1"
+        );
+
+        // Older than the deployment before it, so it may have been live earlier, out of view.
+        let h = [v2, v1];
+        for older in [uploaded("2026-12-28T15:00:00Z"), uploaded("not a time")] {
+            let err = super::locate(&h, None, &older).unwrap_err();
+            assert!(
+                err.contains("own upload is out of the listed history"),
+                "{err}"
+            );
+        }
+    }
+
+    /// #5704: a promoted candidate was uploaded before its split, which is the deployment before the
+    /// promotion, so it is not taken for a release and still goes back to the split's stable. A time
+    /// that could not be read is reported as that, not as a history that cannot be placed.
+    #[test]
+    fn a_promoted_candidate_is_not_taken_for_a_release() {
+        let at = |created_on: &str, d: Deployment| Deployment {
+            created_on: created_on.into(),
+            ..d
+        };
+        let h = [
+            at(
+                "2026-12-28T15:40:00Z",
+                deployed("d3", Some(PROMOTE_MESSAGE), &[("c", 100)]),
+            ),
+            at(
+                "2026-12-28T15:35:56Z",
+                deployed("d2", Some(SPLIT_MESSAGE), &[("s", 90), ("c", 10)]),
+            ),
+            at("2026-12-28T15:30:00Z", dep("d1", "upload", "s")),
+        ];
+        let uploaded = |_: &str| Ok(Some("2026-12-28T15:35:52Z".to_string()));
+        let l = super::locate(&h, None, &uploaded).unwrap();
+        assert_eq!(l.target_version, "s");
+
+        let failed = |_: &str| Err("could not read version `c`: 403".to_string());
+        let err = super::locate(&h, None, &failed).unwrap_err();
+        assert_eq!(err, "could not read version `c`: 403");
     }
 
     /// A deployment made by `wrangler versions deploy` with `message`, of `versions`.
@@ -2601,6 +2743,8 @@ mod tests {
     struct Fake {
         deployments: RefCell<BTreeMap<String, Vec<Deployment>>>,
         facts: BTreeMap<(String, String), String>,
+        /// When each version was uploaded; one not named has no time.
+        created: BTreeMap<String, String>,
         rolled: RefCell<Vec<(String, String)>>,
         /// `versions deploy` of one version at 100% (a split going back to its stable).
         deployed: RefCell<Vec<(String, String)>>,
@@ -2642,6 +2786,13 @@ mod tests {
                 .facts
                 .get(&(script.to_string(), version.to_string()))
                 .cloned())
+        }
+        fn version_created(
+            &self,
+            _: &str,
+            version: &str,
+        ) -> Result<Option<String>, crate::cloudflare::CloudflareError> {
+            Ok(self.created.get(version).cloned())
         }
         fn applied_migrations(
             &self,
@@ -2723,6 +2874,27 @@ mod tests {
 
     fn long_ago() -> std::time::SystemTime {
         std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(4_000_000_000)
+    }
+
+    /// #5704: the plan reads when the live version was uploaded, so a release Cloudflare lists as it
+    /// lists a rollback is reverted; without the time it is refused.
+    #[test]
+    fn a_release_published_in_two_steps_is_planned() {
+        let mut api = account(&facts(|_| {}), Some(&facts(|_| {})));
+        api.deployments.borrow_mut().get_mut("shop").unwrap()[0].trigger =
+            Some("deployment".into());
+        let lock = lock_with_shop();
+        let unplaced = plan_at(&api, &lock, long_ago()).plan;
+        assert!(
+            unplaced.render_short().contains("history_unplaceable"),
+            "{}",
+            unplaced.render_short()
+        );
+        // The deployments are dated 1 January 2026.
+        api.created
+            .insert("v2".into(), "2026-01-01T00:00:01Z".into());
+        let placed = plan_at(&api, &lock, long_ago()).plan;
+        assert!(placed.ok, "{}", placed.render_short());
     }
 
     fn lock_with_shop() -> DeployLock {
