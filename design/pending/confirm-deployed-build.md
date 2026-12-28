@@ -1,6 +1,7 @@
 ---
 level: minor
 surface: tooling
+probes: env_protocol_literals
 changelog: `bynk test --against <target> --deployed <environment>` takes answers only from the build last deployed there, so a smoke test run straight after a deploy can't pass on the version before it. Every deployed Worker now refuses, with a `412`, a request that names another build in `X-Bynk-Build`
 ---
 
