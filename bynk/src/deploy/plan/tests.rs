@@ -4345,6 +4345,10 @@ fn the_context_gate_also_names_the_secret_a_deploy_over_an_open_split_would_set(
     orders.declared_secrets.push("API_KEY".to_string());
     orders.read_secrets.push("STRIPE_KEY".to_string());
     let resources = BTreeMap::from([("shop-orders".to_string(), orders)]);
+    // A Worker whose only secret is one a handler reads.
+    let mut reader = Resources::default();
+    reader.read_secrets.push("STRIPE_KEY".to_string());
+    let reads_only = BTreeMap::from([("shop-orders".to_string(), reader)]);
     let graph = BTreeMap::new();
     let mut lock = DeployLock::default();
     lock.record_split(
@@ -4360,12 +4364,7 @@ fn the_context_gate_also_names_the_secret_a_deploy_over_an_open_split_would_set(
     let root = std::env::temp_dir().join("bynk-split-open-secret-gate-nowhere");
     let groups = GroupNames::of(&root);
     let selected = ["shop-orders".to_string()];
-    let gate = |secrets: &[&str]| {
-        let opts = DeployOptions {
-            environment: "default".to_string(),
-            secrets: secrets.iter().map(|s| s.to_string()).collect(),
-            ..DeployOptions::default()
-        };
+    let gate_of = |resources: &BTreeMap<String, Resources>, opts: DeployOptions| {
         gates::context_gate(
             &gates::ContextGate {
                 opts: &opts,
@@ -4375,13 +4374,19 @@ fn the_context_gate_also_names_the_secret_a_deploy_over_an_open_split_would_set(
                 graph: &graph,
                 groups: &groups,
                 lock: &lock,
-                resources: &resources,
+                resources,
                 runner: "npx",
             },
             &selected,
         )
         .expect_err("an open split refuses a plain deploy")
     };
+    let options = |secrets: &[&str]| DeployOptions {
+        environment: "default".to_string(),
+        secrets: secrets.iter().map(|s| s.to_string()).collect(),
+        ..DeployOptions::default()
+    };
+    let gate = |secrets: &[&str]| gate_of(&resources, options(secrets));
     let stop = gate(&["API_KEY"]);
     let codes: Vec<&str> = stop.refusals.iter().map(|e| e.code.as_str()).collect();
     assert_eq!(codes, ["bynk.split.open", "bynk.split.secrets"]);
@@ -4400,6 +4405,21 @@ fn the_context_gate_also_names_the_secret_a_deploy_over_an_open_split_would_set(
     let stop = gate(&["STRIPE_KEY"]);
     let codes: Vec<&str> = stop.refusals.iter().map(|e| e.code.as_str()).collect();
     assert_eq!(codes, ["bynk.split.open", "bynk.split.secrets"]);
+    // `--force` and `--secrets-file` reach a Worker that only reads secrets, too.
+    for opts in [
+        DeployOptions {
+            force: true,
+            ..options(&[])
+        },
+        DeployOptions {
+            secrets_file: Some(root.join("secrets.env")),
+            ..options(&[])
+        },
+    ] {
+        let stop = gate_of(&reads_only, opts);
+        let codes: Vec<&str> = stop.refusals.iter().map(|e| e.code.as_str()).collect();
+        assert_eq!(codes, ["bynk.split.open", "bynk.split.secrets"]);
+    }
     // A secret no Worker of the run declares or reads leaves the split alone to name.
     let stop = gate(&["NOT_DECLARED"]);
     let codes: Vec<&str> = stop.refusals.iter().map(|e| e.code.as_str()).collect();

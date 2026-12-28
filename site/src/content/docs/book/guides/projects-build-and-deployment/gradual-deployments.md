@@ -251,7 +251,7 @@ That is the sudden rollout a split exists to avoid, and it would end the split i
 account without you choosing to. `--plan` still shows the open splits.
 
 If the same deploy would also set a secret on that Worker (`--secret NAME` for a name it
-declares or reads, or `--secrets-file` or `--force` for a Worker that has secrets), it is refused with
+declares or reads by name, or `--secrets-file` or `--force` for a Worker that has secrets), it is refused with
 `bynk.split.secrets` as well, listed after `bynk.split.open`: Cloudflare refuses a secret change
 while a split is open, so the message names the secret and not only the split. A secret that only
 another Worker declares or reads does not count against this one. Promote or
