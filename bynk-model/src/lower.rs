@@ -1188,7 +1188,7 @@ pub fn lower_agent_call_needs_ir(
     plan: &bynk_check::exec_plan::ExecPlan,
 ) -> Vec<CapRefIr> {
     plan.agents
-        .handler_needs(h)
+        .call_needs(h)
         .iter()
         .map(lower_cap_ref_ir)
         .collect()

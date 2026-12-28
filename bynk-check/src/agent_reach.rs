@@ -31,7 +31,7 @@ fn body_id(body: &Block) -> ExprId {
 impl AgentReach {
     /// What calling agent handler `h` needs in `deps`: what `h` declares, in its order, then
     /// what only the agents it calls declare, by name.
-    pub fn handler_needs(&self, h: &Handler) -> Vec<CapRef> {
+    pub fn call_needs(&self, h: &Handler) -> Vec<CapRef> {
         let mut out = h.given.clone();
         for (key, cap) in self.handlers.get(&body_id(&h.body)).into_iter().flatten() {
             if !h.given.iter().any(|g| g.key() == key) {
