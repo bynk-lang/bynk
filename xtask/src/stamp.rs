@@ -178,10 +178,17 @@ pub fn next_release(
     })
 }
 
-/// The version the maintainer names for a release, given the `next` one the increments call for. It
-/// may be later, which ends a candidate series or skips a candidate, and never earlier: a patch
-/// release would then carry what only a minor one may.
-pub fn named_release(name: &str, next: Version, tags: &[String]) -> Result<Version, String> {
+/// The version the maintainer names for a release, given the `next` one the increments call for. It is
+/// never earlier: a patch release would then carry what only a minor one may. Nor is it past the
+/// versions that can follow, because a slip such as `1.30.0` could never be taken back from the
+/// registries: it is `next`'s own number, the one `main` is working towards, or the next major, as the
+/// release or as the next candidate for it.
+pub fn named_release(
+    name: &str,
+    workspace: Version,
+    next: Version,
+    tags: &[String],
+) -> Result<Version, String> {
     let named = Version::parse(name)
         .filter(|v| !v.dev)
         .ok_or_else(|| format!("`{name}` is neither X.Y.Z nor X.Y.Z-rc.N"))?;
@@ -194,6 +201,21 @@ pub fn named_release(name: &str, next: Version, tags: &[String]) -> Result<Versi
     if named < next {
         return Err(format!(
             "v{named} is earlier than v{next}, which the increments since the last release call for"
+        ));
+    }
+    let number = |v: Version| (v.major, v.minor, v.patch);
+    let (this, coming) = (number(workspace), (workspace.major + 1, 0, 0));
+    let follows = [number(next), this, coming].contains(&number(named));
+    let candidate = match named.rc {
+        None => true,
+        Some(n) if number(named) == number(next) => Some(n) == next.rc,
+        Some(n) => n == 1,
+    };
+    if !follows || !candidate {
+        return Err(format!(
+            "v{named} skips past what can follow: v{next}, {}.{}.{} or {}.0.0, or the next \
+             candidate for one of them",
+            this.0, this.1, this.2, coming.0
         ));
     }
     Ok(named)
@@ -1139,21 +1161,35 @@ mod tests {
     }
 
     #[test]
-    fn a_named_release_is_never_earlier_than_the_increments_call_for() {
+    fn a_named_release_is_one_that_can_follow() {
         let v = |s: &str| Version::parse(s).unwrap();
         let tags = ["v1.2.0".to_string(), "v1.3.0-rc.1".to_string()];
-        let named = |name: &str, next: &str| named_release(name, v(next), &tags);
-        assert_eq!(named("1.3.0", "1.3.0-rc.2"), Ok(v("1.3.0")));
-        assert_eq!(named("1.3.0", "1.2.1"), Ok(v("1.3.0")));
-        assert_eq!(named("1.3.0", "1.3.0"), Ok(v("1.3.0")));
-        for (name, next, why) in [
-            ("1.2.1", "1.3.0", "earlier than v1.3.0"),
-            ("1.2.0", "1.2.0", "already tagged"),
-            ("1.3.0-rc.1", "1.3.0-rc.1", "already tagged"),
-            ("1.3.0-dev", "1.3.0", "neither"),
-            ("v1.3.0", "1.3.0", "neither"),
+        let named =
+            |name: &str, main: &str, next: &str| named_release(name, v(main), v(next), &tags);
+        for (name, main, next) in [
+            ("1.3.0", "1.3.0-rc.1.dev", "1.3.0-rc.2"), // ends a candidate series
+            ("1.3.0-rc.2", "1.3.0-rc.1.dev", "1.3.0-rc.2"),
+            ("1.3.0", "1.3.0-dev", "1.2.1"), // a minor where a patch would do
+            ("1.3.0", "1.3.0-dev", "1.3.0"),
+            ("1.2.1", "1.3.0-dev", "1.2.1"),
+            ("2.0.0", "1.3.0-dev", "1.3.0"),
+            ("2.0.0-rc.1", "1.3.0-dev", "1.3.0"),
         ] {
-            let e = named(name, next).unwrap_err();
+            assert_eq!(named(name, main, next), Ok(v(name)));
+        }
+        for (name, main, next, why) in [
+            ("1.2.1", "1.3.0-dev", "1.3.0", "earlier than v1.3.0"),
+            ("1.2.0", "1.3.0-dev", "1.2.1", "already tagged"),
+            ("1.3.0-rc.1", "1.3.0-dev", "1.3.0-rc.1", "already tagged"),
+            ("1.3.0-dev", "1.3.0-dev", "1.3.0", "neither"),
+            ("v1.3.0", "1.3.0-dev", "1.3.0", "neither"),
+            ("1.30.0", "1.3.0-dev", "1.3.0", "skips past"),
+            ("1.2.10", "1.3.0-dev", "1.2.1", "skips past"),
+            ("13.0.0", "1.3.0-dev", "1.3.0", "skips past"),
+            ("2.0.0-rc.3", "1.3.0-dev", "1.3.0", "skips past"),
+            ("1.3.0-rc.20", "1.3.0-rc.1.dev", "1.3.0-rc.2", "skips past"),
+        ] {
+            let e = named(name, main, next).unwrap_err();
             assert!(e.contains(why), "{name}: {e}");
         }
     }

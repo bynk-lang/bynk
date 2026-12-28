@@ -364,7 +364,8 @@ every channel:
     release commit's tag and `main`, already at the next development version, in one atomic push.
     `release.yml` then publishes from the tag. Only a maintainer or an admin can publish.
   - `version` is for a release that is a decision, such as the one that ends a candidate series.
-    Left empty, it is what `cargo xtask release-version` gives. It can't be earlier than that.
+    Left empty, it is what `cargo xtask release-version` gives. It can't be earlier than that, or skip
+    past the next minor, the next major and the next candidate.
   - If `main` moves while it runs, or a stamp pull request is open, it refuses and nothing has
     changed: dispatch it again. If publishing fails after the tag, use "Re-run failed jobs" on the
     tag's release run; a tagged version is never cut twice.

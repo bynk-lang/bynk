@@ -1668,7 +1668,7 @@ fn release_version(ask: Ask) -> ExitCode {
         let last_stable = xtask::release_notes::previous_tag(&tags, workspace.release());
         let next = xtask::stamp::next_release(workspace, last_stable, &since)?;
         match ask {
-            Ask::Named(name) => xtask::stamp::named_release(name, next, &tags),
+            Ask::Named(name) => xtask::stamp::named_release(name, workspace, next, &tags),
             _ => Ok(next),
         }
     })();

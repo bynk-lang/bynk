@@ -73,6 +73,15 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Here so that a refused release doesn't hold the stamp's group for hours; `land` asks again.
+      - name: Check who asked
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: bash scripts/ci/check-releaser.sh
+
       - name: Pin the base
         id: base
         env:
@@ -248,18 +257,13 @@ jobs:
           ref: ${{ needs.cut.outputs.base }}
           fetch-depth: 0
           persist-credentials: false
-      # Q6 of the design: maintainers only. Write access is enough to dispatch a workflow.
+      # The check that counts: `cut` asks the same, only to refuse before its long wait.
       - name: Check who asked
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ACTOR: ${{ github.triggering_actor }}
-        run: |
-          role="$(gh api "repos/$GH_REPO/collaborators/$ACTOR/permission" --jq .role_name)"
-          case "$role" in
-            admin | maintain) echo "$ACTOR is $role." ;;
-            *) echo "::error::Only a maintainer may release; $ACTOR has the role '$role'."; exit 1 ;;
-          esac
+        run: bash scripts/ci/check-releaser.sh
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
         with:

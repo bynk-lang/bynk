@@ -87,9 +87,13 @@ fn the_job_that_runs_the_build_can_write_nothing() {
     ] {
         assert!(!cut.contains(banned), "`cut` must not contain `{banned}`");
     }
-    // The one token it holds goes to the one step that reads CI, before any of the build runs.
-    assert_eq!(cut.matches("github.token").count(), 1);
-    assert_order(&cut, &["github.token", "release-ready.sh", "stamp --apply"]);
+    // Its token goes to the two steps that ask GitHub something, before any of the build runs.
+    assert_eq!(cut.matches("github.token").count(), 2);
+    assert_order(
+        &cut,
+        &["check-releaser.sh", "release-ready.sh", "stamp --apply"],
+    );
+    assert!(!cut[at(&cut, "stamp --apply")..].contains("github.token"));
 }
 
 #[test]
@@ -129,7 +133,7 @@ fn the_token_is_minted_after_the_last_step_that_runs_the_repositorys_code() {
     assert_order(
         &land,
         &[
-            "Check who asked",
+            "check-releaser.sh",
             "cargo build",
             "check-release-commits.sh",
             "create-github-app-token",
