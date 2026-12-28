@@ -152,6 +152,26 @@ This removes the v0.884.5 to v0.884.8 failure by construction (audit row 5): the
 inside the same run that tags it, and a pending file merged a minute later is simply in the next
 release.
 
+**As built (S5.2, 28 December 2026): `release-cut.yml`, on the tip.** Steps 1 and 4 differ from the
+plan above, because the numbers behind them have changed: `main` now moves about 10 times a day, not
+60, and versions move only at releases (#5586).
+
+- **The base is the tip of `main`**, once its own post-merge run has passed (a bounded wait of 90
+  minutes). Everything merged ships, which is what the cut already requires, and there is nothing to
+  merge back, so the table of conflicts is not needed. If `main` moves meanwhile the run refuses
+  before it pushes, or the push itself does, and it is dispatched again.
+- **Two commits go on it**: `S`, the release, which takes the tag, and `D`, which moves `main` on to
+  its development version and was a pull request of its own. One atomic push lands both.
+- **Two jobs.** `cut` runs the build and the tests with a read-only token and no secret. `land` checks
+  the two commits again with the allowlist built from the base, and mints the App token only after the
+  last step that runs any of the repository's code.
+- **It is a workflow of its own**, not a `release.yml` dispatch, whose `workflow_dispatch` is the
+  retry of the registry publishes.
+- **`S` has no run of its own, and takes its parent's results** (D2): `release-test-plan.sh` looks up
+  to two stamp commits back. A Windows or macOS leg is dropped only when the latest nightly passed
+  there too, as before.
+- **A second dispatch of a tagged version is refused** and points at the release run to re-run.
+
 **Answers audit §6 Q1, Q2.**
 
 **Why a direct push and not a release pull request.** The audit's stamp pull requests landed in 33
@@ -982,10 +1002,10 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 3 | S3.2 | The nightly's content onto the lazy trigger | Audit, canary, fuzz and trends run from `due.yml` on merges for two weeks with the crons still in place | Yes |
 | 3 | S3.3 | Sweep on event and a `/ci` command | A pull request whose event was dropped (a stale head) is found within one merge; `/ci` re-triggers it | Yes |
 | 3 | S3.4 | CodeQL daily, Scorecard weekly, retire `macos-tsc`, one docs deploy | The per-commit runs stop; the daily and weekly runs appear; a paused one alerts; a merge produces one docs deploy | Yes |
-| 3 | S5.2 | Atomic push and tag (behind `dry_run: false`) | An `-rc` release end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths | **No** |
+| 3 | S5.2 | Atomic push and tag (behind `dry_run: false`) | **Built (28 December 2026), on the tip of `main`; see "As built" under D1. Its first real release is still to come.** An `-rc` release end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths | **No** |
 | 4 | S2.5 | **Not taken for now (28 December 2026; D5).** Switch the pull request OS legs to the OS tier | Ready-stage Windows and macOS legs run only the OS tier, the post-merge full suite passes, and a revert has been rehearsed once | Yes (gated by S2.3 and S3.1) |
-| 4 | S5.3 | Replace `plan` and `test` with the suite record | A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
-| 4 | S5.4 | Resumable release steps | A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
+| 4 | S5.3 | Replace `plan` and `test` with the suite record | **Met by reuse (28 December 2026):** `plan` and `test` stay, and a release cut by `release-cut.yml` takes its parent's results, so it runs no test the parent and the latest nightly passed. A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
+| 4 | S5.4 | Resumable release steps | **Built (28 December 2026):** the publishing steps were already safe to re-run, and a second dispatch is refused with the reason. A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
 | 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
 | 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 

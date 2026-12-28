@@ -3,7 +3,7 @@
 //! A committed table, snapshot or index that must equal what the repository derives is checked
 //! once per release, on the commit that ships, not on every pull request, queue entry and
 //! post-merge run. These tests are `#[ignore]`d so that `cargo test -p xtask` and `cargo nextest`
-//! compile them (a release check cannot rot unseen) and do not run them; the release dry run and
+//! compile them (a release check cannot rot unseen) and do not run them; the release cut and
 //! the release run them with `cargo test -p xtask --locked --test release_checks -- --ignored`.
 //! `tests/release_checks_wiring.rs` pins that list to both workflows and shows each check still
 //! fails on a stale tree.
@@ -30,7 +30,7 @@ fn assert_current(what: &str, fix: &str, problems: Vec<String>) {
 }
 
 #[test]
-#[ignore = "release-time check (D7.2): run by the release dry run and the release"]
+#[ignore = "release-time check (D7.2): run by the release cut and the release"]
 fn the_committed_editor_contract_snapshot_is_current() {
     if std::env::var_os("BYNK_BLESS").is_some() {
         xtask::editor_contract::write(&repo()).expect("write the snapshot");
@@ -45,7 +45,7 @@ fn the_committed_editor_contract_snapshot_is_current() {
 }
 
 #[test]
-#[ignore = "release-time check (D7.2): run by the release dry run and the release"]
+#[ignore = "release-time check (D7.2): run by the release cut and the release"]
 fn readme_indexes_every_adr_and_every_link_resolves() {
     assert_current(
         "design/decisions/README.md",
@@ -55,7 +55,7 @@ fn readme_indexes_every_adr_and_every_link_resolves() {
 }
 
 #[test]
-#[ignore = "release-time check (D7.2): run by the release dry run and the release"]
+#[ignore = "release-time check (D7.2): run by the release cut and the release"]
 fn greenfield_status_table_is_current() {
     let probes = xtask::greenfield_status::run_gated(&repo());
     assert_current(

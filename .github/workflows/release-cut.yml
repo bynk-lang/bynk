@@ -1,0 +1,313 @@
+name: Cut a release
+
+# The one-action release (S5.1 #4908, S5.2; D1 of design/tracks/ci-cd-redesign.md). One dispatch
+# stamps the pending increments, sets the version, cuts the release page, tags the result and moves
+# `main` on to its development version. release.yml then builds and publishes from the tag.
+#
+#   version   empty: the version `cargo xtask release-version` names. Or a version, for a step that
+#             is a decision: ending a candidate series, or a minor where a candidate is proposed.
+#   publish   off (the default): a dry run. The `cut` job does all of its work on a throwaway branch
+#             in the runner and NOTHING leaves it but the diff, kept as an artifact.
+#             On: the `land` job pushes, in one atomic push, `main` and the tag.
+#
+# `cut` runs the build and the tests, so it holds a read-only token and no secret. `land` holds the
+# App token, and mints it only after its last step that runs any of the repository's code. The two
+# commits pass between them as a git bundle, which `land` checks again before it pushes:
+#
+#   base   the tip of `main` when the run began, with a green CI run of its own
+#   S      base + what the stamp, the version bump and the cut write; the tag goes here
+#   D      S + the development version; `main` goes here
+#
+# S goes on the tip and on nothing older, so everything merged ships and there is nothing to merge
+# back. If `main` moves meanwhile, `land` refuses or the push does, neither `main` nor the tag has
+# changed, and the run is dispatched again. (D1 planned to release the newest commit with a green
+# record and merge it back, because `main` moved 60 times a day. It now moves about 10 times.)
+#
+# S and D carry the stamp's author and subject, because they are what those mark: a commit that
+# changes only what the stamp and the cut write. ci.yml and release-test-plan.sh read that as "the
+# parent's test results stand", so the release does not repeat what `main` has already passed.
+#
+# Setting up: the stamp App (STAMP_APP_ID) is in the bypass list of both rulesets, "main protection"
+# and "release tag protection". Without the second, the atomic push is refused as a whole.
+# A failed publish is not cut again: use "Re-run failed jobs" on the release run of the tag.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the v (empty: the next one)"
+        type: string
+        default: ""
+      publish:
+        description: "Push main and the tag, which publishes. Off: a dry run"
+        type: boolean
+        default: false
+
+# Read-only by default; `land` adds only what it needs.
+permissions:
+  contents: read
+
+# A release takes the stamp's group, so no batch is stamped while one is being cut.
+concurrency:
+  group: ${{ inputs.publish && 'stamp-main' || 'release-dry-run' }}
+  cancel-in-progress: false
+
+jobs:
+  cut:
+    name: Stamp, cut and check the release
+    runs-on: ubuntu-latest
+    # Up to 90 minutes of waiting for `main`'s CI run, and about 25 of work.
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read # main's CI run
+      pull-requests: read # an open stamp pull request
+    outputs:
+      base: ${{ steps.base.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Full history: the stamp orders pending files by when they merged (`git log`), and a
+      # shallow clone makes its boundary commit look like a root. No credentials are kept in
+      # `.git/config`, so nothing below can push even by mistake.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Here so that a refused release doesn't hold the stamp's group for hours; `land` asks again.
+      - name: Check who asked
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: bash scripts/ci/check-releaser.sh
+
+      - name: Pin the base
+        id: base
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [ "$PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::A release is cut from main, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          {
+            echo "From $(git rev-parse --short HEAD) on $GITHUB_REF_NAME; publish: $PUBLISH."
+            echo "Pending increments:"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          pending="$(find design/pending -maxdepth 1 -name '*.md' ! -name README.md | sort)"
+          printf '%s\n' "${pending:-(none)}" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Nothing to release: no pending file and no row on Unreleased (the stamp batch may
+          # already have stamped the increments, in which case only the cut remains).
+          if [ -z "$pending" ] && ! grep -q '^| \*\*' site/src/content/docs/reference/releases/unreleased.md; then
+            echo "::error::Nothing to release: no pending increment and no row on the Unreleased page."
+            exit 1
+          fi
+
+      # A dry run says nothing about the suite, so it does not wait for it.
+      - name: Wait for main's own CI run to pass
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.base.outputs.sha }}
+        run: bash scripts/ci/release-ready.sh
+
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      # bump-version.sh runs `npm install --package-lock-only`, and the cut runs the site's scripts.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: "24"
+
+      - name: Stamp the pending increments
+        run: cargo run --quiet --locked --package xtask -- stamp --apply
+
+      # The number is read from what the ledger gained since the previous tag. A version given by
+      # hand may be later than that and never earlier.
+      - name: Set the version the release takes
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            scripts/ci/release-version.sh valid "$VERSION" || { echo "::error::The version is neither X.Y.Z nor X.Y.Z-rc.N."; exit 1; }
+            ver="$(cargo run --quiet --locked --package xtask -- release-version --named "$VERSION")"
+          else
+            ver="$(cargo run --quiet --locked --package xtask -- release-version)"
+          fi
+          echo "This release is v$ver." | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          scripts/bump-version.sh "$ver"
+
+      - name: Cut the release page
+        run: cargo run --quiet --locked --package xtask -- release-page --apply
+
+      # A local commit: it leaves the runner only in the bundle below. The author and the subject's
+      # prefix are what ci.yml and release-test-plan.sh recognise a stamp commit by.
+      - name: Commit the release
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git config user.name "bynk-stamp[bot]"
+          git config user.email "306195007+bynk-stamp[bot]@users.noreply.github.com"
+          git switch -q -c release-cut
+          git add -A
+          git commit -q -m "chore(stamp): cut the v$VERSION release"
+          git diff --stat "$BASE_SHA" HEAD | tail -n 40 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Refuse any diff outside the allowlist, before anything else runs on it.
+      - name: Refuse a diff outside the allowlist
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: cargo run --quiet --locked --package xtask -- release-diff --base "$BASE_SHA"
+
+      # The same validation the emergency stamp runs before it pushes (stamp.yml): the drift guards
+      # over the tables, ledgers and generated pages, on the stamped tree.
+      - name: Validate the stamped tree
+        run: |
+          cargo build --workspace --locked
+          cargo test --package xtask --locked
+
+      # The base's CI run covers the code at the development version. These read the version, so they
+      # run at the release's too (xtask/tests/release_cut_workflow.rs keeps the list complete).
+      - name: Test what reads the version
+        run: |
+          cargo test --package bynk-project --locked --lib
+          cargo test --package bynk --locked --lib --test http_client --test mcp --test toolchain_key --test upgrade_notes_cli
+
+      # The checks D7.2 moved off pull requests (xtask/tests/release_checks.rs): on the stamped,
+      # derived tree, exactly as the release runs them.
+      - name: Run the release-time checks
+        run: cargo test --package xtask --locked --test release_checks -- --ignored
+
+      # Each moved check must still catch a deliberate regression, shown here on the throwaway
+      # tree: a stale snapshot and an unindexed ADR each fail it, then the tree is put back.
+      - name: Show the release-time checks still fail on a stale file
+        run: |
+          fail=0
+          printf '\n' >> bynk-lsp/editor-contract.json
+          if cargo test --package xtask --locked --test release_checks -- --ignored the_committed_editor_contract_snapshot_is_current; then
+            echo "::error::the editor contract check passed on a stale snapshot"; fail=1
+          fi
+          git checkout -- bynk-lsp/editor-contract.json
+          printf 'selftest\n' > design/decisions/9999-release-checks-selftest.md
+          if cargo test --package xtask --locked --test release_checks -- --ignored readme_indexes_every_adr_and_every_link_resolves; then
+            echo "::error::the decisions index check passed on an unindexed ADR"; fail=1
+          fi
+          rm design/decisions/9999-release-checks-selftest.md
+          git status --short
+          exit "$fail"
+
+      - name: Move on to the development version
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The checks changed the tree:"; git status --short; exit 1
+          fi
+          dev="$(cargo run --quiet --locked --package xtask -- release-version --dev)"
+          git switch -q -c release-dev
+          scripts/bump-version.sh "$dev"
+          git commit -q -a -m "chore(stamp): set main to $dev"
+          echo "main then reads $dev." | tee -a "$GITHUB_STEP_SUMMARY"
+          git bundle create release.bundle "$BASE_SHA..release-dev" release-cut release-dev
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-bundle
+          path: release.bundle
+          retention-days: 7
+
+      - name: Keep the diff
+        if: always()
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        # Staged, so a failed stamp or cut still shows what it had written, new files included.
+        run: |
+          rm -f release.bundle
+          git switch -q release-cut || true
+          git add -A || true
+          git diff --cached "$BASE_SHA" > release-cut.diff || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: release-cut-diff
+          path: release-cut.diff
+          retention-days: 7
+
+  land:
+    name: Push main and the tag
+    needs: cut
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: write # read main's CI run, and start the docs deploy
+      pull-requests: read # an open stamp pull request
+    env:
+      BASE_SHA: ${{ needs.cut.outputs.base }}
+      VERSION: ${{ needs.cut.outputs.version }}
+    steps:
+      # The base, which is on `main`: nothing `cut` wrote is built or run here.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.cut.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+      # The check that counts: `cut` asks the same, only to refuse before its long wait.
+      - name: Check who asked
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ACTOR: ${{ github.triggering_actor }}
+        run: bash scripts/ci/check-releaser.sh
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+        with:
+          save-if: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-bundle
+          path: bundle
+      # With the allowlist as `main` has it, built before the release commit is checked out.
+      - name: Check the two commits
+        run: |
+          cargo build --quiet --locked --package xtask
+          git fetch -q bundle/release.bundle release-cut:release-cut release-dev:release-dev
+          bash scripts/ci/check-release-commits.sh
+
+      # Last, after every step that runs any code of the repository's: the token.
+      - name: Mint stamp-app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.STAMP_APP_ID }}
+          private-key: ${{ secrets.STAMP_APP_KEY }}
+      - name: Is main still where the release was cut?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.cut.outputs.base }}
+          READY_MAX_POLLS: "0"
+        run: bash scripts/ci/release-ready.sh
+      # Both or neither. A fast-forward only: a `main` that has moved refuses the push.
+      - name: Push main and the tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git"
+          if ! git push --atomic "$remote" "release-dev:refs/heads/main" "release-cut:refs/tags/v$VERSION"; then
+            echo "::error::Nothing was pushed: main and the tag are as they were. Either main moved (dispatch this again) or a ruleset refused the App (see the head of this file)."
+            exit 1
+          fi
+          echo "Tagged v$VERSION. release.yml publishes it: https://github.com/$GH_REPO/actions/workflows/release.yml" | tee -a "$GITHUB_STEP_SUMMARY"
+      # deploy-site.yml deploys what the merge queue tested, which this push did not go through.
+      - name: Deploy the docs with the release's page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh api --method POST "repos/$GH_REPO/actions/workflows/deploy-site.yml/dispatches" -f ref=main

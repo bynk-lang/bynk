@@ -1,9 +1,7 @@
 name: Release
 
-# Tag-driven release. Pushing a version tag matching the manifests does the
-# whole release in one shot:
-#
-#     git tag v0.16.0 && git push origin v0.16.0
+# Tag-driven release. release-cut.yml cuts a release and pushes its tag (one dispatch; Part 4 of
+# design/bynk-release-discipline.md), and a version tag matching the manifests does the rest here:
 #
 #   -> verify (tag/version match + on-main) -> the test suite on all three OSes
 #      (minus any leg ci.yml already passed on the tagged commit: `plan`, #3391)
@@ -15,25 +13,24 @@ name: Release
 #      bynk-lang org canary (the `canary` job).
 #
 # The repo carries a single version across all manifests (see design/README.md
-# "Versioning & release"): the increment PR runs scripts/bump-version.sh, and a
-# release tag is cut when a version is to be shipped. The VS Code extension
+# "Versioning & release"), and it moves only at a release. The VS Code extension
 # has its own repository and version line (bynk-lang/vscode-bynk); it is
 # enrolled in the org canary, so the `canary` job below also tells it about each
 # release, and its pin-bump workflow moves its bynkServerVersion pin.
 #
 # The registry publishes are irreversible. The `verify` + `test` gates (the
 # tag/version match, the tagged commit being on `main`, and a green suite on
-# all three host OSes) stand in for an approval gate. Tags are NOT covered by the `main` ruleset, so the on-main
-# ancestry check RAISES THE BAR against a `v*` tag (or a manual dispatch from a
+# all three host OSes) stand in for an approval gate. The "release tag protection"
+# ruleset restricts who creates a `v*` tag, and the on-main
+# ancestry check RAISES THE BAR against such a tag (or a manual dispatch from a
 # branch) releasing an unreviewed commit — see #730. It is a partial mitigation,
 # not the whole fix: a tag-triggered (or branch-dispatched) run executes the
 # workflow definition FROM THE TAGGED COMMIT, so an attacker who authors that
 # commit can strip this check before it runs. What the ancestry gate does stop
 # is tagging an *existing, honest* commit that never reached `main` (e.g. an
-# unmerged PR-branch head that still carries this workflow). Closing the residual
-# needs the deferred `v*` tag ruleset (restrict tag creation to the maintainer)
-# and, once the repo is public, an Environment with required reviewers for a
-# one-click pause — the latter tracked separately because it needs the
+# unmerged PR-branch head that still carries this workflow). The tag ruleset
+# closes most of the residual; what is left would take an Environment with required reviewers for a
+# one-click pause, tracked separately because it needs the
 # crates.io/npm Trusted Publishers re-registered with that environment, since
 # they are wired with "no environment" below (see the publish-jobs notes).
 #
@@ -119,7 +116,7 @@ jobs:
           if [ -f "$page" ]; then
             echo "::notice::$page is present"
           else
-            echo "::error::$page is missing. Cut the release before tagging: run \`cargo xtask release-page --apply\` and merge it in a PR of its own once the stamp has consumed every design/pending/ file, then tag that merge commit v${ver}."
+            echo "::error::$page is missing. A release is cut before it is tagged: dispatch release-cut.yml, or follow Part 4 of design/bynk-release-discipline.md by hand."
             exit 1
           fi
       - name: The release's sidebar entry and route are in the tree
