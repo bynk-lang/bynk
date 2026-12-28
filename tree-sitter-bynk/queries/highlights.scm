@@ -26,6 +26,7 @@
   "message"
   "batch"
   "Events"
+  "envelope"
 ] @keyword
 
 [

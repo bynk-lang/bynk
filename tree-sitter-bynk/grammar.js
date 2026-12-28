@@ -1595,7 +1595,11 @@ module.exports = grammar({
             // string or integer values (Signature: secret/header/timestamp +
             // integer tolerance).
             optional(field("config", $.scheme_config)),
-            optional(seq(",", "identity", "=", field("identity", $._type_ref))),
+            // ADR 1204: entries are separated by commas or newlines; the grammar is permissive
+            // about which, and the compiler reports a missing separator.
+            optional(","),
+            optional(seq("identity", "=", field("identity", $._type_ref), optional(","))),
+            repeat(seq(field("envelope", $.envelope_field), optional(","))),
             "}",
           ),
           seq(
@@ -1605,6 +1609,20 @@ module.exports = grammar({
             field("predicate", $._expression),
           ),
         ),
+      ),
+    // `envelope event: EventName = Header("X-GitHub-Event")`: a header a webhook actor names, read
+    // once its signature is verified.
+    envelope_field: ($) =>
+      seq(
+        "envelope",
+        field("name", $.identifier),
+        ":",
+        field("type", $._type_ref),
+        "=",
+        field("source", $.identifier),
+        "(",
+        field("argument", $.string_literal),
+        ")",
       ),
     // The closed, compiler-known scheme set. `None`/`Internal` are zero-crypto;
     // `Bearer` (JWT/HS256), `Signature` (HMAC over the body), and `Oidc`

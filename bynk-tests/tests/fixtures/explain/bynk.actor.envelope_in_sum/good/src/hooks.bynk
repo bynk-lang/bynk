@@ -1,0 +1,20 @@
+context hooks
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "JWT_KEY"), identity = UserId }
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: String = Header("X-GitHub-Event")
+}
+
+service api from http {
+	on POST("/github") (body: Bytes) -> Effect[HttpResult[()]] by h: GitHub {
+		NoContent
+	}
+
+	on POST("/import") (body: Bytes) -> Effect[HttpResult[()]] by u: User {
+		NoContent
+	}
+}

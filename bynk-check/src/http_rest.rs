@@ -46,11 +46,12 @@ pub(crate) fn check_rest_routes(
     let mut names: HashMap<String, (&Handler, String)> = HashMap::new();
     for service in services {
         for handler in &service.handlers {
-            let HandlerKind::Http { method, path } = &handler.kind else {
+            let HandlerKind::Http { method, path, arm } = &handler.kind else {
                 continue;
             };
             check_rest(handler, path, stability, errors);
-            let name = crate::emitted_names::http_handler_name(method.as_str(), path);
+            let name =
+                crate::emitted_names::http_handler_name(method.as_str(), path, arm.as_deref());
             let shape = route_shape(path);
             match names.get(&name) {
                 // One route spelt twice (`/a`, `/a/`) is `bynk.http.duplicate_route`'s

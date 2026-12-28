@@ -405,6 +405,10 @@ fn complete_base(
     if is_sender_refinement_where(line_prefix) {
         return vec![Completion::snippet("Dmarc", "Dmarc(${1:DmarcPass})")];
     }
+    // The envelope-refinement track (S5, S6): an envelope clause, and a refinement that reads one.
+    if let Some(items) = envelope_candidates(line_prefix, doc_text) {
+        return items;
+    }
     // 4g. `where <cursor>` — the closed refinement-predicate vocabulary.
     // Shared by a type declaration's `type X = Base where <cursor>` and
     // (#472) a match arm's `_ where <cursor>`; both reuse the same closed
@@ -2219,6 +2223,48 @@ fn is_sender_refinement_where(line_prefix: &str) -> bool {
     t.starts_with("actor ") && t.contains("= Sender where")
 }
 
+/// After `envelope <name>: <Type> =`, the one source; after `actor <Name> = <Base> where`, the
+/// envelope fields of a base this document declares.
+fn envelope_candidates(line_prefix: &str, doc_text: &str) -> Option<Vec<Completion>> {
+    let line = line_prefix.trim_start();
+    if let Some(clause) = line.strip_prefix("envelope ") {
+        let (_, source) = clause.split_once('=')?;
+        return (!source.contains('(')).then(|| {
+            vec![Completion::snippet(
+                "Header",
+                "Header(\"${1:X-GitHub-Event}\")",
+            )]
+        });
+    }
+    let (_, refinement) = line.strip_prefix("actor ")?.split_once('=')?;
+    let (base, _) = refinement.split_once(" where")?;
+    let base = base.trim();
+    let SourceUnit::Context(context) = parse_source_unit(doc_text)? else {
+        return None;
+    };
+    let actor = context.items.iter().find_map(|item| match item {
+        CommonsItem::Actor(a) if a.name.name == base && !a.envelope.is_empty() => Some(a),
+        _ => None,
+    })?;
+    Some(
+        actor
+            .envelope
+            .iter()
+            .map(|field| {
+                Completion::item(
+                    field.name.name.clone(),
+                    CompletionKind::Field,
+                    Some(format!(
+                        "envelope field: {}",
+                        crate::symbols::type_ref_str(&field.type_ref)
+                    )),
+                )
+                .with_doc(field.documentation.as_ref().map(|d| d.text.as_str()))
+            })
+            .collect(),
+    )
+}
+
 /// Whether `line` ends where a handler kind is typed: after `on`.
 pub fn is_handler_kind_position(line: &str) -> bool {
     after_clause_keyword(line, "on")
@@ -3420,6 +3466,14 @@ pub const SNIPPETS: &[(&str, &str)] = &[
     (
         "actor",
         "actor ${1:Name} { auth = ${2:Bearer(secret = \"AUTH_JWT_SECRET\")}, identity = ${3:UserId} }",
+    ),
+    (
+        "actor envelope",
+        "actor ${1:GitHub} {\n\tauth = Signature(secret = \"${2:GITHUB_SECRET}\", header = \"${3:X-Hub-Signature-256}\")\n\tenvelope ${4:event}: ${5:String} = Header(\"${6:X-GitHub-Event}\")\n}",
+    ),
+    (
+        "envelope",
+        "envelope ${1:event}: ${2:String} = Header(\"${3:X-GitHub-Event}\")",
     ),
     (
         "agent",
@@ -5399,6 +5453,19 @@ mod tests {
         // emits Id.of/Id.unsafe for every Refined body, refinement or not).
         let doc = "commons m {\n  type Id = Int\n}\n";
         assert!(find(&complete("  Id.", doc, None), "of", CompletionKind::Member).is_some());
+    }
+
+    #[test]
+    fn an_envelope_completes_its_source_and_a_refinement_its_fields() {
+        let source = complete("  envelope event: String = ", "context a.b\n", None);
+        assert!(find(&source, "Header", CompletionKind::Snippet).is_some());
+        let doc = "context a.b\n\nactor GitHub {\n\tauth = Signature(secret = \"K\", header = \"X-Sig\")\n\tenvelope event: String = Header(\"X-Event\")\n}\n\nactor Plain { auth = Bearer(secret = \"K\"), identity = String }\n";
+        let fields = complete("actor Push = GitHub where ", doc, None);
+        let event = find(&fields, "event", CompletionKind::Field).expect("the field is offered");
+        assert_eq!(event.detail.as_deref(), Some("envelope field: String"));
+        assert!(find(&fields, "NonEmpty", CompletionKind::Snippet).is_none());
+        let plain = complete("actor Admin = Plain where ", doc, None);
+        assert!(find(&plain, "event", CompletionKind::Field).is_none());
     }
 
     #[test]

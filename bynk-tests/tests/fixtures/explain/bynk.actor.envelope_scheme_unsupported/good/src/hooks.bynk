@@ -1,0 +1,15 @@
+context hooks
+
+type Traced = {
+	@name("X-Trace") trace: String,
+}
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "JWT_KEY"), identity = UserId }
+
+service api from http {
+	on GET("/me") (headers: Traced) -> Effect[HttpResult[()]] by u: User {
+		NoContent
+	}
+}

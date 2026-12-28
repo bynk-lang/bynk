@@ -20,14 +20,14 @@ use bynk_syntax::ast::{CommonsItem, Param};
 /// once its last production caller converted to this `IrHttpMethod` version,
 /// which every call site now holds already-resolved (`IrHandlerKind::Http`'s
 /// own payload) rather than re-deriving from `HandlerKind::Http`.
-pub fn http_handler_method_name_ir(method: IrHttpMethod, path: &str) -> String {
-    http_handler_method_name_from_str(method.as_str(), path)
+pub fn http_handler_method_name_ir(method: IrHttpMethod, path: &str, arm: Option<&str>) -> String {
+    http_handler_method_name_from_str(method.as_str(), path, arm)
 }
 
 /// The scheme itself lives in `bynk_check::emitted_names`, so the checker can
 /// refuse two handlers whose names would collide (#3752, D6).
-fn http_handler_method_name_from_str(method: &str, path: &str) -> String {
-    bynk_check::emitted_names::http_handler_name(method, path)
+fn http_handler_method_name_from_str(method: &str, path: &str, arm: Option<&str>) -> String {
+    bynk_check::emitted_names::http_handler_name(method, path, arm)
 }
 
 /// Slice 3 (semantic-debugging track, ADR 0105): the debug-metadata sidecar's
@@ -45,9 +45,12 @@ pub fn collect_handler_labels(commons: &TypedCommons) -> Option<String> {
                 let (mut cron_idx, mut queue_idx) = (0usize, 0usize);
                 for h in &s.handlers {
                     let pair = match lower_handler_kind_ir(&h.kind) {
-                        IrHandlerKind::Http { method, path } => (
-                            http_handler_method_name_ir(method, &path),
-                            format!("{} \"{}\"", method.as_str(), path),
+                        IrHandlerKind::Http { method, path, arm } => (
+                            http_handler_method_name_ir(method, &path, arm.as_deref()),
+                            {
+                                let by = arm.map(|a| [" by ", &a].concat()).unwrap_or_default();
+                                format!("{} \"{path}\"{by}", method.as_str())
+                            },
                         ),
                         IrHandlerKind::Cron { expr } => {
                             let n = cron_handler_method_name(&s.name.name, cron_idx);

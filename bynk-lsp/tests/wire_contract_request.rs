@@ -109,6 +109,7 @@ fn rate_limiter_http_boundary() {
         BoundaryKind::Http {
             method: IrHttpMethod::Get,
             path: "/check/:client".to_string(),
+            arm: None,
         }
     );
     let bare_param = match &model.envelope {

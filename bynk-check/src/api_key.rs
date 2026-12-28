@@ -629,7 +629,7 @@ fn calls_an_api_key_route(
         };
         table.services.get(service).is_some_and(|svc| {
             svc.handlers.iter().any(|h| {
-                matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method, path: p }
+                matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method, path: p, .. }
                     if method == verb && p == path)
                     && h.by_clause.as_ref().is_some_and(|by| {
                         // #3939 (slice 4): or a sum with an `ApiKey` member.

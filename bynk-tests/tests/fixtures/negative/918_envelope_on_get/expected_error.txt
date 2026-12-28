@@ -1,0 +1,2 @@
+bynk.actor.signature_requires_body
+# exact

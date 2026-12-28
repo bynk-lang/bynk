@@ -1,8 +1,13 @@
 //! The external HTTP routes of the Worker entry: the route table and the per-route dispatch.
 
+use super::envelope_route::{EnvelopeSpec, envelope_spec};
 use super::field_specs::{
     FieldSpec, MultipartSpec, cookies_field_specs, effective_max_body, field_specs_exprs,
     form_field_specs, headers_field_specs, multipart_spec, query_field_specs,
+};
+use super::http_body::{
+    malformed_body, payload_too_large, push_body_value, push_content_length_guard,
+    push_counted_read, push_signature_check, streamed_body,
 };
 use super::http_policy::param_count;
 use super::respond::{
@@ -13,13 +18,13 @@ use super::wire::{deserialise_call, http_result_inner, wire_ident};
 use super::{consumed_credential_headers, rejected_surface, signed_cookie_name};
 use crate::emitter::{RuntimeUse, http_handler_method_name_ir};
 use crate::ts_build::{
-    and_expr, as_expr, await_expr, binary, block, bool_lit, call, cond_expr, const_, ident, if_,
-    index, let_typed, member, method_call, new, null_lit, num_lit, or_expr, paren, return_,
-    str_lit, strict_eq, strict_neq,
+    and_expr, as_expr, await_expr, block, bool_lit, call, cond_expr, const_, ident, if_, index,
+    let_typed, member, method_call, new, null_lit, num_lit, or_expr, paren, return_, str_lit,
+    strict_eq, strict_neq,
 };
 use bynk_check::symbols::UnitTable;
 use bynk_syntax::ast::{BaseType, Handler, TypeRef};
-use bynk_ts::{TsExpr, TsStmt, TsType, TsTypeMember};
+use bynk_ts::{TsExpr, TsStmt, TsType};
 
 #[derive(Debug, Clone)]
 pub(super) struct HttpRoute {
@@ -30,6 +35,11 @@ pub(super) struct HttpRoute {
     pub(super) method: bynk_model::IrHttpMethod,
     pub(super) path: String,
     pub(super) handler: Handler,
+    /// The discriminator the handler's `by` clause names, when it is one of several handlers
+    /// of its method and path (ADR 1206).
+    pub(super) arm: Option<String>,
+    /// The headers the route's actor names, decoded once its signature is verified (ADR 1204).
+    pub(super) envelope: Option<EnvelopeSpec>,
     /// v0.47: the handler's `by` clause names a Bearer actor, so its surface
     /// wrapper runs the verification seam and takes the request as its first
     /// argument.
@@ -130,6 +140,10 @@ pub(super) struct HttpRoute {
     /// fields kind `"file"`) and its per-file and part-count caps.
     pub(super) multipart: Option<MultipartSpec>,
 }
+
+/// How a route's synthesised responses are stamped: its CORS and security constants, and its
+/// rejection renderer.
+pub(super) type Sites<'a> = (Option<&'a str>, Option<&'a str>, Rejection<'a>);
 
 /// #3994: the cookie argument of `__requestHeaders` when only headers are hidden: no cookie.
 fn no_cookie_arg() -> TsExpr {
@@ -375,8 +389,18 @@ impl HttpRoute {
             || self.issues_cookie
     }
 
+    /// Whether two routes are handlers of one method and path, told apart by an envelope.
+    pub(super) fn shares_dispatch(&self, other: &HttpRoute) -> bool {
+        self.envelope.is_some() && (self.method, &self.path) == (other.method, &other.path)
+    }
+
+    /// The surface method that serves this route.
+    pub(super) fn method_key(&self) -> String {
+        http_handler_method_name_ir(self.method, &self.path, self.arm.as_deref())
+    }
+
     /// How this route's router rejections are rendered (#3916).
-    fn rejection(&self) -> Rejection<'_> {
+    pub(super) fn rejection(&self) -> Rejection<'_> {
         Rejection {
             hook: self.rejected.as_deref(),
             problem: self.error_problem,
@@ -411,7 +435,7 @@ pub(super) struct Rejection<'a> {
 /// *every response a `from http` route emits carries the policy* — before this,
 /// the bare-`new Response` rejection sites skipped the wrapper (#659), leaving
 /// `nosniff` off precisely the responses that reflect attacker input.
-fn stamp_rejection(
+pub(super) fn stamp_rejection(
     inner: TsExpr,
     cors_const: Option<&str>,
     security_const: Option<&str>,
@@ -463,7 +487,7 @@ fn stamp_rejection(
 /// (#1825), then, for a route with path parameters, #3908's `400 MalformedPath`:
 /// a path whose percent-encoding does not decode is the client's error and no
 /// fault, answered before the actor, body or handler.
-fn route_prelude(
+pub(super) fn route_prelude(
     route: &HttpRoute,
     (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
 ) -> Vec<TsStmt> {
@@ -506,6 +530,8 @@ fn sort_routes(mut routes: Vec<HttpRoute>) -> Vec<HttpRoute> {
             .cmp(&param_count(&b.path))
             .then_with(|| a.method.as_str().cmp(b.method.as_str()))
             .then_with(|| a.path.cmp(&b.path))
+            // The handlers of one route stay together, its catch-all last.
+            .then_with(|| a.arm.is_none().cmp(&b.arm.is_none()))
     });
     let keys: Vec<(&str, &str)> = routes
         .iter()
@@ -527,7 +553,7 @@ fn sort_routes(mut routes: Vec<HttpRoute>) -> Vec<HttpRoute> {
 /// type (a missing one is accepted). A router decision like the `413`, ahead of
 /// the auth seam and the body read, so it costs nothing and reveals nothing.
 /// `@form` and `@multipart` routes have their own checks.
-fn raw_json_media_guard(
+pub(super) fn raw_json_media_guard(
     route: &HttpRoute,
     has_body: bool,
     (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
@@ -578,13 +604,32 @@ fn raw_json_media_guard(
     ))
 }
 
+/// The dispatch of the handlers of one method and path: one, or several told apart by the
+/// envelope their actor declares.
+pub(super) fn dispatch_routes(
+    routes: &[HttpRoute],
+    policy: (Option<&str>, Option<&str>),
+    ru: &RuntimeUse,
+    consumed_types: &std::collections::HashSet<String>,
+) -> TsStmt {
+    if routes[0].envelope.is_some() {
+        return super::envelope_route::emit_envelope_route_dispatch(
+            routes,
+            policy,
+            ru,
+            consumed_types,
+        );
+    }
+    emit_http_route_dispatch(&routes[0], policy.0, policy.1, ru, consumed_types)
+}
+
 /// Generate the per-route dispatch block for one `on http` handler. The
 /// router has already been entered via `try`; this block extracts path
 /// parameters, deserialises the body (when present), invokes the handler,
 /// and serialises the HttpResult through `httpResultToResponse`. Returns
 /// the whole bare `{ ... }` block statement — `emit_worker_entry`'s own
 /// caller pushes it directly into the `try` block's own statement list.
-pub(super) fn emit_http_route_dispatch(
+fn emit_http_route_dispatch(
     route: &HttpRoute,
     cors_const: Option<&str>,
     security_const: Option<&str>,
@@ -593,48 +638,8 @@ pub(super) fn emit_http_route_dispatch(
 ) -> TsStmt {
     let h = &route.handler;
     let rejected = route.rejection();
-    let method_key = http_handler_method_name_ir(route.method, &route.path);
-    let has_path_params = param_count(&route.path) > 0;
-    // v0.139 (ADR 0162 D3): a `GET` route also answers `HEAD` — the guard widens
-    // so the `GET` handler runs, then the built response's body is stripped
-    // below. Other methods match exactly.
-    let method_guard = if route.method == bynk_model::IrHttpMethod::Get {
-        or_expr(
-            strict_eq(ident("method"), str_lit("GET")),
-            strict_eq(ident("method"), str_lit("HEAD")),
-        )
-    } else if super::pass_through::is_any(route) {
-        super::pass_through::guard(route)
-    } else {
-        strict_eq(ident("method"), str_lit(route.method.as_str()))
-    };
-
-    let mut inner: Vec<TsStmt> = Vec::new();
-    if has_path_params {
-        inner.push(const_(
-            "__m",
-            call(
-                ident("__matchPath"),
-                vec![str_lit(route.path.clone()), ident("path")],
-            ),
-        ));
-    }
-    let route_cond = if has_path_params {
-        and_expr(method_guard, ident("__m"))
-    } else {
-        // #3909: a literal route is matched the same way, so an empty segment is
-        // insignificant and a literal is compared percent-decoded.
-        and_expr(
-            method_guard,
-            strict_neq(
-                call(
-                    ident("__matchPath"),
-                    vec![str_lit(route.path.clone()), ident("path")],
-                ),
-                null_lit(),
-            ),
-        )
-    };
+    let method_key = route.method_key();
+    let (mut inner, route_cond) = route_condition(route);
 
     // #1825: names the route, by its pattern, for the fault log.
     let mut guarded = route_prelude(route, (cors_const, security_const, rejected));
@@ -662,27 +667,7 @@ pub(super) fn emit_http_route_dispatch(
     // (opt-in). This placement also covers a multi-actor sum route, whose wrapper
     // reads the body itself.
     let has_body = h.params.iter().any(|p| p.name.name == "body");
-    // The synthesised `413`, shared by the `Content-Length` fast-reject and the
-    // counted read below.
-    let too_large = |cap: i64| {
-        stamp_rejection(
-            json_response(
-                json_error_kind(
-                    "PayloadTooLarge",
-                    vec![(
-                        "details".to_string(),
-                        str_lit(format!(
-                            "request body exceeds {cap} bytes; `@limit(maxBody: …)` raises it"
-                        )),
-                    )],
-                ),
-                413,
-            ),
-            cors_const,
-            security_const,
-            rejected,
-        )
-    };
+    let too_large = |cap: i64| payload_too_large(cap, (cors_const, security_const, rejected));
     guarded.extend(raw_json_media_guard(
         route,
         has_body,
@@ -694,28 +679,247 @@ pub(super) fn emit_http_route_dispatch(
         (cors_const, security_const, rejected),
     ));
     if let Some(cap) = route.max_body.filter(|_| has_body) {
-        guarded.push(const_(
-            "__contentLength",
-            method_call(
-                member(ident("request"), "headers"),
-                "get",
-                vec![str_lit("content-length")],
-            ),
-        ));
-        guarded.push(if_(
-            and_expr(
-                strict_neq(ident("__contentLength"), null_lit()),
-                binary(
-                    bynk_ts::TsBinaryOp::GreaterThan,
-                    call(ident("globalThis.Number"), vec![ident("__contentLength")]),
-                    num_lit(cap.to_string()),
-                ),
-            ),
-            block(vec![return_(Some(too_large(cap)))]),
-        ));
+        push_content_length_guard(cap, (cors_const, security_const, rejected), &mut guarded);
     }
 
     // Extract path parameters from the matched params map.
+    let call_args = push_params(
+        route,
+        (cors_const, security_const, rejected),
+        ru,
+        consumed_types,
+        &mut guarded,
+    );
+
+    // Body parameter (POST/PUT/PATCH). A multi-actor sum route's wrapper reads
+    // and parses the body itself (it must verify over the raw bytes first), so
+    // the entry skips the body here and passes only `request`.
+    if !route.sum
+        && let Some(body_param) = h.params.iter().find(|p| p.name.name == "body")
+    {
+        // v0.188 (#659): the body-read rejections are stamped with the service
+        // policy just like the handled `200`. bynk_ts::TsExpr here, at their use site, to
+        // match the local style (the `413`, `body_reject`, and path-param
+        // rejections are all built lazily too) — a bodyless `GET` never allocates
+        // them. `malformed_400` is reached from both the signature and plain body
+        // paths; `unauthorized_401` only from the signature seam, so it is built
+        // there; the input-reflecting body-deser `400` stamps inline below.
+        let malformed_400 = || malformed_body((cors_const, security_const, rejected));
+        // A capped body is read through the counting reader, so a chunked body, or
+        // one whose `Content-Length` understates it, is cut off at the cap with the
+        // same `413` as the fast-reject above. A raw route is always capped.
+        let streamed = streamed_body(route); // pulled by the handler, so not read here
+        let counted = route.max_body.filter(|_| !streamed);
+        let raw = route.raw.is_some();
+        let form = route.form_fields.as_ref();
+        let multipart = route.multipart.as_ref();
+        let decoded = || {
+            method_call(
+                new(ident("globalThis.TextDecoder"), vec![]),
+                "decode",
+                vec![ident("__bytes")],
+            )
+        };
+        if let Some(cap) = counted {
+            push_counted_read(cap, (cors_const, security_const, rejected), &mut guarded);
+        }
+        if !raw && form.is_none() && multipart.is_none() {
+            guarded.push(let_typed("__body_json", TsType::named("__JsonValue")));
+        }
+        if let Some(seam) = &route.signature {
+            // v0.51: read the raw body once, verify the HMAC fail-closed (401),
+            // then parse the body param from the *same* bytes (not a re-read /
+            // re-serialisation — the signature is over these exact bytes).
+            // What the HMAC covers: a raw route's octets as received; otherwise
+            // the body's text.
+            let signed = if raw || multipart.is_some() {
+                ident("__bytes")
+            } else if counted.is_some() {
+                guarded.push(const_("__raw", decoded()));
+                ident("__raw")
+            } else {
+                guarded.push(let_typed("__raw", TsType::named("string")));
+                guarded.push(try_catch_stmt(
+                    vec![TsStmt::assign(
+                        ident("__raw"),
+                        await_expr(method_call(ident("request"), "text", vec![])),
+                        None,
+                    )],
+                    None,
+                    vec![return_(Some(malformed_400()))],
+                ));
+                ident("__raw")
+            };
+            push_signature_check(
+                route,
+                seam,
+                signed,
+                (cors_const, security_const, rejected),
+                &mut guarded,
+            );
+            if !raw && form.is_none() && multipart.is_none() {
+                guarded.push(try_catch_stmt(
+                    vec![TsStmt::assign(
+                        ident("__body_json"),
+                        as_expr(
+                            method_call(ident("globalThis.JSON"), "parse", vec![ident("__raw")]),
+                            TsType::named("__JsonValue"),
+                        ),
+                        None,
+                    )],
+                    None,
+                    vec![return_(Some(malformed_400()))],
+                ));
+            }
+        } else if multipart.is_some() {
+            // The counted bytes in `__bytes` are parsed below.
+        } else if form.is_some() {
+            // The body's text, read here; the form reader below decodes it.
+            if counted.is_some() {
+                guarded.push(const_("__raw", decoded()));
+            } else {
+                guarded.push(let_typed("__raw", TsType::named("string")));
+                guarded.push(try_catch_stmt(
+                    vec![TsStmt::assign(
+                        ident("__raw"),
+                        await_expr(method_call(ident("request"), "text", vec![])),
+                        None,
+                    )],
+                    None,
+                    vec![return_(Some(malformed_400()))],
+                ));
+            }
+        } else if !raw {
+            let parsed = if counted.is_some() {
+                method_call(ident("globalThis.JSON"), "parse", vec![decoded()])
+            } else {
+                // This site's own real historical text keeps the
+                // parens (`(await request.json()) as JsonValue`),
+                // unlike the `/_bynk/call/` dispatch's bare `args`
+                // above — see that site's own comment.
+                paren(await_expr(method_call(ident("request"), "json", vec![])))
+            };
+            guarded.push(try_catch_stmt(
+                vec![TsStmt::assign(
+                    ident("__body_json"),
+                    as_expr(parsed, TsType::named("__JsonValue")),
+                    None,
+                )],
+                None,
+                vec![return_(Some(malformed_400()))],
+            ));
+        }
+        push_body_value(
+            route,
+            body_param,
+            (cors_const, security_const, rejected),
+            ru,
+            &mut guarded,
+        );
+    }
+
+    // Invoke the handler and serialise the HttpResult. The handler is
+    // wrapped on the surface so its deps are wired by `compose`. v0.47: a
+    // Bearer wrapper takes the request first (it runs the verification seam).
+    let surface_args: Vec<TsExpr> = if identity_early_at.is_some() {
+        // #3926: the verified principal replaces the request: the wrapper's seam already ran.
+        let mut a = call_args;
+        a.push(member(member(ident("__v"), "value"), "principal"));
+        a
+    } else if route.takes_request() {
+        // The Bearer, Oidc, and sum wrappers take the request first (they run the
+        // verification seam); a sum wrapper also reads/parses the body itself,
+        // so `call_args` here carries only the path params.
+        let mut a = vec![ident("request")];
+        a.extend(call_args.iter().cloned());
+        a
+    } else {
+        call_args
+    };
+    push_handler_invocation(route, method_key, surface_args, too_large, &mut guarded);
+    let build_expr = response_of(route, (cors_const, security_const), ru);
+    // v0.139 (ADR 0162 D3): on a `GET` route, a `HEAD` returns the same status
+    // and headers with an empty body — the handler ran, so the headers are the
+    // real ones a `GET` would produce; `headResponse` discards the body without
+    // reading it (a `Streaming` body is never drained).
+    // #3926: the refusal of an identity route's verification goes through the same response
+    // policy as any other result (challenge, CORS, security headers, `HEAD`), so it is the
+    // `401`/`403` the wrapper always gave.
+    let finish = |build: TsExpr| final_return(route, build);
+    if let Some(at) = identity_early_at {
+        let mut refusal = vec![const_("result", member(ident("__v"), "error"))];
+        refusal.extend(finish(build_expr.clone()));
+        guarded.insert(
+            at,
+            if_(
+                strict_eq(member(ident("__v"), "tag"), str_lit("Err")),
+                block(refusal),
+            ),
+        );
+    }
+    guarded.extend(finish(build_expr));
+
+    inner.push(if_(route_cond, block(guarded)));
+    block(inner)
+}
+
+/// The match of the request's path that comes before a route's block, when its pattern has
+/// parameters, and the condition the block runs under.
+pub(super) fn route_condition(route: &HttpRoute) -> (Vec<TsStmt>, TsExpr) {
+    let has_path_params = param_count(&route.path) > 0;
+    // v0.139 (ADR 0162 D3): a `GET` route also answers `HEAD` — the guard widens
+    // so the `GET` handler runs, then the built response's body is stripped
+    // below. Other methods match exactly.
+    let method_guard = if route.method == bynk_model::IrHttpMethod::Get {
+        or_expr(
+            strict_eq(ident("method"), str_lit("GET")),
+            strict_eq(ident("method"), str_lit("HEAD")),
+        )
+    } else if super::pass_through::is_any(route) {
+        super::pass_through::guard(route)
+    } else {
+        strict_eq(ident("method"), str_lit(route.method.as_str()))
+    };
+
+    let mut inner: Vec<TsStmt> = Vec::new();
+    if has_path_params {
+        inner.push(const_(
+            "__m",
+            call(
+                ident("__matchPath"),
+                vec![str_lit(route.path.clone()), ident("path")],
+            ),
+        ));
+    }
+    let condition = if has_path_params {
+        and_expr(method_guard, ident("__m"))
+    } else {
+        // #3909: a literal route is matched the same way, so an empty segment is
+        // insignificant and a literal is compared percent-decoded.
+        and_expr(
+            method_guard,
+            strict_neq(
+                call(
+                    ident("__matchPath"),
+                    vec![str_lit(route.path.clone()), ident("path")],
+                ),
+                null_lit(),
+            ),
+        )
+    };
+    (inner, condition)
+}
+
+/// The route's path, query, header and cookie parameters, each bound from the request, and the
+/// arguments they give the surface call, `body` among them in its place.
+pub(super) fn push_params(
+    route: &HttpRoute,
+    (cors_const, security_const, rejected): Sites,
+    ru: &RuntimeUse,
+    consumed_types: &std::collections::HashSet<String>,
+    guarded: &mut Vec<TsStmt>,
+) -> Vec<TsExpr> {
+    let h = &route.handler;
     let mut call_args: Vec<TsExpr> = Vec::new();
     for p in &h.params {
         let pname = &p.name.name;
@@ -794,7 +998,7 @@ pub(super) fn emit_http_route_dispatch(
         if bind_request_record_param(
             route,
             p,
-            &mut guarded,
+            guarded,
             &mut call_args,
             (cors_const, security_const, rejected),
             ru,
@@ -829,393 +1033,17 @@ pub(super) fn emit_http_route_dispatch(
         }
         call_args.push(ident(jname));
     }
+    call_args
+}
 
-    // Body parameter (POST/PUT/PATCH). A multi-actor sum route's wrapper reads
-    // and parses the body itself (it must verify over the raw bytes first), so
-    // the entry skips the body here and passes only `request`.
-    if !route.sum
-        && let Some(body_param) = h.params.iter().find(|p| p.name.name == "body")
-    {
-        // v0.188 (#659): the body-read rejections are stamped with the service
-        // policy just like the handled `200`. bynk_ts::TsExpr here, at their use site, to
-        // match the local style (the `413`, `body_reject`, and path-param
-        // rejections are all built lazily too) — a bodyless `GET` never allocates
-        // them. `malformed_400` is reached from both the signature and plain body
-        // paths; `unauthorized_401` only from the signature seam, so it is built
-        // there; the input-reflecting body-deser `400` stamps inline below.
-        let malformed_400 = || {
-            stamp_rejection(
-                json_response(
-                    json_error_kind(
-                        "MalformedJson",
-                        vec![("details".to_string(), str_lit("Invalid request body"))],
-                    ),
-                    400,
-                ),
-                cors_const,
-                security_const,
-                rejected,
-            )
-        };
-        // A capped body is read through the counting reader, so a chunked body, or
-        // one whose `Content-Length` understates it, is cut off at the cap with the
-        // same `413` as the fast-reject above. A raw route is always capped.
-        let streamed = streamed_body(route); // pulled by the handler, so not read here
-        let counted = route.max_body.filter(|_| !streamed);
-        let raw = route.raw.is_some();
-        let form = route.form_fields.as_ref();
-        let multipart = route.multipart.as_ref();
-        let decoded = || {
-            method_call(
-                new(ident("globalThis.TextDecoder"), vec![]),
-                "decode",
-                vec![ident("__bytes")],
-            )
-        };
-        if let Some(cap) = counted {
-            guarded.push(let_typed(
-                "__bytes",
-                TsType::named("globalThis.Uint8Array | undefined"),
-            ));
-            guarded.push(try_catch_stmt(
-                vec![TsStmt::assign(
-                    ident("__bytes"),
-                    await_expr(call(
-                        ident("__readBodyCapped"),
-                        vec![ident("request"), num_lit(cap.to_string())],
-                    )),
-                    None,
-                )],
-                None,
-                vec![return_(Some(malformed_400()))],
-            ));
-            guarded.push(if_(
-                strict_eq(ident("__bytes"), ident("undefined")),
-                block(vec![return_(Some(too_large(cap)))]),
-            ));
-        }
-        if !raw && form.is_none() && multipart.is_none() {
-            guarded.push(let_typed("__body_json", TsType::named("__JsonValue")));
-        }
-        if let Some(seam) = &route.signature {
-            // v0.51: read the raw body once, verify the HMAC fail-closed (401),
-            // then parse the body param from the *same* bytes (not a re-read /
-            // re-serialisation — the signature is over these exact bytes).
-            let unauthorized_401 = || {
-                stamp_rejection(
-                    challenged(route, null_response(401)),
-                    cors_const,
-                    security_const,
-                    rejected,
-                )
-            };
-            // What the HMAC covers: a raw route's octets as received; otherwise
-            // the body's text.
-            let signed = if raw || multipart.is_some() {
-                ident("__bytes")
-            } else if counted.is_some() {
-                guarded.push(const_("__raw", decoded()));
-                ident("__raw")
-            } else {
-                guarded.push(let_typed("__raw", TsType::named("string")));
-                guarded.push(try_catch_stmt(
-                    vec![TsStmt::assign(
-                        ident("__raw"),
-                        await_expr(method_call(ident("request"), "text", vec![])),
-                        None,
-                    )],
-                    None,
-                    vec![return_(Some(malformed_400()))],
-                ));
-                ident("__raw")
-            };
-            guarded.push(const_("__secret", {
-                let explicit = index(
-                    as_expr(
-                        as_expr(ident("env"), TsType::named("unknown")),
-                        TsType::named_with_args(
-                            "globalThis.Record",
-                            vec![TsType::named("string"), TsType::named("unknown")],
-                        ),
-                    ),
-                    str_lit(seam.secret.clone()),
-                );
-                let global_probe = TsExpr::OptionalIndex {
-                    object: Box::new(TsExpr::OptionalMember {
-                        object: Box::new(member(
-                            as_expr(
-                                ident("globalThis"),
-                                TsType::Object(vec![TsTypeMember::optional_prop(
-                                    "process",
-                                    TsType::Object(vec![TsTypeMember::optional_prop(
-                                        "env",
-                                        TsType::named_with_args(
-                                            "globalThis.Record",
-                                            vec![TsType::named("string"), TsType::named("unknown")],
-                                        ),
-                                    )]),
-                                )]),
-                            ),
-                            "process",
-                        )),
-                        property: "env".to_string(),
-                    }),
-                    index: Box::new(str_lit(seam.secret.clone())),
-                };
-                binary(
-                    bynk_ts::TsBinaryOp::NullishCoalescing,
-                    explicit,
-                    global_probe,
-                )
-            }));
-            guarded.push(if_(
-                strict_neq(
-                    TsExpr::Unary {
-                        op: bynk_ts::TsUnaryOp::Typeof,
-                        expr: Box::new(ident("__secret")),
-                    },
-                    str_lit("string"),
-                ),
-                return_(Some(unauthorized_401())),
-            ));
-            // Timestamp (when bound): must be present; passed to the verifier.
-            let ts_expr: TsExpr = match &seam.timestamp_header {
-                Some(th) => {
-                    guarded.push(const_(
-                        "__ts",
-                        method_call(
-                            member(ident("request"), "headers"),
-                            "get",
-                            vec![str_lit(th.clone())],
-                        ),
-                    ));
-                    guarded.push(if_(
-                        strict_eq(ident("__ts"), null_lit()),
-                        return_(Some(unauthorized_401())),
-                    ));
-                    ident("__ts")
-                }
-                None => null_lit(),
-            };
-            let tol_expr = match seam.tolerance_secs {
-                Some(n) => num_lit(n.to_string()),
-                None => null_lit(),
-            };
-            guarded.push(const_(
-                "__ok",
-                await_expr(call(
-                    ident("__verifySignatureHmacSha256"),
-                    vec![
-                        signed.clone(),
-                        ident("__secret"),
-                        method_call(
-                            member(ident("request"), "headers"),
-                            "get",
-                            vec![str_lit(seam.header.clone())],
-                        ),
-                        ts_expr,
-                        tol_expr,
-                    ],
-                )),
-            ));
-            guarded.push(if_(
-                TsExpr::Unary {
-                    op: bynk_ts::TsUnaryOp::Not,
-                    expr: Box::new(ident("__ok")),
-                },
-                return_(Some(unauthorized_401())),
-            ));
-            if !raw && form.is_none() && multipart.is_none() {
-                guarded.push(try_catch_stmt(
-                    vec![TsStmt::assign(
-                        ident("__body_json"),
-                        as_expr(
-                            method_call(ident("globalThis.JSON"), "parse", vec![ident("__raw")]),
-                            TsType::named("__JsonValue"),
-                        ),
-                        None,
-                    )],
-                    None,
-                    vec![return_(Some(malformed_400()))],
-                ));
-            }
-        } else if multipart.is_some() {
-            // The counted bytes in `__bytes` are parsed below.
-        } else if form.is_some() {
-            // The body's text, read here; the form reader below decodes it.
-            if counted.is_some() {
-                guarded.push(const_("__raw", decoded()));
-            } else {
-                guarded.push(let_typed("__raw", TsType::named("string")));
-                guarded.push(try_catch_stmt(
-                    vec![TsStmt::assign(
-                        ident("__raw"),
-                        await_expr(method_call(ident("request"), "text", vec![])),
-                        None,
-                    )],
-                    None,
-                    vec![return_(Some(malformed_400()))],
-                ));
-            }
-        } else if !raw {
-            let parsed = if counted.is_some() {
-                method_call(ident("globalThis.JSON"), "parse", vec![decoded()])
-            } else {
-                // This site's own real historical text keeps the
-                // parens (`(await request.json()) as JsonValue`),
-                // unlike the `/_bynk/call/` dispatch's bare `args`
-                // above — see that site's own comment.
-                paren(await_expr(method_call(ident("request"), "json", vec![])))
-            };
-            guarded.push(try_catch_stmt(
-                vec![TsStmt::assign(
-                    ident("__body_json"),
-                    as_expr(parsed, TsType::named("__JsonValue")),
-                    None,
-                )],
-                None,
-                vec![return_(Some(malformed_400()))],
-            ));
-        }
-        if streamed {
-            guarded.push(streamed_body_binding(route));
-        } else if raw {
-            // The octets, untouched: no JSON, no base64.
-            guarded.push(const_("body", ident("__bytes")));
-        } else {
-            // #3276: a form body is read into the JSON object the record's codec
-            // takes, naming `body.<field>` in its rejections.
-            let (source, root) = if let Some(mp) = multipart {
-                let spec: Vec<TsExpr> = field_specs_exprs(&mp.fields);
-                let limits = TsExpr::object(vec![
-                    (
-                        "maxFile".to_string(),
-                        match mp.max_file {
-                            Some(n) => num_lit(n.to_string()),
-                            None => null_lit(),
-                        },
-                    ),
-                    ("maxParts".to_string(), num_lit(mp.max_parts.to_string())),
-                ]);
-                guarded.push(const_(
-                    "__f",
-                    await_expr(call(
-                        ident("__multipartObject"),
-                        vec![
-                            ident("__bytes"),
-                            binary(
-                                bynk_ts::TsBinaryOp::NullishCoalescing,
-                                method_call(
-                                    member(ident("request"), "headers"),
-                                    "get",
-                                    vec![str_lit("content-type")],
-                                ),
-                                str_lit(""),
-                            ),
-                            TsExpr::array(spec),
-                            limits,
-                        ],
-                    )),
-                ));
-                // A `413` (too many parts, a file over its cap) or a `400` (not a
-                // multipart body, or a part that is not its field's shape).
-                let reject = |status: i64| {
-                    stamp_rejection(
-                        json_response(member(ident("__f"), "error"), status),
-                        cors_const,
-                        security_const,
-                        rejected,
-                    )
-                };
-                guarded.push(if_(
-                    TsExpr::Unary {
-                        op: bynk_ts::TsUnaryOp::Not,
-                        expr: Box::new(member(ident("__f"), "ok")),
-                    },
-                    block(vec![return_(Some(cond_expr(
-                        strict_eq(member(ident("__f"), "status"), num_lit("413")),
-                        reject(413),
-                        reject(400),
-                    )))]),
-                ));
-                (member(ident("__f"), "value"), "body")
-            } else if let Some(fields) = form {
-                let spec: Vec<TsExpr> = field_specs_exprs(fields);
-                guarded.push(const_(
-                    "__f",
-                    call(
-                        ident("__formObject"),
-                        vec![ident("__raw"), TsExpr::array(spec)],
-                    ),
-                ));
-                guarded.push(if_(
-                    TsExpr::Unary {
-                        op: bynk_ts::TsUnaryOp::Not,
-                        expr: Box::new(member(ident("__f"), "ok")),
-                    },
-                    return_(Some(stamp_rejection(
-                        json_response(member(ident("__f"), "error"), 400),
-                        cors_const,
-                        security_const,
-                        rejected,
-                    ))),
-                ));
-                (member(ident("__f"), "value"), "body")
-            } else {
-                (ident("__body_json"), "$")
-            };
-            let dser = deserialise_call(&body_param.type_ref, &source, root, ru);
-            guarded.push(const_("__r_body", dser));
-            // The body-deser `400` reflects the offending input into its JSON body, so
-            // stamping it (#659) matters most here — `nosniff` on a reflected value.
-            let body_reject = stamp_rejection(
-                json_response(member(ident("__r_body"), "error"), 400),
-                cors_const,
-                security_const,
-                rejected,
-            );
-            guarded.push(if_(
-                strict_eq(member(ident("__r_body"), "tag"), str_lit("Err")),
-                return_(Some(body_reject)),
-            ));
-            if multipart.is_some_and(|mp| mp.has_files) {
-                // The `File` values, laid over the decoded record's placeholders.
-                guarded.push(const_(
-                    "body",
-                    call(
-                        ident("globalThis.Object.assign"),
-                        vec![
-                            TsExpr::object(vec![]),
-                            member(ident("__r_body"), "value"),
-                            member(ident("__f"), "files"),
-                        ],
-                    ),
-                ));
-            } else {
-                guarded.push(const_("body", member(ident("__r_body"), "value")));
-            }
-        }
-    }
-
-    // Invoke the handler and serialise the HttpResult. The handler is
-    // wrapped on the surface so its deps are wired by `compose`. v0.47: a
-    // Bearer wrapper takes the request first (it runs the verification seam).
-    let surface_args: Vec<TsExpr> = if identity_early_at.is_some() {
-        // #3926: the verified principal replaces the request: the wrapper's seam already ran.
-        let mut a = call_args;
-        a.push(member(member(ident("__v"), "value"), "principal"));
-        a
-    } else if route.takes_request() {
-        // The Bearer, Oidc, and sum wrappers take the request first (they run the
-        // verification seam); a sum wrapper also reads/parses the body itself,
-        // so `call_args` here carries only the path params.
-        let mut a = vec![ident("request")];
-        a.extend(call_args.iter().cloned());
-        a
-    } else {
-        call_args
-    };
-    push_handler_invocation(route, method_key, surface_args, too_large, &mut guarded);
+/// The response a route's `result` is sent as, stamped with the route's challenge, CORS and
+/// security headers.
+pub(super) fn response_of(
+    route: &HttpRoute,
+    (cors_const, security_const): (Option<&str>, Option<&str>),
+    ru: &RuntimeUse,
+) -> TsExpr {
+    let h = &route.handler;
     let inner_ty = http_result_inner(&h.return_type);
     let ser_fn = crate::emitter::serialisation::serialise_ref_via(&inner_ty, "handlers.", ru);
     // #2858: a plain-JSON route's body serialiser runs with the `Option` encoders
@@ -1293,37 +1121,14 @@ pub(super) fn emit_http_route_dispatch(
     // headers so order is immaterial. Every `from http` service has a policy, so
     // this is `Some` on every route; it also flows onto the `304` (inside
     // `response_expr`) and the `HEAD` answer (`headResponse` copies the headers).
-    let build_expr = match security_const {
+    match security_const {
         Some(s) if super::pass_through::is_any(route) => super::pass_through::secured(cors_expr, s),
         Some(s) => call(
             ident("__applySecurityHeaders"),
             vec![cors_expr, ident(s.to_string())],
         ),
         None => cors_expr,
-    };
-    // v0.139 (ADR 0162 D3): on a `GET` route, a `HEAD` returns the same status
-    // and headers with an empty body — the handler ran, so the headers are the
-    // real ones a `GET` would produce; `headResponse` discards the body without
-    // reading it (a `Streaming` body is never drained).
-    // #3926: the refusal of an identity route's verification goes through the same response
-    // policy as any other result (challenge, CORS, security headers, `HEAD`), so it is the
-    // `401`/`403` the wrapper always gave.
-    let finish = |build: TsExpr| final_return(route, build);
-    if let Some(at) = identity_early_at {
-        let mut refusal = vec![const_("result", member(ident("__v"), "error"))];
-        refusal.extend(finish(build_expr.clone()));
-        guarded.insert(
-            at,
-            if_(
-                strict_eq(member(ident("__v"), "tag"), str_lit("Err")),
-                block(refusal),
-            ),
-        );
     }
-    guarded.extend(finish(build_expr));
-
-    inner.push(if_(route_cond, block(guarded)));
-    block(inner)
 }
 
 /// #3926: the statements of a route's `@rateLimit`, and for an `identity` route the offset (within
@@ -1337,7 +1142,7 @@ pub(super) fn emit_http_route_dispatch(
 /// caller gets the `401`/`403` the wrapper always gave and never touches the limiter), then the
 /// limiter is asked about the verified caller, then everything else runs: media type, length, body,
 /// and the handler with the principal the verification left. Verification runs once.
-fn rate_limit_guards(
+pub(super) fn rate_limit_guards(
     route: &HttpRoute,
     method_key: &str,
     sites: (Option<&str>, Option<&str>, Rejection),
@@ -1403,7 +1208,7 @@ fn rate_limit_refusal(
 
 /// The statements that return a route's finished response: on a `GET` route a `HEAD` answers the
 /// same status and headers with an empty body.
-fn final_return(route: &HttpRoute, build: TsExpr) -> Vec<TsStmt> {
+pub(super) fn final_return(route: &HttpRoute, build: TsExpr) -> Vec<TsStmt> {
     if route.method == bynk_model::IrHttpMethod::Get {
         vec![
             const_("__response", build),
@@ -1421,7 +1226,7 @@ fn final_return(route: &HttpRoute, build: TsExpr) -> Vec<TsStmt> {
 /// #3276: the `415` a `@form` or `@multipart` route answers to a body of another
 /// `Content-Type`, at the same point as a `@raw` route's. Empty for any other
 /// route, and for one with no body.
-fn form_media_guards(
+pub(super) fn form_media_guards(
     route: &HttpRoute,
     has_body: bool,
     (cors_const, security_const, rejected): (Option<&str>, Option<&str>, Rejection),
@@ -1632,7 +1437,7 @@ fn privately(route: &HttpRoute, response: TsExpr) -> TsExpr {
 }
 
 /// #3914: wrap a route's response so a `401` carries the route's challenge.
-fn challenged(route: &HttpRoute, response: TsExpr) -> TsExpr {
+pub(super) fn challenged(route: &HttpRoute, response: TsExpr) -> TsExpr {
     let items = route
         .challenges
         .iter()
@@ -1651,27 +1456,11 @@ fn challenged(route: &HttpRoute, response: TsExpr) -> TsExpr {
     )
 }
 
-/// #3380: `const body = requestBodyStream(request, cap)`: the octets as they
-/// arrive, counted against the cap as the handler pulls them. The checker
-/// requires a cap on every `@raw` route.
-fn streamed_body_binding(route: &HttpRoute) -> TsStmt {
-    let cap = route
-        .max_body
-        .expect("a streamed `@raw` route has a cap (bynk.http.raw_body_unbounded)");
-    const_(
-        "body",
-        call(
-            ident("__requestBodyStream"),
-            vec![ident("request"), num_lit(cap.to_string())],
-        ),
-    )
-}
-
 /// The statements that invoke a route's handler and bind its `result`. A streamed
 /// body that crosses its cap while the handler reads it faults that read with
 /// `BodyTooLarge` (#3380); no response has been built yet, so the router answers the
 /// route's `413`, stamped as the `Content-Length` fast-reject is, and not a `500`.
-fn push_handler_invocation(
+pub(super) fn push_handler_invocation(
     route: &HttpRoute,
     method_key: String,
     surface_args: Vec<TsExpr>,
@@ -1694,18 +1483,6 @@ fn push_handler_invocation(
         block(vec![return_(Some(too_large(cap)))]),
     ));
     guarded.push(const_("result", member(ident("__handled"), "value")));
-}
-
-/// #3380: whether `route`'s `body` is a streamed one: a `@raw` route whose `body`
-/// is a `Stream[Bytes]`, handed to the handler as the request body arrives rather
-/// than read whole first.
-fn streamed_body(route: &HttpRoute) -> bool {
-    route.raw.is_some()
-        && route
-            .handler
-            .params
-            .iter()
-            .any(|p| p.name.name == "body" && matches!(p.type_ref, TypeRef::Stream(..)))
 }
 
 /// Emit code that converts the raw path-parameter string to the parameter's
@@ -1852,7 +1629,7 @@ pub(super) fn collect_http_routes(
             // `h.kind` a second time. `HttpRoute::method` is `IrHttpMethod`
             // (un-deferred from Q7's original "stays AST until phase 7's
             // printer" — phase 7 shipped, see the front-loading ADR).
-            if let bynk_model::IrHandlerKind::Http { method, path } =
+            if let bynk_model::IrHandlerKind::Http { method, path, arm } =
                 bynk_model::lower_handler_kind_ir(&h.kind)
             {
                 let query_fields = query_field_specs(h, &path, visible_types);
@@ -1865,6 +1642,8 @@ pub(super) fn collect_http_routes(
                     method,
                     path,
                     handler: h.clone(),
+                    arm,
+                    envelope: envelope_spec(h, &table.actors, visible_types),
                     // v0.47: a Bearer handler's surface wrapper runs the
                     // verification seam and needs the request passed in.
                     bearer: bynk_check::actors::bearer_seam_for(h, &table.actors).is_some(),

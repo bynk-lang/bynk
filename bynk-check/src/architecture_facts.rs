@@ -666,7 +666,7 @@ pub fn handler_label(h: &Handler) -> String {
             .method_name
             .as_ref()
             .map_or_else(|| "call".to_string(), |m| m.name.clone()),
-        HandlerKind::Http { method, path } => format!("{} {}", method.as_str(), path),
+        HandlerKind::Http { method, path, .. } => format!("{} {}", method.as_str(), path),
         HandlerKind::Cron { expr } => format!("cron \"{expr}\""),
         HandlerKind::Message => "message".to_string(),
         HandlerKind::Open => "open".to_string(),

@@ -1,0 +1,6 @@
+[project]
+name = "918-discriminated-route-no-catch-all"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.actor.envelope"]

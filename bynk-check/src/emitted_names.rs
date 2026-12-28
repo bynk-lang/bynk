@@ -157,7 +157,10 @@ pub fn emitted_local_name(binding: &LocalBinding, locals: &[LocalBinding]) -> Op
 /// below the emitter, so the checker can refuse two handlers of a service whose
 /// names would collide (`bynk.http.handler_name_collision`): the scheme is not
 /// injective (`/a-b` and `/a_b` both give `http_GET_a_b`).
-pub fn http_handler_name(method: &str, path: &str) -> String {
+///
+/// The envelope-refinement track (S6): a handler picked by a discriminator ends in
+/// `__by_<Actor>`, so the handlers of one route keep distinct names.
+pub fn http_handler_name(method: &str, path: &str, arm: Option<&str>) -> String {
     let segs: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let mut s = format!("http_{method}");
     for (i, seg) in segs.iter().enumerate() {
@@ -171,6 +174,10 @@ pub fn http_handler_name(method: &str, path: &str) -> String {
         } else {
             s.push_str(&sanitise_path_segment(seg));
         }
+    }
+    if let Some(actor) = arm {
+        s.push_str("__by_");
+        s.push_str(actor);
     }
     s
 }

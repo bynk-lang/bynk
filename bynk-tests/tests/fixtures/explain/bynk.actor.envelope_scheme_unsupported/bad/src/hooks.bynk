@@ -1,0 +1,15 @@
+context hooks
+
+type UserId = String where NonEmpty
+
+actor User {
+	auth = Bearer(secret = "JWT_KEY")
+	identity = UserId
+	envelope trace: String = Header("X-Trace")
+}
+
+service api from http {
+	on GET("/me") () -> Effect[HttpResult[()]] by u: User {
+		NoContent
+	}
+}

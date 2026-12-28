@@ -1714,6 +1714,9 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     // #5488: `String`'s four normalisation methods are one feature.
     "bynk.String.normalise",
     "bynk.actor.ApiKey",
+    // #918: an actor's `envelope` clauses, and the handlers of one route told apart by them, are
+    // one feature.
+    "bynk.actor.envelope",
     // #3328 (inbound email): the `from email` service and the types it uses are one feature.
     "bynk.email",
     "bynk.given.parameters",
@@ -2712,6 +2715,8 @@ mod tests {
                 "bynk.String.normalise",
                 // #3939: the `ApiKey` scheme, with its types and members behind it.
                 "bynk.actor.ApiKey",
+                // #918: typed headers on a webhook actor, and routing by them.
+                "bynk.actor.envelope",
                 // #3328: `from email` and its types.
                 "bynk.email",
                 // #3959: capability parameters, a language form with no unit.

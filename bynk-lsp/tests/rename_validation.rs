@@ -814,3 +814,70 @@ fn a_layout_warning_is_silent_when_the_include_root_stripped_path_still_fits() {
     plan.new_name = "shop.stock".to_string();
     assert!(index_queries::layout_warnings(&plan, &pre.snapshots).is_empty());
 }
+
+const HOOKS: &str = "\
+context demo.app
+
+actor GitHub {
+\tauth = Signature(secret = \"GITHUB_SECRET\", header = \"X-Hub-Signature-256\")
+\tenvelope event: String = Header(\"X-GitHub-Event\")
+}
+
+actor Push = GitHub where event == \"push\"
+
+service api from http {
+\ton POST(\"/github\") () -> Effect[HttpResult[String]] by d: Push {
+\t\tOk(d.event)
+\t}
+
+\ton POST(\"/github\") () -> Effect[HttpResult[String]] by GitHub {
+\t\tOk(\"ignored\")
+\t}
+}
+";
+
+fn hooks_project(name: &str) -> (PathBuf, Analysed) {
+    let root = setup_project(
+        name,
+        &[
+            (
+                "bynk.toml",
+                "[project]\nname = \"x\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[unstable]\nallow = [\"bynk.actor.envelope\"]\n",
+            ),
+            ("src/demo/app.bynk", HOOKS),
+        ],
+    );
+    let pre = analyse(
+        &root,
+        &bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::Project(root.clone())),
+    );
+    assert!(pre.diags.is_empty(), "fixture clean: {:?}", pre.diags);
+    (root, pre)
+}
+
+/// The envelope-refinement track: an envelope field is renamed with the predicates and the
+/// handlers that read it, from any of the three.
+#[test]
+fn renaming_an_envelope_field_edits_its_predicate_and_its_reads() {
+    let (root, pre) = hooks_project("envelope-field");
+    let file = "src/demo/app.bynk";
+    for (needle, inset) in [("event: String", 0), ("event ==", 0), ("d.event", 2)] {
+        let at = offset_of(&pre.snapshots, file, needle, 0) + inset;
+        let edited = try_rename(&root, &pre, (file, at), "kind")
+            .unwrap_or_else(|e| panic!("rename from `{needle}`: {e}"));
+        let text = &edited[Path::new(file)];
+        assert!(text.contains("envelope kind: String = Header(\"X-GitHub-Event\")"));
+        assert!(text.contains("where kind == \"push\""));
+        assert!(text.contains("Ok(d.kind)"));
+    }
+}
+
+/// The record type an envelope declares has no name in the source, so a rename that starts at the
+/// clause's keyword edits nothing.
+#[test]
+fn an_envelopes_keyword_is_not_renamed() {
+    let (root, pre) = hooks_project("envelope-keyword");
+    let file = "src/demo/app.bynk";
+    let at = offset_of(&pre.snapshots, file, "envelope event", 0);
+    try_rename(&root, &pre, (file, at), "Delivery").expect_err("a keyword is not a name");
+}

@@ -1,0 +1,101 @@
+suite hooks as system {
+	case "a signed push reaches the push handler" {
+		let r <- api.POST(
+			"/github",
+			Push { branch: "main" }
+		) by PushEvent(GitHubEnvelope { event: "push", delivery: "d1", attempt: None })
+		expect r is Ok("push d1 main")
+	}
+
+	case "a signed pull request reaches its own handler" {
+		let r <- api.POST("/github", PullRequest {
+			action: "opened",
+			number: 7,
+		}) by PullEvent(GitHubEnvelope { event: "pull_request", delivery: "d2", attempt: None })
+		expect r is Ok("pull_request opened 7")
+	}
+
+	case "an event no handler names reaches the catch-all" {
+		let r <- api.POST(
+			"/github"
+		) by GitHub(GitHubEnvelope { event: "star", delivery: "d3", attempt: Some(3) })
+		expect r is Ok("ignored star 3")
+	}
+
+	case "the header picks the handler, and the catch-all never reads the body" {
+		let r <- api.POST(
+			"/github",
+			Wire("not json")
+		) by PushEvent(GitHubEnvelope { event: "star", delivery: "d4", attempt: None })
+		expect r is Handled(Ok("ignored star 1"))
+	}
+
+	case "the chosen handler refuses a body that is not its own" {
+		let r <- api.POST(
+			"/github",
+			Wire("{\"action\":\"opened\"}")
+		) by PushEvent(GitHubEnvelope { event: "push", delivery: "d5", attempt: None })
+		expect r is Rejected(StructuralMismatch(_))
+	}
+
+	case "a forged signature is refused whatever the headers say" {
+		let r <- api.POST(
+			"/github",
+			RequestHeaders.of(["X-GitHub-Event: push", "X-GitHub-Delivery: d6"])
+		) by Forged
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a forged signature without the named headers is refused as forged" {
+		let r <- api.POST("/github") by Forged
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "no signature is refused" {
+		let r <- api.POST("/ping") by Nobody
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a forged signature is refused before a missing header is noticed" {
+		let r <- api.POST(
+			"/deliveries/:id",
+			"x",
+			Wire("{\"ref\":\"main\"}"),
+			RequestHeaders.of(["X-GitHub-Event: push"])
+		) by Forged
+		expect r is Rejected(Unauthorized)
+	}
+
+	case "a missing header is refused, with its name" {
+		let r <- api.POST(
+			"/deliveries/:id",
+			"x",
+			Wire("{\"ref\":\"main\"}"),
+			RequestHeaders.of(["X-GitHub-Event: push"])
+		) by GitHub
+		expect r is Rejected(StructuralMismatch(_))
+	}
+
+	case "a header its type refuses is refused" {
+		let r <- api.POST(
+			"/deliveries/:id",
+			"x",
+			Wire("{\"ref\":\"main\"}"),
+			RequestHeaders.of([
+				"X-GitHub-Event: push",
+				"X-GitHub-Delivery: d7",
+				"X-GitHub-Attempt: many",
+			])
+		) by GitHub
+		expect r is Rejected(StructuralMismatch(_))
+	}
+
+	case "a path parameter and an envelope" {
+		let r <- api.POST(
+			"/deliveries/:id",
+			"x",
+			Push { branch: "main" }
+		) by GitHub(GitHubEnvelope { event: "push", delivery: "d8", attempt: None })
+		expect r is Ok("x push main")
+	}
+}

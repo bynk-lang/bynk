@@ -13,7 +13,8 @@ use bynk_model::IrHttpMethod;
 use bynk_ts::{TsExpr, TsObjectEntry};
 
 use super::super::harness_names::{
-    SysdriveKind, event_driver_name, route_with, sysdrive_name, wrong_method_driver_name,
+    SysdriveKind, event_driver_name, route_address, route_with, sysdrive_name,
+    wrong_method_driver_name,
 };
 use super::super::internal_fault::undefined_node;
 use super::super::lower::{Pre, settle_helper, settle_with};
@@ -127,10 +128,12 @@ fn sum_handler_key(address: Option<&HandlerAddress>, service: &str) -> Option<St
         Some(HandlerAddress::Http {
             verb,
             path: Some(path),
+            arm,
             ..
         }) => Some(crate::emitter::http_handler_method_name_ir(
             IrHttpMethod::from(*verb),
             path,
+            arm.as_deref(),
         )),
         Some(HandlerAddress::Call) => Some("call".to_string()),
         // #3051: a websocket `open` reads its principal as an `on call` or http handler does.
@@ -653,6 +656,7 @@ pub(in crate::emitter) fn lower_system_http_call(
     let Some(HandlerAddress::Http {
         verb,
         path: Some(path),
+        arm,
         ..
     }) = test_address(cx, e)
     else {
@@ -660,13 +664,24 @@ pub(in crate::emitter) fn lower_system_http_call(
     };
     let verb = IrHttpMethod::from(verb);
     let path = &path;
-    let route = (svc.name.clone(), verb.as_str().to_string(), path.clone());
+    let address = route_address(path, arm.as_deref());
+    let route = (svc.name.clone(), verb.as_str().to_string(), address.clone());
     if !cx.has_system_http_route(&route) {
         return Some(wrong_method_call(&svc.name, verb, path));
     }
-    let key = crate::emitter::http_handler_method_name_ir(verb, path);
+    let key = crate::emitter::http_handler_method_name_ir(verb, path, arm.as_deref());
     // The `sub` slot: the call-site identity, else the empty string.
     let sub = cx.call_site_identity.clone().unwrap_or_else(|| str_lit(""));
+    // An envelope reaches the driver as its wire form, which the driver writes as headers.
+    let envelope = cx.system_http_route_body(&(
+        route.0.clone(),
+        route.1.clone(),
+        route_with(&address, crate::emitter::ENVELOPE_ROUTE_SUFFIX),
+    ));
+    let sub = match envelope {
+        Some((_, ty)) if cx.call_site_identity.is_some() => serialised(sub, ty, Wire::Json, cx),
+        _ => sub,
+    };
     let has_wire = args[1..]
         .iter()
         .any(|a| matches!(&a.kind, ExprKind::Wire(_)));
@@ -685,7 +700,7 @@ pub(in crate::emitter) fn lower_system_http_call(
     let extra = (
         route.0.clone(),
         route.1.clone(),
-        route_with(path, crate::emitter::EXTRA_HEADERS_ROUTE_SUFFIX),
+        route_with(&address, crate::emitter::EXTRA_HEADERS_ROUTE_SUFFIX),
     );
     if cx.has_system_http_route(&extra) {
         let sends_extra = matches!(
@@ -954,10 +969,15 @@ pub(in crate::emitter) fn lower_test_service_call(
     if let Some(HandlerAddress::Http {
         verb,
         path: Some(path),
+        arm,
         request,
     }) = &address
     {
-        let key = crate::emitter::http_handler_method_name_ir(IrHttpMethod::from(*verb), path);
+        let key = crate::emitter::http_handler_method_name_ir(
+            IrHttpMethod::from(*verb),
+            path,
+            arm.as_deref(),
+        );
         let rest = match request {
             Some(slot) => pass_through_args(e, method, (path, slot), &args[1..], cx, pre),
             None => lower_args(&args[1..], cx, pre),

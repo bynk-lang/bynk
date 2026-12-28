@@ -535,6 +535,12 @@ signed string), then hands the **same** text to body deserialisation — never a
 re-read or a re-serialisation. Any failure → `HttpResult.Unauthorized` (401),
 fail-closed, before the body. A `Signature` actor carries no identity.
 
+When the actor declares an envelope (experimental, `bynk.actor.envelope`), the entry dispatch goes on to decode the
+named headers with the routine typed `headers` use (failure → `400`), and passes the record to the handler's compose
+wrapper, which threads it through `deps`. Handlers that share a route share one dispatch: it reads and
+verifies the bytes once, decodes the envelope once, and tests each discriminator, emitted as `__admit_<Actor>`, in turn.
+Only the chosen branch parses the body.
+
 **`Oidc`** extends the seam like `Bearer`, but verifies against a
 provider's **public** key set instead of a shared secret. The compose wrapper
 extracts `Authorization: Bearer …`, calls `verifyOidcJwt` (in the runtime) with

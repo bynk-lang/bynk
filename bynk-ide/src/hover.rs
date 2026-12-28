@@ -1184,7 +1184,7 @@ fn wire_contract_body(model: &crate::wire_contract::WireContractModel) -> String
     use crate::wire_contract::{BoundaryKind, Envelope};
 
     let mut out = String::new();
-    if let BoundaryKind::Http { method, path } = &model.kind {
+    if let BoundaryKind::Http { method, path, .. } = &model.kind {
         out.push_str(&format!("`{} {}`\n\n", method.as_str(), path));
     }
 

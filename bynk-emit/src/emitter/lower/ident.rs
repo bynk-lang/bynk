@@ -12,7 +12,17 @@ use super::super::lower_ctx::LowerCtx;
 use super::super::ts_types::{TyRender, ts_base, ts_ty_to_ts_type};
 use super::super::{RAW, map_query, ts_ident};
 use super::{Lowered, Pre, consumed_variant_literal, member_node, one, type_member_node};
-use crate::ts_build::ident;
+use crate::ts_build::{ident, member};
+
+/// Whether `name` is the record an actor of this unit decodes its `envelope` into.
+fn is_envelope_type(name: &str, cx: &LowerCtx) -> bool {
+    cx.commons()
+        .commons
+        .items
+        .iter()
+        .filter_map(bynk_syntax::ast::CommonsItem::as_actor)
+        .any(|a| !a.envelope.is_empty() && a.envelope_type_name() == name)
+}
 
 /// `(() => values)`: a store read used as a value, the deferred `Query` thunk (1A.23, #3724).
 fn store_thunk(values: bynk_ts::TsExpr) -> bynk_ts::TsExpr {
@@ -365,6 +375,22 @@ pub(super) fn lower_field_access(
     // threaded through `deps`, so `<binder>.identity` reads `deps.identity`.
     // Other (unit) identities — `None`/`Internal` actors — carry no payload and
     // stay the unit value `undefined`.
+    //
+    // The binder of an actor with an `envelope` is the record the router decoded, threaded the
+    // same way, so a field of it reads `deps.identity.<field>`.
+    // Its `.identity` is still the unit value.
+    if let ExprKind::Ident(id) = &receiver.kind
+        && cx.deps_identity_binder() == Some(id.name.as_str())
+        && let Some(Ty::Actor(principal)) = cx.commons().expr_ty(receiver.id).as_deref()
+        && let Ty::Named { name, .. } = &*cx.commons().tys().get(*principal)
+        && is_envelope_type(name, cx)
+    {
+        return pre.finish(if field.name == "identity" {
+            ident("undefined")
+        } else {
+            member(member_node("deps", "identity"), field.name.clone())
+        });
+    }
     if field.name == "identity"
         && matches!(
             cx.commons().expr_ty(receiver.id).as_deref(),

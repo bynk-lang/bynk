@@ -723,10 +723,10 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                 {
                     "call".to_string()
                 }
-                bynk_model::IrHandlerKind::Http { method, path }
+                bynk_model::IrHandlerKind::Http { method, path, arm }
                     if bynk_check::actors::sum_members_for(h, &t.actors).is_some() =>
                 {
-                    crate::emitter::http_handler_method_name_ir(method, &path)
+                    crate::emitter::http_handler_method_name_ir(method, &path, arm.as_deref())
                 }
                 // #5189: a WebSocket `on open`'s sum, keyed `open` as the address names it: the connection remembers
                 // the principal for the lifecycle addresses that follow.
@@ -759,7 +759,7 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
         // identity (`deps` carries no `identity` field), so an in-process call
         // must not pass one; recorded under a `nobinder:` key.
         for h in &decl.handlers {
-            if let bynk_model::IrHandlerKind::Http { method, path } =
+            if let bynk_model::IrHandlerKind::Http { method, path, arm } =
                 bynk_model::lower_handler_kind_ir(&h.kind)
                 && (bynk_check::actors::bearer_seam_for(h, &t.actors)
                     .is_some_and(|s| s.binder.is_none())
@@ -770,7 +770,7 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                     name.clone(),
                     format!(
                         "nobinder:{}",
-                        crate::emitter::http_handler_method_name_ir(method, &path)
+                        crate::emitter::http_handler_method_name_ir(method, &path, arm.as_deref())
                     ),
                 ));
             }
@@ -778,7 +778,7 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
         // #2380 (L5), #3937: an `Oidc` or `Bearer` route that binds its actor, recorded under a
         // `claims:` key, so an in-process call gives it `deps.claims`.
         for h in &decl.handlers {
-            if let bynk_model::IrHandlerKind::Http { method, path } =
+            if let bynk_model::IrHandlerKind::Http { method, path, arm } =
                 bynk_model::lower_handler_kind_ir(&h.kind)
                 && bynk_check::actors::claims_binder_for(h, &t.actors).is_some()
             {
@@ -786,7 +786,7 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
                     name.clone(),
                     format!(
                         "claims:{}",
-                        crate::emitter::http_handler_method_name_ir(method, &path)
+                        crate::emitter::http_handler_method_name_ir(method, &path, arm.as_deref())
                     ),
                 ));
             }
@@ -794,10 +794,11 @@ pub(super) fn target_sum_handlers(table: Option<&UnitTable>) -> HashSet<(String,
         // #4344: a `Bearer` arm of an http actor sum, recorded under a `claimsarm:` key (route,
         // then actor), so an in-process call gives that arm `claims` beside its identity.
         for h in &decl.handlers {
-            if let bynk_model::IrHandlerKind::Http { method, path } =
+            if let bynk_model::IrHandlerKind::Http { method, path, arm } =
                 bynk_model::lower_handler_kind_ir(&h.kind)
             {
-                let route = crate::emitter::http_handler_method_name_ir(method, &path);
+                let route =
+                    crate::emitter::http_handler_method_name_ir(method, &path, arm.as_deref());
                 for arm in bynk_check::actors::claims_sum_arms_for(h, &t.actors) {
                     out.insert((name.clone(), ["claimsarm", &route, &arm].join(":")));
                 }

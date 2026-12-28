@@ -1,0 +1,12 @@
+{
+  "blurb": "A refinement does one of two jobs. Over a token's `identity` and `claims` it decides who is admitted; over an `envelope` it selects which handler runs, and refuses nobody. A header is the sender's to choose, so a predicate that read both would let a header take part in an authorisation decision. Select by the envelope alone, and test who is calling in the handler.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.predicate_mixes_admission_and_envelope",
+  "constructs": [
+    "actor_decl"
+  ],
+  "example": "actor Mine = GitHub where event == \"push\" && identity == \"me\"   // ✗ who, and which\n\nactor Push = GitHub where event == \"push\"   // ✓ which handler runs",
+  "severity": "error",
+  "summary": "A refinement's predicate reads both what the scheme verified (`identity`, `claims`) and the actor's `envelope`."
+}

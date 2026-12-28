@@ -357,7 +357,7 @@ fn emitted_event_roots(commons: &TypedCommons) -> Vec<TypeRef> {
 
 /// The type positions beyond the services' own that cross a wire in this unit: on `workers`, every agent
 /// handler's parameters and return type (#1678) and each event the unit emits (#4632); on both targets, a
-/// websocket service's `out` frame (#4549). On `bundle` an agent call and an event dispatch are in-process,
+/// websocket service's `out` frame (#4549). Also on `workers`, each actor's envelope. On `bundle` an agent call and an event dispatch are in-process,
 /// and need no codec.
 fn wire_boundary_roots(
     commons: &TypedCommons,
@@ -373,8 +373,26 @@ fn wire_boundary_roots(
     roots.extend(ws_out_roots(commons));
     if workers {
         roots.extend(emitted_event_roots(commons));
+        roots.extend(envelope_roots(commons));
     }
     roots
+}
+
+/// The record each actor's `envelope` is decoded into (ADR 1204), which the router reads off a
+/// request's headers by its codec.
+fn envelope_roots(commons: &TypedCommons) -> impl Iterator<Item = TypeRef> {
+    commons
+        .commons
+        .items
+        .iter()
+        .filter_map(CommonsItem::as_actor)
+        .filter(|a| !a.envelope.is_empty())
+        .map(|a| {
+            TypeRef::Named(Ident {
+                name: a.envelope_type_name(),
+                span: a.name.span,
+            })
+        })
 }
 
 /// Emit boundary serialise/deserialise helpers (v0.8 §3.4 / §5.2) for

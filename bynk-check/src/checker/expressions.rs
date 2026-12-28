@@ -4503,6 +4503,10 @@ pub(crate) fn check_field_access(
     // v0.45: a verified actor binding exposes exactly `.identity` — the sealed,
     // boundary-minted identity value. No other member is valid.
     if let Ty::Actor(identity) = &*tys.get(recv_ty) {
+        if matches!(&receiver.kind, ExprKind::Ident(id) if ctx.envelope_binder.as_deref() == Some(id.name.as_str()))
+        {
+            return envelope_field(*identity, field, ctx);
+        }
         if field.name == "identity" {
             return Some(*identity);
         }
@@ -4733,6 +4737,49 @@ pub(crate) fn check_field_access(
         }
     }
     ty
+}
+
+/// The envelope-refinement track (S5): `h.event` on the binder of an actor that declares an
+/// envelope is the field of its record, `envelope`. `h.identity` stays the `()` a `Signature`
+/// actor's identity is (ADR 1205).
+fn envelope_field(envelope: TyId, field: &Ident, ctx: &mut Ctx) -> Option<TyId> {
+    let tys = ctx.tys;
+    if field.name == "identity" {
+        return Some(tys.intern(Ty::Unit));
+    }
+    let Ty::Named { name, .. } = &*tys.get(envelope) else {
+        // The record did not resolve, which is reported where it is declared.
+        return None;
+    };
+    let decl = ctx.input.types.get(name)?.clone();
+    let TypeBody::Record(record) = &decl.body else {
+        return None;
+    };
+    let Some(declared) = record.fields.iter().find(|f| f.name.name == field.name) else {
+        let known: Vec<String> = record
+            .fields
+            .iter()
+            .map(|f| format!("`.{}`", f.name.name))
+            .collect();
+        ctx.errors.push(
+            CompileError::new(
+                "bynk.types.unknown_field",
+                field.span,
+                format!("this actor's envelope has no field `{}`", field.name),
+            )
+            .with_note(format!(
+                "the actor declares {}; add an `envelope` clause to read another header",
+                known.join(", ")
+            )),
+        );
+        return None;
+    };
+    ctx.refs.record(
+        field.span,
+        SymbolKind::Field,
+        &format!("{name}.{}", field.name),
+    );
+    resolve_type_ref(&declared.type_ref, &ctx.input.types, tys)
 }
 
 /// #1948: a field read untyped because a type it reaches, `name`, is declared

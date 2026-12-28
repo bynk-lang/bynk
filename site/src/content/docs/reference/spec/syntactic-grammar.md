@@ -914,10 +914,20 @@ clause, since neither a type nor a header is followed by an expression.
 
 {{#grammar actor_decl}}
 
-`actor <Name> { auth = <Scheme> }`, optionally `, identity = <Type>`. The
+`actor <Name> { auth = <Scheme> }`, optionally `, identity = <Type>` and any number of
+`envelope` clauses (§4.4.9a). A comma or a new line MUST separate two entries, and a trailing
+comma is allowed. The
 refinement form `actor <Name> = <Base> where <predicate>` declares an
 admission predicate over a `Bearer` or `Oidc` base: a pure `Bool` expression over `identity` and
 `claims`. Well-formedness: §5.
+
+### §4.4.9a envelope_field {#449a-envelope_field}
+
+{{#grammar envelope_field}}
+
+`envelope <name>: <Type> = Header("<Header-Name>")` declares a request header that the actor's
+handlers read (experimental, `bynk.actor.envelope`). `envelope` is a contextual keyword: it is one only
+in an actor's body. Well-formedness: §5.7a.
 
 ### §4.4.10 scheme
 

@@ -87,6 +87,7 @@ pub(crate) mod workers;
 mod workers_api_key;
 pub mod workers_emit;
 pub(crate) mod workers_entry;
+mod workers_envelope;
 pub mod workers_group;
 pub mod workers_moves;
 mod workers_sum;
@@ -417,6 +418,10 @@ pub const COOKIES_ROUTE_SUFFIX: &str = "?cookies";
 /// #3911: marks a route's typed `headers` record in the system drivers' route-body map, so
 /// the record reaches a driver as its wire form, which the driver sends as request headers.
 pub const HEADERS_ROUTE_SUFFIX: &str = "?headers";
+
+/// As [`HEADERS_ROUTE_SUFFIX`], for the envelope of the route's actor (ADR 1204), which the case
+/// gives as its principal.
+pub const ENVELOPE_ROUTE_SUFFIX: &str = "?envelope";
 
 /// Emit the commons-level doc block (if any) at the current position.
 /// #1478: real-node-internally already (a single `TsStmtKind::DocComment`,

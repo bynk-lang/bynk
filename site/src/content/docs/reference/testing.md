@@ -836,6 +836,28 @@ segment only: on a queue, cron, `on call` or event address it is
 `bynk.test.wire_http_only`, and a queue message is passed as a typed value. No refined value is ever built
 from it: the router validates the raw string, which is the whole point.
 
+### Acting with an envelope {#acting-with-an-envelope}
+
+On a route whose `Signature` actor declares an [envelope](/reference/actors/#envelope), a case gives the envelope in
+its `by`, as the record the actor's clauses declare:
+
+```bynk,fragment
+case "a push names its branch" {
+  let r <- api.POST("/github", Push { branch: "main" }) by PushEvent(GitHubEnvelope { event: "push", delivery: "d1" })
+  expect r is Ok("pushed to main")
+}
+```
+
+When [several handlers share the route](/reference/actors/#handlers-by-envelope), the actor in the `by` names the
+handler the case calls, and so the type of its `body` and of `r`. At `unit` and `integration` that handler runs with
+the envelope given. At `system` the fields are sent as the headers they name and the Worker chooses, so a case whose
+envelope says something else than its actor reaches the handler the *headers* pick: that is how a case sends a
+spoofed event.
+
+To leave a header out or send text its type refuses, act as the bare actor and send the headers yourself, at `system`:
+`api.POST("/ping", RequestHeaders.of(["X-GitHub-Event: push"])) by GitHub`. `by Nobody`, `by Forged` and
+`by Stale` take no envelope.
+
 ### Testing the auth seam with `by Nobody`, `by Forged`, `by Stale`, `by Expired`, `by WrongIssuer`, `by WrongAudience`, `by WrongAlgorithm`, `by NoSubject`, `by Revoked`, `by Malformed` and `by Unknown` {#failure-principals}
 
 `by User("bob")` presents a valid, framework-signed credential the real seam

@@ -652,6 +652,7 @@ fn each_test_service_address_records_its_typed_form() {
     has(
         "GET /count",
         HandlerAddress::Http {
+            arm: None,
             verb: HttpMethod::Get,
             path: Some("/count".to_string()),
             request: None,
@@ -660,6 +661,7 @@ fn each_test_service_address_records_its_typed_form() {
     has(
         "POST /items",
         HandlerAddress::Http {
+            arm: None,
             verb: HttpMethod::Post,
             path: Some("/items".to_string()),
             request: None,

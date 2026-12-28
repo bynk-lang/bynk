@@ -1,0 +1,12 @@
+{
+  "blurb": "An envelope field says where in the request it comes from, and the one source is `Header(\"<name>\")`, with the header's name as a string literal. Anything in the body belongs to the handler's `body` type, which is read once a handler is chosen.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.envelope_source_unsupported",
+  "constructs": [
+    "actor_decl"
+  ],
+  "example": "envelope action: String = Body(\"action\")          // ✗ not a source\nenvelope event: String = Header(\"X-GitHub-Event\")   // ✓ a header, by name",
+  "severity": "error",
+  "summary": "An `envelope` field is read from something other than `Header(\"<name>\")`."
+}

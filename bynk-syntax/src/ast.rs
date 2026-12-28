@@ -2397,11 +2397,49 @@ pub struct ActorDecl {
     /// #1797: comments above the `identity` entry and at the end of its line.
     /// Empty when there is no `identity`.
     pub identity_trivia: Trivia,
+    /// The envelope-refinement track (S5, ADR 1205): the `envelope <name>: <T> =
+    /// Header("…")` clauses, in source order. Each is a fact about the request, read
+    /// after the scheme has verified it. Empty for the refinement form.
+    pub envelope: Vec<EnvelopeField>,
+    /// The first place the body uses the separators ADR 1204 adds: a newline where a
+    /// comma stood, or a separator after the last entry.
+    pub open_separator: Option<Span>,
     /// #1797: comments before the actor body's closing `}`.
     pub trailing_comments: Vec<Comment>,
 }
 
+/// One `envelope <name>: <Type> = Header("X-Name")` clause of an actor body (S5).
+#[derive(Debug, Clone)]
+pub struct EnvelopeField {
+    pub name: Ident,
+    pub type_ref: TypeRef,
+    /// The source's name, `Header` being the only one the checker admits (ADR 1205).
+    pub source: Ident,
+    /// The source's argument, the header's name as a string literal.
+    pub source_arg: Expr,
+    pub documentation: Option<Doc>,
+    pub span: Span,
+    /// Comments above the clause and at the end of its line.
+    pub trivia: Trivia,
+}
+
+impl EnvelopeField {
+    /// The header the field is read from, when the argument is a string literal.
+    pub fn header(&self) -> Option<&str> {
+        match &self.source_arg.kind {
+            ExprKind::StrLit(s, None) => Some(s),
+            _ => None,
+        }
+    }
+}
+
 impl ActorDecl {
+    /// The name of the record type an actor's envelope clauses declare: `GitHubEnvelope`
+    /// for `actor GitHub`.
+    pub fn envelope_type_name(&self) -> String {
+        format!("{}Envelope", self.name.name)
+    }
+
     /// The value of a scheme config arg by key, if present (e.g. `secret`,
     /// `header`).
     pub fn scheme_arg(&self, key: &str) -> Option<&SchemeArg> {
@@ -2716,7 +2754,16 @@ pub enum HandlerKind {
     /// `on call(...)` — typed RPC (the only kind in v0.5).
     Call,
     /// `on http METHOD "path"` — external-facing HTTP route (v0.9).
-    Http { method: HttpMethod, path: String },
+    ///
+    /// The envelope-refinement track (S6): `arm` is the discriminator its `by` clause names, when
+    /// that tells it from the other handlers of its route. The parser leaves it `None`: which
+    /// actors discriminate is known once the context's files are read
+    /// (`bynk_check::project_model::normalize_envelope_arms`).
+    Http {
+        method: HttpMethod,
+        path: String,
+        arm: Option<String>,
+    },
     /// `on cron "expr"` — scheduled task; `expr` is a 5-field cron
     /// expression (v0.10a).
     Cron { expr: String },
@@ -2755,6 +2802,16 @@ pub enum HandlerKind {
     /// (#3517). Like `batch`, `trace` is matched by plain ident text right after `on`, with no lexer
     /// reservation.
     Trace,
+}
+
+impl HandlerKind {
+    /// The discriminator that tells an HTTP handler from the others of its route, if it has one.
+    pub fn arm(&self) -> Option<&str> {
+        match self {
+            HandlerKind::Http { arm, .. } => arm.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// HTTP methods supported by `on http` handlers (v0.9).

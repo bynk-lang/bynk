@@ -499,6 +499,7 @@ pub fn phase_container_instance_names(
                     let HandlerKind::Http {
                         method,
                         path: route,
+                        ..
                     } = &h.kind
                     else {
                         continue;

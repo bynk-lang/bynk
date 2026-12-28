@@ -22,6 +22,7 @@ experimental bynk.Upstream 1.0
 experimental bynk.UpstreamError 1.0
 experimental bynk.UpstreamRequest 1.0
 experimental bynk.actor.ApiKey 1.0
+experimental bynk.actor.envelope 1.3
 experimental bynk.cloudflare.Ai 1.0
 experimental bynk.cloudflare.AiSearch 1.0
 experimental bynk.cloudflare.Analytics 1.0

@@ -1051,7 +1051,7 @@ pub(super) fn emit_http_wrapper(
     path: &str,
     seam: Option<&bynk_check::actors::BearerSeam>,
 ) -> TsObjectEntry {
-    let method_key = http_handler_method_name_ir(method, path);
+    let method_key = http_handler_method_name_ir(method, path, None);
     // Route params (and the `body`) forward positionally; `ts_ident` keeps a
     // reserved-word param name from emitting an invalid binder (#723).
     let param_args: Vec<TsExpr> = h
@@ -1319,7 +1319,7 @@ pub(super) fn identity_split_wrapper(
     path: &str,
     (mut stmts, principal): (Vec<TsStmt>, SeamPrincipal),
 ) -> Vec<TsObjectEntry> {
-    let method_key = http_handler_method_name_ir(method, path);
+    let method_key = http_handler_method_name_ir(method, path, None);
     let verify_return = TsType::named(
         "globalThis.Promise<{ tag: \"Err\"; error: any } | { tag: \"Ok\"; value: { key: string; principal: any } }>",
     );
@@ -1592,7 +1592,7 @@ pub(super) fn emit_http_oidc_wrapper(
     path: &str,
     seam: &bynk_check::actors::OidcSeam,
 ) -> TsObjectEntry {
-    let method_key = http_handler_method_name_ir(method, path);
+    let method_key = http_handler_method_name_ir(method, path, None);
     let param_args: Vec<TsExpr> = h
         .params
         .iter()
@@ -1820,7 +1820,7 @@ fn emit_http_signed_cookie_wrapper(
     seam: &bynk_check::actors::SignedCookieSeam,
     csrf_origins: &[String],
 ) -> TsObjectEntry {
-    let method_key = http_handler_method_name_ir(method, path);
+    let method_key = http_handler_method_name_ir(method, path, None);
     let param_args: Vec<TsExpr> = h
         .params
         .iter()

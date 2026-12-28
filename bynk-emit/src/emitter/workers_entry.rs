@@ -25,9 +25,11 @@ use bynk_ts::{
 mod admin;
 mod call;
 mod email;
+mod envelope_route;
 mod event_queue;
 mod field_specs;
 mod http;
+mod http_body;
 mod http_policy;
 mod pass_through;
 mod queue;
@@ -48,7 +50,7 @@ pub(crate) use field_specs::{
 pub use field_specs::{
     field_spec_source, form_body_specs, renamed_specs_source, table_has_plain_json,
 };
-use http::{collect_http_routes, emit_http_route_dispatch};
+use http::{HttpRoute, collect_http_routes, dispatch_routes};
 pub use http_policy::framing_sources;
 use http_policy::{
     CorsService, PathMethods, SecurityService, build_cors_services, build_path_method_table,
@@ -549,7 +551,8 @@ pub fn emit_worker_entry(
     }
 
     // 2. External HTTP routes.
-    for route in &http_routes {
+    for routes in http_routes.chunk_by(HttpRoute::shares_dispatch) {
+        let route = &routes[0];
         let cors_const = cors_services
             .iter()
             .find(|cs| cs.service == route.service)
@@ -559,13 +562,9 @@ pub fn emit_worker_entry(
             .iter()
             .find(|ss| ss.service == route.service)
             .map(|ss| ss.const_name.as_str());
-        try_body.push(emit_http_route_dispatch(
-            route,
-            cors_const,
-            security_const,
-            &runtime_use,
-            consumed_types,
-        ));
+        let policy = (cors_const, security_const);
+        let dispatch = dispatch_routes(routes, policy, &runtime_use, consumed_types);
+        try_body.push(dispatch);
     }
 
     // v0.139 (ADR 0162): the method-aware router fall-through, one branch per path.

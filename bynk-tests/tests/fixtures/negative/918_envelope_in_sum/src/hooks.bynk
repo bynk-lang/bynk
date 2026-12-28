@@ -1,0 +1,14 @@
+context hooks
+
+actor Any { auth = None }
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: String = Header("X-GitHub-Event")
+}
+
+service api from http {
+	on POST("/github") (body: String) -> Effect[HttpResult[()]] by who: GitHub | Any {
+		NoContent
+	}
+}

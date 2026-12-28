@@ -1,0 +1,12 @@
+{
+  "blurb": "An `envelope` names the headers of a signed delivery, and for now only a `Signature` actor has one: a webhook is where a header says what a request is. On any other route, take the headers the handler reads as a typed `headers` record, which is checked in the same way.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.envelope_scheme_unsupported",
+  "constructs": [
+    "actor_decl"
+  ],
+  "example": "actor User {\n  auth = Bearer(secret = \"JWT_KEY\")\n  identity = UserId\n  envelope trace: String = Header(\"X-Trace\")   // ✗ only a `Signature` actor\n}\n\ntype Traced = {\n  @name(\"X-Trace\") trace: String,\n}\non GET(\"/me\") (headers: Traced) -> … by u: User { … }   // ✓ a typed `headers` record",
+  "severity": "error",
+  "summary": "An actor other than a `Signature` one declares an `envelope`."
+}

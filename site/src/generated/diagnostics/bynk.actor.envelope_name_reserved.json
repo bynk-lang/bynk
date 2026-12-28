@@ -1,0 +1,12 @@
+{
+  "blurb": "In an actor's predicate, `identity` and `claims` are what its scheme verified, and an envelope field is only what the request said. One name for both would hide which is which, so the two are kept for the scheme. Give the envelope field another name.",
+  "category": "Actors",
+  "categoryAnchor": "actors",
+  "code": "bynk.actor.envelope_name_reserved",
+  "constructs": [
+    "actor_decl"
+  ],
+  "example": "actor GitHub {\n  auth = Signature(secret = \"GITHUB_SECRET\", header = \"X-Hub-Signature-256\")\n  envelope identity: String = Header(\"X-GitHub-Hook-ID\")   // ✗ kept for the scheme\n  envelope hook: String = Header(\"X-GitHub-Hook-ID\")       // ✓\n}",
+  "severity": "error",
+  "summary": "An `envelope` field is named `identity` or `claims`."
+}

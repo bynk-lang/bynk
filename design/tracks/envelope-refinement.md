@@ -3,9 +3,9 @@
 - **Status:** Settled (2 December 2026). The maintainer ruled on 2 December 2026 that #918 is
   resolved **before 1.0**, including its slice 2, the breaking removal of the claim-predicate
   catalogue (`hasClaim`, `claimEquals`), and answered every open question the same day; §12 records
-  each answer. Slice 0 (the ADRs) is next.
-- **Spine issue:** [#918](https://github.com/bynk-lang/bynk/issues/918). This PR is "Part of #918".
-  There is no code and no ADR yet.
+  each answer. S0 to S4 shipped in 1.0. S5 and S6 ship behind `bynk.actor.envelope`; what building them
+  settled is in ADR `envelope-ships-on-signature-actors-behind-one-gate`. S7 is next, in github-hooks.
+- **Spine issue:** [#918](https://github.com/bynk-lang/bynk/issues/918).
 - **Realises:** `design/bynk-design-notes.md` §6 (actor declarations as contracts, and the
   "authorisation invariants" and "replay and ordering" categories), §7 *Boundary validation via
   refined types* (which promises that "a header" is a trust boundary, the one clause the compiler

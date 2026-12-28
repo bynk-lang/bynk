@@ -43,7 +43,7 @@ A closed, compiler-known set. `auth = <Scheme>` with keyed config where noted.
   frame that arrives after it closes the connection with `1008 authentication expired` before
   `on message` runs ([WebSocket](/reference/websocket/#a-credential-that-expires-on-a-live-connection)).
 - A `Signature` actor takes **no** `identity` and a handler using it **must** take
-  a `body`; it is HTTP-only.
+  a `body`, unless the actor declares an [envelope](#envelope); it is HTTP-only.
 - An **`Oidc`** actor names **no secret** — its trust root is the provider's
   public JWKS. It is HTTP-only and may be a member of a sum ([a cookie or a token on one route](#a-cookie-or-a-token-on-one-route)), but
   not a refinement base; `alg: none` and symmetric `HS*` are rejected, as is a
@@ -561,6 +561,106 @@ scheme whose `bearerFormat` names the prefix (`acme_…`) for the default `Autho
 key alike, and the route lists the seam's one refusal, `401`. The generated client sends the key where the
 seam reads it: pass it as `apiKeys: { <Actor>: key }` ([the client](/reference/http-client/#calling-it)).
 
+## Envelope
+
+A webhook's sender says what a delivery is in its headers: the kind of event, an id to recognise a
+repeat by. An `envelope` clause on a `Signature` actor names such a header and gives it a type. The
+clause is experimental: list `"bynk.actor.envelope"` in `[unstable] allow`.
+
+```bynk,allow=bynk.actor.envelope
+context hooks
+
+consumes bynk { Idempotency, Claim }
+
+type DeliveryId = String where NonEmpty && MaxLength(200)
+
+type Push = {
+	@name("ref") branch: String,
+}
+
+type PullRequest = {
+	action: String,
+	number: Int,
+}
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: String = Header("X-GitHub-Event")
+	envelope delivery: DeliveryId = Header("X-GitHub-Delivery")
+}
+
+actor PushEvent = GitHub where event == "push"
+
+actor PullEvent = GitHub where event == "pull_request"
+
+service api from http {
+	on POST("/github") (body: Push)
+		-> Effect[HttpResult[String]]
+		by d: PushEvent
+		given Idempotency
+	{
+		let Claim.Claimed <- Idempotency.claim(d.delivery, 7.days) else { Ok("duplicate") }
+		Ok("pushed to \(body.branch)")
+	}
+
+	on POST("/github") (body: PullRequest) -> Effect[HttpResult[String]] by PullEvent {
+		Ok("\(body.action) #\(body.number)")
+	}
+
+	on POST("/github") () -> Effect[HttpResult[String]] by d: GitHub {
+		Ok("ignored \(d.event)")
+	}
+}
+```
+
+- **`envelope <name>: <Type> = Header("<Header-Name>")`**, one per header, after `auth`. `Header` is the only
+  source (`bynk.actor.envelope_source_unsupported`). Entries of an actor body are separated by commas or
+  new lines, and `bynk fmt` writes an actor that has an envelope one entry to a line.
+- **The binder reads the fields.** With `by d: GitHub`, `d.event` is a `String` and `d.delivery` a
+  `DeliveryId`. The clauses declare a record named after the actor, `GitHubEnvelope` here, which a test
+  constructs ([acting with an envelope](/reference/testing/#acting-with-an-envelope)).
+- **The types are those of [typed headers](/reference/http/#typed-headers)**, read the same way. `Option[T]` makes
+  a header optional. A required header that is missing, or text its type refuses, is a `400` that names the
+  header.
+- **The signature comes first.** The Worker verifies the signature (`401`), then reads the envelope (`400`),
+  then the body (`400`). Nothing the project declares, a `Matches` included, runs on a request that is
+  not signed. The headers are required whether or not the handler has a binder.
+- **A handler may leave out `body`.** The signature is checked over the bytes as received, so a handler that
+  needs only the headers takes no body, and the Worker never parses it.
+- Two fields may not share a name or a header, none may read the signature's own headers, and `identity` and
+  `claims` are reserved (`bynk.actor.envelope_name_reserved`). Only a `Signature` actor takes an envelope
+  (`bynk.actor.envelope_scheme_unsupported`), and an actor that has one is not a member of a sum
+  (`bynk.actor.envelope_in_sum`).
+
+:::caution
+The signature covers the body, not the headers. Someone who holds one signed delivery can send it again with
+different headers. An envelope field is therefore good for choosing a handler and recognising an honest
+repeat. It says nothing about who sent the request.
+:::
+
+### Several handlers on one route {#handlers-by-envelope}
+
+`actor PushEvent = GitHub where event == "push"` is a **discriminator**: a refinement whose predicate reads
+envelope fields. Handlers of one method and path may each be `by` a different discriminator of one actor,
+each with its own `body` type, as in the example above. The Worker verifies the signature once, reads the
+envelope, runs the handler whose predicate holds, and parses the body only as that handler declares it.
+
+- **The last handler is `by` the actor itself** and takes every other delivery
+  (`bynk.http.discriminated_route_no_catch_all`). This holds for a route with a single discriminated handler
+  too. An event you do not handle is never refused for you, because senders retry an error and
+  then switch the webhook off: that handler chooses the answer.
+- **No request may match two handlers** (`bynk.http.discriminator_overlap_unproven`). The compiler accepts one
+  shape: the predicates compare one field, with `==`, with strings that differ. `||` between such
+  equalities counts, and so does one joined to other tests by `&&`. For an `Option` field, write
+  `event == Some("push")` or `event == None`.
+- **A discriminator selects and never admits.** A predicate reads the envelope, or `identity` and `claims`, and not
+  both (`bynk.actor.predicate_mixes_admission_and_envelope`).
+- **`@rateLimit` goes on the last handler** and counts every request to the route, since it is asked before the
+  request is read (`bynk.http.discriminated_arm_rate_limit`).
+- **The body limit** is the largest of the handlers' limits, because the signature covers the whole body.
+- [`bynk openapi`](/reference/tooling/bynk-openapi/) and the generated clients leave such a route out, with a
+  warning: an operation cannot describe a body that depends on a header.
+
 ## Reading claims
 
 The binder of an `Oidc` actor, of a `Bearer` actor, and of a refinement of a
@@ -781,6 +881,7 @@ by <binder>: <A> | <B> | …      // an ordered sum of peer actors, first-wins
   actual type (`claims.getBool("n") == Some(true)`, `claims.getList("n") is Some(_)`,
   `claims.has("n")` for presence alone), and check the tokens your identity provider issues first.
   A refinement of an `Oidc` actor takes the same predicate over the token's `identity` and `claims`. An `Admin` is usable wherever its base is.
+  A refinement of a `Signature` actor with an envelope [chooses a handler](#handlers-by-envelope) instead.
   `Caller` is a refinement base too, with its own predicate (next bullet).
 - **Refinements over `Caller`** (`actor Admin = Caller where IsContext(shop.admin)`)
   name the contexts that may call a service. `IsContext(<context>, …)` takes one
@@ -835,8 +936,9 @@ them `missing_by_on_http`, `scheme_not_admissible`, `signature_requires_body`,
 `foreign_missing_secret`, `foreign_reserved_secret`,
 `foreign_name_is_context_name`, `foreign_identity_unsupported`,
 `foreign_secret_not_string`, `foreign_duplicate_secret`, the `signed_cookie_*` family
-(among them `signed_cookie_issue_on_safe_method`, a warning), and the `api_key_*` family (among
-them `api_key_unlimited`, a warning).
+(among them `signed_cookie_issue_on_safe_method`, a warning), the `api_key_*` family (among
+them `api_key_unlimited`, a warning), and the `envelope_*` family. The rules for several handlers on one
+route are `bynk.http.discriminat*` codes.
 
 ## Who, not whose
 

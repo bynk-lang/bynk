@@ -632,7 +632,8 @@ fn parsed_files(
 ) -> Vec<ParsedFile> {
     let rel = path.strip_prefix(root).unwrap_or(path).to_path_buf();
     units
-        .map(|unit| {
+        .map(|mut unit| {
+            crate::envelope_types::add_envelope_types(&mut unit);
             let kind = match &unit {
                 SourceUnit::Commons(_) => UnitKind::Commons,
                 SourceUnit::Context(_) => UnitKind::Context,

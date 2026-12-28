@@ -317,7 +317,7 @@ impl<'a> Reader<'a> {
             let handled = |event| (Section::Handlers, named(event), None);
             let (section, key, cron) = match kind {
                 IrHandlerKind::Call | IrHandlerKind::Rejected => continue,
-                IrHandlerKind::Http { method, path } => {
+                IrHandlerKind::Http { method, path, .. } => {
                     (Section::Routes, format!("{} {path}", method.as_str()), None)
                 }
                 IrHandlerKind::Cron { expr } => {

@@ -58,6 +58,9 @@ is given, so it gets the `415`.
 
 ### How a route is chosen {#route-order}
 
+A method and path has one handler, except on a webhook, where
+[several may share it](/reference/actors/#handlers-by-envelope), told apart by a header.
+
 Routes with the same method are compared segment by segment, left to right. At the
 first segment where they differ, a literal segment beats a `:name` segment, and a
 `:name` segment beats a [`*name` rest](#rest-segments). So

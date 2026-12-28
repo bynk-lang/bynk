@@ -75,6 +75,7 @@ pub mod embeds;
 pub mod emitted_names;
 pub mod entailment;
 pub mod env_consts;
+pub mod envelope;
 mod event_payload_size;
 mod event_queue_names;
 pub mod exec_plan;

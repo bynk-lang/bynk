@@ -1,0 +1,6 @@
+[project]
+name = "918-discriminated-arm-rate-limit"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.actor.envelope", "bynk.cloudflare.RateLimit"]

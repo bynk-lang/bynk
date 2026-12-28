@@ -481,7 +481,7 @@ pub fn phase_asset_routes(
                     continue;
                 };
                 for h in &svc.handlers {
-                    let HandlerKind::Http { method, path } = &h.kind else {
+                    let HandlerKind::Http { method, path, .. } = &h.kind else {
                         continue;
                     };
                     for (at, source) in &fixed {
@@ -667,7 +667,7 @@ fn phase_group_shadowed_routes(
                         continue;
                     };
                     for h in &svc.handlers {
-                        let HandlerKind::Http { method, path } = &h.kind else {
+                        let HandlerKind::Http { method, path, .. } = &h.kind else {
                             continue;
                         };
                         if path.split('/').any(|s| s.starts_with(':')) {

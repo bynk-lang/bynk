@@ -342,7 +342,10 @@ pub fn remote_unsupported_oidc(
             };
             let svc = table.services.get(service)?;
             svc.handlers.iter().find_map(|h| {
-                let HandlerKind::Http { method, path: p } = &h.kind else {
+                let HandlerKind::Http {
+                    method, path: p, ..
+                } = &h.kind
+                else {
                     return None;
                 };
                 let by = h.by_clause.as_ref()?;
@@ -861,6 +864,8 @@ impl crate::checker::HandlerBodyCheck<'_> {
         actors: &HashMap<String, ActorDecl>,
     ) -> Self {
         self.claims_binder = claims_binder_for(handler, actors);
+        self.envelope_binder =
+            crate::envelope::envelope_seam_for(handler, actors).and_then(|s| s.binder);
         self.claims_sum_arms = claims_sum_arms_for(handler, actors);
         self
     }
@@ -1355,7 +1360,12 @@ pub fn signature_seam_for_by(
     by: &ByClause,
     actors: &HashMap<String, ActorDecl>,
 ) -> Option<SignatureSeam> {
-    let actor = actors.get(&by.primary().name)?;
+    let named = actors.get(&by.primary().name)?;
+    // The envelope-refinement track (S6): a discriminator verifies as its base does.
+    let actor = match &named.refinement {
+        Some(r) => actors.get(&r.base.name)?,
+        None => named,
+    };
     if Scheme::from_name(actor.auth.as_ref()?.name.as_str()) != Some(Scheme::Signature) {
         return None;
     }

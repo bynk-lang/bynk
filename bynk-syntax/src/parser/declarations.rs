@@ -2787,6 +2787,8 @@ impl<'a> Parser<'a> {
                 trivia: Trivia::default(),
                 auth_trivia: Trivia::default(),
                 identity_trivia: Trivia::default(),
+                envelope: Vec::new(),
+                open_separator: None,
                 trailing_comments: Vec::new(),
             });
         }
@@ -2919,31 +2921,69 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::RParen, "to close the scheme config")?;
         }
 
+        // Entries are separated by commas or newlines, in any mix (ADR 1204).
         // #1797: `auth`'s end-of-line comment sits after its `,`, if any.
-        let comma = self.eat(TokenKind::Comma);
+        let mut open_separator = None;
+        self.eat_actor_separator(&mut open_separator)?;
         let auth_trivia = Trivia {
             leading: auth_leading,
             trailing: self.take_trailing_trivia(),
         };
         let mut identity = None;
         let mut identity_trivia = Trivia::default();
-        if comma.is_some() {
-            identity_trivia.leading = self.take_leading_trivia();
-            let id_kw = self.expect_ident("(`identity`) after `,`")?;
-            if id_kw.name != "identity" {
-                return Err(CompileError::new(
-                    "bynk.parse.expected_token",
-                    id_kw.span,
-                    format!("expected `identity`, found `{}`", id_kw.name),
-                )
-                .with_note("the only actor field after `auth` is `identity = <Type>`"));
+        let mut envelope: Vec<EnvelopeField> = Vec::new();
+        let mut trailing_comments;
+        loop {
+            let (leading, documentation) = self.collect_member_lead(TokenKind::RBrace);
+            trailing_comments = leading;
+            if self.peek_kind() == Some(TokenKind::RBrace) {
+                break;
             }
-            self.expect(TokenKind::Eq, "after `identity`")?;
-            identity = Some(self.parse_type_ref("as the actor identity type")?);
-            identity_trivia.trailing = self.take_trailing_trivia();
+            let leading = std::mem::take(&mut trailing_comments);
+            let kw = self.expect_ident("(`identity` or `envelope`) as an actor entry")?;
+            match kw.name.as_str() {
+                "identity" if identity.is_none() && envelope.is_empty() => {
+                    if documentation.is_some() {
+                        return Err(CompileError::new(
+                            "bynk.parse.expected_token",
+                            kw.span,
+                            "documentation belongs on the actor or on an `envelope` clause, not on `identity`",
+                        ));
+                    }
+                    self.expect(TokenKind::Eq, "after `identity`")?;
+                    identity = Some(self.parse_type_ref("as the actor identity type")?);
+                    self.eat_actor_separator(&mut open_separator)?;
+                    identity_trivia = Trivia {
+                        leading,
+                        trailing: self.take_trailing_trivia(),
+                    };
+                }
+                "envelope" => {
+                    let mut field = self.parse_envelope_field(&kw, documentation)?;
+                    self.eat_actor_separator(&mut open_separator)?;
+                    field.trivia = Trivia {
+                        leading,
+                        trailing: self.take_trailing_trivia(),
+                    };
+                    envelope.push(field);
+                }
+                other => {
+                    return Err(CompileError::new(
+                        "bynk.parse.expected_token",
+                        kw.span,
+                        if other == "identity" {
+                            "`identity` is written once, before any `envelope` clause".to_string()
+                        } else {
+                            format!("expected `identity` or `envelope`, found `{other}`")
+                        },
+                    )
+                    .with_note(
+                        "after `auth`, an actor body takes `identity = <Type>`, then any `envelope <name>: <Type> = Header(\"<name>\")` clauses",
+                    ));
+                }
+            }
         }
 
-        let trailing_comments = self.take_leading_trivia();
         let close = self.expect(TokenKind::RBrace, "to close the actor body")?;
         let span = kw.span.merge(close.span);
         Ok(ActorDecl {
@@ -2957,7 +2997,64 @@ impl<'a> Parser<'a> {
             trivia: Trivia::default(),
             auth_trivia,
             identity_trivia,
+            envelope,
+            open_separator,
             trailing_comments,
+        })
+    }
+
+    /// The separator after an actor entry: a comma, a newline, or nothing before the closing
+    /// `}` (ADR 1204). `open` keeps the first use of a form that rule adds: a newline between
+    /// two entries, or a comma before the `}`.
+    fn eat_actor_separator(&mut self, open: &mut Option<Span>) -> Result<(), CompileError> {
+        let end = self.prev_span();
+        let comma = self.eat(TokenKind::Comma);
+        let Some(next) = self.peek() else {
+            return Ok(());
+        };
+        let closes = next.kind == TokenKind::RBrace;
+        match comma {
+            Some(c) if closes => {
+                open.get_or_insert(c.span);
+            }
+            Some(_) => {}
+            None if closes => {}
+            None if self.source[end.end..next.span.start].contains('\n') => {
+                open.get_or_insert(end);
+            }
+            None => {
+                return Err(CompileError::new(
+                    "bynk.parse.expected_token",
+                    next.span,
+                    "expected `,` or a new line between two actor entries",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// `envelope <name>: <Type> = Header("X-Name")`, with `kw` its keyword.
+    fn parse_envelope_field(
+        &mut self,
+        kw: &Ident,
+        documentation: Option<Doc>,
+    ) -> Result<EnvelopeField, CompileError> {
+        let name = self.expect_ident("as the envelope field's name")?;
+        self.expect(TokenKind::Colon, "after the envelope field's name")?;
+        let type_ref = self.parse_type_ref("as the envelope field's type")?;
+        self.expect(TokenKind::Eq, "before the envelope field's source")?;
+        let source = self.expect_ident("(`Header`) as the envelope field's source")?;
+        self.expect(TokenKind::LParen, "after the envelope field's source")?;
+        let source_arg = self.parse_expr()?;
+        let close = self.expect(TokenKind::RParen, "to close the envelope field's source")?;
+        Ok(EnvelopeField {
+            name,
+            type_ref,
+            source,
+            source_arg,
+            documentation,
+            span: kw.span.merge(close.span),
+            trivia: Trivia::default(),
         })
     }
 
@@ -4864,7 +4961,11 @@ impl<'a> Parser<'a> {
                 )?;
                 let path = parse_string_literal(self.slice(path_tok.span), path_tok.span)?;
                 self.expect(TokenKind::RParen, "to close the route pattern")?;
-                HandlerKind::Http { method, path }
+                HandlerKind::Http {
+                    method,
+                    path,
+                    arm: None,
+                }
             }
             other => {
                 return Err(CompileError::new(

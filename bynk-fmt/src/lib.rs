@@ -27,7 +27,7 @@ pub use bynk_syntax::print::{expr_to_string, pred_to_string, refinement_to_strin
 // v0.137.0 (ADR 0161): the storage-annotation renderer, exposed so `bynk-lsp`
 // agent-state hover renders a `store` field's `@indexed`/`@bounded`/… through
 // the formatter's own logic rather than a drift-prone copy.
-pub use fmt::annotation_to_string;
+pub use fmt::{annotation_to_string, envelope_field_to_string};
 // v0.166 (#616): the string-literal escaper, exposed for the same reason — an
 // actor's `auth = Scheme(secret = "…")` config holds the *unescaped* value (the
 // parser resolves escapes at lex time), so `bynk-lsp` hover must re-escape it to

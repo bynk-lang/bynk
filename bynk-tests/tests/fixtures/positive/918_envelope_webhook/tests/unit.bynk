@@ -1,0 +1,27 @@
+suite hooks {
+	case "a push reaches the push handler with its envelope" {
+		let r <- api.POST(
+			"/github",
+			Push { branch: "main" }
+		) by PushEvent(GitHubEnvelope { event: "push", delivery: "d1", attempt: None })
+		expect r is Ok("push d1 main")
+	}
+
+	case "a review reaches the pull request handler" {
+		let r <- api.POST(
+			"/github",
+			PullRequest {
+				action: "opened",
+				number: 7,
+			}
+		) by PullEvent(GitHubEnvelope { event: "pull_request_review", delivery: "d2", attempt: None })
+		expect r is Ok("pull_request_review opened 7")
+	}
+
+	case "any other event reaches the catch-all" {
+		let r <- api.POST(
+			"/github"
+		) by GitHub(GitHubEnvelope { event: "star", delivery: "d3", attempt: Some(2) })
+		expect r is Ok("ignored star 2")
+	}
+}

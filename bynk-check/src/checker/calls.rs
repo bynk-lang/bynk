@@ -384,8 +384,10 @@ pub(crate) fn check_fn_in(
         in_test_body: false,
         lambda_depth: 0,
         claims_binder: None,
+        envelope_binder: None,
         claims_sum_arms: Vec::new(),
         test_services: HashMap::new(),
+        call_site_actor: None,
         test_actors: HashMap::new(),
         type_vars: vars.clone(),
         eq: eq.clone(),
@@ -578,8 +580,10 @@ fn type_static_initialiser(
             in_test_body: false,
             lambda_depth: 0,
             claims_binder: None,
+            envelope_binder: None,
             claims_sum_arms: Vec::new(),
             test_services: HashMap::new(),
+            call_site_actor: None,
             test_actors: HashMap::new(),
             type_vars: HashSet::new(),
             eq: EqScope::default(),
@@ -4666,9 +4670,9 @@ fn unknown_route_error(
         .handlers
         .iter()
         .filter_map(|h| match &h.kind {
-            HandlerKind::Http { method: m, path: p } if shaped(p) => {
-                Some((m.as_str() != method.name, p.clone()))
-            }
+            HandlerKind::Http {
+                method: m, path: p, ..
+            } if shaped(p) => Some((m.as_str() != method.name, p.clone())),
             _ => None,
         })
         .min();
@@ -4772,7 +4776,7 @@ fn check_test_service_address(
             expr_id,
             Callee::TestService {
                 service: id.name.clone(),
-                address: http_address(method, None),
+                address: http_address(method, None, None),
                 extra_headers: false,
             },
         );
@@ -4860,6 +4864,12 @@ fn check_test_service_address(
             }
             return None;
         };
+        let arm = sig
+            .http_handler(&method.name, path, ctx.call_site_actor.as_deref())
+            .and_then(|h| match &h.kind {
+                HandlerKind::Http { arm, .. } => arm.clone(),
+                _ => None,
+            });
         // The classification recorded above (verb only) is enriched here,
         // now that the route pattern — the thing `sig.handlers` is actually
         // matched against below — is known; a later go-to-definition
@@ -4868,13 +4878,11 @@ fn check_test_service_address(
             expr_id,
             Callee::TestService {
                 service: id.name.clone(),
-                address: http_address(method, Some(path)),
+                address: http_address(method, Some(path), arm.clone()),
                 extra_headers: false,
             },
         );
-        let matched = sig.handlers.iter().find(|h| {
-            matches!(&h.kind, HandlerKind::Http { method: m, path: p } if m.as_str() == method.name && p == path)
-        });
+        let matched = sig.http_handler(&method.name, path, ctx.call_site_actor.as_deref());
         let Some(handler) = matched else {
             // #707: the method has no handler at this path. If the *path* is
             // declared (for some other method), this is a **wrong-method** call —
@@ -4954,7 +4962,7 @@ fn check_test_service_address(
                     expr_id,
                     Callee::TestService {
                         service: id.name.clone(),
-                        address: http_address(method, Some(path)),
+                        address: http_address(method, Some(path), arm.clone()),
                         extra_headers: true,
                     },
                 );
@@ -5393,10 +5401,11 @@ fn with_open_sum_note(err: CompileError, handler: &TestHandler, ctx: &Ctx) -> Co
 }
 
 /// The typed address of `svc.<VERB>(…)`: the verb is the method, the route once it is read.
-fn http_address(method: &Ident, path: Option<&str>) -> HandlerAddress {
+fn http_address(method: &Ident, path: Option<&str>, arm: Option<String>) -> HandlerAddress {
     HandlerAddress::Http {
         verb: bynk_syntax::ast::HttpMethod::from_ident(&method.name).expect("the branch's guard"),
         path: path.map(str::to_string),
+        arm,
         request: None,
     }
 }
@@ -5553,6 +5562,16 @@ fn resolve_actor_identity(name: &str, ctx: &Ctx) -> ActorIdentity {
             },
             None => decl,
         };
+        // The envelope-refinement track (S5): a case acts as a `Signature` actor with an envelope by
+        // giving the envelope.
+        if let Some(name) = crate::envelope::envelope_type_of(&decl.name.name, &ctx.test_actors) {
+            let span = decl.name.span;
+            let ty = TypeRef::Named(Ident { name, span });
+            return match resolve_type_ref(&ty, &ctx.input.types, tys) {
+                Some(ty) => ActorIdentity::Typed(ty),
+                None => ActorIdentity::Unit,
+            };
+        }
         return match &decl.identity {
             Some(t) => match resolve_type_ref(t, &ctx.input.types, tys) {
                 Some(ty) => ActorIdentity::Typed(ty),
@@ -5940,6 +5959,7 @@ fn resolve_test_address<'a>(
     sig: &'a TestServiceSig,
     method: &str,
     args: &[Expr],
+    actor: Option<&str>,
     ctx: &Ctx,
 ) -> Option<&'a TestHandler> {
     use bynk_syntax::ast::{ExprKind as EK, HandlerKind, HttpMethod};
@@ -5950,9 +5970,7 @@ fn resolve_test_address<'a>(
         let EK::StrLit(path, ..) = &args.first()?.kind else {
             return None;
         };
-        return sig.handlers.iter().find(|h| {
-            matches!(&h.kind, HandlerKind::Http { method: m, path: p } if m.as_str() == method && p == path)
-        });
+        return sig.http_handler(method, path, actor);
     }
     if method == "schedule" {
         let expr = schedule_literal_text(args.first()?, ctx)?;
@@ -6053,7 +6071,8 @@ pub(crate) fn check_effect_let_principal(
         }
         return;
     }
-    let Some(handler) = resolve_test_address(&sig, &method.name, args, ctx).cloned() else {
+    let actor = principal.map(|p| p.actor.name.as_str());
+    let Some(handler) = resolve_test_address(&sig, &method.name, args, actor, ctx).cloned() else {
         if let Some(p) = principal
             && args.first().is_some_and(|a| is_asset_value(a, ctx))
         {
@@ -6083,7 +6102,7 @@ pub(crate) fn check_effect_let_principal(
             // now-allowed wrong-method call would otherwise drop the `by`.)
             let wrong_method = bynk_syntax::ast::HttpMethod::from_ident(&method.name).is_some()
                 && matches!(args.first().map(|a| &a.kind), Some(bynk_syntax::ast::ExprKind::StrLit(path, ..))
-                    if sig.handlers.iter().any(|h| matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method: m, path: p }
+                    if sig.handlers.iter().any(|h| matches!(&h.kind, bynk_syntax::ast::HandlerKind::Http { method: m, path: p, .. }
                         // #3752: a pass-through route's own refusal says why.
                         if p == path && *m != bynk_syntax::ast::HttpMethod::Any)));
             if wrong_method {
@@ -6309,6 +6328,11 @@ pub(crate) fn check_effect_let_principal(
                             ));
                         }
                     }
+                    // A `system` call that sends headers of its own may leave the envelope to them,
+                    // which is how a case sends a missing or malformed one.
+                    None if sends_extra_headers(value, ctx)
+                        && crate::envelope::envelope_type_of(&p.actor.name, &ctx.test_actors)
+                            .is_some() => {}
                     None => ctx.errors.push(CompileError::new(
                         "bynk.test.actor_identity_required",
                         p.span,
@@ -6376,6 +6400,17 @@ pub(crate) fn check_effect_let_principal(
         (_, Some(p)) => report_principal_actor(p, ctx),
         (_, None) => {}
     }
+}
+
+/// Whether the test call `value` has a trailing `RequestHeaders` beyond its handler's parameters.
+fn sends_extra_headers(value: &Expr, ctx: &Ctx) -> bool {
+    matches!(
+        ctx.callees.get(&value.id),
+        Some(Callee::TestService {
+            extra_headers: true,
+            ..
+        })
+    )
 }
 
 /// #2020: check a call-site principal against a handler whose `by` clause is

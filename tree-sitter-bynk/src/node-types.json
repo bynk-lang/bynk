@@ -23,6 +23,16 @@
           }
         ]
       },
+      "envelope": {
+        "multiple": true,
+        "required": false,
+        "types": [
+          {
+            "type": "envelope_field",
+            "named": true
+          }
+        ]
+      },
       "identity": {
         "multiple": false,
         "required": false,
@@ -4629,6 +4639,80 @@
           },
           {
             "type": "wire_expr",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "envelope_field",
+    "named": true,
+    "fields": {
+      "argument": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string_literal",
+            "named": true
+          }
+        ]
+      },
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "source": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "applied_type_ref",
+            "named": true
+          },
+          {
+            "type": "base_type",
+            "named": true
+          },
+          {
+            "type": "function_type_ref",
+            "named": true
+          },
+          {
+            "type": "generic_type_ref",
+            "named": true
+          },
+          {
+            "type": "identifier",
+            "named": true
+          },
+          {
+            "type": "qualified_type_ref",
+            "named": true
+          },
+          {
+            "type": "unit_type",
+            "named": true
+          },
+          {
+            "type": "validation_error_type",
             "named": true
           }
         ]
@@ -16859,6 +16943,10 @@
   },
   {
     "type": "env",
+    "named": false
+  },
+  {
+    "type": "envelope",
     "named": false
   },
   {

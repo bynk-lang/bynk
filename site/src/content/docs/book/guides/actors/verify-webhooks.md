@@ -38,7 +38,7 @@ A `Signature` actor:
 - attests **authenticity, not a principal** — it has no `identity`, so the
   binder is always omitted (`by Webhook`);
 - **must take a `body`** — the signature is over the body, so a bodyless signed
-  request is meaningless;
+  request is meaningless (an actor with an [envelope](#read-the-senders-headers) may leave it out);
 - is **HTTP-only**.
 
 ## Reject replays with a signed timestamp
@@ -78,6 +78,76 @@ The replay window *bounds* replay; it does not *eliminate* it. Full event
 deduplication (by event id) is the job of the `Idempotency` capability: see
 [Deduplicate at-least-once deliveries](/book/guides/effects-and-capabilities/deduplicate-at-least-once-deliveries/).
 
+## Read the sender's headers
+
+Most senders put the kind of event and a delivery id in headers. Name them on the actor with
+`envelope`, and write a handler for each event you care about. This is experimental, so
+opt in first:
+
+```toml
+[unstable]
+allow = ["bynk.actor.envelope"]
+```
+
+```bynk,allow=bynk.actor.envelope
+context hooks
+
+consumes bynk { Idempotency, Claim }
+
+type DeliveryId = String where NonEmpty && MaxLength(200)
+
+type Push = {
+	@name("ref") branch: String,
+}
+
+type PullRequest = {
+	action: String,
+	number: Int,
+}
+
+actor GitHub {
+	auth = Signature(secret = "GITHUB_SECRET", header = "X-Hub-Signature-256")
+	envelope event: String = Header("X-GitHub-Event")
+	envelope delivery: DeliveryId = Header("X-GitHub-Delivery")
+}
+
+actor PushEvent = GitHub where event == "push"
+
+actor PullEvent = GitHub where event == "pull_request"
+
+service api from http {
+	on POST("/github") (body: Push)
+		-> Effect[HttpResult[String]]
+		by d: PushEvent
+		given Idempotency
+	{
+		let Claim.Claimed <- Idempotency.claim(d.delivery, 7.days) else { Ok("duplicate") }
+		Ok("pushed to \(body.branch)")
+	}
+
+	on POST("/github") (body: PullRequest) -> Effect[HttpResult[String]] by PullEvent {
+		Ok("\(body.action) #\(body.number)")
+	}
+
+	on POST("/github") () -> Effect[HttpResult[String]] by d: GitHub {
+		Ok("ignored \(d.event)")
+	}
+}
+```
+
+A push runs the first handler, which parses the body as a `Push`. A pull request runs the second. Every
+other event reaches the last one, which GitHub's own `ping` does as soon as you add the webhook, and its body
+is never parsed. The last handler is required: without it, an event GitHub adds next year would be answered
+with an error, retried, and in the end your webhook might be disabled.
+
+A signed request without `X-GitHub-Event` is a `400` that names the header. An unsigned one is a `401`
+whatever its headers say.
+
+`d.delivery` is the id to [claim](/book/guides/effects-and-capabilities/deduplicate-at-least-once-deliveries/),
+so a delivery GitHub sends twice is handled once. The signature does not cover the headers, so this
+recognises an honest repeat, not a replay by an attacker: for that, use a signed timestamp if your sender
+offers one. The rules are in [Envelope](/reference/actors/#envelope).
+
 ## Test the webhook end to end
 
 A `system`-tier case runs the context as the Worker it deploys as, so the real
@@ -112,6 +182,15 @@ suite hooks as system {
 `Wire("…")` body is signed as written, so a case can also check a signed but
 malformed body. See [the failure
 principals](/reference/testing/#failure-principals).
+
+To test a route that reads an envelope, give the case the envelope it arrives with
+([acting with an envelope](/reference/testing/#acting-with-an-envelope)):
+
+```bynk,ignore
+let r <- api.POST("/github", Push { branch: "main" })
+  by PushEvent(GitHubEnvelope { event: "push", delivery: "d1" })
+expect r is Ok("pushed to main")
+```
 
 **See also:** [Reference — Actors](/reference/actors/),
 [Apply webhook events that arrive late, twice or out of order](/book/guides/effects-and-capabilities/apply-webhook-events-out-of-order/).

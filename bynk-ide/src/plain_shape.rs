@@ -47,7 +47,7 @@ pub(crate) fn field_section(
         };
         for service in info.services.values() {
             for handler in &service.handlers {
-                let HandlerKind::Http { method, path } = &handler.kind else {
+                let HandlerKind::Http { method, path, .. } = &handler.kind else {
                     continue;
                 };
                 if effective_json_options(service.json.as_ref(), handler) != JsonOptions::Plain {
