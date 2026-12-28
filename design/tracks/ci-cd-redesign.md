@@ -182,7 +182,8 @@ green, and step 3 enforces that. It does use the ruleset bypass the stamp App al
 (`stamp.yml`), and it moves `main` under any queue entry in flight, which costs those groups a
 rebuild (the effect that led to batching stamps on 24 to 25 November: 28 of 56 pull requests
 queued more than once). A release is rare (11 runs in 22 days) and the batch stamp that caused the
-rebuilds is going away (D9), so the net is fewer rebuilds, not more. §10 asks the maintainer to
+rebuilds is going away (D9; since
+dropped, but it lands through the queue), so the net is fewer rebuilds, not more. §10 asks the maintainer to
 confirm.
 
 **Alternatives rejected.**
@@ -609,7 +610,7 @@ GitHub's scheduler, and anything left on a cron is a convenience that alerts whe
 
 | Today (cron) | Becomes | Mechanism |
 |---|---|---|
-| Stamp batch every 3 h (8 slots, ran at about 28 % of expected) | The release run (D1) | No batch stamp; pending files accumulate until a release, which numbers them by merge order as now |
+| Stamp batch every 3 h (8 slots, ran at about 28 % of expected) | The release run (D1). *Dropped: the batch stays; see the end of this section* | No batch stamp; pending files accumulate until a release, which numbers them by merge order as now |
 | Nightly `ci.yml` | Post-merge full suite (D6) plus an `audit` job on the lazy trigger | See below |
 | `ci-sweep` every 30 min (69 of about 1,056 runs) | Sweep on any event | A job in the pull request and merge workflows that, when it runs, also scans for pull requests and queue groups older than N minutes with no `ci.yml` run; plus a `/ci` command comment to re-trigger by hand |
 | Registry canary, fuzz, `codeql-emitted` daily | Lazy trigger (below) | |
@@ -638,7 +639,7 @@ nightly's `cargo audit`, `cargo-deny` and npm audit gate as a workflow of their 
 keeps running them too). Each started workflow echoes `via` into its run name (`... (due.yml)`), so
 `due-check.py --compare` (also in the job summary) tells the cron's runs from `due.yml`'s and a person's.
 `actions: write` is held by that one job; the canary keeps its secrets scope and does not deploy. The crons
-stay for two weeks side by side; removing them is S3.5.
+stay side by side with it.
 
 *Reviewed (16 December 2026).* The comparison, `due-check.py --compare --markdown` against live data on 16 December
 2026 (12:12 UTC), covers the two weeks from the lazy trigger going live (2 December 11:26 UTC; `ci-flaky.yml` from
@@ -657,7 +658,7 @@ stay for two weeks side by side; removing them is S3.5.
 and at most 13.0 h (`audit.yml`, the longest the repository went without a merge once the audit was due; the
 next-longest was 4.9 h, fuzz). Violations, a `due.yml` start inside a window of the previous run: 0. Gaps, more than
 two windows with no run: 0. Duplicates, a cron run inside a window of a `due.yml` start: 13 (5 canary, 7 fuzz, 1
-trends), the expected cost of leaving the crons in place, and what S3.5 saves. The canary's failures (3 cron, 1
+trends), the expected cost of leaving the crons in place, and what S3.5 would have saved. The canary's failures (3 cron, 1
 `due.yml`) are the canary's own result and the gate reported and cleared them; the `ci-flaky` gate's open report of
 9 December is the flakiness it measures, and both `due.yml` starts of it succeeded. `release-cache.yml` joined the
 list on 16 December (#5472), so it is no evidence for this review (#5628 removed it on 25 December). The dead-man's switch was quiet: the CI health
@@ -665,6 +666,19 @@ issue (#4875) holds no "Quiet scheduler (due.yml)" report, and its one scan fail
 cleared before the window began. **The acceptance holds:** audit, canary, fuzz and trends ran from `due.yml` on
 merges for two weeks with the crons still in place, with no violation and no gap. S3.5's S3.2 dependency is now met;
 its others (S3.3, S3.4 and S5.3) are not touched here.
+
+*Dropped (the maintainer, 28 December 2026): the crons and the stamp batch stay.* S3.5 and S5.5, the
+two slices that would remove them, are not taken.
+
+- **The nightly (S3.5).** It is the only run of the complete `ci` profile on Windows and macOS: pull
+  requests and `main` run `ci-os` there, without the corpus-wide `tsc` and `node` passes. The release
+  leaves out its own Windows and macOS legs only when the latest nightly passed them, so without it
+  every release would run them itself.
+- **The stamp batch (S5.5).** Versions now move only at a release (#5586), so the batch no longer moves
+  one under a release. It keeps the Book's Unreleased page and the ledgers current between releases.
+- **What direction C asked for holds without them.** Nothing that matters depends on a cron: `due.yml`
+  starts the periodic checks on merges, the sweep runs on every push to `main`, a quiet schedule raises
+  an alert, and the release stamps whatever is still pending. The crons are a second trigger.
 
 **Answers audit §6 Q6.** A cron that fires late is a delay; a cron that never fires is detected by
 D10; and nothing correctness-bearing depends on it.
@@ -1006,8 +1020,8 @@ dependencies have merged); the ones marked No wait for the release to be tagged 
 | 4 | S2.5 | **Not taken for now (28 December 2026; D5).** Switch the pull request OS legs to the OS tier | Ready-stage Windows and macOS legs run only the OS tier, the post-merge full suite passes, and a revert has been rehearsed once | Yes (gated by S2.3 and S3.1) |
 | 4 | S5.3 | Replace `plan` and `test` with the suite record | **Met by reuse (28 December 2026):** `plan` and `test` stay, and a release cut by `release-cut.yml` takes its parent's results, so it runs no test the parent and the latest nightly passed. A release with a record runs no tests; one without waits (bounded) then proceeds or fails; no test job runs at release | **No** |
 | 4 | S5.4 | Resumable release steps | **Built (28 December 2026):** the publishing steps were already safe to re-run, and a second dispatch is refused with the reason. A release with a failed leg completes via "Re-run failed jobs", and a second dispatch of the same version is a reported no-op | **No** |
-| 5 | S3.5 | Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
-| 5 | S5.5 | Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
+| 5 | S3.5 | **Dropped (28 December 2026; see D9).** Remove the nightly and sweep crons | Two weeks with no cron-triggered runs and `due.yml` quiet; the release plan no longer reads the nightly | **No** (follows S5.3) |
+| 5 | S5.5 | **Dropped (28 December 2026; see D9).** Retire the stamp batch and `stamp.yml` | Two releases stamped by the run alone, and the ledgers match a replay of the old process | **No** (the stamp) |
 
 Wave 1 slices have no dependencies. Those that may begin at once (marked Yes) are S0.1 and S0.2
 (S1.1, S1.3 and S2.1 are done, and S2.6 was tried and decided: the job stays, §10 Q11); the first to start should be S0.1 (it measures whether a fix lowers the queue's ejections; S1.3 decided that the remaining ones get the one-click patch). S0.4 and S4.1 are also in Wave 1 but wait for the tag.
@@ -1051,7 +1065,7 @@ The detail of each slice follows, by phase.
 | S3.2 | **Done (#4902), reviewed 16 December 2026: no violation and no gap in two weeks.** Move the nightly's content (D6): the `audit` job and the periodic workflows onto the lazy trigger; keep the cron as a second trigger until the lazy one has run for two weeks | S0.3, S3.1 | Low | Each periodic workflow's run times show it ran on merges; the dead-man's switch is quiet |
 | S3.3 | `ci-sweep` becomes sweep-on-event, with the `/ci` command (D9) | S0.3 | Low | A pull request whose `pull_request` event is dropped (simulated by a stale head) is found within a merge |
 | S3.4 | CodeQL and Scorecard cadence (D12); retire `macos-tsc.yml` (E2); one docs deploy trigger (D13a) | S0.3 | Low | The per-commit runs stop; the daily and weekly runs appear; the alert fires if one is paused |
-| S3.5 | Remove the nightly and sweep crons (the stamp batch's schedule stays until S5.5) | S3.2 to S3.4, and S5.3 (the release plan reads the nightly until the suite record replaces it) | Low | Two weeks with none, and the dead-man's switch quiet |
+| S3.5 | **Dropped (28 December 2026; see D9).** Remove the nightly and sweep crons (the stamp batch's schedule stays until S5.5) | S3.2 to S3.4, and S5.3 (the release plan reads the nightly until the suite record replaces it) | Low | Two weeks with none, and the dead-man's switch quiet |
 
 **Phase 4: one source for each shared fact.**
 
@@ -1069,7 +1083,7 @@ The detail of each slice follows, by phase.
 | S5.2 | The push and tag steps, with the fast-forward guard and the tag idempotence (D1, D3), behind a `dry_run: false` input; hand-tagging still works | S5.1 | **High**: it uses the bypass to push `main` and a tag; the tag ruleset question (§10 Q7) is open | A release of a pre-release tag (`-rc`) end to end; a `main` move between the merge and the push is retried and nothing is published until the atomic push succeeds; a conflict outside the three stamp-class resolutions aborts naming the paths |
 | S5.3 | Replace `plan` and `test` by the suite record (D2) | S3.1, S5.2, and **the release.yml test-job change another lane holds unmerged** | Medium: a release with no re-test | A release where the record is present and one where it is missing and the run waits for the post-merge run and then proceeds (or fails after its bound); the audit's re-test (about 15 min) is gone from the release's timeline |
 | S5.4 | Resumability and the step summary (D3) | S5.2 | Low | A release with a deliberately failed `binaries` leg is completed by "Re-run failed jobs"; a second dispatch of the same version is a no-op that says so |
-| S5.5 | Retire `stamp-batch.yml` (with its schedule) and `stamp.yml`; stamping only in the release (D9) | S5.2 to S5.4 used for at least two releases | Medium: pending files accumulate between releases | Two releases stamped by the run alone; the ledgers agree with the old process on a replay |
+| S5.5 | **Dropped (28 December 2026; see D9).** Retire `stamp-batch.yml` (with its schedule) and `stamp.yml`; stamping only in the release (D9) | S5.2 to S5.4 used for at least two releases | Medium: pending files accumulate between releases | Two releases stamped by the run alone; the ledgers agree with the old process on a replay |
 
 **Order and parallelism.** Phase 0 first, because it gives the numbers every later slice is judged by
 and an alert for what is silent today. S1.1 (the golden dedupe) is already done (#4235); S1.3 (the queue-branch experiment and the
@@ -1077,7 +1091,7 @@ measurement of the remaining fixture-output conflicts) is done and chose the one
 cannot land before a release run exists, so it follows S5.1. Phases 2, 3 and 4 are otherwise
 independent and can run in parallel lanes (S2.5 waits for S2.3 and S3.1). Phase 5 carries the only
 high-risk slice (S5.2), and by then the record (S3.1), the generated page (S0.4) and the sync
-(S4.1) exist. S3.5 and S5.5, the two slices that remove a cron, come last: the nightly is read by
+(S4.1) exist. S3.5 and S5.5, the two slices that remove a cron, were to come last and are dropped (D9): the nightly is read by
 the release plan until S5.3, and the stamp batch is what stamps until S5.5.
 
 ---

@@ -3,6 +3,7 @@
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
+import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __applyEdgeCache, __noStore, __edgeCacheGuard, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
@@ -131,8 +132,10 @@ function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>
 
 export default {
   async fetch(request: globalThis.Request, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<globalThis.Response> {
-    return __enterTrace(async () => {
-      return __edgeCacheGuard(request, await __bynkFetch(request, env, ctx));
+    return __confirmBuild(request, env, () => {
+      return __enterTrace(async () => {
+        return __edgeCacheGuard(request, await __bynkFetch(request, env, ctx));
+      });
     });
   },
 };

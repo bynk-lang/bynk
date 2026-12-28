@@ -58,6 +58,18 @@ pub(crate) fn recorded_build(
         .and_then(|lock| lock.recorded_built(environment, worker))
         .map_or((None, None), |built| (built.build, built.trace_sample))
 }
+
+/// #5700: the builds `bynk.deploy.lock` records for the Workers deployed to `environment`, by the
+/// name a test target gives each; what `bynk test --deployed` expects answers from. An error says
+/// why there is nothing to expect. Reads the committed file only: no account, no credential.
+pub(crate) fn recorded_builds(
+    project_root: &Path,
+    environment: &str,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    let lock = read_lock(&project_root.join(LOCK_FILE))?;
+    lock.recorded_builds(environment)
+        .ok_or_else(|| format!("`{LOCK_FILE}` records no deploy to `{environment}`"))
+}
 // P7.4 (#1305): every non-test use of the placeholder now goes through
 // `bynk_emit::emitter::wrangler`'s own structural functions
 // (`materialise_kv_namespace_ids`/`kv_bindings_needing_ids`) —

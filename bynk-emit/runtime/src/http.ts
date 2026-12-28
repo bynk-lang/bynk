@@ -2990,6 +2990,8 @@ const NEVER_FORWARDED = new Set([
   "true-client-ip", "x-client-ip", "x-cluster-client-ip", "client-ip", "fastly-client-ip",
   "x-originating-ip", "x-remote-ip", "x-remote-addr",
   "traceparent", "tracestate",
+  // #5700: it names this Worker's build, which a Bynk Worker upstream would refuse to be.
+  "x-bynk-build",
 ]);
 
 /** D14: the headers `forward` sends. Every end-to-end header the handler sees (the route actor's

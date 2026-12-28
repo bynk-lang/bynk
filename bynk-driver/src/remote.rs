@@ -86,11 +86,50 @@ pub fn parse_settle(value: &str) -> Result<u64, String> {
         .ok_or_else(bad)
 }
 
+/// How long in all a `--deployed` run waits for each Worker to answer from its expected build, in
+/// milliseconds (#5700). Cloudflare was measured serving the version before a deploy for up to 39
+/// seconds after it, so this leaves room to spare.
+pub const DEPLOYED_WAIT_MS: u64 = 120_000;
+
+/// `--deployed <environment>` (#5700): the build each Worker must answer from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deployed {
+    /// The environment, as named on the command line.
+    pub environment: String,
+    /// The recorded build's id, by worker-directory name. A Worker not here may answer from any.
+    pub builds: BTreeMap<String, String>,
+}
+
+impl Deployed {
+    /// The builds of the Workers `urls` names, or a refusal when none of them has one to ask for. A
+    /// Worker with none was not deployed by this `bynk`, so it is not the deploy being checked.
+    fn covering(
+        environment: String,
+        recorded: &BTreeMap<String, String>,
+        urls: &BTreeMap<String, String>,
+    ) -> Result<Deployed, Refusal> {
+        let builds: BTreeMap<String, String> = urls
+            .keys()
+            .filter_map(|worker| Some((worker.clone(), recorded.get(worker)?.clone())))
+            .collect();
+        if builds.is_empty() {
+            return Err(Refusal::NoBuild {
+                environment,
+                workers: urls.keys().cloned().collect(),
+            });
+        }
+        Ok(Deployed {
+            environment,
+            builds,
+        })
+    }
+}
+
 /// What `--against` asks for, once it passed the safety checks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Against {
     /// Run against this target now.
-    Run(RemoteRun),
+    Run(Box<RemoteRun>),
     /// `--against dev` from `bynk test`: start `bynk dev` with this `bynk`
     /// binary, once per distinct `env`, and run each group against it.
     StartDev(std::path::PathBuf),
@@ -126,6 +165,8 @@ pub struct RemoteRun {
     /// The values the drivers sign with, by secret name: a named target's
     /// from the environment, a `bynk dev` group's from the orchestration.
     pub secret_values: BTreeMap<String, String>,
+    /// `--deployed`: the build each Worker must answer from, or `None` to take any answer.
+    pub deployed: Option<Deployed>,
     /// `--settle`: how long a failing `expect` is retried, in milliseconds.
     pub settle_ms: u64,
     /// `run.id`: fresh for each run, or a `bynk dev` group's shared one.
@@ -146,6 +187,29 @@ impl RemoteRun {
         serde_json::to_string(&self.secret_values).expect("a string map serialises")
     }
 
+    /// This run, answered only by the builds `recorded` for `environment` (`--deployed`).
+    pub fn deployed_to(
+        mut self,
+        environment: String,
+        recorded: &BTreeMap<String, String>,
+    ) -> Result<RemoteRun, Refusal> {
+        self.deployed = Some(Deployed::covering(environment, recorded, &self.urls)?);
+        Ok(self)
+    }
+
+    /// `BYNK_TEST_BUILDS`: the expected builds as the remote harness reads them; `{}` for none.
+    pub fn builds_json(&self) -> String {
+        match &self.deployed {
+            None => "{}".to_string(),
+            Some(deployed) => serde_json::json!({
+                "environment": deployed.environment,
+                "wait_ms": DEPLOYED_WAIT_MS,
+                "workers": deployed.builds,
+            })
+            .to_string(),
+        }
+    }
+
     /// The `transport` the JSON document reports.
     pub fn transport(&self) -> String {
         format!("remote:{}", self.target)
@@ -160,7 +224,16 @@ impl RemoteRun {
         );
         let width = self.urls.keys().map(String::len).max().unwrap_or(0);
         for (worker, url) in &self.urls {
-            out.push_str(&format!("  {worker:<width$}  {url}\n"));
+            out.push_str(&format!("  {worker:<width$}  {url}"));
+            if let Some(deployed) = &self.deployed {
+                match deployed.builds.get(worker) {
+                    Some(build) => out.push_str(&format!("  build {build}")),
+                    None => out.push_str(
+                        "  any build: last deployed by a `bynk` whose Workers can't say which they are",
+                    ),
+                }
+            }
+            out.push('\n');
         }
         out
     }
@@ -181,6 +254,11 @@ pub enum Refusal {
     Production(String),
     /// Secrets the target lists that the environment doesn't set.
     MissingSecrets { target: String, names: Vec<String> },
+    /// `--deployed` names an environment whose record has no build for these Workers.
+    NoBuild {
+        environment: String,
+        workers: Vec<String>,
+    },
     /// `bynk.toml` couldn't be read.
     Manifest(String),
 }
@@ -228,6 +306,18 @@ impl std::fmt::Display for Refusal {
                 } else {
                     "they are"
                 }
+            ),
+            Refusal::NoBuild {
+                environment,
+                workers,
+            } => write!(
+                f,
+                "`--deployed {environment}`: `bynk.deploy.lock` records no build that can be asked for by name for {} in `{environment}`, so the run could not tell which version answered; deploy with this version of `bynk` first, or run without `--deployed`",
+                workers
+                    .iter()
+                    .map(|w| format!("`{w}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Refusal::Manifest(e) => write!(f, "{e}"),
         }
@@ -277,17 +367,18 @@ pub fn resolve(
             let run_id = env(DEV_RUN_ID_ENV)
                 .filter(|id| !id.is_empty())
                 .unwrap_or_else(fresh_run_id);
-            return Ok(Against::Run(RemoteRun {
+            return Ok(Against::Run(Box::new(RemoteRun {
                 target: DEV.to_string(),
                 urls,
                 vars: BTreeMap::new(),
                 secrets: Vec::new(),
                 dev_env: Some(dev_env),
                 secret_values,
+                deployed: None,
                 settle_ms: DEFAULT_SETTLE_MS,
                 run_id,
                 skipped: Vec::new(),
-            }));
+            })));
         }
         if let Some(bynk) = env(DEV_COMMAND_ENV).filter(|p| !p.is_empty()) {
             return Ok(Against::StartDev(bynk.into()));
@@ -305,7 +396,7 @@ pub fn resolve(
             known: targets.keys().cloned().collect(),
         });
     };
-    check_target(value, target, env).map(Against::Run)
+    check_target(value, target, env).map(|run| Against::Run(Box::new(run)))
 }
 
 /// The checks on a named target: not production, every listed secret set.
@@ -340,6 +431,7 @@ pub fn check_target(
         secrets: target.secrets.clone(),
         dev_env: None,
         secret_values,
+        deployed: None,
         settle_ms: DEFAULT_SETTLE_MS,
         run_id: fresh_run_id(),
         skipped: Vec::new(),
@@ -394,6 +486,55 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    /// #5700: a run names each Worker's recorded build, and is refused when none has one; without
+    /// `--deployed` the harness is told of no build, whatever the shell exports.
+    #[test]
+    fn a_deployed_run_names_every_worker_s_build() {
+        let map = |entries: &[(&str, &str)]| -> BTreeMap<String, String> {
+            entries
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+                .collect()
+        };
+        let target = TestTarget {
+            urls: map(&[("shop", "https://shop.example")]),
+            ..TestTarget::default()
+        };
+        let run = check_target("preview", &target, |_| None).unwrap();
+        assert_eq!(run.builds_json(), "{}");
+        assert!(!run.banner().contains("build"));
+
+        let named = run
+            .clone()
+            .deployed_to("staging".into(), &map(&[("shop", "b1"), ("other", "b2")]))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&named.builds_json()).unwrap(),
+            serde_json::json!({"environment": "staging", "wait_ms": 120_000, "workers": {"shop": "b1"}})
+        );
+        assert!(named.banner().contains("https://shop.example  build b1"));
+
+        // A Worker another `bynk` deployed is run as it is, and the banner says so.
+        let mut two = run.clone();
+        two.urls
+            .insert("older".into(), "https://older.example".into());
+        let two = two
+            .deployed_to("staging".into(), &map(&[("shop", "b1")]))
+            .unwrap();
+        assert!(!two.builds_json().contains("older"));
+        assert!(two.banner().contains("https://older.example  any build:"));
+
+        let refused = run
+            .deployed_to("staging".into(), &map(&[("other", "b2")]))
+            .unwrap_err();
+        assert!(
+            refused
+                .to_string()
+                .contains("by name for `shop` in `staging`"),
+            "{refused}"
+        );
     }
 
     #[test]

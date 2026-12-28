@@ -20,8 +20,18 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
+/// The first character of an id whose Worker answers a request that names it (#5700,
+/// `bynk-emit/runtime/src/build_check.ts`). An id from a `bynk` before that is all hex, so the
+/// ledger, a version's facts and a revert each carry whether a build can be asked for, unaided.
+const ANSWERS: char = 'w';
+
+/// Whether the Worker of build `id` answers a request that names it.
+pub(crate) fn answers_to(id: &str) -> bool {
+    id.starts_with(ANSWERS)
+}
+
 /// The build identity of the Worker built in `worker_dir` (its `*.map` files), for the project at
-/// `project_root`: 16 hex characters. `None` when the directory holds no readable source map, or
+/// `project_root`: [`ANSWERS`] and 15 hex characters. `None` when the directory holds no readable source map, or
 /// a source a map names cannot be read, so there is nothing sound to compare.
 pub(crate) fn of_worker(worker_dir: &Path, project_root: &Path) -> Option<String> {
     let root = project_root
@@ -56,7 +66,8 @@ pub(crate) fn of_worker(worker_dir: &Path, project_root: &Path) -> Option<String
         hasher.update(text_hash.as_bytes());
     }
     let digest = hasher.finalize();
-    Some(digest.iter().take(8).map(|b| format!("{b:02x}")).collect())
+    let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
+    Some(format!("{ANSWERS}{}", &hex[..15]))
 }
 
 /// Read every compiler source map under `dir` (but not under `skip`) into `sources`; `false` when a
@@ -245,7 +256,8 @@ mod tests {
                 .collect();
             assert_eq!(ids[0], ids[1]);
             assert_eq!(ids[0].len(), 16);
-            assert!(ids[0].chars().all(|c| c.is_ascii_hexdigit()));
+            assert!(answers_to(&ids[0]) && !answers_to("0123456789abcdef"));
+            assert!(ids[0][1..].chars().all(|c| c.is_ascii_hexdigit()));
         }
 
         #[test]

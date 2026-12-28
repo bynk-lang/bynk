@@ -684,7 +684,7 @@ pub fn emit_worker_entry(
         &[],
     ));
     program.push(TsStmt::decl(
-        TsDecl::ExportDefault(trace_scope::export_default(default_entries)),
+        TsDecl::ExportDefault(trace_scope::export_default(default_entries, member_mode)),
         None,
     ));
 

@@ -244,6 +244,14 @@ a rejected promise, so Cloudflare records it as the invocation's exception and
 applies an uploaded source map to its stack. See
 [When a handler faults](/book/guides/projects-build-and-deployment/cloudflare-workers/#when-a-handler-faults).
 
+`fetch` runs under `confirmBuild` (`__confirmBuild`): a request with an `X-Bynk-Build` header is
+served only when the header names this version's build, whose answer repeats it, and is otherwise
+answered `412` before anything below runs. A request without the header, or to a version that
+records no build, is unaffected. In a
+[Worker group](/reference/tooling/manifest/#worker-groups) the group's entry does this, not its members. `bynk test
+--deployed` is what sends it: see
+[Right after a deploy](/reference/tooling/bynk-cli/#right-after-a-deploy).
+
 `fetch` dispatches, in order, over:
 
 - **HTTP routes** — matched by method and path. Routes are ordered by literal

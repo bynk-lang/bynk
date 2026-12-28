@@ -10,7 +10,7 @@ name: CI sweep
 #
 # The scanning half is scripts/ci/ci-sweep-scan.sh and the reporting half scripts/ci/ci-sweep-report.sh,
 # both tested in xtask against a stub `gh`; due.yml runs the same two on every push to `main` (S3.3, #4944),
-# and this cron stays until S3.5. Scheduled workflows run only from the default branch, so the whole job cannot be
+# and this cron stays beside it. Scheduled workflows run only from the default branch, so the whole job cannot be
 # exercised before it merges; once on `main`, run it by hand with
 # `gh workflow run ci-sweep.yml`.
 on:

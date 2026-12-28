@@ -155,6 +155,18 @@ pub struct TestArgs {
         default_value = "5s"
     )]
     pub settle: Option<String>,
+    /// With `--against <target>`, take an answer only from the build last deployed to
+    /// `<ENVIRONMENT>`, as `bynk.deploy.lock` records it (#5700). For the first seconds after a
+    /// deploy some requests still reach the version before it; this sends those again, for up to
+    /// two minutes in all, and then fails the case. A write is sent again only when no handler ran.
+    /// Use it to check a deploy you have just made. The build counts the project's `.bynk` sources
+    /// and the `bynk` version, so a deploy that changes neither can't be told from the one before.
+    #[arg(long, value_name = "ENVIRONMENT", requires = "against")]
+    pub deployed: Option<String>,
+    /// The builds `bynk.deploy.lock` records for `deployed`, by worker-directory name, or why they
+    /// can't be read. Set by `bynk`, which owns the ledger.
+    #[arg(skip)]
+    pub deployed_builds: Option<Result<std::collections::BTreeMap<String, String>, String>>,
     /// Run a smoke test of every `from http` route instead of the project's
     /// own suites (#2658): each route is called with arguments `Val`
     /// fabricates and must not answer a 5xx or a body that does not decode; a
@@ -301,6 +313,8 @@ impl TestArgs {
             against: None,
             skip_unsupported: false,
             settle: None,
+            deployed: None,
+            deployed_builds: None,
             smoke: false,
             print: false,
             smoke_unsafe: false,
@@ -347,6 +361,44 @@ pub fn discover_cases(program: &str, members: &[PathBuf]) -> Option<Vec<(String,
         }
     }
     Some(available)
+}
+
+/// Why `--against` can't go with another flag that was given, if it can't.
+fn against_conflict(observed: bool, env: bool, deployed_dev: bool) -> Option<&'static str> {
+    if observed {
+        Some(
+            "`--against` cannot be combined with `--inspect` or `--coverage`, which observe the in-process run",
+        )
+    } else if env {
+        Some(
+            "`--against` cannot be combined with `--env`: the target runs its own build, so `--env` would be ignored",
+        )
+    } else if deployed_dev {
+        Some(
+            "`--deployed` cannot be combined with `--against dev`: a local `bynk dev` serves this checkout, not a deploy",
+        )
+    } else {
+        None
+    }
+}
+
+/// `run`, taking answers only from the builds recorded for `--deployed`'s environment, when given.
+fn deployed_run(
+    run: crate::remote::RemoteRun,
+    environment: Option<String>,
+    recorded: Option<Result<std::collections::BTreeMap<String, String>, String>>,
+) -> Result<crate::remote::RemoteRun, String> {
+    match (environment, recorded) {
+        (None, _) => Ok(run),
+        (Some(environment), Some(Ok(recorded))) => run
+            .deployed_to(environment, &recorded)
+            .map_err(|refusal| refusal.to_string()),
+        (Some(environment), Some(Err(why))) => Err(format!("`--deployed {environment}`: {why}")),
+        (Some(_), None) => Err(
+            "`--deployed` needs the builds `bynk.deploy.lock` records, which only `bynk test` reads"
+                .to_string(),
+        ),
+    }
 }
 
 /// Where `test` writes its output: `-o`, or `<input>/out`.
@@ -398,6 +450,8 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
         against,
         skip_unsupported,
         settle,
+        deployed,
+        deployed_builds,
         smoke,
         print,
         smoke_unsafe,
@@ -529,15 +583,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 Some(Ok(ms)) => ms,
                 Some(Err(e)) => return refused(e),
             };
-            if inspect || coverage {
-                return refused(
-                    "`--against` cannot be combined with `--inspect` or `--coverage`, which observe the in-process run".to_string(),
-                );
-            }
-            if non_default_env {
-                return refused(
-                    "`--against` cannot be combined with `--env`: the target runs its own build, so `--env` would be ignored".to_string(),
-                );
+            let local = value == crate::remote::DEV && deployed.is_some();
+            if let Some(why) = against_conflict(inspect || coverage, non_default_env, local) {
+                return refused(why.to_string());
             }
             match crate::remote::resolve(
                 value,
@@ -551,7 +599,11 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 "starts a local `bynk dev`, and no `bynk` binary was given to start it with (set `BYNK_DEV_COMMAND`, or run `bynk test --against dev`, which supplies one)",
             ) {
                 Ok(crate::remote::Against::Run(run)) => {
-                    Some(crate::remote::RemoteRun { settle_ms, ..run })
+                    let run = crate::remote::RemoteRun { settle_ms, ..*run };
+                    match deployed_run(run, deployed, deployed_builds) {
+                        Ok(run) => Some(run),
+                        Err(message) => return refused(message),
+                    }
                 }
                 Ok(crate::remote::Against::StartDev(bynk)) => {
                     return crate::dev_run::run(
@@ -1422,6 +1474,8 @@ fn finish_runner(
     if let Some(run) = remote {
         cmd.env(env_protocol::TEST_TARGETS, run.targets_json());
         cmd.env(crate::remote::SECRETS_ENV, run.secrets_json());
+        // Always set, so a value left in the environment is never obeyed.
+        cmd.env(env_protocol::TEST_BUILDS, run.builds_json());
         cmd.env(env_protocol::TEST_SETTLE_MS, run.settle_ms.to_string());
         // #2138: the run's own `run.id`, always set, so a value left in the
         // environment never makes two runs share one.

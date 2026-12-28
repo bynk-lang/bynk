@@ -14,7 +14,7 @@ use super::*;
 use std::path::Path;
 
 /// The variable's name on the Worker.
-pub(crate) const FACTS_VAR: &str = "BYNK_DEPLOY_FACTS";
+pub(crate) const FACTS_VAR: &str = bynk_project::env_protocol::DEPLOY_FACTS;
 
 /// Cloudflare caps a variable's size (5 KB as documented); stay well inside.
 /// A record over this is not written, and that version cannot be reverted.
@@ -279,11 +279,22 @@ pub(crate) fn build_facts(
     }
 }
 
-/// The `--var` argument pair that sets the record on a push.
+/// The `--var` argument pair that sets the record on a push. One that would not fit is replaced by
+/// the build's id alone (#5700), so the Worker still answers a request that names it. Its `v` of `0`
+/// is no version a revert reads, so [`Facts::decode`] says "no facts recorded", as with no variable.
 pub(crate) fn var_args(facts: &Facts) -> Vec<String> {
     match facts.encode() {
         Some(text) => vec!["--var".to_string(), format!("{FACTS_VAR}:{text}")],
-        None => Vec::new(),
+        None => match &facts.build {
+            Some(build) => vec![
+                "--var".to_string(),
+                format!(
+                    "{FACTS_VAR}:{}",
+                    serde_json::json!({ "v": 0, "build": build })
+                ),
+            ],
+            None => Vec::new(),
+        },
     }
 }
 
@@ -774,6 +785,12 @@ mod tests {
         }
         assert!(f.encode().is_none());
         assert!(var_args(&f).is_empty());
+        // #5700: with a build, its id alone, which no reader of the facts takes for a record.
+        f.build = Some("w0123456789abcde".into());
+        let args = var_args(&f);
+        let text = args[1].strip_prefix("BYNK_DEPLOY_FACTS:").unwrap();
+        assert_eq!(text, r#"{"build":"w0123456789abcde","v":0}"#);
+        assert_eq!(Facts::decode(text), None);
     }
 
     #[test]

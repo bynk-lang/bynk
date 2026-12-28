@@ -54,6 +54,7 @@ const MODULES = [
   "lazy",
   "scan",
   "traceparent",
+  "build_check",
   "boundary",
   "storekey",
   "yaml",

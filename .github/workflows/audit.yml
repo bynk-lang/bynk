@@ -3,8 +3,8 @@ name: Audit
 # The dependency and advisory drift checks the nightly CI runs inside its `Lints` job
 # (cargo audit, cargo-deny and the npm audit gate), as a workflow of their own (S3.2, #4902; D6 of
 # design/tracks/ci-cd-redesign.md). The nightly keeps running them: `.github/due.toml` lists this workflow
-# among those `due.yml` starts on merges, at most once a day, and S3.2 runs the two side by side for two
-# weeks (the nightly's cron is removed by S3.5, not here). A new RUSTSEC advisory is caught within a day
+# among those `due.yml` starts on merges, at most once a day, and the nightly's
+# cron stays beside it. A new RUSTSEC advisory is caught within a day
 # of the next merge either way, and the release dispatch runs the audit fresh.
 #
 # A failed run is reported to the CI-health issue by `ci-health-runs.yml` (#4919), like every periodic gate's.

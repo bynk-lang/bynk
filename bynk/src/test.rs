@@ -116,6 +116,9 @@ fn run_one(mut args: TestArgs) -> ExitCode {
             }
         }
     }
+    if let Some(environment) = &args.deployed {
+        args.deployed_builds = Some(crate::deploy::recorded_builds(&input, environment));
+    }
     // #2685: the statuses each route can answer, which a smoke case's answer is
     // compared against. The walk is `bynk-ide`'s, so `bynk` makes it and hands
     // the runner the result; the table is only for a run that calls routes.
