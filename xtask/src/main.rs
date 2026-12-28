@@ -182,10 +182,11 @@ fn main() -> ExitCode {
         Some("release-notes") => release_notes(&args[1..]),
         Some("release-diff") => release_diff(&args[1..]),
         Some("release-version") => match &args[1..] {
-            [] => release_version(false),
-            [flag] if flag == "--dev" => release_version(true),
+            [] => release_version(Ask::Next),
+            [flag] if flag == "--dev" => release_version(Ask::Development),
+            [flag, version] if flag == "--named" => release_version(Ask::Named(version)),
             _ => {
-                eprintln!("xtask release-version: takes `--dev` or nothing");
+                eprintln!("xtask release-version: takes `--dev`, `--named X.Y.Z` or nothing");
                 usage();
                 ExitCode::from(2)
             }
@@ -1611,10 +1612,19 @@ fn release_diff(args: &[String]) -> ExitCode {
     }
 }
 
-/// `release-version [--dev]`: print the version to release next, from the increments the ledger
-/// gained since the previous tag; or with `--dev`, the version `main` takes after the release the
-/// workspace version names. `scripts/bump-version.sh` sets either.
-fn release_version(dev: bool) -> ExitCode {
+/// What `release-version` is asked for.
+enum Ask<'a> {
+    /// The version to release next, from the increments the ledger gained since the previous tag.
+    Next,
+    /// The version `main` takes after the release the workspace version names.
+    Development,
+    /// A version the maintainer names, refused when it is tagged or earlier than the next one.
+    Named(&'a str),
+}
+
+/// `release-version [--dev | --named X.Y.Z]`: print the version [`Ask`] describes.
+/// `scripts/bump-version.sh` sets it.
+fn release_version(ask: Ask) -> ExitCode {
     let root = repo_root();
     let git = |args: &[&str]| -> Result<String, String> {
         let out = Command::new("git")
@@ -1637,7 +1647,7 @@ fn release_version(dev: bool) -> ExitCode {
         };
         let workspace = xtask::stamp::parse_workspace_version(&read("Cargo.toml")?)
             .ok_or("Cargo.toml has no [workspace.package] version")?;
-        if dev {
+        if let Ask::Development = ask {
             return if workspace.dev {
                 Err(format!("the workspace version is already v{workspace}"))
             } else {
@@ -1656,7 +1666,11 @@ fn release_version(dev: bool) -> ExitCode {
             &read(ledger)?,
         );
         let last_stable = xtask::release_notes::previous_tag(&tags, workspace.release());
-        xtask::stamp::next_release(workspace, last_stable, &since)
+        let next = xtask::stamp::next_release(workspace, last_stable, &since)?;
+        match ask {
+            Ask::Named(name) => xtask::stamp::named_release(name, next, &tags),
+            _ => Ok(next),
+        }
     })();
     match result {
         Ok(version) => {
@@ -1846,7 +1860,7 @@ fn os_probe(args: &[String]) -> ExitCode {
 
 fn usage() {
     eprintln!(
-        "usage: cargo xtask <check-pending [--base REV] | compat (run | snapshot X.Y.Z [--checkout OWNER/REPO=DIR]… | check --base REV) [--bynk PATH] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-version [--dev] | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
+        "usage: cargo xtask <check-pending [--base REV] | compat (run | snapshot X.Y.Z [--checkout OWNER/REPO=DIR]… | check --base REV) [--bynk PATH] | stage-crate-assets | sorted-lists | sync [--check] [--root DIR] | gates (--check | --alert GATE --state failing|passing [--url U] [--note N]) | ci [--fast] | fn-lengths [--apply] | module-lines [--apply] | unit-test-floors [--apply] | greenfield-status [--apply | --list-unasserted | --check-growth [--base REV] | --trend-only [--apply]] | manifest-schema [--check] | editor-contract [--check | --tag T --out F] | stamp [--apply] | release-notes [--previous] <vX.Y.Z[-rc.N]> | release-version [--dev | --named X.Y.Z[-rc.N]] | release-page [--apply] | release-diff [--base REV] | os-probe [--covers | --apply | --check-growth --base REV] | bench [--sizes N,N,…] [--shape independent|linked|both] [--runs N] [--edits N] [--record] | bench-runtime [--sizes-only] [--record] [--runs N] [--requests N] [--startups N] | tier-probe>"
     );
 }
 

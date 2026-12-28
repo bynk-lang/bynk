@@ -100,9 +100,9 @@ fn a_moved_check_is_not_also_run_on_pull_requests() {
 }
 
 #[test]
-fn the_release_dry_run_and_the_release_both_run_the_moved_checks() {
+fn the_release_cut_and_the_release_both_run_the_moved_checks() {
     for wf in [
-        ".github/workflows/release-dry-run.yml",
+        ".github/workflows/release-cut.yml",
         ".github/workflows/release.yml",
     ] {
         let text = read(wf);
@@ -131,7 +131,7 @@ fn the_release_dry_run_and_the_release_both_run_the_moved_checks() {
     let ci = read(".github/workflows/ci.yml");
     assert!(
         !ci.contains("--test release_checks"),
-        "ci.yml runs the release-time checks; they run only in the release dry run and the release"
+        "ci.yml runs the release-time checks; they run only in the release cut and the release"
     );
 }
 

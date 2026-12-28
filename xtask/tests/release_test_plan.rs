@@ -179,6 +179,8 @@ exit 0
             return None;
         }
         let out_file = self.dir.join("out");
+        // The script appends, and a test may ask more than once.
+        let _ = std::fs::remove_file(&out_file);
         let path = format!("{}:{}", self.dir.display(), std::env::var("PATH").unwrap());
         let out = Command::new("bash")
             .arg(script())
@@ -367,6 +369,29 @@ fn a_stamp_commit_falls_back_to_its_parent_for_jobs_its_run_skipped() {
     );
     if let Some(m) = f.plan("push", "sss") {
         assert_eq!(m, "[]");
+    }
+}
+
+/// The tag of a release that release-cut.yml cut is on a stamp commit with no run of its own.
+#[test]
+fn a_release_cut_borrows_the_runs_of_the_two_commits_before_it() {
+    let f = Fixture::new("cut");
+    let bot = "bynk-stamp[bot]";
+    f.nightly(&[(MAC, "success"), (WIN, "success")]);
+    f.commit("rrr", "chore(stamp): cut the v1.3.0 release", bot, "sss");
+    f.commit("sss", "chore(stamp): assign version", bot, "ppp");
+    f.commit("ppp", "Something (#1)", "someone", "ooo");
+    f.run("sss", "push", 1, &[(LINUX, "success"), (SYSTEM, "success")]);
+    let os_legs = |mac| [(MAC, mac), (WIN, "success")];
+    f.run("ppp", "push", 2, &os_legs("success"));
+    if let Some(m) = f.plan("push", "rrr") {
+        assert_eq!(m, "[]");
+    }
+    // A leg that failed there still runs, and no commit further back is asked.
+    f.run("ppp", "push", 2, &os_legs("failure"));
+    f.run("ooo", "push", 3, &os_legs("success"));
+    if let Some(m) = f.plan("push", "rrr") {
+        assert_eq!(m, r#"["macos-latest"]"#);
     }
 }
 

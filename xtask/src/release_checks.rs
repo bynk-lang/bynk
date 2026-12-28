@@ -1,7 +1,7 @@
 //! The checks D7.2 moved from the pull request, the queue and the post-merge suite to the release
 //! run (S1.2, #4946): a committed table, snapshot or index that must equal what the repository
 //! derives. They are functions of a root, so the release run asks them of the real tree
-//! (`tests/release_checks.rs`, run only by the release dry run and the release) and
+//! (`tests/release_checks.rs`, run only by the release cut and the release) and
 //! `tests/release_checks_wiring.rs` asks them of a deliberately stale scratch copy, on every pull
 //! request, to show each still catches the regression it exists for.
 

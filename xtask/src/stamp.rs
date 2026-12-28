@@ -178,6 +178,27 @@ pub fn next_release(
     })
 }
 
+/// The version the maintainer names for a release, given the `next` one the increments call for. It
+/// may be later, which ends a candidate series or skips a candidate, and never earlier: a patch
+/// release would then carry what only a minor one may.
+pub fn named_release(name: &str, next: Version, tags: &[String]) -> Result<Version, String> {
+    let named = Version::parse(name)
+        .filter(|v| !v.dev)
+        .ok_or_else(|| format!("`{name}` is neither X.Y.Z nor X.Y.Z-rc.N"))?;
+    if tags.iter().any(|t| *t == format!("v{named}")) {
+        return Err(format!(
+            "v{named} is already tagged. If its publishing failed, re-run the failed jobs of its \
+             release run"
+        ));
+    }
+    if named < next {
+        return Err(format!(
+            "v{named} is earlier than v{next}, which the increments since the last release call for"
+        ));
+    }
+    Ok(named)
+}
+
 impl fmt::Display for Version {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
@@ -1115,6 +1136,26 @@ mod tests {
                 .unwrap_err()
                 .contains("already names a release")
         );
+    }
+
+    #[test]
+    fn a_named_release_is_never_earlier_than_the_increments_call_for() {
+        let v = |s: &str| Version::parse(s).unwrap();
+        let tags = ["v1.2.0".to_string(), "v1.3.0-rc.1".to_string()];
+        let named = |name: &str, next: &str| named_release(name, v(next), &tags);
+        assert_eq!(named("1.3.0", "1.3.0-rc.2"), Ok(v("1.3.0")));
+        assert_eq!(named("1.3.0", "1.2.1"), Ok(v("1.3.0")));
+        assert_eq!(named("1.3.0", "1.3.0"), Ok(v("1.3.0")));
+        for (name, next, why) in [
+            ("1.2.1", "1.3.0", "earlier than v1.3.0"),
+            ("1.2.0", "1.2.0", "already tagged"),
+            ("1.3.0-rc.1", "1.3.0-rc.1", "already tagged"),
+            ("1.3.0-dev", "1.3.0", "neither"),
+            ("v1.3.0", "1.3.0", "neither"),
+        ] {
+            let e = named(name, next).unwrap_err();
+            assert!(e.contains(why), "{name}: {e}");
+        }
     }
 
     #[test]

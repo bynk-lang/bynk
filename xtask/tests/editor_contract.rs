@@ -1,6 +1,6 @@
 //! The editor contract's shape. That the committed snapshot equals what the compiler renders
 //! (`the_committed_editor_contract_snapshot_is_current`) is a release-time check (S1.2, #4946;
-//! D7.2): it is in `tests/release_checks.rs`, run by the release dry run and the release, and the
+//! D7.2): it is in `tests/release_checks.rs`, run by the release cut and the release, and the
 //! release derives the snapshot (`cargo xtask editor-contract`) before it is compared. The
 //! extension checks itself against the released contract.
 
