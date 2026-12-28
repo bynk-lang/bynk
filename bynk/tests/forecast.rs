@@ -167,3 +167,20 @@ fn a_mistake_in_the_file_or_an_old_price_table_is_reported() {
     assert!(!ok, "{stdout}");
     assert!(stderr.contains("`client`"), "{stderr}");
 }
+
+#[test]
+fn the_report_says_which_routes_have_no_request_charge() {
+    let project = filled_in("bound");
+    let file = project.join("forecast.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let route = "[routes.\"GET /check/:client\"]";
+    let own = text.replace(route, &format!("{route}\nservice_binding = true"));
+    std::fs::write(&file, own).unwrap();
+    let (ok, stdout, stderr) = forecast(&project, &[]);
+    assert!(ok, "{stderr}");
+    assert!(
+        stdout.contains("no request charge (service binding): GET /check/:client"),
+        "{stdout}"
+    );
+    assert!(!stdout.contains("Worker requests"), "{stdout}");
+}

@@ -106,6 +106,9 @@ pub struct Defaults {
     /// How long an agent is active for one call.
     pub agent_ms: Option<Value>,
     pub list_size: Option<Value>,
+    /// Whether another of the account's Workers calls the routes through a service binding, which
+    /// Cloudflare doesn't bill as a request.
+    pub service_binding: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -114,6 +117,8 @@ pub struct Entry {
     pub per_month: Option<Value>,
     pub cpu_ms: Option<Value>,
     pub log_bytes: Option<Value>,
+    /// In place of the default, for this route. A handler can't have it.
+    pub service_binding: Option<bool>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

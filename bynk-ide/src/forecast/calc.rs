@@ -242,6 +242,7 @@ impl<'a> Calc<'a> {
         let assumed = self.assumed;
         let section = entry.section.name();
         self.used.insert((section, entry.key.clone()));
+        let mut bound = false;
         let (runs, cpu, log) = match entry.section {
             Section::Schedules => {
                 let own = assumed.schedules.get(&entry.key);
@@ -264,6 +265,17 @@ impl<'a> Calc<'a> {
                     Section::Routes => assumed.routes.get(&entry.key),
                     _ => assumed.handlers.get(&entry.key),
                 };
+                let own_bound = own.and_then(|e| e.service_binding);
+                if entry.section == Section::Routes {
+                    bound = own_bound
+                        .or(assumed.defaults.service_binding)
+                        .unwrap_or(false);
+                } else if own_bound.is_some() {
+                    return Err(format!(
+                        "`{section}.\"{}\"`: `service_binding` is for a route",
+                        entry.key
+                    ));
+                }
                 let own_runs = own.and_then(|e| e.per_month.as_ref());
                 let runs = match own_runs.or(assumed.defaults.per_month.as_ref()) {
                     Some(value) => Some(at(section, &entry.key, assumed.eval(value))?),
@@ -280,7 +292,8 @@ impl<'a> Calc<'a> {
             }
         };
         let mut a_run = self.steps(&entry.steps)?;
-        if entry.billed_request {
+        // A call through a service binding costs its CPU time, and no request.
+        if entry.billed_request && !bound {
             use_more(&mut a_run, meter::WORKERS_REQUESTS, Range::exact(1.0));
         }
         let cpu = self.per_run(cpu, assumed.defaults.cpu_ms.as_ref(), "cpu_ms")?;
@@ -734,6 +747,60 @@ kv_storage_gb = 1
         assert_eq!(
             entry(&f, "nightly").usage["agent_requests"],
             Range::exact(nights * 3.0)
+        );
+    }
+
+    #[test]
+    fn a_route_called_through_a_service_binding_is_not_billed_as_a_request() {
+        let model = model("bound");
+        let bound = FILE.replace("[defaults]", "[defaults]\nservice_binding = true");
+        let f = run(&model, &bound);
+        let get = entry(&f, "GET /basket/:id");
+        assert!(!get.usage.contains_key("workers_requests"));
+        assert_eq!(get.usage["workers_cpu_ms"], exact(5000.0, 10_000.0));
+        // A schedule is started by Cloudflare, whatever calls the routes.
+        assert_eq!(
+            entry(&f, "nightly").usage["workers_requests"],
+            Range::exact(1461.0 / 48.0)
+        );
+        // One route can differ from the default.
+        let public = "[routes.\"GET /basket/:id\"]";
+        let f = run(
+            &model,
+            &bound.replace(public, &format!("{public}\nservice_binding = false")),
+        );
+        assert_eq!(
+            entry(&f, "GET /basket/:id").usage["workers_requests"],
+            Range::exact(1000.0)
+        );
+        assert!(
+            !entry(&f, "POST /basket/:id")
+                .usage
+                .contains_key("workers_requests")
+        );
+    }
+
+    #[test]
+    fn only_a_route_takes_a_service_binding() {
+        let model: CostModel = serde_json::from_str(
+            r#"{
+              "entries": [{ "key": "paid", "section": "handlers", "billed_request": true,
+                            "steps": [] }],
+              "operations": {},
+              "notes": []
+            }"#,
+        )
+        .unwrap();
+        let handler = "[handlers.paid]\nper_month = 1\nservice_binding = true\n";
+        let assumed = Assumptions::parse(handler, None).unwrap();
+        let e = forecast(&model, &assumed, &PriceTable::shipped()).unwrap_err();
+        assert!(e.contains("`service_binding` is for a route"), "{e}");
+        // The default is about the routes, so a handler is billed as before.
+        let default = "[defaults]\nper_month = 1\nservice_binding = true\n";
+        let f = run(&model, default);
+        assert_eq!(
+            entry(&f, "paid").usage["workers_requests"],
+            Range::exact(1.0)
         );
     }
 
