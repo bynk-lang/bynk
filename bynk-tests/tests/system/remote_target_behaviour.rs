@@ -235,7 +235,7 @@ const server = http.createServer(async (req, res) => {
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   const request = new Request(`http://127.0.0.1${req.url}`, { method: req.method, headers: req.headers, body });
   const older = request.headers.has("x-bynk-build") && stale-- > 0;
-  const response = await worker.fetch(request, from(older ? "older" : "current"));
+  const response = await worker.fetch(request, from(older ? "older" : "w-current"));
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 });
@@ -414,7 +414,7 @@ fn system_suites_run_against_a_named_target() {
         )
         .unwrap();
     };
-    lock("current");
+    lock("w-current");
     let (ok, stdout, stderr) = bynk_test(
         &proj,
         &dir.join("deployed/out"),
@@ -424,12 +424,12 @@ fn system_suites_run_against_a_named_target() {
     let doc = json(&stdout, &stderr);
     assert!(ok, "the deployed run passes\n{stdout}\n{stderr}");
     assert_eq!(doc["passed"], 3, "{doc}");
-    assert!(stderr.contains("build current"), "{stderr}");
+    assert!(stderr.contains("build w-current"), "{stderr}");
 
     // An environment the ledger does not know is refused, as is a Worker with no recorded build.
     for (args, needle) in [
         ("preview", "records no deploy to `preview`"),
-        ("staging", "records no build for `shop-api` in `staging`"),
+        ("staging", "by name for `shop-api` in `staging`"),
     ] {
         fs::write(
             proj.join("bynk.deploy.lock"),

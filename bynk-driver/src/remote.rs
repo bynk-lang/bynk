@@ -96,31 +96,28 @@ pub const DEPLOYED_WAIT_MS: u64 = 120_000;
 pub struct Deployed {
     /// The environment, as named on the command line.
     pub environment: String,
-    /// The recorded build's id, by worker-directory name.
+    /// The recorded build's id, by worker-directory name. A Worker not here may answer from any.
     pub builds: BTreeMap<String, String>,
 }
 
 impl Deployed {
-    /// The builds of the Workers `urls` names, or the ones with no recorded build, for which the
-    /// run could not tell which version answered.
+    /// The builds of the Workers `urls` names, or a refusal when none of them has one to ask for. A
+    /// Worker with none was not deployed by this `bynk`, so it is not the deploy being checked.
     fn covering(
         environment: String,
         recorded: &BTreeMap<String, String>,
         urls: &BTreeMap<String, String>,
     ) -> Result<Deployed, Refusal> {
-        let (known, unknown): (Vec<&String>, Vec<&String>) = urls
+        let builds: BTreeMap<String, String> = urls
             .keys()
-            .partition(|worker| recorded.contains_key(*worker));
-        if !unknown.is_empty() {
+            .filter_map(|worker| Some((worker.clone(), recorded.get(worker)?.clone())))
+            .collect();
+        if builds.is_empty() {
             return Err(Refusal::NoBuild {
                 environment,
-                workers: unknown.into_iter().cloned().collect(),
+                workers: urls.keys().cloned().collect(),
             });
         }
-        let builds = known
-            .into_iter()
-            .map(|worker| (worker.clone(), recorded[worker].clone()))
-            .collect();
         Ok(Deployed {
             environment,
             builds,
@@ -228,8 +225,13 @@ impl RemoteRun {
         let width = self.urls.keys().map(String::len).max().unwrap_or(0);
         for (worker, url) in &self.urls {
             out.push_str(&format!("  {worker:<width$}  {url}"));
-            if let Some(build) = self.deployed.as_ref().and_then(|d| d.builds.get(worker)) {
-                out.push_str(&format!("  build {build}"));
+            if let Some(deployed) = &self.deployed {
+                match deployed.builds.get(worker) {
+                    Some(build) => out.push_str(&format!("  build {build}")),
+                    None => out.push_str(
+                        "  any build: last deployed by a `bynk` whose Workers can't say which they are",
+                    ),
+                }
             }
             out.push('\n');
         }
@@ -310,7 +312,7 @@ impl std::fmt::Display for Refusal {
                 workers,
             } => write!(
                 f,
-                "`--deployed {environment}`: `bynk.deploy.lock` records no build for {} in `{environment}`, so the run could not tell which version answered; deploy with this version of `bynk` first, or run without `--deployed`",
+                "`--deployed {environment}`: `bynk.deploy.lock` records no build that can be asked for by name for {} in `{environment}`, so the run could not tell which version answered; deploy with this version of `bynk` first, or run without `--deployed`",
                 workers
                     .iter()
                     .map(|w| format!("`{w}`"))
@@ -514,13 +516,23 @@ mod tests {
         );
         assert!(named.banner().contains("https://shop.example  build b1"));
 
+        // A Worker another `bynk` deployed is run as it is, and the banner says so.
+        let mut two = run.clone();
+        two.urls
+            .insert("older".into(), "https://older.example".into());
+        let two = two
+            .deployed_to("staging".into(), &map(&[("shop", "b1")]))
+            .unwrap();
+        assert!(!two.builds_json().contains("older"));
+        assert!(two.banner().contains("https://older.example  any build:"));
+
         let refused = run
             .deployed_to("staging".into(), &map(&[("other", "b2")]))
             .unwrap_err();
         assert!(
             refused
                 .to_string()
-                .contains("records no build for `shop` in `staging`"),
+                .contains("by name for `shop` in `staging`"),
             "{refused}"
         );
     }

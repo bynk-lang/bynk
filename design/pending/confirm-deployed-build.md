@@ -33,4 +33,6 @@ about where the next request goes.
 A deploy from a `bynk` without this can't refuse, so its answers are only unconfirmed: reads are sent
 again, and a write that gets one fails the case. The id covers the project's `.bynk` sources and the
 `bynk` version, so deploys that differ only in a secret, a variable or a TypeScript binding can't be
-told apart. A Worker reached through a service binding is not checked.
+told apart. An id made from here on starts with `w`, which tells it from one whose Worker has no
+check: `--deployed` takes any answer from such a Worker, since this `bynk` did not deploy it, and says
+so. A Worker reached through a service binding is not checked.

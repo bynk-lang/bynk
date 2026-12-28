@@ -24,12 +24,19 @@ impl DeployLock {
 
     /// #5700: the build recorded for each Worker deployed to `environment`, by the Worker's key and,
     /// for a group's Worker, by each member's directory name too: a test target names either. `None`
-    /// when nothing was deployed there. A Worker whose record has no build is left out.
+    /// when nothing was deployed there. A Worker whose recorded build can't answer to its id is left
+    /// out: one last deployed by a `bynk` before that, or whose record has no build.
     pub(crate) fn recorded_builds(&self, environment: &str) -> Option<BTreeMap<String, String>> {
         let workers = &self.environments.get(environment)?.workers;
         let mut builds = BTreeMap::new();
         for (worker, record) in workers {
-            let Some(build) = &record.build else { continue };
+            let Some(build) = record
+                .build
+                .as_ref()
+                .filter(|b| crate::build_id::answers_to(b))
+            else {
+                continue;
+            };
             for context in &record.contexts {
                 builds.insert(context.replace('.', "-"), build.clone());
             }
@@ -59,12 +66,17 @@ mod tests {
     use crate::deploy::facts::Built;
 
     /// #5700: a Worker's build is found by the name a test target gives it: its key, or for a
-    /// group's Worker any member's. One with no recorded build is left out, and an environment
+    /// group's Worker any member's. One with no recorded build, or one from before Workers answered to theirs, is left out, and an environment
     /// nothing was deployed to is `None`, not an empty record.
     #[test]
     fn recorded_builds_are_keyed_by_worker_and_by_member() {
         let mut lock = DeployLock::default();
-        for (worker, build) in [("shop", Some("b1")), ("edge", Some("b2")), ("old", None)] {
+        for (worker, build) in [
+            ("shop", Some("w1")),
+            ("edge", Some("w2")),
+            ("old", Some("0123456789abcdef")),
+            ("bare", None),
+        ] {
             lock.record_deployed("staging", worker, None);
             let build = build.map(String::from);
             lock.record_built(
@@ -85,10 +97,10 @@ mod tests {
         assert_eq!(
             pairs,
             [
-                ("api", "b2"),
-                ("edge", "b2"),
-                ("shop", "b1"),
-                ("web-pages", "b2")
+                ("api", "w2"),
+                ("edge", "w2"),
+                ("shop", "w1"),
+                ("web-pages", "w2")
             ]
         );
         assert_eq!(lock.recorded_builds("production"), None);
