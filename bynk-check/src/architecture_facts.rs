@@ -26,14 +26,14 @@
 //! Spans are bare byte offsets against the project-relative `file` they are
 //! paired with. Nothing here carries source text.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use bynk_project::{ParsedFile, UnitKind};
 use bynk_syntax::ast::{
-    CapRef, CommonsItem, Handler, HandlerKind, ServiceDecl, ServiceProtocol, SourceUnit, TypeRef,
-    expr_children, statement_exprs,
+    CapRef, CommonsItem, Expr, Handler, HandlerKind, ServiceDecl, ServiceProtocol, SourceUnit,
+    TypeRef, expr_children, statement_exprs,
 };
 use bynk_syntax::span::Span;
 
@@ -588,13 +588,34 @@ impl<'a> UnitCx<'a> {
             return Vec::new();
         };
         let mut found: Vec<(CallTarget, Span)> = Vec::new();
-        let mut stack = Vec::new();
-        for s in &body.statements {
-            statement_exprs(s, &mut stack);
+        // #5698: a function that names an agent calls it on this body's behalf, so its calls are
+        // this body's, sited at the call to it (`via`). Each function is read once.
+        let mut stack: Vec<(&Expr, Option<Span>)> = Vec::new();
+        fn push_body<'b>(
+            stack: &mut Vec<(&'b Expr, Option<Span>)>,
+            body: &'b bynk_syntax::ast::Block,
+            via: Option<Span>,
+        ) {
+            let mut exprs = Vec::new();
+            for s in &body.statements {
+                statement_exprs(s, &mut exprs);
+            }
+            exprs.push(&body.tail);
+            stack.extend(exprs.into_iter().map(|e| (e, via)));
         }
-        stack.push(&body.tail);
-        while let Some(e) = stack.pop() {
+        let mut read: HashSet<Span> = HashSet::new();
+        push_body(&mut stack, body, None);
+        while let Some((e, via)) = stack.pop() {
+            let at = via.unwrap_or(e.span);
             let target = match callees.get(&e.id) {
+                Some(crate::checker::Callee::Fn(f, _) | crate::checker::Callee::FnValue(f, _))
+                    if !f.given.is_empty() =>
+                {
+                    if read.insert(f.span) {
+                        push_body(&mut stack, &f.body, Some(at));
+                    }
+                    None
+                }
                 Some(crate::checker::Callee::Cross { unit, service }) => {
                     Some(CallTarget::Service {
                         unit: unit.clone(),
@@ -609,12 +630,12 @@ impl<'a> UnitCx<'a> {
             };
             if let Some(target) = target {
                 match found.iter_mut().find(|(t, _)| *t == target) {
-                    Some((_, at)) if e.span.start < at.start => *at = e.span,
+                    Some((_, first)) if at.start < first.start => *first = at,
                     Some(_) => {}
-                    None => found.push((target, e.span)),
+                    None => found.push((target, at)),
                 }
             }
-            stack.extend(expr_children(e));
+            stack.extend(expr_children(e).into_iter().map(|c| (c, via)));
         }
         found.sort_by_key(|(_, span)| span.start);
         found

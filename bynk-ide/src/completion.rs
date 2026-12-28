@@ -291,7 +291,17 @@ fn complete_base(
     }
     // 3. After `given …` — in-scope capabilities.
     if is_given_position(line_prefix) {
-        return in_scope_capabilities(doc_text, &split());
+        let split = split();
+        let mut out = in_scope_capabilities(doc_text, &split);
+        // #5698: a function also names the agents it calls.
+        if line_prefix
+            .trim_start()
+            .trim_start_matches("private ")
+            .starts_with("fn ")
+        {
+            out.extend(context_agents(doc_text, &split));
+        }
+        return out;
     }
     // 3b. #3386: `auth = <cursor>` — the actor schemes, and inside `SignedCookie(` its keys.
     if let Some(keys) = signed_cookie_key_candidates(line_prefix) {
@@ -4316,6 +4326,40 @@ fn in_scope_capabilities(doc_text: &str, split: &SplitFiles<'_>) -> Vec<Completi
         .collect()
 }
 
+/// #5698: the agents of the current document's context, from every file of it.
+fn context_agents(doc_text: &str, split: &SplitFiles<'_>) -> Vec<Completion> {
+    let own = lexer::tokenize(doc_text)
+        .ok()
+        .and_then(|tokens| parser::parse_unit_with_recovery(&tokens, doc_text).0);
+    let Some(SourceUnit::Context(own)) = own else {
+        return Vec::new();
+    };
+    let name = own.name.joined();
+    let mut labels: BTreeSet<String> = BTreeSet::new();
+    for_each_unit(doc_text, split.own(), |unit| {
+        if let SourceUnit::Context(c) = unit
+            && c.name.joined() == name
+        {
+            labels.extend(
+                c.items
+                    .iter()
+                    .filter_map(bynk_syntax::ast::CommonsItem::as_agent)
+                    .map(|a| a.name.name.clone()),
+            );
+        }
+    });
+    labels
+        .into_iter()
+        .map(|label| {
+            Completion::item(
+                label,
+                CompletionKind::Capability,
+                Some("agent in this context".to_string()),
+            )
+        })
+        .collect()
+}
+
 // -- Value-receiver `.method`/`.field` (slice 3, ADR 0063) --
 
 /// If the cursor (byte `offset` into `text`) sits just after a **lowercase**
@@ -4871,6 +4915,26 @@ mod tests {
         let got = labels("fn step() -> Effect[Int] given ", doc);
         assert!(got.contains(&"Clock".to_string()), "flattened: {got:?}");
         assert!(got.contains(&"Local".to_string()), "local: {got:?}");
+    }
+
+    /// #5698: a function's `given` also completes the agents of its context; a handler's, which
+    /// names none, does not.
+    #[test]
+    fn a_fn_given_suggests_agents_and_a_handlers_does_not() {
+        let doc = "context a.b\n\
+                   consumes bynk { Clock }\n\
+                   agent Room {\n\
+                   key id: String\n\
+                   store n: Cell[Int] = 0\n\
+                   on call n() -> Effect[Int] {\n\
+                   n\n\
+                   }\n\
+                   }\n";
+        let fn_labels = labels("fn step() -> Effect[Int] given Clock, ", doc);
+        assert!(fn_labels.contains(&"Room".to_string()), "{fn_labels:?}");
+        let handler = labels("    on call() -> Effect[Int] by Caller given ", doc);
+        assert!(!handler.contains(&"Room".to_string()), "{handler:?}");
+        assert!(handler.contains(&"Clock".to_string()), "{handler:?}");
     }
 
     #[test]

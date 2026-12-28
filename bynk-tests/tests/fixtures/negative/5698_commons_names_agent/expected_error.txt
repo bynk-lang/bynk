@@ -1,0 +1,2 @@
+bynk.given.unknown_capability capability `Room` is not selected in this commons
+# exact

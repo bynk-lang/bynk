@@ -1,0 +1,2 @@
+bynk.provider.agent_call_undeclared_capability an agent that function `opened` calls needs `Clock`, but provider `FrontDesk` does not list it in `given`
+# exact

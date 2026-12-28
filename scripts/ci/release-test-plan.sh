@@ -123,13 +123,17 @@ run_state() {
   echo "$state"
 }
 
+# A stamp commit changes no code, so its parent's runs may answer for it. The tag of a release that
+# release-cut.yml cut is on such a commit, which has no run of its own, and its parent may be the
+# stamp batch's: hence two steps back, and no more.
 candidates=("$SHA")
-commit="$(gh api "repos/$REPO/commits/$SHA" \
-  --jq '[(.commit.message | split("\n")[0]), .commit.author.name, (.parents[0].sha // "")] | @tsv' 2>/dev/null || true)"
-IFS=$'\t' read -r subject author parent <<< "$commit"
-if [[ "${subject:-}" == "chore(stamp):"* ]] && [ "${author:-}" = "bynk-stamp[bot]" ] && [ -n "${parent:-}" ]; then
+for _ in 1 2; do
+  commit="$(gh api "repos/$REPO/commits/${candidates[-1]}" \
+    --jq '[(.commit.message | split("\n")[0]), .commit.author.name, (.parents[0].sha // "")] | @tsv' 2>/dev/null || true)"
+  IFS=$'\t' read -r subject author parent <<< "$commit" || true
+  [[ "${subject:-}" == "chore(stamp):"* ]] && [ "${author:-}" = "bynk-stamp[bot]" ] && [ -n "${parent:-}" ] || break
   candidates+=("$parent")
-fi
+done
 
 polls_left="${PLAN_MAX_POLLS:-30}"
 poll_seconds="${PLAN_POLL_SECONDS:-60}"

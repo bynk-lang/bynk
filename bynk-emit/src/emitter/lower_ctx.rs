@@ -1499,23 +1499,6 @@ impl<'a> LowerCtx<'a> {
         call(ident(&factory), args)
     }
 
-    /// #527: note that the body calls `agent.method`, folding the method's
-    /// `given` capabilities into this handler's requirement set. A no-op in a
-    /// body kind that has no deps shape to widen — those never read it back.
-    pub(crate) fn record_agent_call(&mut self, agent: &str, method: &str) {
-        let givens = self
-            .module
-            .agent_method_givens
-            .get(agent)
-            .and_then(|m| m.get(method))
-            .cloned()
-            .unwrap_or_default();
-        if let Some(h) = self.handler_mut() {
-            for c in givens {
-                h.agent_given_caps_used.entry(c.name.clone()).or_insert(c);
-            }
-        }
-    }
     pub(super) fn fresh(&mut self) -> String {
         let n = self.next_tmp;
         self.next_tmp += 1;

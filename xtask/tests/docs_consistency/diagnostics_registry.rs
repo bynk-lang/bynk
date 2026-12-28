@@ -61,6 +61,8 @@ const NON_DIAGNOSTIC_LOOKALIKES: &[&str] = &[
     "bynk.http.rest",
     // #918: the envelope clauses' `[unstable] allow` entry, a built-in experimental item.
     "bynk.actor.envelope",
+    // #5698: the `[unstable] allow` entry for an agent in a function's `given`, built-in experimental.
+    "bynk.given.agents",
     // #3959: the `[unstable] allow` entry for capability parameters, a
     // built-in experimental item (`BUILTIN_EXPERIMENTAL`), not a code.
     "bynk.given.parameters",

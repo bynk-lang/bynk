@@ -1,0 +1,20 @@
+context hotel
+
+agent Room {
+	key id: String
+
+	store guests: Cell[Int] = 0
+
+	on call count() -> Effect[Int] {
+		guests
+	}
+}
+
+type Booking = {
+	room: String,
+}
+
+// A method cannot declare `given`, so there is no fix to offer.
+fn Booking.guests(self) -> Effect[Int] {
+	Room(self.room).count()
+}

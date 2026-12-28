@@ -830,6 +830,27 @@ pub(crate) fn sorted_methods(
 }
 
 impl UnitTable {
+    /// #5698: whether `name` is one of this unit's agents, or one of its functions that names one in
+    /// its `given`. What calls either hands it the agent's `deps`.
+    pub fn reaches_agent(&self, name: &str) -> bool {
+        self.agents.contains_key(name)
+            || self.fns.get(name).is_some_and(|f| {
+                f.given
+                    .iter()
+                    .any(|g| g.prefix().is_none() && self.agents.contains_key(g.key()))
+            })
+    }
+
+    /// The agents and functions [`UnitTable::reaches_agent`] holds for.
+    pub fn agent_callers(&self) -> HashSet<String> {
+        self.agents
+            .keys()
+            .chain(self.fns.keys())
+            .filter(|n| self.reaches_agent(n))
+            .cloned()
+            .collect()
+    }
+
     /// #4045: the table of used commons `target` as this unit sees it: its
     /// [`UnitTable::use_views`] entry when the clauses select, rename or qualify
     /// its names, else `plain` (the commons' own table, whose `private`

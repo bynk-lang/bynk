@@ -1,0 +1,43 @@
+context shop
+
+consumes bynk { Clock, Events, Random }
+
+// #5697: a capability reaches a handler through any number of agent calls. `Front.enter` declares
+// none, but calls `Middle.pass`, which calls `Back.stamp`.
+
+event Stamped = {
+	at: Instant,
+}
+
+agent Front {
+	key id: String
+
+	store visits: Cell[Int] = 0
+
+	on call enter() -> Effect[Instant] {
+		let _ <- visits.update((n) => n + 1)
+		Middle(self.id).pass()
+	}
+
+	// Two agents that call each other: each needs what the other does.
+	on call ping(n: Int) -> Effect[Int] given Clock {
+		let _ <- Clock.now()
+		if n <= 0 { Effect.pure(0) } else { Middle("other").pong(n - 1) }
+	}
+}
+
+agent Middle {
+	key id: String
+
+	store visits: Cell[Int] = 0
+
+	on call pass() -> Effect[Instant] {
+		let _ <- visits.update((n) => n + 1)
+		Back(self.id).stamp()
+	}
+
+	on call pong(n: Int) -> Effect[Int] given Random {
+		let extra <- Random.int(0, 9)
+		if n <= 0 { Effect.pure(extra) } else { Front("another").ping(n - 1) }
+	}
+}

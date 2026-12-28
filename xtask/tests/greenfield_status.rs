@@ -3,7 +3,7 @@
 //!
 //! That the committed table `design/greenfield-status.md` equals a fresh probe run
 //! (`greenfield_status_table_is_current`) is a release-time check (S1.2, #4946; D7.2): it is in
-//! `tests/release_checks.rs`, which only the release dry run and the release run, and the stamp
+//! `tests/release_checks.rs`, which only the release cut and the release run, and the stamp
 //! derives the table, so a pull request no longer fails on a stale one. The probes below stay on
 //! pull requests.
 

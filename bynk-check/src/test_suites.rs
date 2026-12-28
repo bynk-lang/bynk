@@ -2945,6 +2945,22 @@ fn stubbed_services(
     out
 }
 
+/// What a body that reaches another context below `system` can do instead: `service` is the target
+/// service it calls, when it calls one.
+fn crossing_note(target_name: &str, service: Option<String>) -> String {
+    let promote = match service {
+        Some(s) => format!(
+            "move it into a `system` suite (`suite {target_name} as system {{ … }}`), where the service is addressed by its context path (`{target_name}.{s}(…)`)"
+        ),
+        None => format!(
+            "move it into a `system` suite (`suite {target_name} as system {{ … }}`) and drive it through one of `{target_name}`'s services (`{target_name}.<service>(…)`), which reaches the other context over the real wire"
+        ),
+    };
+    format!(
+        "below `system` a test runs in-process, with no other context stood up to call; stub the service (`stub <context>.<service>(…) returns …`) to substitute it, or {promote}"
+    )
+}
+
 /// #1737: what in the target reaches another context, for the
 /// `bynk.tier.cross_context_needs_system` gate: each service, and each agent
 /// handler, that does, with the cross-context call it reaches.
@@ -3116,20 +3132,40 @@ impl<'a> CrossingServices<'a> {
     }
 
     /// The first cross-context call in `block` (in source order), and every
-    /// agent handler it dispatches to.
+    /// agent handler it dispatches to, itself or through the functions it calls (#5698).
     fn scan(&self, block: &Block) -> (Option<CrossCall>, Vec<AgentHandler>) {
-        let bound = self.agent_bindings(block);
         let mut hit = None;
         let mut edges = Vec::new();
-        for e in exprs_in_order(block) {
-            if hit.is_none() {
-                hit = self.cross_call(e).filter(|c| !self.stubbed.contains(c));
-            }
-            if let Some(edge) = self.dispatch(e, &bound) {
-                edges.push(edge);
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut blocks = vec![block];
+        while let Some(block) = blocks.pop() {
+            let bound = self.agent_bindings(block);
+            for e in exprs_in_order(block) {
+                if hit.is_none() {
+                    hit = self.cross_call(e).filter(|c| !self.stubbed.contains(c));
+                }
+                if let Some(edge) = self.dispatch(e, &bound) {
+                    edges.push(edge);
+                }
+                if let Some(f) = self.agent_fn(e)
+                    && seen.insert(&f.name.ident().name)
+                {
+                    blocks.push(&f.body);
+                }
             }
         }
         (hit, edges)
+    }
+
+    /// The target's function `e` calls or names as a value, when it names an agent in its `given`:
+    /// no other function reaches one.
+    fn agent_fn(&self, e: &Expr) -> Option<&'a FnDecl> {
+        let (ExprKind::Call { name, .. } | ExprKind::Ident(name)) = &e.kind else {
+            return None;
+        };
+        let table = self.table?;
+        let f = table.fns.get(&name.name)?;
+        table.reaches_agent(&name.name).then_some(&**f)
     }
 
     /// The names `block` binds, at any depth, to an agent instance
@@ -3179,6 +3215,25 @@ impl<'a> CrossingServices<'a> {
             })
             .collect();
         for e in exprs_in_order(body) {
+            // #5698: a function of the target whose agents cross.
+            if let Some(f) = self.agent_fn(e)
+                && !shadowed.contains(&f.name.ident().name)
+                && let (_, edges) = self.scan(&f.body)
+                && let Some((ctx, svc)) = edges.iter().find_map(|a| self.agents.get(a))
+            {
+                errors.push(
+                    CompileError::new(
+                        "bynk.tier.cross_context_needs_system",
+                        e.span,
+                        format!(
+                            "{subject} calls `{}`, which reaches `{ctx}.{svc}` in another context, but {below}",
+                            f.name.ident().name
+                        ),
+                    )
+                    .with_note(crossing_note(target_name, None)),
+                );
+                continue;
+            }
             let ExprKind::MethodCall {
                 receiver,
                 method,
@@ -3231,19 +3286,9 @@ impl<'a> CrossingServices<'a> {
                 }
                 _ => None,
             };
-            let promote = match service {
-                Some(s) => format!(
-                    "move it into a `system` suite (`suite {target_name} as system {{ … }}`), where the service is addressed by its context path (`{target_name}.{s}(…)`)"
-                ),
-                None => format!(
-                    "move it into a `system` suite (`suite {target_name} as system {{ … }}`) and drive it through one of `{target_name}`'s services (`{target_name}.<service>(…)`), which reaches the other context over the real wire"
-                ),
-            };
             errors.push(
                 CompileError::new("bynk.tier.cross_context_needs_system", e.span, message)
-                    .with_note(format!(
-                        "below `system` a test runs in-process, with no other context stood up to call; stub the service (`stub <context>.<service>(…) returns …`) to substitute it, or {promote}"
-                    )),
+                    .with_note(crossing_note(target_name, service)),
             );
         }
     }

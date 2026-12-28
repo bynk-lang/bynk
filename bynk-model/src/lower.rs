@@ -1174,13 +1174,25 @@ pub fn lower_provider_given_ir(provider: &ProviderDecl) -> Vec<CapRefIr> {
 
 /// #1187's slice 6 plumbing (sibling of [`lower_provider_given_ir`]): a
 /// handler's own `given` clause, resolved standalone — the entry point for
-/// `project.rs`'s `plan_agent_given_deps`, `EmitProjectCtx::
-/// agent_method_givens`, and `emitter/workers.rs`'s own `given` collection.
+/// `project.rs`'s `plan_agent_given_deps` and `emitter/workers.rs`'s own `given` collection.
 /// Reuses `lower_cap_ref_ir` verbatim; a handler's `given` is syntactically
 /// identical to a provider's (`bynk_syntax::ast::CapRef`), so this is the
 /// same one-line adapter, not a new design.
 pub fn lower_handler_given_ir(h: &Handler) -> Vec<CapRefIr> {
     h.given.iter().map(lower_cap_ref_ir).collect()
+}
+
+/// #5697: what a call to agent handler `h` needs in the caller's `deps`: its own `given`, and those
+/// of the agent handlers it calls in turn. The entry point for `EmitProjectCtx::agent_method_givens`.
+pub fn lower_agent_call_needs_ir(
+    h: &Handler,
+    plan: &bynk_check::exec_plan::ExecPlan,
+) -> Vec<CapRefIr> {
+    plan.agents
+        .call_needs(h)
+        .iter()
+        .map(lower_cap_ref_ir)
+        .collect()
 }
 
 /// #2912: a context-level function's own `given` clause, resolved standalone —

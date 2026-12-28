@@ -1,0 +1,2 @@
+bynk.tier.cross_context_needs_system case `"counts towels"` calls `towelsOf`, which reaches `stock.level` in another context, but it is a `unit`-tier case
+# exact

@@ -1,5 +1,5 @@
 use crate::http_pass_through::check_pass_through_routes;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::builtin_names::methods::{OF, UNSAFE};
@@ -1241,7 +1241,7 @@ pub(crate) fn declarations_resolved(
         uses_commons_type_names.clone(),
     )
     .with_local_fns(&table.fns)
-    .with_context_actors(&table.actors)
+    .with_context_decls(Some(table))
     // #1883, slice 1a: a handler body sees the unit's assets too.
     .with_assets(typed.assets.clone())
     .with_embeds(typed.embeds.clone())
@@ -1383,12 +1383,28 @@ fn check_given_fns(
         }
         refs.set_owner(f.name.display());
         let mut capabilities: HashMap<String, CapabilityInfo> = HashMap::new();
+        let mut agents = BTreeSet::new();
         for cap_ref in &f.given {
+            // #5698: an agent of this context.
+            if resolved.given_names_agent(cap_ref) {
+                errors.extend(
+                    resolved
+                        .stability
+                        .policy
+                        .check(crate::agent_reach::GATE, cap_ref.span),
+                );
+                refs.record(cap_ref.name.span, SymbolKind::Agent, cap_ref.key());
+                agents.insert(cap_ref.key().to_string());
+                continue;
+            }
             if let Some(info) =
                 resolve_given_cap_ref(cap_ref, capability_info_map, cross_context, errors, refs)
             {
                 capabilities.insert(cap_ref.key().to_string(), info);
             }
+        }
+        if !agents.is_empty() {
+            typed.given_agents.insert(f.body.tail.id, agents);
         }
         checker::check_context_fn(
             &f,
@@ -1498,11 +1514,6 @@ fn check_provider_agent_calls(
     errors: &mut Vec<CompileError>,
 ) {
     for provider in table.providers.values() {
-        let entries: Vec<(String, Span)> = provider
-            .given
-            .iter()
-            .map(|c| (c.key().to_string(), c.span))
-            .collect();
         for op in &provider.ops {
             for (agent, handler, span) in agent_calls_in(&op.body, callees) {
                 let mut needs = Vec::new();
@@ -1515,49 +1526,23 @@ fn check_provider_agent_calls(
                     &mut needs,
                 );
                 for need in needs {
-                    let key = need.cap.key();
-                    if entries.iter().any(|(k, _)| k == key) {
+                    if provider.given.iter().any(|g| g.key() == need.cap.key()) {
                         continue;
                     }
-                    // As the agent handler's `given` spells it: a cross-context
-                    // entry keeps its prefix.
-                    let written = match need.cap.prefix() {
-                        Some(prefix) => format!("{prefix}.{key}"),
-                        None => key.to_string(),
-                    };
-                    let mut err = CompileError::new(
-                        "bynk.provider.agent_call_undeclared_capability",
+                    let direct = (need.agent.as_str(), need.handler.as_str())
+                        == (agent.as_str(), handler.as_str());
+                    errors.push(crate::agent_reach::provider_needs(
+                        provider,
+                        need.cap,
+                        &format!("agent handler `{agent}.{handler}`"),
                         span,
-                        format!(
-                            "agent handler `{agent}.{handler}` needs `{written}`, but provider `{}` does not list it in `given`",
-                            provider.provider_name.name
-                        ),
-                    );
-                    if (need.agent.as_str(), need.handler.as_str())
-                        != (agent.as_str(), handler.as_str())
-                    {
-                        err = err.with_note(format!(
-                            "`{agent}.{handler}` calls `{}.{}`, which is `given {written}`",
-                            need.agent, need.handler
-                        ));
-                    }
-                    err = err.with_note(format!(
-                        "a provider hands an agent handler only the capabilities in its own `given`; add `{written}` to the provider's `given` clause"
+                        (!direct).then(|| {
+                            format!(
+                                "`{agent}.{handler}` calls `{}.{}`, which is",
+                                need.agent, need.handler
+                            )
+                        }),
                     ));
-                    // The clause lives on the `provides` line, so the fix is
-                    // offered only when it already has entries (v0.26). Not for
-                    // a cross-context entry: its prefix may be an alias that only
-                    // the agent's own file declares.
-                    if let Some((_, last)) = entries.last()
-                        && !need.cap.is_cross_context()
-                    {
-                        err = err.with_suggestion(
-                            format!("add `{written}` to the `given` clause"),
-                            vec![(Span::new(last.end, last.end), format!(", {written}"))],
-                            Applicability::MachineApplicable,
-                        );
-                    }
-                    errors.push(err);
                 }
             }
         }
@@ -5411,7 +5396,7 @@ fn check_agent_decls(
             uses_commons_type_names.clone(),
         )
         .with_local_fns(&table.fns)
-        .with_context_actors(&table.actors)
+        .with_context_decls(Some(table))
         // #1883, slice 1a: a handler body sees the unit's assets too.
         .with_assets(typed.assets.clone())
         .with_embeds(typed.embeds.clone())
@@ -5523,7 +5508,7 @@ fn check_agent_decls(
             uses_commons_type_names.clone(),
         )
         .with_local_fns(&table.fns)
-        .with_context_actors(&table.actors)
+        .with_context_decls(Some(table))
         // #1883, slice 1a: a handler body sees the unit's assets too.
         .with_assets(typed.assets.clone())
         .with_embeds(typed.embeds.clone())

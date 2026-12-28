@@ -2,16 +2,20 @@
 //! `fn` declarations (`emit_free_fn`), `const` declarations and the `requires`/`ensures` guard
 //! statements around a body.
 
-use super::{cap_ref_ty, consumed_type_ns, iife_const_item, ts_type_params};
+use super::{
+    append_deps_field, cap_ref_ty, consumed_type_ns, deps_reach_member, effective_given,
+    events_dispatch_ty, hands_agent_events_on, iife_const_item, ts_type_params,
+};
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, HandlerShared, ModuleCtx};
 use crate::emitter::lower_ctx::LowerCtx;
 use crate::emitter::lower_stmt::{Body, Item, block_body_with_return, function_body_stmts};
 use crate::emitter::ts_types::{ts_ty_to_ts_type, ts_type_ref_to_ts_type};
-use crate::emitter::{Pre, RuntimeUse, TyRender, UnitFacts, ts_ident};
+use crate::emitter::{BuildTarget, Pre, RuntimeUse, TyRender, UnitFacts, ts_ident};
 use bynk_check::checker::TypedCommons;
 use bynk_model::{FnSig, is_effectful_return};
 use bynk_syntax::ast::{CommonsItem, ConstDecl, FnDecl, FnName, Ident, TypeParam};
+use std::collections::HashSet;
 
 /// #1337: returns real `bynk_ts::TsObjectEntry`s (was `out: &mut String`) —
 /// #1478's own `emit_refined_type`/`emit_record_type`/`emit_sum_type`
@@ -406,16 +410,28 @@ pub(super) fn emit_free_fn_in(
         .collect();
 
     let empty = bynk_check::resolver::CrossContextInfo::default();
-    let given_ir: Vec<bynk_model::CapRefIr> =
-        f.given.iter().map(bynk_model::lower_cap_ref_ir).collect();
-    let cx = if given_ir.is_empty() {
+    // #5698: an agent named in `given` is reached through what else `deps` carries, not as an entry.
+    let agents = &commons.exec_plan.agents;
+    let declared: Vec<&bynk_syntax::ast::CapRef> = agents.fn_capabilities(f).collect();
+    let given_ir: Vec<bynk_model::CapRefIr> = declared
+        .iter()
+        .map(|c| bynk_model::lower_cap_ref_ir(c))
+        .collect();
+    let mut module = ModuleCtx::new(commons, cross_context, runtime_use, unit);
+    let local_agents = if agents.fn_constructs_agent(f) {
+        unit.note_agents(&mut module, agents.fn_crosses(f))
+    } else {
+        HashSet::new()
+    };
+    let target = module.target;
+    let cx = if f.given.is_empty() {
         LowerCtx::new(
             ModuleCtx::new(commons, &empty, runtime_use, unit),
             BodyMode::FreeFn,
         )
     } else {
         LowerCtx::new(
-            ModuleCtx::new(commons, cross_context, runtime_use, unit),
+            module,
             BodyMode::GivenFn {
                 handler: HandlerShared {
                     capabilities: given_ir.iter().map(|c| c.name.clone()).collect(),
@@ -433,33 +449,10 @@ pub(super) fn emit_free_fn_in(
     // #2990: a suite helper records its `Json` codec roots for the test module
     // that splices it in.
     let mut cx = if suite_fn { cx.with_suite_fn() } else { cx };
+    cx.local_agents = local_agents;
     // Constrained generics slice 1: one trailing comparator parameter per
     // `Ord`-bounded type parameter.
     params.extend(cx.declare_witnesses(f));
-    // #2868: the capabilities a `given` function names, as a hidden `deps`
-    // parameter (before the execution context): exactly the declared ones, so
-    // a caller hands over its own `deps`, which has them.
-    if !given_ir.is_empty() {
-        params.push(bynk_ts::TsParam::new(
-            "deps".to_string(),
-            Some(bynk_ts::TsType::Object(
-                given_ir
-                    .iter()
-                    .zip(&f.given)
-                    .map(|(c, g)| {
-                        bynk_ts::TsTypeMember::prop(
-                            c.name.clone(),
-                            given_entry_ty(c, g, cross_context),
-                        )
-                    })
-                    .collect(),
-            )),
-        ));
-    }
-    // #2719: the execution context, last.
-    if commons.exec_plan.fn_needs(f) {
-        params.push(exec_param("__exec"));
-    }
     let async_tail = is_effectful_return(&f.return_type);
     let guarded = contracts && (!f.requires.is_empty() || !f.ensures.is_empty());
     // #1653: parameters are bindings of the body's own scope, so a `let` that
@@ -483,6 +476,39 @@ pub(super) fn emit_free_fn_in(
     } else {
         function_body_stmts(&f.body, &mut cx, async_tail, Some(&f.return_type))
     };
+    // #2868: the capabilities a `given` function names, as a hidden `deps`
+    // parameter (before the execution context): the declared ones, which the
+    // caller's own `deps` has, and (#5698) what the agents the lowered body
+    // reaches need, which the caller's is widened to carry.
+    if !f.given.is_empty() {
+        let mut members: Vec<bynk_ts::TsTypeMember> = given_ir
+            .iter()
+            .zip(&declared)
+            .map(|(c, g)| {
+                bynk_ts::TsTypeMember::prop(c.name.clone(), given_entry_ty(c, g, cross_context))
+            })
+            .collect();
+        members.extend(
+            effective_given(&given_ir, &cx)
+                .iter()
+                .filter(|c| !given_ir.iter().any(|g| g.name == c.name))
+                .map(|c| bynk_ts::TsTypeMember::prop(c.name.clone(), cap_ref_ty(c, cross_context))),
+        );
+        if target == BuildTarget::Workers || agents.fn_crosses(f) {
+            members.extend(deps_reach_member(&cx, cross_context, target));
+        }
+        if target != BuildTarget::Workers && hands_agent_events_on(&cx) {
+            append_deps_field(&mut members, "__eventsDispatch", events_dispatch_ty());
+        }
+        params.push(bynk_ts::TsParam::new(
+            "deps".to_string(),
+            Some(bynk_ts::TsType::Object(members)),
+        ));
+    }
+    // #2719: the execution context, last.
+    if commons.exec_plan.fn_needs(f) {
+        params.push(exec_param("__exec"));
+    }
 
     // #1486: `no_blank_before` when this function's own doc comment is the
     // preceding statement — `bynk_ts::print` itself now supplies the one

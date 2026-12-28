@@ -1,0 +1,63 @@
+version = 2
+
+[events."shop.Stamped"]
+schema = 1
+
+[[events."shop.Stamped".fields]]
+name = "at"
+type = "Instant"
+default = false
+
+[agents."shop.Back"]
+version = 1
+floor = 1
+
+[[agents."shop.Back".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Back".shapes.fields]]
+name = "last"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Back".shapes.fields.paths]]
+path = "last"
+type = "Int"
+
+[agents."shop.Front"]
+version = 1
+floor = 1
+
+[[agents."shop.Front".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Front".shapes.fields]]
+name = "visits"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Front".shapes.fields.paths]]
+path = "visits"
+type = "Int"
+
+[agents."shop.Middle"]
+version = 1
+floor = 1
+
+[[agents."shop.Middle".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Middle".shapes.fields]]
+name = "visits"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Middle".shapes.fields.paths]]
+path = "visits"
+type = "Int"

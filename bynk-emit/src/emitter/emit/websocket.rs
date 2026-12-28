@@ -101,7 +101,13 @@ impl WsOpenHost<'_> {
         std::iter::once(self.handler)
             .chain(self.message)
             .chain(self.close)
-            .any(|h| bynk_model::block_reaches_worker_env(&h.body, &commons.callees))
+            .any(|h| {
+                bynk_model::block_reaches_worker_env(
+                    &h.body,
+                    &commons.callees,
+                    &commons.exec_plan.agents,
+                )
+            })
     }
 }
 

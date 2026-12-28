@@ -2636,6 +2636,21 @@ agent Cart {
         example: "consumes bynk.cloudflare { Kv }\n\nfn forget(id: String) -> Effect[()] given Kv {          // ✗ which `Kv`?\n\tKv.delete(id)\n}\n\nfn forget(id: String) -> Effect[()] given Store: Kv {   // ✓ the caller binds it\n\tStore.delete(id)\n}",
     },
     Explain {
+        code: "bynk.given.missing_for_agent_call",
+        blurb: "A function in a context may call the context's agents, and names each one in its `given`, \
+                so that its signature shows that calling it reaches stored state. This function calls an \
+                agent its `given` does not name. Add the agent there; the fix does it. Name only the \
+                agent, not the capabilities it uses, and leave the callers that are handlers as they \
+                are: a handler reaches every agent of its context without naming it. A function that \
+                calls this one names the agent too (`bynk.given.missing_for_call`). Only a free \
+                function that returns `Effect[T]` can declare `given`, so a method or a pure function \
+                is given the agent's answer as an argument instead.",
+        example: "fn seatsOf(id: String) -> Effect[Int] {\n    \
+                    Employer(id).seats()                               // ✗ `Employer` is not named\n}\n\n\
+                  fn seatsOf(id: String) -> Effect[Int] given Employer { // ✓\n    \
+                    Employer(id).seats()\n}",
+    },
+    Explain {
         code: "bynk.given.missing_for_call",
         blurb: "A free function in a context may declare `given`, and then uses those capabilities as a handler \
                 does. Because a `given` clause is the honest statement of everything a body can reach, a \
@@ -5453,7 +5468,7 @@ git checkout v1.4.0 && bynk deploy   # redeploy the previous tag instead",
     },
     Explain {
         code: "bynk.revert.history_unplaceable",
-        blurb: "`bynk revert` finds the target in the Worker's deployment history: by default the deployment before the live code's own upload, or the version named by `--to`. It refuses that Worker when it cannot place the live version or the target: a Worker first added in the bad release has nothing before it, the live upload is out of the listed history, a gradual deployment is in progress, or the history could not be read. A version made live outside Bynk has no upload deployment to step back from; name the version to go back to with `--to`. The plan still judges the other Workers.",
+        blurb: "`bynk revert` finds the target in the Worker's deployment history: by default the deployment before the live code's own upload, or the version named by `--to`. It refuses that Worker when it cannot place the live version or the target: a Worker first added in the bad release has nothing before it, the live upload is out of the listed history, a gradual deployment is in progress, or the history could not be read. A version made live some time after it was uploaded, outside Bynk, may have been live before that too, so its release cannot be told; name the version to go back to with `--to`. The plan still judges the other Workers.",
         example: "bynk revert --dry-run --context shop.orders\n\
 \x20\x20history   shop-orders  refused: the live version is a gradual deployment\n\
 \n\
@@ -10723,6 +10738,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     dg(
         "bynk.given.kind_needs_parameter",
         "A commons function names an instantiable kind bare (`given Kv`); it must be a capability parameter (`given Store: Kv`).",
+        &["given_clause"],
+    ),
+    dg(
+        "bynk.given.missing_for_agent_call",
+        "A function calls an agent that its `given` does not name.",
         &["given_clause"],
     ),
     dg(

@@ -35,6 +35,7 @@ struct ReadmeDoctests;
 pub mod actors;
 pub mod agent_busy;
 pub mod agent_jurisdiction;
+pub mod agent_reach;
 pub mod agent_state;
 pub mod agent_surface;
 pub mod ai_schema;

@@ -6567,10 +6567,12 @@ pub fn phase_workers_ws_open_split(
 /// [`phase_workers_provider_agent_cross_context`] agree on the answer; a local
 /// shadowing an agent's name only costs an unused `deps`. It matches the
 /// construction shape `Agent(key)`, the one the emitter's `agent_construct`
-/// lowers; a new way to reach an agent must be added here too.
+/// lowers, and (#5698) the name of a function that names an agent, called or
+/// used as a value; a new way to reach an agent must be added here too.
+/// `is_agent` answers for both ([`UnitTable::reaches_agent`]).
 pub fn provider_constructs_agent(p: &ProviderDecl, is_agent: impl Fn(&str) -> bool) -> bool {
     fn walk(e: &Expr, is_agent: &dyn Fn(&str) -> bool) -> bool {
-        if let ExprKind::Call { name, .. } = &e.kind
+        if let ExprKind::Call { name, .. } | ExprKind::Ident(name) = &e.kind
             && is_agent(&name.name)
         {
             return true;
@@ -6752,7 +6754,7 @@ pub fn phase_workers_provider_agent_cross_context(
                         continue;
                     };
                     if provider.external
-                        || !provider_constructs_agent(provider, |n| table.agents.contains_key(n))
+                        || !provider_constructs_agent(provider, |n| table.reaches_agent(n))
                         || !reported.insert((unit.clone(), key.clone()))
                     {
                         continue;

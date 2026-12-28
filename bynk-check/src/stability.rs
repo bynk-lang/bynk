@@ -548,6 +548,7 @@ mod tests {
                 "bynk.actor.ApiKey",
                 "bynk.actor.envelope",
                 "bynk.email",
+                "bynk.given.agents",
                 "bynk.given.parameters",
                 "bynk.html.typed",
                 "bynk.http.ANY",

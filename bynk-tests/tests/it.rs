@@ -513,6 +513,8 @@ mod system {
     mod field_rename_workerd;
     #[path = "float_codec_behaviour.rs"]
     mod float_codec_behaviour;
+    #[path = "fn_agent_cycle_workerd.rs"]
+    mod fn_agent_cycle_workerd;
     #[path = "generic_call_type_args_behaviour.rs"]
     mod generic_call_type_args_behaviour;
     #[path = "grouped_d1_behaviour.rs"]

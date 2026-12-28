@@ -1,0 +1,17 @@
+context hotel
+
+consumes stock
+
+agent Room {
+	key id: String
+
+	store guests: Cell[Int] = 0
+
+	on call towels() -> Effect[Int] {
+		stock.level(self.id)
+	}
+}
+
+fn towelsOf(id: String) -> Effect[Int] given Room {
+	Room(id).towels()
+}

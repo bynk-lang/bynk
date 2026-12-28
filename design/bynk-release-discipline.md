@@ -357,8 +357,27 @@ every channel:
   both it and `release.yml` use.
 - Merging an increment does not move the version (ADR `versions-are-assigned-at-releases`).
   Between candidates `main` reads the last one with a `.dev` suffix, `1.0.0-rc.27.dev`.
-- **To cut a release**, in a PR of its own once the stamp has consumed every `design/pending/`
-  file (CI and the merge queue refuse the cut while one remains, because everything merged ships):
+- **To release**, dispatch `release-cut.yml` ("Cut a release") on `main`. It is one action:
+  - With `publish` off, the default, it is a dry run: it stamps, sets the version, cuts the page
+    and runs the checks on the runner, and keeps the diff. Read that first.
+  - With `publish` on, it waits for `main`'s own CI run to pass, does the same, and pushes the
+    release commit's tag and `main`, already at the next development version, in one atomic push.
+    `release.yml` then publishes from the tag. Only a maintainer or an admin can publish.
+  - `version` is for a release that is a decision, such as the one that ends a candidate series.
+    Left empty, it is what `cargo xtask release-version` gives. It can't be earlier than that, or skip
+    past the next minor, the next major and the next candidate.
+  - If `main` moves while it runs, or a stamp pull request is open, it refuses and nothing has
+    changed: dispatch it again. If publishing fails after the tag, use "Re-run failed jobs" on the
+    tag's release run; a tagged version is never cut twice.
+  - The push needs the stamp App in the bypass list of both rulesets, "main protection" and
+    "release tag protection".
+
+  Before the cut, look at the open gates on
+  [#5636](https://github.com/bynk-lang/bynk/issues/5636) for a review date that has passed, and
+  bring each to the maintainer: promote, change or remove. A late review does not hold the release.
+- **To release by hand**, if that run can't be used: cut the release in a PR of its own once the
+  stamp has consumed every `design/pending/` file (CI and the merge queue refuse the cut while one
+  remains, because everything merged ships):
   1. `cargo xtask release-version` names the next candidate. The release that ends the series
      (`1.0.0`) is a decision, so it is named by hand.
   2. `scripts/bump-version.sh <ver>` sets it in the manifests, the Book's banners and the crate
@@ -366,12 +385,8 @@ every channel:
   3. `cargo xtask release-page --apply` cuts the page, and renames the Upgrading page's
      **Unreleased** heading to the release.
 
-  Before the cut, look at the open gates on
-  [#5636](https://github.com/bynk-lang/bynk/issues/5636) for a review date that has passed, and
-  bring each to the maintainer: promote, change or remove. A late review does not hold the release.
-
   Nothing else merges between that PR and the tag, which goes on its merge commit.
-- **After the tag**, a second PR runs `scripts/bump-version.sh` with what
+- **After a tag made by hand**, a second PR runs `scripts/bump-version.sh` with what
   `cargo xtask release-version --dev` prints: `1.0.0-rc.27.dev`, or `1.1.0-dev` after `1.0.0`.
   Merge it once the tagged commit's own CI run on `main` has started. A run still waiting is
   cancelled by the next merge, and the release then repeats the Windows and macOS suites itself.

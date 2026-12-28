@@ -767,8 +767,9 @@ let c = Counter(CounterId.unsafe("a"))
 let n <- c.increment()
 ```
 
-The same form works from a service handler or from another agent's handler. There
-is no separate agent-reference type to declare.
+The same form works from a service handler or from another agent's handler, and
+(experimental) from a function that [names the agent in its `given`](/reference/capabilities/#agents-in-functions).
+There is no separate agent-reference type to declare.
 
 ### A call that fails — `.outcome(…)` {#outcome}
 

@@ -830,6 +830,10 @@ pub(crate) fn require_callee_given(
     }
     let mut missing: Vec<String> = Vec::new();
     for c in callee.given.iter().filter(|c| !c.is_parameter()) {
+        // #5698: a handler or a provider reaches every agent of its context without naming it.
+        if !ctx.in_fn_body && ctx.input.given_names_agent(c) {
+            continue;
+        }
         let key = c.key().to_string();
         // `given_remaining` holds every declared key, including a consumed
         // context's (`given B.Cap`), which has no `capabilities` entry.
@@ -843,6 +847,9 @@ pub(crate) fn require_callee_given(
         return;
     }
     let list = missing.join(", ");
+    let needs_agent = missing.iter().any(|m| ctx.input.is_context_agent(m));
+    // #5698: a suite helper names capabilities in `given`, but never an agent.
+    let helper_needs_agent = needs_agent && ctx.test_values;
     let mut err = CompileError::new(
         "bynk.given.missing_for_call",
         name.span,
@@ -866,17 +873,24 @@ pub(crate) fn require_callee_given(
     )
     .with_note(if ctx.test_values && ctx.caps.given_anchor.is_none() && ctx.caps.given_entries.is_empty() {
         // A suite helper with no `given` of its own has no capabilities to pass on.
-        "a suite helper has no capabilities of its own to pass on: call it from a `case`, which gets the target's capabilities as its handlers do, or take the operation as a function parameter".to_string()
+        "a suite helper has no capabilities or agents of its own to pass on: call it from a `case`, which gets the target's capabilities as its handlers do, or take the operation as a function parameter".to_string()
     } else if ctx.caps.given_anchor.is_none() && ctx.caps.given_entries.is_empty() {
         // A method, a pure function or a lambda in one cannot declare `given`.
         "this body cannot declare `given`: take the operation as a function parameter, or call it from a handler or a context function that declares `given`".to_string()
+    } else if helper_needs_agent {
+        "a suite helper cannot name an agent in `given`: call the function from a `case`".to_string()
+    } else if needs_agent {
+        format!(
+            "a function names the agents it reaches as well as the capabilities it uses: add `{list}` to its `given` clause"
+        )
     } else {
         format!(
             "a capability never appears in a body without appearing in the signature of every handler and function on the path to it: add `{list}` to the caller's `given` clause"
         )
     });
-    if let Some((span, insert)) =
-        given_insertion_edit(&ctx.caps.given_entries, ctx.caps.given_anchor, &list)
+    if !helper_needs_agent
+        && let Some((span, insert)) =
+            given_insertion_edit(&ctx.caps.given_entries, ctx.caps.given_anchor, &list)
     {
         err = err.with_suggestion(
             format!("add `{list}` to the `given` clause"),
@@ -1066,6 +1080,10 @@ pub(crate) fn check_call(
     // `agent_instance.method(args)` lookups can find the agent's handler set.
     if let Some(agent) = ctx.input.agents.get(&name.name).cloned() {
         ctx.refs.record(name.span, SymbolKind::Agent, &name.name);
+        // #5698: in a function, the call is what its `given` entry is for.
+        if ctx.in_fn_body {
+            ctx.caps.given_used.insert(name.name.clone());
+        }
         ctx.callees
             .insert(expr_id, Callee::AgentInit(name.name.clone()));
         let key_ty = resolve_type_ref(&agent.key_type, &ctx.input.types, tys);

@@ -1533,6 +1533,9 @@ pub struct TypedCommons {
     /// carry it. Empty until the unit's files are all checked and
     /// [`ExecPlan::extend`](crate::exec_plan::ExecPlan::extend) has run.
     pub exec_plan: Arc<crate::exec_plan::ExecPlan>,
+    /// #5698: the agents each of this file's functions names in `given`, by the id of the body's
+    /// tail expression. The rest of the clause is capabilities.
+    pub given_agents: HashMap<ExprId, std::collections::BTreeSet<String>>,
     /// #4626: where an imported record's defaults are read, when this unit shadows a type they
     /// name ([`ResolvedCommons::default_scope`]).
     pub default_scopes: HashMap<String, Arc<HashMap<String, Arc<TypeDecl>>>>,
@@ -1586,6 +1589,7 @@ impl TypedCommons {
             unselected_types: HashSet::new(),
             stability: Default::default(),
             exec_plan: Default::default(),
+            given_agents: Default::default(),
             default_scopes: HashMap::new(),
         }
     }
@@ -2043,6 +2047,7 @@ pub fn check_record_in(
                 unselected_types: input.unselected_types,
                 stability: input.stability,
                 exec_plan: Default::default(),
+                given_agents: Default::default(),
                 default_scopes: input.default_scopes,
             }),
             ty_intern,
@@ -2073,6 +2078,7 @@ pub fn check_record_in(
                 unselected_types: input.unselected_types,
                 stability: input.stability,
                 exec_plan: Default::default(),
+                given_agents: Default::default(),
                 default_scopes: input.default_scopes,
             }),
             ty_intern,
@@ -2617,16 +2623,21 @@ pub(crate) fn report_unused_given(
         if body_names(body, c) {
             continue;
         }
+        let kind = if ctx.in_fn_body && ctx.input.is_context_agent(c) {
+            "agent"
+        } else {
+            "capability"
+        };
         ctx.errors.push(
             CompileError::new(
                 "bynk.given.unused_capability",
                 return_ty_span,
-                format!("capability `{c}` is declared in `given` but never used in the body"),
+                format!("{kind} `{c}` is declared in `given` but never used in the body"),
             )
             // Finding #49: the CLI now renders `.with_suggestion` below, so
             // this note carries only the alternative fix the suggestion
             // doesn't (removing the capability from `given`).
-            .with_note("alternatively, use the capability in the body")
+            .with_note(format!("alternatively, use the {kind} in the body"))
             // v0.26 (ADR 0054): the removal is list-aware — only `report_unused`
             // sites are handlers, where the clause follows the return type, so
             // `return_ty_span` anchors the only-entry case.

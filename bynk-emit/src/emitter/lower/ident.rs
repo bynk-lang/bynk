@@ -75,6 +75,7 @@ pub(super) fn lower_ident(e: &Expr, id: &Ident, cx: &mut LowerCtx) -> bynk_ts::T
         // named.
         if !decl.given.is_empty() {
             args.push(cx.cap_deps_node());
+            cx.record_fn_reach(decl);
         }
         // #2719: a function in the needs-context set closes over the context in
         // scope where it is named.

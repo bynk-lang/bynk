@@ -979,7 +979,7 @@ pub fn instantiate_provider_ts_expr(
         && bynk_check::project_model::provider_constructs_agent(provider, |n| {
             unit_tables
                 .get(provider_ctx)
-                .is_some_and(|t| t.agents.contains_key(n))
+                .is_some_and(|t| t.reaches_agent(n))
         }) {
         let mut entries = match deps_obj {
             Some(bynk_ts::TsExpr::Object { entries, .. }) => entries,
@@ -1309,6 +1309,9 @@ pub struct EmitProjectCtx {
     /// to recognise `Agent(key)` construction and `agent_instance.method(...)`
     /// dispatch.
     pub local_agents: HashSet<String>,
+    /// #5698: what reaches an agent when called: the context's agents, and its functions that name
+    /// one in `given` ([`bynk_check::symbols::UnitTable::reaches_agent`]).
+    pub agent_callers: HashSet<String>,
     /// #527: for each local agent with `given` capabilities, the TS
     /// expression building those deps DO-side (workers contexts only; the DO
     /// wire cannot carry providers). Consumed by `emit_agent`'s fetch branch.
@@ -1320,7 +1323,7 @@ pub struct EmitProjectCtx {
     /// #527: extra imports `handlers.ts` needs for the expressions above.
     pub extra_imports: Vec<ExtraImport>,
     /// #527: for each local agent, each `on call` method's `given` capability
-    /// list. The lowering records which agent methods a handler body calls so
+    /// list, with (#5697) those of the agent methods it calls in turn. The lowering records which agent methods a handler body calls so
     /// the handler's emitted deps *type* carries the callee's capabilities —
     /// the runtime deps value (built by compose) always did.
     pub agent_method_givens: HashMap<String, HashMap<String, Vec<CapRefIr>>>,

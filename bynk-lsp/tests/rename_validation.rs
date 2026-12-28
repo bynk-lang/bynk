@@ -881,3 +881,42 @@ fn an_envelopes_keyword_is_not_renamed() {
     let at = offset_of(&pre.snapshots, file, "envelope event", 0);
     try_rename(&root, &pre, (file, at), "Delivery").expect_err("a keyword is not a name");
 }
+
+/// #5698: renaming an agent from its entry in a function's `given` edits the declaration, the
+/// entry and the call, in every file of the context.
+#[test]
+fn renaming_an_agent_from_a_functions_given_edits_every_reference() {
+    let root = setup_project(
+        "fn_given_agent",
+        &[
+            (
+                "bynk.toml",
+                "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n\n[paths]\ninclude = [\"src\"]\n\n[unstable]\nallow = [\"bynk.given.agents\"]\n",
+            ),
+            (
+                "src/shop/agents.bynk",
+                "context shop\n\nagent Tally {\n  key id: String\n\n  store n: Cell[Int] = 0\n\n  on call read() -> Effect[Int] {\n    n\n  }\n}\n",
+            ),
+            (
+                "src/shop/fns.bynk",
+                "context shop\n\nfn total(id: String) -> Effect[Int] given Tally {\n  Tally(id).read()\n}\n",
+            ),
+        ],
+    );
+    let pre = analyse(
+        &root,
+        &bynk_testkit::read_project_sources(&bynk_ide::AnalysisRoots::Project(root.clone())),
+    );
+    assert!(pre.diags.is_empty(), "{:?}", pre.diags);
+    let fns = "src/shop/fns.bynk";
+    let entry = offset_of(&pre.snapshots, fns, "Tally", 0);
+    let edited = try_rename(&root, &pre, (fns, entry), "Counter").expect("the rename is valid");
+    let text = &edited[Path::new(fns)];
+    assert!(
+        text.contains("given Counter {\n  Counter(id).read()"),
+        "{text}"
+    );
+    let agents = &edited[Path::new("src/shop/agents.bynk")];
+    assert!(agents.contains("agent Counter {"), "{agents}");
+    fs::remove_dir_all(&root).ok();
+}

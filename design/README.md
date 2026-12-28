@@ -128,12 +128,13 @@ than the last release.
 
 Per release:
 
-1. A **release PR** sets the number `cargo xtask release-version` gives, with the
-   bump script, and cuts the Book's release page. An implementing PR never sets a
-   version. The steps, and the PR that moves `main` on afterwards, are in
+1. **Dispatch `release-cut.yml`** with `publish` on. It sets the number `cargo xtask
+   release-version` gives, cuts the Book's release page, tags the result and moves
+   `main` on to its next development version. An implementing PR never sets a
+   version. The details, and how to do the same by hand, are in
    [Part 4](bynk-release-discipline.md#versioning-and-publication).
-2. To ship a version, **tag `vX.Y.Z`** — the release workflow then does the
-   whole release from that one tag: `verify` (tag/version match + the commit
+2. The **tag `vX.Y.Z`** starts the release workflow, which does the
+   rest from that one tag: `verify` (tag/version match + the commit
    being on `main`) → the test suite on all three host OSes →
    build the binaries + cut the GitHub Release, **and** publish the crates to
    crates.io and the grammar to npm (both via OIDC Trusted Publishing, both

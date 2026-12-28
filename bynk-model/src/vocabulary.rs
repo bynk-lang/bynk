@@ -774,25 +774,24 @@ pub fn block_uses_erase(b: &Block, callees: &HashMap<ExprId, bynk_check::checker
 /// calls a consumed context's service (through its Service Binding) or
 /// constructs a local agent (through its Durable Object namespace).
 /// #3939: an `ApiKey` actor's `list`, `revoke` or `revokeAll` reaches its key
-/// store's agents, so it does too.
+/// store's agents, so it does too. #5698: and a function that constructs an
+/// agent (`agents`) reaches it through its caller's `deps`.
 pub fn block_reaches_worker_env(
     b: &Block,
     callees: &HashMap<ExprId, bynk_check::checker::Callee>,
+    agents: &bynk_check::agent_reach::AgentReach,
 ) -> bool {
+    use bynk_check::checker::Callee;
     let mut found = false;
     walk_block_exprs(b, &mut |e| {
-        if !found
-            && matches!(
-                callees.get(&e.id),
-                Some(
-                    bynk_check::checker::Callee::Cross { .. }
-                        | bynk_check::checker::Callee::AgentInit(_)
-                        | bynk_check::checker::Callee::ApiKeyMember { .. }
-                )
-            )
-        {
-            found = true;
-        }
+        found = found
+            || match callees.get(&e.id) {
+                Some(Callee::Cross { .. } | Callee::AgentInit(_) | Callee::ApiKeyMember { .. }) => {
+                    true
+                }
+                Some(Callee::Fn(f, _) | Callee::FnValue(f, _)) => agents.fn_constructs_agent(f),
+                _ => false,
+            };
     });
     found
 }

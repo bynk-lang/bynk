@@ -404,7 +404,7 @@ pub fn emit_worker_compose(
         // its deps, for the agent factory (`emit::emit_provider`).
         let constructs_agent =
             bynk_check::project_model::provider_constructs_agent(provider, |n| {
-                table.agents.contains_key(n)
+                table.reaches_agent(n)
             });
         let args = if provider.given.is_empty() && !constructs_agent {
             vec![]

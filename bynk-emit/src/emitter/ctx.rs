@@ -106,6 +106,23 @@ impl<'a> UnitFacts<'a> {
         self.project.is_some_and(|p| p.contracts)
     }
 
+    /// #5698: what a function that calls an agent needs of its module, as a handler's body does: the
+    /// build target, and what the unit's agents ask of their callers. `crosses` is whether one it reaches may call
+    /// another context. Returns the unit's agents.
+    pub(super) fn note_agents(&self, module: &mut ModuleCtx<'_>, crosses: bool) -> HashSet<String> {
+        let Some(ctx) = self.project else {
+            return HashSet::new();
+        };
+        module.target = ctx.target;
+        module.agent_method_givens = ctx.agent_method_givens.clone();
+        if crosses {
+            module.agent_called_contexts = ctx.agent_called_contexts.clone();
+        }
+        module.unit_name = ctx.commons_name.clone();
+        module.trace = ctx.trace.clone();
+        ctx.local_agents.clone()
+    }
+
     /// How the unit renders a checked `Ty` as TypeScript (#1927).
     pub(crate) fn render(&self, commons: &'a TypedCommons) -> TyRender<'a> {
         TyRender::new(commons.tys(), self.spellings)
