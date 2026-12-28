@@ -234,7 +234,8 @@ impl Supplied {
         }
     }
 
-    /// What of it reaches a Worker whose secrets are `wanted` (the names it declares or is minted):
+    /// What of it reaches a Worker whose secrets are `wanted` (the names it declares or is minted,
+    /// and, at the gate for a plain deploy, those it reads by name):
     /// `--secret NAME` only where the Worker has `NAME`; `--secrets-file` and `--force` where it has
     /// any secret, since with none they overwrite nothing there. Each as the flag the user typed.
     pub(crate) fn for_worker(&self, wanted: &std::collections::BTreeSet<String>) -> Vec<String> {

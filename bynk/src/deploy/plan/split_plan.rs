@@ -500,8 +500,8 @@ pub(crate) fn secrets_missing(
         .collect()
 }
 
-/// #5285: the names of the secrets `worker` declares or is minted (what a `--secret NAME` can reach
-/// there), for a gate outside the plan.
+/// #5285, #5699: the names of the secrets `worker` declares, reads (`Secrets.get("NAME")`) or is
+/// minted (what a `--secret NAME` can reach there), for a gate outside the plan.
 pub(crate) fn worker_secret_names(
     resources: &BTreeMap<String, Resources>,
     worker: &str,
@@ -510,7 +510,9 @@ pub(crate) fn worker_secret_names(
         return BTreeSet::new();
     };
     let edges = crate::deploy::secrets::project_edges(resources);
-    wanted_secrets(declared, worker, &edges)
+    let mut names = wanted_secrets(declared, worker, &edges);
+    names.extend(declared.read_secrets.iter().cloned());
+    names
 }
 
 /// The secrets a run would set if the Worker lacks them: what the compiler proved a handler reads,
