@@ -5413,7 +5413,7 @@ git checkout v1.4.0 && bynk deploy   # redeploy the previous tag instead",
     },
     Explain {
         code: "bynk.revert.history_unplaceable",
-        blurb: "`bynk revert` finds the target in the Worker's deployment history: by default the deployment before the live code's own upload, or the version named by `--to`. It refuses that Worker when it cannot place the live version or the target: a Worker first added in the bad release has nothing before it, the live upload is out of the listed history, a gradual deployment is in progress, or the history could not be read. A version made live outside Bynk has no upload deployment to step back from; name the version to go back to with `--to`. The plan still judges the other Workers.",
+        blurb: "`bynk revert` finds the target in the Worker's deployment history: by default the deployment before the live code's own upload, or the version named by `--to`. It refuses that Worker when it cannot place the live version or the target: a Worker first added in the bad release has nothing before it, the live upload is out of the listed history, a gradual deployment is in progress, or the history could not be read. A version made live some time after it was uploaded, outside Bynk, may have been live before that too, so its release cannot be told; name the version to go back to with `--to`. The plan still judges the other Workers.",
         example: "bynk revert --dry-run --context shop.orders\n\
 \x20\x20history   shop-orders  refused: the live version is a gradual deployment\n\
 \n\

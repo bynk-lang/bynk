@@ -800,7 +800,7 @@ fn the_first_revert_after_a_promotion_goes_back_to_the_stable() {
             .iter()
             .map(|script| {
                 let history = super::revert::rest_deployments(&rest, script).unwrap();
-                super::revert::locate(&history, None)
+                super::revert::locate(&history, None, &|_| None)
             })
             .collect()
     });
