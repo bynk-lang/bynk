@@ -269,6 +269,7 @@ export type BoundaryError =
 | `callOutcome(call)` | the `bundle` target's `.outcome(args)`: awaits the in-process call, `Handled` on a result and `Faulted` on a fault. A test `stub` that is `rejected` or `unreachable` throws an error carrying `bynkCallStub`, which reads back as that outcome |
 | `boundaryError(error)` | wraps a call error (a `BoundaryError`, `ContractMismatch` or `CalleeFaulted`) as a throwable `Error` |
 | `faultResponse(context, route)` | the `500` a Worker entry answers when a handler faults. A fault in an `on call` service (`route` is `call <service>`) carries `X-Bynk-Fault: <context>`, which `callService` raises as `CalleeFaulted { context, service, status }` |
+| `confirmBuild(request, env, serve)` | runs a Worker's `fetch`. When the request names a build in `X-Bynk-Build`, only the build of that id (the `build` of the version's `BYNK_DEPLOY_FACTS`) calls `serve`, and it repeats the header on the answer, except on a `101`; any other build answers `412` with `X-Bynk-Build-Refused: 1` and does not call it. With no such header, or no recorded build, it returns what `serve` returns |
 
 ### Dev-only inspection {#dev-only-inspection-3581}
 

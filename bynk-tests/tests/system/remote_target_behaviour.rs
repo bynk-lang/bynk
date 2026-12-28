@@ -17,6 +17,9 @@
 //! - a case that reads a participant's test database with `D1.peek` (#3147) is
 //!   refused like the others, and skipped under `--skip-unsupported`: a
 //!   deployment has no in-process database, and `D1.seed` (#3563) likewise;
+//! - `--deployed` (#5700) takes answers only from the build `bynk.deploy.lock`
+//!   records, past an older build that answers first, and is refused when the
+//!   ledger records none;
 //! - a bare URL, an unknown name, a `production = true` target and a missing
 //!   secret are each refused before any request.
 //!
@@ -223,12 +226,16 @@ const env = { AUTH_SECRET: secret };
 env.CART = runtime.__makeIntegrationDoNamespace(handlers.Cart, env);
 env.TICKS = runtime.__makeIntegrationDoNamespace(handlers.Ticks, env);
 env.WRITES = runtime.__makeIntegrationDoNamespace(handlers.Writes, env);
+// #5700: the first requests that name a build reach an older one, as just after a deploy.
+let stale = 3;
+const from = (build) => ({ ...env, BYNK_DEPLOY_FACTS: JSON.stringify({ v: 1, build }) });
 const server = http.createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
   const body = chunks.length ? Buffer.concat(chunks) : undefined;
   const request = new Request(`http://127.0.0.1${req.url}`, { method: req.method, headers: req.headers, body });
-  const response = await worker.fetch(request, env);
+  const older = request.headers.has("x-bynk-build") && stale-- > 0;
+  const response = await worker.fetch(request, from(older ? "older" : "w-current"));
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 });
@@ -395,6 +402,50 @@ fn system_suites_run_against_a_named_target() {
             && stderr.contains(&format!("http://127.0.0.1:{port}")),
         "the target is printed before the run: {stderr}"
     );
+
+    // #5700: `--deployed` sends each request until the recorded build answers it: the stand-in's
+    // first three answers to such a request come from an older one, which refuses.
+    let lock = |build: &str| {
+        fs::write(
+            proj.join("bynk.deploy.lock"),
+            format!(
+                "version = 1\n\n[environments.staging.workers.shop-api]\ndeployed = true\nbuild = \"{build}\"\n"
+            ),
+        )
+        .unwrap();
+    };
+    lock("w-current");
+    let (ok, stdout, stderr) = bynk_test(
+        &proj,
+        &dir.join("deployed/out"),
+        &["--against", "local", "--deployed", "staging"],
+        &[("AUTH_SECRET", "deployed-secret")],
+    );
+    let doc = json(&stdout, &stderr);
+    assert!(ok, "the deployed run passes\n{stdout}\n{stderr}");
+    assert_eq!(doc["passed"], 3, "{doc}");
+    assert!(stderr.contains("build w-current"), "{stderr}");
+
+    // An environment the ledger does not know is refused, as is a Worker with no recorded build.
+    for (args, needle) in [
+        ("preview", "records no deploy to `preview`"),
+        ("staging", "by name for `shop-api` in `staging`"),
+    ] {
+        fs::write(
+            proj.join("bynk.deploy.lock"),
+            "version = 1\n\n[environments.staging.workers.shop-api]\ndeployed = true\n",
+        )
+        .unwrap();
+        let (ok, stdout, stderr) = bynk_test(
+            &proj,
+            &dir.join("undeployed/out"),
+            &["--against", "local", "--deployed", args],
+            &[("AUTH_SECRET", "deployed-secret")],
+        );
+        assert!(!ok);
+        let message = json(&stdout, &stderr)["error"]["message"].to_string();
+        assert!(message.contains(needle), "{message}");
+    }
 
     // `--settle`: a failing `expect` is retried, replaying the read before
     // it, until it holds; the document counts the retries.

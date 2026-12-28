@@ -2,6 +2,7 @@
 // Worker entry point for context `rt.jobs`.
 
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
+import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __bynkQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
@@ -59,61 +60,63 @@ function __bynkRetryMessage(queue: string, msg: { retry(options?: { delaySeconds
 
 export default {
   async fetch(request: globalThis.Request, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<globalThis.Response> {
-    return __enterTrace(async () => {
-      const url = new globalThis.URL(request.url);
-      const path = url.pathname;
-      const method = request.method;
-      const surface = compose(env);
-      const __security_api: __SecurityPolicy = { nosniff: true, hstsMaxAgeSecs: null, htmlCsp: "frame-ancestors 'none'", htmlReferrerPolicy: "strict-origin-when-cross-origin" };
-      let __route: string = "request";
-      try {
-        if (path.startsWith("/_bynk/call/")) {
-          if (method !== "POST") return new globalThis.Response(null, { status: 405, headers: { allow: "POST" } });
-          const __body = await __verifyCall(request, env, "rt.jobs");
-          if (typeof __body !== "string") return __body;
-          const __wire = request.headers.get("X-Bynk-Wire");
-          if (__wire !== null && __wire !== "1") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "UnsupportedWireVersion", accepted: [1] })), { status: 400, headers: { "content-type": "application/json" } });
-          const servicePath = path.slice("/_bynk/call/".length);
-          switch (servicePath) {
-            default:
-              return new globalThis.Response("Not found", { status: 404 });
+    return __confirmBuild(request, env, () => {
+      return __enterTrace(async () => {
+        const url = new globalThis.URL(request.url);
+        const path = url.pathname;
+        const method = request.method;
+        const surface = compose(env);
+        const __security_api: __SecurityPolicy = { nosniff: true, hstsMaxAgeSecs: null, htmlCsp: "frame-ancestors 'none'", htmlReferrerPolicy: "strict-origin-when-cross-origin" };
+        let __route: string = "request";
+        try {
+          if (path.startsWith("/_bynk/call/")) {
+            if (method !== "POST") return new globalThis.Response(null, { status: 405, headers: { allow: "POST" } });
+            const __body = await __verifyCall(request, env, "rt.jobs");
+            if (typeof __body !== "string") return __body;
+            const __wire = request.headers.get("X-Bynk-Wire");
+            if (__wire !== null && __wire !== "1") return new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "UnsupportedWireVersion", accepted: [1] })), { status: 400, headers: { "content-type": "application/json" } });
+            const servicePath = path.slice("/_bynk/call/".length);
+            switch (servicePath) {
+              default:
+                return new globalThis.Response("Not found", { status: 404 });
+            }
           }
-        }
 
-        {
-          if ((method === "GET" || method === "HEAD") && __matchPath("/high", path) !== null) {
-            __route = "GET /high";
-            const result = await surface.http_GET_high();
-            const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api);
-            return method === "HEAD" ? __headResponse(__response) : __response;
+          {
+            if ((method === "GET" || method === "HEAD") && __matchPath("/high", path) !== null) {
+              __route = "GET /high";
+              const result = await surface.http_GET_high();
+              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api);
+              return method === "HEAD" ? __headResponse(__response) : __response;
+            }
           }
-        }
-        {
-          if ((method === "GET" || method === "HEAD") && __matchPath("/normal", path) !== null) {
-            __route = "GET /normal";
-            const result = await surface.http_GET_normal();
-            const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api);
-            return method === "HEAD" ? __headResponse(__response) : __response;
+          {
+            if ((method === "GET" || method === "HEAD") && __matchPath("/normal", path) !== null) {
+              __route = "GET /normal";
+              const result = await surface.http_GET_normal();
+              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api);
+              return method === "HEAD" ? __headResponse(__response) : __response;
+            }
           }
+          if (__matchPath("/high", path) !== null) {
+            const __status = method === "OPTIONS" ? 204 : 405;
+            const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
+            return __applySecurityHeaders(__res, __security_api);
+          }
+          if (__matchPath("/normal", path) !== null) {
+            const __status = method === "OPTIONS" ? 204 : 405;
+            const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
+            return __applySecurityHeaders(__res, __security_api);
+          }
+          return new globalThis.Response("Not Found", { status: 404 });
+        } catch (e) {
+          const __busy = __agentBusyResponse(e, __route);
+          if (__busy !== null) return __busy;
+          globalThis.console.error(__withTrace(`rt.jobs ${__route} faulted`), e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e);
+          __bynkReportFault(ctx, e);
+          return __faultResponse("rt.jobs", __route);
         }
-        if (__matchPath("/high", path) !== null) {
-          const __status = method === "OPTIONS" ? 204 : 405;
-          const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
-          return __applySecurityHeaders(__res, __security_api);
-        }
-        if (__matchPath("/normal", path) !== null) {
-          const __status = method === "OPTIONS" ? 204 : 405;
-          const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
-          return __applySecurityHeaders(__res, __security_api);
-        }
-        return new globalThis.Response("Not Found", { status: 404 });
-      } catch (e) {
-        const __busy = __agentBusyResponse(e, __route);
-        if (__busy !== null) return __busy;
-        globalThis.console.error(__withTrace(`rt.jobs ${__route} faulted`), e instanceof globalThis.Error ? (e.stack || globalThis.String(e)) : e);
-        __bynkReportFault(ctx, e);
-        return __faultResponse("rt.jobs", __route);
-      }
+      });
     });
   },
   async queue(batch: { readonly queue: string; readonly messages: ReadonlyArray<{ readonly body: unknown; readonly attempts: number; readonly timestamp: globalThis.Date; ack(): void; retry(): void }>; retryAll(): void }, env: Env, ctx?: { waitUntil(promise: globalThis.Promise<unknown>): void }): globalThis.Promise<void> {

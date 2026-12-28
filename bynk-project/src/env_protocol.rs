@@ -113,6 +113,9 @@ pub const TEST_SETTLE_MS: &str = "BYNK_TEST_SETTLE_MS";
 pub const TEST_TARGETS: &str = "BYNK_TEST_TARGETS";
 /// The secrets of a remote test run, as JSON.
 pub const TEST_SECRETS: &str = "BYNK_TEST_SECRETS";
+/// #5700: the build each Worker of a remote test run must answer from (`--deployed`), as JSON:
+/// `{"environment", "wait_ms", "workers": {<worker>: <build id>}}`.
+pub const TEST_BUILDS: &str = "BYNK_TEST_BUILDS";
 /// The run id a remote test run tags what it writes with.
 pub const TEST_RUN_ID: &str = "BYNK_TEST_RUN_ID";
 /// `1` when a smoke run treats an undeclared wire shape as a failure.
@@ -190,6 +193,11 @@ pub const MIGRATE_KEY: &str = "BYNK_MIGRATE_KEY";
 /// object from each pinned callee's script name to its candidate's version id, which the runtime
 /// turns into the `Cloudflare-Workers-Version-Overrides` header on its service-binding calls.
 pub const SPLIT_PINS: &str = "BYNK_SPLIT_PINS";
+
+/// #3073: the plain-text variable each deployed version carries, a JSON record of what it was built
+/// from, which `bynk revert` reads back. #5700: the runtime reads its `build`, to answer a request
+/// that names a build only from that one.
+pub const DEPLOY_FACTS: &str = "BYNK_DEPLOY_FACTS";
 
 const fn runtime(file: &'static str) -> Reader {
     Reader {
@@ -273,6 +281,12 @@ pub const PROTOCOL: &[Entry] = &[
     ),
     process(
         TEST_TARGETS,
+        "bynk-driver::test_runner",
+        &[runtime("testing/remote.ts")],
+        None,
+    ),
+    process(
+        TEST_BUILDS,
         "bynk-driver::test_runner",
         &[runtime("testing/remote.ts")],
         None,
@@ -428,6 +442,13 @@ pub const PROTOCOL: &[Entry] = &[
         "bynk::deploy::split_pins::var_args",
         &[runtime("boundary.ts")],
     ),
+    worker(
+        DEPLOY_FACTS,
+        Carrier::WorkerVar,
+        Shape::Exact,
+        "bynk::deploy::facts",
+        &[runtime("build_check.ts")],
+    ),
     Entry {
         name: MIGRATE_KEY,
         carrier: Carrier::Secret,
@@ -465,15 +486,15 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_protocol_has_twenty_eight_keys_and_thirty_two_names_a_reader_spells() {
-        assert_eq!(PROTOCOL.len(), 28);
+    fn the_protocol_has_thirty_keys_and_thirty_four_names_a_reader_spells() {
+        assert_eq!(PROTOCOL.len(), 30);
         // `BYNK_DEV_ACK_` is a family of five fixed members, so the keys come to
-        // 32 names a reader spells. The prefix itself is a token, not a name, and
+        // 34 names a reader spells. The prefix itself is a token, not a name, and
         // `BYNK_CALL_FROM_BYNK__DEV` is derived from its prefix at run time.
         let spelt = all_names()
             .filter(|n| *n != DEV_ACK_PREFIX && *n != CALL_FROM_BYNK_DEV)
             .count();
-        assert_eq!(spelt, 32);
+        assert_eq!(spelt, 34);
     }
 
     #[test]

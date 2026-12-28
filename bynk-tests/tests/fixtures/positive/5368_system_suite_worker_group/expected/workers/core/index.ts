@@ -2,6 +2,7 @@
 // Worker entry point for group `core`: members shop.stock, shop.pricing (tried in this order).
 
 import { __enterTrace } from "../../__bynk_runtime/traceparent.js";
+import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { __verifyCall } from "../../__bynk_runtime/boundary.js";
 import __entry0, { isMiss as __miss0 } from "./shop-stock.index.js";
 import __entry1, { isMiss as __miss1 } from "./shop-pricing.index.js";
@@ -66,8 +67,10 @@ function __loopback(env: unknown, ctx: __Ctx): unknown {
 
 export default {
   async fetch(request: globalThis.Request, env: unknown, ctx: __Ctx): globalThis.Promise<globalThis.Response> {
-    return __enterTrace(async () => {
-      return __fetch(request, __loopback(env, ctx), ctx);
+    return __confirmBuild(request, env, () => {
+      return __enterTrace(async () => {
+        return __fetch(request, __loopback(env, ctx), ctx);
+      });
     });
   },
 };
