@@ -363,6 +363,44 @@ pub fn discover_cases(program: &str, members: &[PathBuf]) -> Option<Vec<(String,
     Some(available)
 }
 
+/// Why `--against` can't go with another flag that was given, if it can't.
+fn against_conflict(observed: bool, env: bool, deployed_dev: bool) -> Option<&'static str> {
+    if observed {
+        Some(
+            "`--against` cannot be combined with `--inspect` or `--coverage`, which observe the in-process run",
+        )
+    } else if env {
+        Some(
+            "`--against` cannot be combined with `--env`: the target runs its own build, so `--env` would be ignored",
+        )
+    } else if deployed_dev {
+        Some(
+            "`--deployed` cannot be combined with `--against dev`: a local `bynk dev` serves this checkout, not a deploy",
+        )
+    } else {
+        None
+    }
+}
+
+/// `run`, taking answers only from the builds recorded for `--deployed`'s environment, when given.
+fn deployed_run(
+    run: crate::remote::RemoteRun,
+    environment: Option<String>,
+    recorded: Option<Result<std::collections::BTreeMap<String, String>, String>>,
+) -> Result<crate::remote::RemoteRun, String> {
+    match (environment, recorded) {
+        (None, _) => Ok(run),
+        (Some(environment), Some(Ok(recorded))) => run
+            .deployed_to(environment, &recorded)
+            .map_err(|refusal| refusal.to_string()),
+        (Some(environment), Some(Err(why))) => Err(format!("`--deployed {environment}`: {why}")),
+        (Some(_), None) => Err(
+            "`--deployed` needs the builds `bynk.deploy.lock` records, which only `bynk test` reads"
+                .to_string(),
+        ),
+    }
+}
+
 /// Where `test` writes its output: `-o`, or `<input>/out`.
 fn output_root_for(input: &Path, output: Option<&Path>) -> PathBuf {
     output.map_or_else(|| input.join("out"), Path::to_path_buf)
@@ -545,20 +583,9 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
                 Some(Ok(ms)) => ms,
                 Some(Err(e)) => return refused(e),
             };
-            if inspect || coverage {
-                return refused(
-                    "`--against` cannot be combined with `--inspect` or `--coverage`, which observe the in-process run".to_string(),
-                );
-            }
-            if non_default_env {
-                return refused(
-                    "`--against` cannot be combined with `--env`: the target runs its own build, so `--env` would be ignored".to_string(),
-                );
-            }
-            if value == crate::remote::DEV && deployed.is_some() {
-                return refused(
-                    "`--deployed` cannot be combined with `--against dev`: a local `bynk dev` serves this checkout, not a deploy".to_string(),
-                );
+            let local = value == crate::remote::DEV && deployed.is_some();
+            if let Some(why) = against_conflict(inspect || coverage, non_default_env, local) {
+                return refused(why.to_string());
             }
             match crate::remote::resolve(
                 value,
@@ -573,19 +600,7 @@ pub fn run_test(program: &str, args: TestArgs) -> ExitCode {
             ) {
                 Ok(crate::remote::Against::Run(run)) => {
                     let run = crate::remote::RemoteRun { settle_ms, ..*run };
-                    let named = match (deployed, deployed_builds) {
-                        (None, _) => Ok(run),
-                        (Some(environment), Some(Ok(recorded))) => run
-                            .deployed_to(environment, &recorded)
-                            .map_err(|refusal| refusal.to_string()),
-                        (Some(environment), Some(Err(why))) => {
-                            Err(format!("`--deployed {environment}`: {why}"))
-                        }
-                        (Some(_), None) => Err(
-                            "`--deployed` needs the builds `bynk.deploy.lock` records, which only `bynk test` reads".to_string(),
-                        ),
-                    };
-                    match named {
+                    match deployed_run(run, deployed, deployed_builds) {
                         Ok(run) => Some(run),
                         Err(message) => return refused(message),
                     }

@@ -23,20 +23,15 @@ use bynk_ts::{TsExpr, TsObjectEntry};
 /// The entry points a request, a cron run, a queue batch or an email reaches.
 const ENTRY_POINTS: &[&str] = &["fetch", "scheduled", "queue", "email"];
 
-/// Whether the platform calls an entry module itself, or a group's dispatcher does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CalledBy {
-    Platform,
-    Dispatcher,
-}
-
 /// The Worker's default export: its entries, each entry point run under a trace, and `fetch` only
-/// for a request that names no other build when the platform calls it.
-pub(crate) fn export_default(entries: Vec<TsObjectEntry>, called_by: CalledBy) -> TsExpr {
+/// for a request that names no other build. Under `member_mode` a group's dispatcher calls the
+/// module, not the platform, and makes that check itself.
+pub(crate) fn export_default(entries: Vec<TsObjectEntry>, member_mode: bool) -> TsExpr {
     let entries = enter_trace(entries);
-    TsExpr::multiline_object_entries(match called_by {
-        CalledBy::Platform => confirm_build(entries),
-        CalledBy::Dispatcher => entries,
+    TsExpr::multiline_object_entries(if member_mode {
+        entries
+    } else {
+        confirm_build(entries)
     })
 }
 
@@ -104,7 +99,7 @@ mod tests {
     use super::*;
     use bynk_ts::TsParam;
 
-    fn printed(called_by: CalledBy) -> String {
+    fn printed(member_mode: bool) -> String {
         let method = |name: &str, params: &[&str]| {
             TsObjectEntry::method(
                 name,
@@ -118,21 +113,21 @@ mod tests {
             method("fetch", &["request", "env", "ctx"]),
             method("queue", &["batch", "env", "ctx"]),
         ];
-        bynk_ts::print_expr(&export_default(entries, called_by))
+        bynk_ts::print_expr(&export_default(entries, member_mode))
     }
 
     /// #5700: only the entry the platform calls checks the build a request names, and only `fetch`.
     /// A group's member does not: its dispatcher knows a miss by the response's identity.
     #[test]
     fn only_the_entry_the_platform_calls_confirms_the_build() {
-        let own = printed(CalledBy::Platform);
+        let own = printed(false);
         assert_eq!(
             own.matches("__confirmBuild(request, env, () =>").count(),
             1,
             "{own}"
         );
         assert_eq!(own.matches("__enterTrace(").count(), 2, "{own}");
-        let member = printed(CalledBy::Dispatcher);
+        let member = printed(true);
         assert!(!member.contains("__confirmBuild"), "{member}");
         assert_eq!(member.matches("__enterTrace(").count(), 2, "{member}");
     }

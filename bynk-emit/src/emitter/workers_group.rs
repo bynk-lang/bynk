@@ -1163,8 +1163,7 @@ pub fn emit_group_entry(entry: &GroupEntry<'_>) -> TsProgram {
     handlers.extend(tail(&members));
     program.push(TsStmt::decl(
         TsDecl::ExportDefault(super::workers_entry::trace_scope::export_default(
-            handlers,
-            super::workers_entry::trace_scope::CalledBy::Platform,
+            handlers, false,
         )),
         None,
     ));
