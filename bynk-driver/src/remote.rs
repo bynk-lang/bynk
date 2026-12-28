@@ -488,7 +488,7 @@ mod tests {
         }
     }
 
-    /// #5700: a run names each Worker's recorded build, and is refused when one has none; without
+    /// #5700: a run names each Worker's recorded build, and is refused when none has one; without
     /// `--deployed` the harness is told of no build, whatever the shell exports.
     #[test]
     fn a_deployed_run_names_every_worker_s_build() {
