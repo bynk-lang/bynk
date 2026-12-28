@@ -16,7 +16,7 @@ use bynk_syntax::ast::{Block, CapRef, CommonsItem, ExprId, Handler};
 use crate::checker::{Callee, TypedCommons};
 use crate::exec_plan::visit_block;
 
-/// The capabilities of every agent handler checked so far, by [`body_id`] and then by the
+/// The capabilities of every agent handler checked so far, by `body_id` and then by the
 /// capability's `deps` key.
 #[derive(Debug, Clone, Default)]
 pub struct AgentReach {
