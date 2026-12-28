@@ -276,6 +276,9 @@ fn assumptions(out: &mut String, a: &Assumptions) {
             let _ = writeln!(out, "  {name}: {value}");
         }
     }
+    if a.defaults.service_binding == Some(true) {
+        out.push_str("  routes are called through a service binding, with no request charge\n");
+    }
     for (name, value) in &a.account {
         let _ = writeln!(out, "  used elsewhere on the account, {name}: {value}");
     }
@@ -458,7 +461,10 @@ fn starter(model: &CostModel) -> Result<String, String> {
          # and `list_size` stand in for every route and list below that is left as a comment.\n\
          [defaults]\n\
          # per_month =\n\
-         # list_size =\n",
+         # list_size =\n\
+         # When only another Worker of yours calls the routes, through a service binding, Cloudflare\n\
+         # doesn't bill those calls as requests.\n\
+         # service_binding = true\n",
     );
     let of = |section: &str| -> Vec<&Missing> {
         let matching = empty.missing.iter().filter(|m| m.section == section);

@@ -92,8 +92,8 @@ left out is listed as missing and not counted, and the total then reads "at leas
 | Section | Values |
 |---|---|
 | `[usage]` | Your own names, such as `clients`, for the expressions to use. |
-| `[defaults]` | For each run: `cpu_ms`, and `log_bytes`. For each agent call: `agent_ms`, how long the agent is active. `per_month` and `list_size` stand in for each route and list that has no number of its own. |
-| `[routes."GET /path"]` | `per_month`, how often it is called. Also `cpu_ms` and `log_bytes`, in place of the defaults. |
+| `[defaults]` | For each run: `cpu_ms`, and `log_bytes`. For each agent call: `agent_ms`, how long the agent is active. `per_month` and `list_size` stand in for each route and list that has no number of its own. `service_binding = true` says that another of your Workers calls the routes. |
+| `[routes."GET /path"]` | `per_month`, how often it is called. Also `cpu_ms`, `log_bytes` and `service_binding`, in place of the defaults. |
 | `[handlers.name]` | The same, for handlers of events, queues, email and WebSockets. |
 | `[schedules]` | Nothing is required. `name = "0 6 * * *"` tries another schedule. |
 | `[loops."handler.list"]` | `size`, the average number of items in the list. |
@@ -101,6 +101,11 @@ left out is listed as missing and not counted, and the total then reads "at leas
 | `[storage]` | `agent_storage_gb`, `d1_storage_gb` and `kv_storage_gb`, on average over the month. |
 | `[account]` | What the account's other projects use, by product (`workers_requests = 2_000_000`). They share Cloudflare's monthly allowances. |
 | `[scenarios.name]` | Values to change: a `[usage]` name on its own, or any other value by its full name, such as `defaults.cpu_ms`. |
+
+Set `service_binding = true` when a front end's Worker calls the project through a
+[service binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/).
+Cloudflare bills the CPU time of those calls, but not a request. The front end's own
+requests and CPU time go in `[account]`.
 
 Use `per_month` on a capability when a call sits in a branch that seldom runs. An
 email sent on a rare path otherwise makes the range very wide.
