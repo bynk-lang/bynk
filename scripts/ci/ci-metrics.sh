@@ -180,7 +180,9 @@ junit_of() {
     check_id "$aid"
     counts=""
     if gh api "repos/$repo/actions/artifacts/$aid/zip" >"$tmp/a.zip" 2>/dev/null; then
-      counts=$(unzip -p "$tmp/a.zip" '*.xml' 2>/dev/null | junit_counts \
+      # An artifact from before 28 December 2026 may hold a `ci-os-tier` JUnit too (S2.3, removed): its
+      # tests are also in the full run's, so they would count twice.
+      counts=$(unzip -p "$tmp/a.zip" '*.xml' -x '*ci-os-tier*' 2>/dev/null | junit_counts \
         | jq -c --arg a "$name" 'select(.testcases > 0) | . + {artifact: $a}' || true)
     fi
     # An artifact that could not be read is named, so a partial read cannot pass for a complete one.

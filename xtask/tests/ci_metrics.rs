@@ -884,6 +884,37 @@ fn replay_lists_the_last_runs_and_audit_compares_with_the_audits_figures() {
     );
 }
 
+/// An artifact kept from the S2.3 comparison holds the tier's JUnit beside the full run's, and a
+/// `replay` or a re-run attempt can still read one.
+#[test]
+fn an_old_os_tier_file_is_not_counted_twice() {
+    if !tools() {
+        return;
+    }
+    let case = |n: &str| format!(r#"<testcase name="{n}" classname="bynk" time="0.1"/>"#);
+    let full = format!("<testsuites>{}{}</testsuites>", case("a"), case("b"));
+    let tier = format!("<testsuites>{}</testsuites>", case("a"));
+    let files: &[(&str, &[u8])] = &[
+        ("ci-os/junit.xml", full.as_bytes()),
+        ("ci-os-tier/junit.xml", tier.as_bytes()),
+    ];
+    let fixtures = BTreeMap::from([
+        (
+            "repos/o/r/actions/runs/9",
+            run_json(9, "pull_request", r#""feature""#, "success", ""),
+        ),
+        ("repos/o/r/actions/runs/9/jobs", JOBS.as_bytes().to_vec()),
+        (
+            "repos/o/r/actions/runs/9/artifacts",
+            artifacts(&[(1, "nextest-junit-windows-latest")]),
+        ),
+        ("repos/o/r/actions/artifacts/1/zip", zip_files(files)),
+    ]);
+    let stub = Stub::new("old-os-tier", &fixtures);
+    let row = row_of(&stub.command().args(["row", "9"]).output().unwrap());
+    assert_eq!(row["junit"]["testcases"], 2, "{row}");
+}
+
 // ---- the FLAKY digest (S0.5) ----------------------------------------------------------------
 
 /// A scratch checkout of the `ci-metrics` branch: `runs/<id>.json` for each `(id, row)`.
