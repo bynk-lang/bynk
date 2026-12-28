@@ -244,7 +244,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
         if: matrix.os != 'macos-latest' # nothing is compiled there
       # #1676: the release gate runs the suite exactly as the PR gate does —
       # nextest under the shared `ci` profile (.config/nextest.toml), one
@@ -334,7 +334,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - run: cargo test --package xtask --locked --test release_checks -- --ignored
 
   # The publish jobs' single dependency on the test suite. Green when every
@@ -536,7 +536,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       # Same version as the wasm-bindgen crate in Cargo.lock; see ci.yml.
       - uses: ./.github/actions/install-tool
         with:
@@ -579,7 +579,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - uses: ./.github/actions/binaryen
       - name: Build
         run: scripts/build-registry-core.sh
@@ -610,7 +610,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - name: Generate
         run: |
           mkdir editor-contract
@@ -645,7 +645,7 @@ jobs:
           fetch-tags: true
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - id: notes
         env:
           TAG: ${{ github.ref_name }}
@@ -897,7 +897,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
-      - uses: Swatinem/rust-cache@df37377b3192c40600c03a34012e0a8131f55926 # v2
+      - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
       - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1
         id: auth
       # #5450: `bynk` embeds the Book and the Upgrading page from `site/` (bynk/build.rs), which a crate
