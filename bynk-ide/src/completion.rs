@@ -3472,10 +3472,6 @@ pub const SNIPPETS: &[(&str, &str)] = &[
         "actor ${1:GitHub} {\n\tauth = Signature(secret = \"${2:GITHUB_SECRET}\", header = \"${3:X-Hub-Signature-256}\")\n\tenvelope ${4:event}: ${5:String} = Header(\"${6:X-GitHub-Event}\")\n}",
     ),
     (
-        "envelope",
-        "envelope ${1:event}: ${2:String} = Header(\"${3:X-GitHub-Event}\")",
-    ),
-    (
         "agent",
         "agent ${1:Name} {\n\tkey ${2:id}: ${3:String}\n\n\tstore ${4:status}: Cell[${5:Int}] = ${6:0}\n\n\tinvariant ${7:non_negative}: ${8:status >= 0}\n\n\ttransition ${9:monotonic}: ${10:new.status >= old.status}\n\n\ton call ${11:op}(${12}) -> Effect[Result[${13:()}, String]] {\n\t\tOk(${14:()})\n\t}\n}",
     ),
