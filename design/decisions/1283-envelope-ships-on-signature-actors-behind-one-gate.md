@@ -1,13 +1,6 @@
----
-level: minor
-surface: experimental
-probes: emit_diagnostics, ast_importers, diagnostic_coverage, explained_codes
-changelog: A webhook actor can name the request headers its handlers read, `envelope event: String = Header("X-GitHub-Event")`, and several handlers can share one route, chosen by those headers after the signature is verified. Experimental, behind `bynk.actor.envelope` (#918)
----
+# 1283 — The envelope clause ships on `Signature` actors, with route discrimination, behind one gate
 
-## ADR: envelope-ships-on-signature-actors-behind-one-gate
-title: The envelope clause ships on `Signature` actors, with route discrimination, behind one gate
-summary: `bynk.actor.envelope` covers the clause, the newline separator and handlers chosen by header; other schemes wait
+- **Status:** Accepted (#5705)
 
 **Context.** ADRs 1204, 1205 and 1207 to 1210 settled the envelope clause and handlers told apart by it.
 Building slices S5 and S6 left a few questions those records do not answer.
