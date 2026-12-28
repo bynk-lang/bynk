@@ -1093,6 +1093,7 @@ pub(super) fn synthetic_typed_commons_for_target(
         unselected_types: Default::default(),
         stability: Default::default(),
         exec_plan: table_plan,
+        given_agents: Default::default(),
         default_scopes: HashMap::new(),
     }
 }

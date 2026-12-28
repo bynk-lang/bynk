@@ -1,0 +1,7 @@
+context stock
+
+service level {
+	on call(id: String) -> Effect[Int] by Caller {
+		id.length()
+	}
+}

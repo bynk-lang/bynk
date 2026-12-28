@@ -1,0 +1,21 @@
+context staff
+
+agent Employer {
+	key id: String
+
+	store seats: Cell[Int] = 0
+
+	on call seats() -> Effect[Int] {
+		seats
+	}
+}
+
+fn seatsOf(id: String) -> Effect[Int] {
+	Employer(id).seats()
+}
+
+service count {
+	on call(id: String) -> Effect[Int] by Caller {
+		seatsOf(id)
+	}
+}

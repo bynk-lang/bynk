@@ -5,9 +5,10 @@ use super::{
     AgentStoreLayout, GivenDeps, UniqueIndex, WsOpenHost, agent_env_const_stmt, agent_key_assign,
     agent_key_codec, agent_key_codec_name, agent_wire_name, agent_wire_table, append_deps_field,
     build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
-    emit_ws_dispatch_handlers, events_decl_item, events_flush_item, given_deps_const_stmt,
-    object_assign_key, record_cast, result_closure_item, return_result_item,
-    wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
+    emit_ws_dispatch_handlers, events_decl_item, events_dispatch_ty, events_flush_item,
+    given_deps_const_stmt, hands_agent_events_on, object_assign_key, record_cast,
+    result_closure_item, return_result_item, wake_and_inspect_branches, ws_open_fetch_branch_stmt,
+    ws_open_hosts_for,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{AgentStoreState, BodyMode, HandlerShared, ModuleCtx};
@@ -226,21 +227,12 @@ pub(super) fn emit_agent_handlers(
         let needs_events_dispatch = ctx.target != BuildTarget::Workers
             && cx.is_first_party(FirstPartyCap::Events)
             && (bynk_model::block_uses_emit(&h.body, &commons.callees)
-                || cx
-                    .agent_given_caps_used()
-                    .is_some_and(|m| m.contains_key("Events")));
+                || hands_agent_events_on(&cx));
         if needs_events_dispatch {
             // Arc F, slice 4 (#1463): stays opaque `Named` text — the same
             // `TsType::Fn`-has-no-named-params gap `emit_service`'s own
             // identical field already names.
-            append_deps_field(
-                &mut deps_members,
-                "__eventsDispatch",
-                bynk_ts::TsType::named(format!(
-                    "(events: globalThis.Array<{}>) => globalThis.Promise<void>",
-                    crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE
-                )),
-            );
+            append_deps_field(&mut deps_members, "__eventsDispatch", events_dispatch_ty());
         }
         params.push(bynk_ts::TsParam::new(
             "deps".to_string(),

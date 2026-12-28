@@ -1,0 +1,6 @@
+suite hotel {
+	case "counts towels" {
+		let n <- towelsOf("12")
+		expect n == 2
+	}
+}

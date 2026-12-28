@@ -357,7 +357,7 @@ pub(crate) fn emit_provider(
     // `workers` that `deps` also carries the Worker's `env`, which the agent
     // factory reads its Durable Object namespace from.
     let constructs_agent =
-        bynk_check::project_model::provider_constructs_agent(p, |n| ctx.local_agents.contains(n));
+        bynk_check::project_model::provider_constructs_agent(p, |n| ctx.agent_callers.contains(n));
     let takes_deps = !p.given.is_empty() || constructs_agent;
     let mut deps_members: Vec<bynk_ts::TsTypeMember> = given_ir
         .iter()

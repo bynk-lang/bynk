@@ -84,8 +84,47 @@ fn warn(what: String) -> Effect[()] given Logger {
 - **Generics.** The function may be generic. Capability operations keep their own type
   arguments.
 - **Emission.** The function takes a hidden trailing `deps` parameter that carries
-  exactly the capabilities it names (before the execution context of
+  exactly the capabilities it names, and what the agents it names need (before the execution context of
   [`detach`, `within` and `race`](#within)), and every call passes the caller's `deps` on.
+
+### An agent in a function's `given` {#agents-in-functions}
+
+:::caution[Experimental]
+Naming an agent in a function's `given` is experimental. A project opts in with
+`[unstable] allow = ["bynk.given.agents"]`; without it the entry is
+`bynk.stability.experimental`.
+:::
+
+A context function calls an agent of its own context by naming it in `given`, beside the
+capabilities it uses:
+
+```bynk,fragment
+fn seatsLeft(employer: String) -> Effect[Int] given Employer, Logger {
+  let left <- Employer(employer).seatsLeft()
+  let _ <- Logger.info("seats left: \(left)")
+  left
+}
+```
+
+- **Which agents.** Those the function's own context declares, in any of its files. A commons
+  and a suite helper cannot name one. Where a capability in scope has the agent's name, the
+  entry is the capability.
+- **Calling the agent.** A function that calls an agent its `given` does not name is
+  `bynk.given.missing_for_agent_call`, with a fix. One that names an agent and does not
+  reach it is warned (`bynk.given.unused_capability`).
+- **Calling the function.** A function that calls it names the agent too
+  (`bynk.given.missing_for_call`). A handler or a provider does not: either may call any
+  agent of its context, or a function that does, and naming an agent in its own `given` is
+  `bynk.given.unknown_capability`.
+- **The agent's capabilities.** Neither the function nor its callers name the capabilities the
+  agent's handler uses, just as for a direct call. A provider is the exception, also as for a
+  direct call: it lists them (`bynk.provider.agent_call_undeclared_capability`).
+- **Not a value.** An agent is not a type, so a function takes the agent's key, never the
+  agent.
+
+The call is the calling handler's own: a function adds no transaction and no isolation. Each
+agent it calls commits on its own return, and a cycle back into a busy agent faults as it does
+without the function ([One handler at a time](/reference/agents/#one-handler-at-a-time)).
 
 ## Capability parameters in a commons {#capability-parameters}
 

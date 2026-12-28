@@ -703,9 +703,13 @@ pub(crate) fn emit_agent(
     // wire, so an agent whose handlers call a consumed context's service or
     // construct an agent reads them from its own `env` instead.
     let agent_reaches_env = ctx.target == BuildTarget::Workers
-        && a.handlers
-            .iter()
-            .any(|h| bynk_model::block_reaches_worker_env(&h.body, &commons.callees));
+        && a.handlers.iter().any(|h| {
+            bynk_model::block_reaches_worker_env(
+                &h.body,
+                &commons.callees,
+                &commons.exec_plan.agents,
+            )
+        });
     // #3109: likewise the `from websocket` bodies this agent's Durable Object
     // hosts (`on open` / `on message` / `on close`): they run here, so any
     // Service Binding or DO namespace they reach comes from this object's `env`.

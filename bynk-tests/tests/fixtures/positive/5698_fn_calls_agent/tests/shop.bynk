@@ -1,0 +1,64 @@
+suite shop {
+	consumes bynk { Clock, Events }
+	consumes stock { Level }
+
+	stub Clock.now() returns Instant.fromEpochMillis(5)
+
+	case "through a service" {
+		let r <- desk.call("a")
+		expect r == Instant.fromEpochMillis(5)
+		expect Events.emit called once
+	}
+
+	case "directly" {
+		let r <- enter("b")
+		expect r == Instant.fromEpochMillis(5)
+		let c <- Front("b").count()
+		expect c == 1
+	}
+
+	case "a function named as a value" {
+		let r <- ["a", "b", "c"].traverse(enter)
+		expect r.length() == 3
+		let m <- many.call(["d", "e"])
+		expect m.length() == 2
+	}
+
+	case "a cycle through functions" {
+		let r <- rally.call(4)
+		expect r == 0
+		let d <- countdown(10)
+		expect d == 0
+	}
+
+	case "a cycle back into a busy agent, through a function" {
+		expect around("loop") faults
+	}
+
+	case "a stubbed agent, called by a function" {
+		stub Front.count() unreachable
+		let r <- countOutcome("a")
+		expect r == -1
+	}
+
+	case "a provider" {
+		let r <- greet.call("z")
+		expect r == Instant.fromEpochMillis(5)
+	}
+
+	stub stock.level(_) returns Level { left: 40 }
+
+	case "an agent that calls another context" {
+		let r <- stocked.call("xy")
+		let q <- stockOf("xyz")
+		expect r >= 40
+		expect q >= 40
+	}
+}
+
+suite shop as integration {
+	case "through a service, wired" {
+		let r <- desk.call("a")
+		expect r == Instant.fromEpochMillis(0)
+	}
+}

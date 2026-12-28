@@ -439,10 +439,7 @@ pub(super) fn emit_unit(
         });
     }
 
-    let agent_called_contexts: Vec<String> =
-        emitter::agent_cross_context_targets(&info.table, |c| cross_context_info.resolve_prefix(c))
-            .into_iter()
-            .collect();
+    let agent_called_contexts = agent_called_contexts(&info.table, &cross_context_info);
     push_use_qualifier_imports(
         &mut extra_imports,
         &info.table,
@@ -467,6 +464,7 @@ pub(super) fn emit_unit(
         cross_context: cross_context_info,
         target,
         local_agents: info.table.agents.keys().cloned().collect(),
+        agent_callers: info.table.agent_callers(),
         agent_given_deps: agent_deps_plan.map(|p| p.exprs.clone()).unwrap_or_default(),
         agent_given_deps_names: agent_deps_plan.map(|p| p.names.clone()).unwrap_or_default(),
         extra_imports,
@@ -883,6 +881,16 @@ pub(super) fn check_unit_files(
         );
         compiled.push(barrel);
     }
+}
+
+/// The contexts the unit's agent handlers call, by full name.
+fn agent_called_contexts(
+    table: &bynk_check::symbols::UnitTable,
+    cross_context: &bynk_check::resolver::CrossContextInfo,
+) -> Vec<String> {
+    emitter::agent_cross_context_targets(table, |c| cross_context.resolve_prefix(c))
+        .into_iter()
+        .collect()
 }
 
 /// #4045: each qualifier (`Y`, `lib.y`) the unit's `uses` views file a name

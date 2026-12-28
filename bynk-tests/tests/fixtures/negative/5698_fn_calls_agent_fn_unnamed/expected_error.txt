@@ -1,0 +1,2 @@
+bynk.given.missing_for_call `countOf` needs `given Room`, which the enclosing body does not declare
+# exact

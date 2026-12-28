@@ -1,0 +1,4 @@
+bynk.given.unknown_capability `Room` is an agent, which only a function names in `given`
+bynk.given.unused_capability capability `Room` is declared in `given` but never used in the body
+
+# exact

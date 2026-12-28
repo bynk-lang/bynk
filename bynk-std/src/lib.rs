@@ -1716,6 +1716,8 @@ pub const BUILTIN_EXPERIMENTAL: &[&str] = &[
     "bynk.actor.ApiKey",
     // #3328 (inbound email): the `from email` service and the types it uses are one feature.
     "bynk.email",
+    // #5698: an agent named in a context function's `given`, so that the function may call it.
+    "bynk.given.agents",
     "bynk.given.parameters",
     "bynk.html.typed",
     "bynk.http.ANY",
@@ -2714,6 +2716,8 @@ mod tests {
                 "bynk.actor.ApiKey",
                 // #3328: `from email` and its types.
                 "bynk.email",
+                // #5698: an agent in a context function's `given`, a language form with no unit.
+                "bynk.given.agents",
                 // #3959: capability parameters, a language form with no unit.
                 "bynk.given.parameters",
                 "bynk.html.typed",

@@ -1,0 +1,9 @@
+[project]
+name = "5698-provider-misses-agent-capability"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.given.agents"]

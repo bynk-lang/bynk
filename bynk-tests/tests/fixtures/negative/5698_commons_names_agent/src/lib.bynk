@@ -1,0 +1,5 @@
+commons lib
+
+fn countOf(id: String) -> Effect[Int] given Room {
+	Effect.pure(id.length())
+}

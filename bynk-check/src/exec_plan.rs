@@ -139,7 +139,7 @@ impl ExecPlan {
             .iter()
             .flat_map(|f| f.callees.iter().map(|(id, c)| (*id, c)))
             .collect();
-        self.agents.extend(files, &callees);
+        let mut errors = self.agents.extend(files, &callees);
 
         struct Node<'a> {
             key: Span,
@@ -300,7 +300,6 @@ impl ExecPlan {
             }
         }
 
-        let mut errors = Vec::new();
         for n in &nodes {
             match &n.kind {
                 NodeKind::Fn => {}

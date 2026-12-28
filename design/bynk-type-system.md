@@ -19,7 +19,8 @@
 >   built instance is `Connection[F]` (ADR 0130).
 > - **Agent references.** `Ref[A]` is not built. An agent is addressed by
 >   constructing it with its key and calling a handler, `Counter(id).bump()`,
->   from a service or from another agent.
+>   from a service, from another agent, or from a function that names the agent
+>   in its `given` (#5698, experimental).
 > - **Tuples.** §2.7.6's tuples are not built and are not planned: bynk stays
 >   nominal (ADR 0120 D1), and joins and grouping take an `into:` combiner.
 > - **Effect inference.** Named declarations are declared, not inferred; only an
