@@ -8,7 +8,7 @@
 # ("... (due.yml)"), so a run's trigger is readable later: `due-check.py --compare` lists, per workflow,
 # which of the recent runs the cron started, which `due.yml` started and which a person did.
 #
-# The crons stay. S3.2 runs the two side by side for two weeks; removing them is S3.5.
+# The crons stay beside this list: S3.5, which was to remove them, was dropped on 28 December 2026.
 #
 # Each workflow listed needs a `workflow_dispatch` trigger with a `via` input and a gate in gates.toml
 # with a `daily` or `weekly` cadence (a test checks it). Nothing here changes what a workflow does.

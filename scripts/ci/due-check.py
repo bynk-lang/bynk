@@ -247,7 +247,7 @@ def analyse(runs, window, since, now):
         created within RACE_H before the start is a cron run that landed between the dispatch's check and its
         POST, a race and not a violation;
       - duplicate: a `cron` run less than one window after a `due` run. Expected while the crons stay (the cron
-        does not look at what ran), and counted so S3.5 knows what removing it saves;
+        does not look at what ran), and counted;
       - gap: more than two windows with no run, measured from the later of the previous run and `since`, between
         runs and from the last run (or `since`, when there has been none) to now: the dead-man's-switch case.
     """
