@@ -3,14 +3,14 @@
   "run_id": 52310674915,
   "run_attempt": 3,
   "event": "push",
-  "conclusion": null,
+  "conclusion": "failure",
   "head_branch": "main",
   "head_sha": "c228c1d07f3d67cf61730a487dfdd5adc8ead4b8",
   "fork": false,
   "created_at": "2026-12-28T14:02:23Z",
   "run_started_at": "2026-12-28T14:58:45Z",
-  "updated_at": "2026-12-28T14:58:48Z",
-  "duration_s": 3,
+  "updated_at": "2026-12-28T15:15:52Z",
+  "duration_s": 1027,
   "pr": null,
   "jobs": [
     {
@@ -113,10 +113,10 @@
     },
     {
       "name": "Test suite (macos-latest)",
-      "conclusion": null,
+      "conclusion": "cancelled",
       "os": "macos",
       "queue_s": 0,
-      "duration_s": null
+      "duration_s": 902
     },
     {
       "name": "CI fast gates",
@@ -173,11 +173,70 @@
       "os": "windows",
       "queue_s": -3358,
       "duration_s": 45
+    },
+    {
+      "name": "tree-sitter grammar (corpus)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3356,
+      "duration_s": 24
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -3363
+    },
+    {
+      "name": "Installer smoke (${{ matrix.os }})",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": -3364
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 19,
+      "duration_s": 10
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 15,
+      "duration_s": 12
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 7,
+      "duration_s": 8
+    },
+    {
+      "name": "Report the suite record to the CI-health issue / Record on the CI health issue",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 8,
+      "duration_s": 40
     }
   ],
-  "failed_jobs": [],
+  "failed_jobs": [
+    "CI green"
+  ],
   "runner_s": {
-    "linux": 2691,
+    "linux": 2785,
+    "macos": 902,
     "windows": 2149
   },
   "ejection": false,
