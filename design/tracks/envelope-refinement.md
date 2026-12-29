@@ -3,8 +3,11 @@
 - **Status:** Settled (2 December 2026). The maintainer ruled on 2 December 2026 that #918 is
   resolved **before 1.0**, including its slice 2, the breaking removal of the claim-predicate
   catalogue (`hasClaim`, `claimEquals`), and answered every open question the same day; §12 records
-  each answer. S0 to S4 shipped in 1.0. S5 and S6 ship behind `bynk.actor.envelope`; what building them
-  settled is in ADR `envelope-ships-on-signature-actors-behind-one-gate`. S7 is next, in github-hooks.
+  each answer. S0 to S4 shipped in 1.0. S5 and S6 shipped in 1.3
+  behind `bynk.actor.envelope`; what building them settled is in
+  [ADR 1283](../decisions/1283-envelope-ships-on-signature-actors-behind-one-gate.md). S7 shipped in
+  github-hooks on 29 December 2026. S8 and S9 left the track for [#5728](https://github.com/bynk-lang/bynk/issues/5728) and [#5727](https://github.com/bynk-lang/bynk/issues/5727). The track now
+  waits behind its gate, whose proof is on [#5714](https://github.com/bynk-lang/bynk/issues/5714).
 - **Spine issue:** [#918](https://github.com/bynk-lang/bynk/issues/918).
 - **Realises:** `design/bynk-design-notes.md` §6 (actor declarations as contracts, and the
   "authorisation invariants" and "replay and ordering" categories), §7 *Boundary validation via
@@ -524,9 +527,9 @@ from the envelope, and it unblocks api-keys slice 6. Everything after it is addi
 | S4 | **Retire the catalogue (the break).** Remove `ClaimPredicate`, `parse_claim_predicate`, `claim_predicate.rs`; add `claim_predicate_retired` with the fix; migrate docs, examples, fixtures and the editor; write the upgrading notes. | `grep -rn 'hasClaim\|claimEquals' bynk-check bynk-emit bynk-ide` finds only the retired-diagnostic recogniser; the repository's own examples and fixtures compile on the new spelling; the release page carries §9.4. |
 | S5 | **The envelope clause.** Both separators in the actor body (D2); `envelope name: T = Header(…)` (D3); decoded after verification by the ADR 0932 decoder (D5); a `Signature` binder yields the envelope. | A `Signature` actor declaring two envelope fields exposes them on its binder; a missing required header is `400` naming the field; a bad signature is `401` regardless of the headers; no existing actor changes meaning. |
 | S6 | **Discrimination at the route.** The disjointness rule (D11), `duplicate_route` widened, the mandatory catch-all (D12), `signature_requires_body` relaxed, per-arm lazy body parsing, the admission/envelope split (D10). | The three-handler webhook of §5 compiles and dispatches; overlapping, mixed and catch-all-less forms each have a diagnostic with a fixture; the bypass tests of §8 pass, including a spoofed `X-GitHub-Event` against a valid signature; an unmatched event never parses the body. |
-| S7 | **The delivery id seam** (this is #3545 part 1). `X-GitHub-Delivery` as a typed envelope field keying `Idempotency.claim`. | `bynk-lang/github-hooks` drops its hand-read header and hand-written dedupe and its tests pass against the new surface. |
-| S8 | **`ApiKey` scopes** (api-keys slice 6), if that track keeps them. | Specified and owned by the api-keys track; this slice is its acceptance, using the §6 D15 rule. |
-| S9 | **Typed `claims = R`** (opt-in). | An actor declaring `claims = R` exposes a typed `.claims`; an actor without it is unchanged; projection failure is `401`. Additive, so it may slip past 1.0 without a break. |
+| S7 | **The delivery id seam** (this is #3545 part 1). `X-GitHub-Delivery` as a typed envelope field keying `Idempotency.claim`. | `bynk-lang/github-hooks` drops its hand-read header and hand-written dedupe and its tests pass against the new surface. **Shipped** without the dedupe ([github-hooks#183](https://github.com/bynk-lang/github-hooks/pull/183)): a repeated delivery there must react again, to retry a failed action, and a claim would skip it. |
+| S8 | **`ApiKey` scopes** (api-keys slice 6). | **Moved to [#5728](https://github.com/bynk-lang/bynk/issues/5728)**, which uses the §6 D15 rule. |
+| S9 | **Typed `claims = R`** (opt-in). | An actor declaring `claims = R` exposes a typed `.claims`; an actor without it is unchanged; projection failure is `401`. **Moved to [#5727](https://github.com/bynk-lang/bynk/issues/5727).** |
 | S10 | **The sum form.** Only if D9 B is wanted. | Recommended **not built**: closed as "stays additive", with the reason recorded. |
 
 ## 11. What must be true by the freeze
