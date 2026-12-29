@@ -146,7 +146,7 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // Inbound email (#3328): `email.ts` parses the raw message with it.
     FirstPartyNpm {
         package: "postal-mime",
-        version: "4.2.1",
+        version: "4.3.0",
         runtime_module: "email",
         reached_by: Reach::ServiceProtocol("email"),
     },
@@ -193,10 +193,10 @@ pub const FIRST_PARTY_NPM: &[FirstPartyNpm] = &[
     // the package, and only into a test build: the harness is the one place
     // that references the module. ADR 0816's measurements ran against 0.5.16;
     // #4765 moved the pin to 0.6.0 (PostgreSQL 19), #4767 to 0.6.1 and #5415 to
-    // 0.6.3 (the same server).
+    // 0.6.3, then 0.6.4 (the same server).
     FirstPartyNpm {
         package: "@electric-sql/pglite",
-        version: "0.6.3",
+        version: "0.6.4",
         runtime_module: "testing/pglite",
         reached_by: Reach::TestPostgresDouble,
     },
