@@ -67,6 +67,35 @@ fn the_macos_leg_needs_its_tests_but_not_when_it_is_dropped() {
     }
 }
 
+/// ci.yml's macOS leg (pushes to `main` and the nightly) works the same way, for the same reason.
+#[test]
+fn the_ci_macos_leg_runs_what_linux_compiled_on_an_intel_runner() {
+    let ci = read(".github/workflows/ci.yml");
+    let build = job(&ci, "apple-tests");
+    assert!(build.contains("runs-on: ubuntu-latest"));
+    assert!(build.contains("contains(needs.changes.outputs.test_other, 'macos-latest')"));
+    let leg = job(&ci, "test-os");
+    for part in [
+        "needs: [changes, ready-gate, apple-tests]",
+        "matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os",
+        "needs.apple-tests.result == 'success' || needs.apple-tests.result == 'skipped'",
+    ] {
+        assert!(leg.contains(part), "`test-os` must have `{part}`");
+    }
+    // `test-os` shares `test`'s steps.
+    let test = job(&ci, "test");
+    for step in test.split("\n      - ") {
+        if step.contains("run: cargo nextest run --workspace") {
+            assert!(
+                step.contains("if: matrix.os == 'ubuntu-latest'")
+                    || step.contains("if: matrix.os == 'windows-latest'"),
+                "the macOS leg compiles nothing: {step}"
+            );
+        }
+    }
+    assert!(test.contains("--archive-file"));
+}
+
 #[test]
 fn the_intel_binary_runs_on_a_mac_before_the_release_and_arm64_holds_nothing() {
     let release = read(".github/workflows/release.yml");

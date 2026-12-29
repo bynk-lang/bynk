@@ -131,7 +131,8 @@ cut when the work it ships is whole:**
    When the release has to repeat the macOS tests, `apple-tests` compiles them
    on Linux and the macOS leg only runs them. That leg keeps its name, `Test
    suite (macos-latest)`, which is how its result is matched with ci.yml's, but
-   runs on the Intel runner (`macos-15-intel`).
+   runs on the Intel runner (`macos-15-intel`). ci.yml's macOS leg, on `main` and
+   in the nightly, does the same.
 4. **What a release carries.** The cumulative migration note (above), covering
    the increments since the previous release, and the Workers
    compatibility-date review (Part 3).

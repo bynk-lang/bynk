@@ -15,10 +15,12 @@ use std::path::PathBuf;
 const CLAUSE: &str = "!contains(fromJSON(needs.changes.outputs.queue_passed), '";
 
 /// Jobs gated on `changes` that deliberately carry no clause, and why.
-const EXEMPT: [(&str, &str); 12] = [
+const EXEMPT: [(&str, &str); 13] = [
     // Matrix jobs: their legs are dropped from `test_os` instead.
     ("test", "legs dropped from test_os"),
     ("test-os", "legs dropped from test_os"),
+    // Runs only when `test_other` keeps the macOS leg, whose tests it compiles.
+    ("apple-tests", "follows test_other"),
     // Decides whether the ready set runs; it runs on every push, and skipping
     // it would skip the ready set it gates.
     ("ready-gate", "gate"),
@@ -229,10 +231,10 @@ fn rust_caches_names_every_job_that_saves_one_on_main() {
         "RUST_CACHES in ci.yml's `queue` step must name every job that uses \
          Swatinem/rust-cache (bar `drift` and `coverage`, which never run on a push)"
     );
-    for os in ["test-Linux", "test-Windows_NT", "test-Darwin"] {
+    for os in ["test-Linux", "test-Windows_NT"] {
         assert!(
             listed.split_whitespace().any(|c| c == os),
-            "RUST_CACHES lacks `{os}`, one leg of the `test` matrix"
+            "RUST_CACHES lacks `{os}`, a leg of the `test` matrix that compiles"
         );
     }
 }
@@ -326,9 +328,10 @@ fn every_self_hosted_job_keeps_target_warm() {
         );
         for (i, line) in job.lines.iter().enumerate() {
             if line.contains("uses: Swatinem/rust-cache@") {
-                assert_eq!(
-                    job.lines.get(i + 1).map(|l| l.trim()),
-                    Some("if: runner.environment != 'self-hosted'"),
+                assert!(
+                    job.lines.get(i + 1).is_some_and(|l| l
+                        .trim()
+                        .starts_with("if: runner.environment != 'self-hosted'")),
                     "`{}`'s rust-cache step must skip the self-hosted runners",
                     job.key
                 );
@@ -358,9 +361,9 @@ fn the_self_hosted_labels_appear_only_in_the_runner_step() {
 
 /// `test-os` (the Windows and macOS legs) reuses `test`'s steps, and the
 /// shared rust-cache step pins `shared-key: test`. Without it the key would
-/// carry the job id (`test-os`), RUST_CACHES' `test-Windows_NT` and
-/// `test-Darwin` entries would name caches nothing saves, and every push to
-/// `main` would read them as evicted and run everything.
+/// carry the job id (`test-os`), RUST_CACHES' `test-Windows_NT` entry would
+/// name a cache nothing saves, and every push to `main` would read it as
+/// evicted and run everything. The macOS leg compiles nothing and saves none.
 #[test]
 fn the_windows_and_macos_legs_share_the_test_cache_key() {
     let jobs = jobs();
