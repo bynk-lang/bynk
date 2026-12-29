@@ -314,7 +314,7 @@ pub(crate) struct PlanApply<'a> {
     pub(crate) plan: &'a Plan<'a>,
     pub(crate) order: &'a [String],
     pub(crate) opts: &'a DeployOptions,
-    /// What every plain push passes to wrangler ([`super::commit::push_args`]).
+    /// What every plain push passes to wrangler ([`super::commit::for_run`]).
     pub(crate) wrangler_args: &'a [String],
     /// #5718: the commit the run was built from, for the message of a split's upload.
     pub(crate) commit: Option<&'a str>,

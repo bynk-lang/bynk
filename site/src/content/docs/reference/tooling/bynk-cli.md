@@ -890,7 +890,7 @@ cannot arise — the compiler rejects one before emit.
 
 Each version's message on Cloudflare names the Git commit it was built from, such as
 `bynk deploy commit 1f0c…`, ending in `-dirty` when a tracked file in the repository, or a new
-file in the project, wasn't committed. `bynk.deploy.lock` and `bynk.contracts.lock` don't count. A [Tail
+file in the project, wasn't committed. The lock files that Bynk writes don't count. A [Tail
 Worker](/reference/tail-workers/) reads it as `TraceEvent.commit`. A project outside Git
 deploys without it, and so does a deploy given its own `-- --message`.
 

@@ -19,6 +19,7 @@ use crate::deploy::apply::PlanApply;
 use crate::deploy::apply::apply_plan;
 use crate::deploy::apply::prune_plan;
 use crate::deploy::cancel_manifest;
+use crate::deploy::commit;
 use crate::deploy::config::Resources;
 use crate::deploy::config::deployed_worker_name;
 use crate::deploy::config::project_resources;
@@ -665,8 +666,7 @@ fn deploy(
     sweep_and_report_stale_uploads();
     let move_account = move_account(placed.is_some(), &api)?;
     let mut writer = LedgerWriter::new(&mut lock, &lock_path);
-    let commit = crate::deploy::commit::of(project_root);
-    let wrangler_args = crate::deploy::commit::push_args(&opts.wrangler_args, commit.as_deref());
+    let (commit, wrangler_args) = commit::for_run(project_root, &opts.wrangler_args);
     let apply = PlanApply {
         placed: placed.as_ref(),
         move_account: move_account.as_ref().map(|a| a as _),
@@ -687,25 +687,24 @@ fn deploy(
         runner,
         lives,
     };
-    if let (Some(n), Some(placed)) = (cancelling, &placed) {
-        return crate::deploy::move_run::cancel_set(&apply, &mut writer, placed, n)
-            .map_err(Into::into);
-    }
-    apply_or_split(&apply, &mut writer, opts.percentage)
+    apply_or_split(&apply, &mut writer, cancelling)
 }
 
 /// The run's apply: a push of every Worker (then `--prune`), or, with `--percentage` (#5131), a
 /// split of each Worker's candidate, or, with `--promote` (#5132), a promotion of each open split;
-/// neither prunes anything.
+/// neither prunes anything. `cancelling` gives an agent move back instead.
 fn apply_or_split(
     apply: &PlanApply<'_>,
     writer: &mut LedgerWriter<'_>,
-    percentage: Option<u8>,
+    cancelling: Option<usize>,
 ) -> Result<(), Stop> {
+    if let (Some(n), Some(placed)) = (cancelling, apply.placed) {
+        return crate::deploy::move_run::cancel_set(apply, writer, placed, n).map_err(Into::into);
+    }
     if apply.opts.promote {
         return crate::deploy::split_run::apply_promotions(apply, writer).map_err(Into::into);
     }
-    if let Some(percentage) = percentage {
+    if let Some(percentage) = apply.opts.percentage {
         return crate::deploy::split_run::apply_splits(apply, writer, percentage)
             .map_err(Into::into);
     }

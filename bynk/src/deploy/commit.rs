@@ -8,8 +8,10 @@
 use std::ffi::OsStr;
 use std::path::Path;
 
-/// What a deploy writes itself, beside `bynk.toml`. A change there is no change to the source.
-const OWN: [&str; 3] = [
+/// What a build or a deploy writes itself, beside `bynk.toml`. A change there is no change to the
+/// source, and a first build in a fresh checkout writes `bynk.schema.lock` before this is asked.
+const OWN: [&str; 4] = [
+    ":(exclude)bynk.schema.lock",
     ":(exclude)bynk.deploy.lock",
     ":(exclude)bynk.contracts.lock",
     ":(exclude).bynk",
@@ -66,9 +68,19 @@ pub(crate) fn message(what: &str, commit: Option<&str>) -> String {
     }
 }
 
+/// The commit a run is built from, and what each of its plain pushes passes to wrangler.
+pub(crate) fn for_run(
+    project_root: &Path,
+    wrangler_args: &[String],
+) -> (Option<String>, Vec<String>) {
+    let commit = of(project_root);
+    let args = push_args(wrangler_args, commit.as_deref());
+    (commit, args)
+}
+
 /// The arguments every plain push passes to wrangler: the user's own, and the commit in the
 /// version's message unless they gave a message of their own.
-pub(crate) fn push_args(wrangler_args: &[String], commit: Option<&str>) -> Vec<String> {
+fn push_args(wrangler_args: &[String], commit: Option<&str>) -> Vec<String> {
     let mut args = wrangler_args.to_vec();
     let own = args
         .iter()
@@ -119,6 +131,7 @@ mod tests {
         assert_eq!(of(&project), Some(head.clone()));
 
         std::fs::write(project.join("bynk.deploy.lock"), "two").unwrap();
+        std::fs::write(project.join("bynk.schema.lock"), "a build's own").unwrap();
         std::fs::write(repo.join("notes.txt"), "a new file outside the project").unwrap();
         assert_eq!(of(&project), Some(head.clone()));
 
