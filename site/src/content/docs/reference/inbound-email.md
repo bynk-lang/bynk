@@ -275,6 +275,11 @@ platform does not document what a throw does, so Bynk defines the behaviour:
 | A `Forward` the platform refuses (the destination is not verified) | `Reject("forward refused")` | rejected as without one: the fallback would be refused for the same reason | the error's class name |
 | The fallback forward itself is refused | the rejection above | the rejection above | the error's class name, `fallback forward refused` |
 
+A handler fault is also reported to the platform, as a fault of any other entry point is, so
+`wrangler tail`, Workers Logs and a [Tail Worker](/reference/tail-workers/) record it as an
+exception. It carries the fault's class, the address the service claims and the stack, but not
+the fault's own message, which a handler can build from the mail.
+
 ### A fallback instead of a bounce
 
 A reject is a permanent SMTP error, and an Email Worker has no way to ask for a temporary one,

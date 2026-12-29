@@ -58,7 +58,7 @@ export default {
           { address: "billing@shop.example", handle: (mail, sender) => surface.queue_billing_0(mail, sender) },
           { address: "*@shop.example", handle: (mail, sender) => surface.queue_everything_0(mail, sender) },
         ];
-      });
+      }, undefined, undefined, (fault) => __bynkReportFault(ctx, fault));
     });
   },
 };

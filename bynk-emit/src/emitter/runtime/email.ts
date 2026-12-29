@@ -206,6 +206,9 @@ export type EmailLog = (line: string) => void;
 
 const defaultLog: EmailLog = (line) => globalThis.console.error(line);
 
+/** Where a handler fault is reported, so the platform records it as an exception. */
+export type EmailFaultReport = (fault: Error) => void;
+
 // ---------------------------------------------------------------- dispatch
 
 /** The domain of an address: what follows its last `@`, lower-cased. */
@@ -677,6 +680,30 @@ function errorName(e: unknown): string {
   return typeof name === "string" && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(name) ? name : "Error";
 }
 
+/**
+ * The error a fault is reported as: the thrown error's class and stack frames under a
+ * fixed message. The thrown message is left out, because a handler can build it from the
+ * mail (ADR 0805 G). The stack's own copy of it is cut away first, so a message with a line
+ * shaped like a frame is not taken for one; a stack that does not hold it yields no frames.
+ */
+function reportable(e: unknown, message: string): Error {
+  const fault = new Error(message);
+  fault.name = errorName(e);
+  let frames: string[] = [];
+  if (e instanceof Error && typeof e.stack === "string") {
+    const text = String(e.message);
+    const at = e.stack.indexOf(text);
+    if (at >= 0) {
+      frames = e.stack
+        .slice(at + text.length)
+        .split("\n")
+        .filter((line) => /^\s+at .*:\d+:\d+\)?$/.test(line));
+    }
+  }
+  fault.stack = [`${fault.name}: ${message}`, ...frames].join("\n");
+  return fault;
+}
+
 /** The longest rejection text sent: SMTP lines are short, and a reason is one line. */
 export const EMAIL_MAX_REJECT_REASON = 200;
 
@@ -808,13 +835,15 @@ async function fallBack(
  * What the Worker's `email()` export runs. Every outcome is decided here: a
  * message is `setReject`ed, forwarded, replied to or accepted, and nothing
  * escapes as a throw, because the platform's behaviour on a throw is
- * undocumented (ADR 0805 G). Logs carry no part of the message.
+ * undocumented (ADR 0805 G). Logs carry no part of the message, and neither does
+ * the exception a fault is reported as.
  */
 export async function handleEmail(
   message: InboundMessage,
   routes: readonly EmailRoute[] | (() => readonly EmailRoute[]),
   makeReply: ReplyFactory = platformReply,
   log: EmailLog = defaultLog,
+  report: EmailFaultReport = () => {},
 ): Promise<void> {
   // A thunk, so building the routes (the Worker's composition) is inside the same
   // guard as everything else: nothing escapes as a throw.
@@ -823,6 +852,7 @@ export async function handleEmail(
     table = typeof routes === "function" ? routes() : routes;
   } catch (e) {
     log(`email: setting up the routes failed (${errorName(e)})`);
+    report(reportable(e, "email: setting up the routes failed"));
     message.setReject(EMAIL_REJECT_FAULT);
     return;
   }
@@ -874,6 +904,7 @@ export async function handleEmail(
     if (verdict.tag === "Route") routeDestinations(verdict.actions);
   } catch (e) {
     log(`${where}: handler faulted (${errorName(e)})`);
+    report(reportable(e, `${where}: handler faulted`));
     await fallBack(message, route, "handler-fault", EMAIL_REJECT_FAULT, where, log);
     return;
   }

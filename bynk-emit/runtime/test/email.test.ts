@@ -469,6 +469,49 @@ test("a handler fault rejects with a fixed reason and logs only the error's name
   assert.deepEqual(f.calls.logs, ["email support@shop.example: handler faulted (DecodeFault)"]);
 });
 
+test("a handler fault is reported with its class and frames, and none of its message", async () => {
+  const f = fake(mime());
+  const reported: Error[] = [];
+  const secret = "SECRET-BODY-TEXT\n    at SECRET (secret.js:1:2)";
+  await handleEmail(
+    f.message,
+    [
+      route("support@shop.example", async function brokenHandler() {
+        throw Object.assign(new TypeError(secret), { name: "DecodeFault" });
+      }),
+    ],
+    factory,
+    () => {},
+    (fault) => reported.push(fault),
+  );
+  assert.equal(reported.length, 1);
+  const [fault] = reported;
+  assert.equal(fault.name, "DecodeFault");
+  assert.equal(fault.message, "email support@shop.example: handler faulted");
+  assert.match(fault.stack ?? "", /^DecodeFault: email support@shop\.example: handler faulted\n\s+at .*brokenHandler.*:\d+:\d+\)?/);
+  assert.ok(!/secret/i.test(fault.stack ?? ""), fault.stack);
+});
+
+test("a fault whose stack cannot be told from its message is reported without frames", async () => {
+  const reported: Error[] = [];
+  const run = (thrown: unknown) =>
+    handleEmail(fake(mime()).message, [route("support@shop.example", async () => { throw thrown; })], factory, () => {}, (fault) => reported.push(fault));
+  const rewritten = new Error("SECRET");
+  rewritten.stack = "Error: SECRET\n    at SECRET (secret.js:1:2)";
+  rewritten.message = "changed after it was made";
+  await run(rewritten);
+  await run("SECRET");
+  assert.deepEqual(reported.map((e) => e.stack), Array(2).fill("Error: email support@shop.example: handler faulted"));
+});
+
+test("a composition that throws is reported, and an ordinary reject is not", async () => {
+  const reported: Error[] = [];
+  await handleEmail(fake(mime()).message, () => { throw new Error("SECRET"); }, factory, () => {}, (fault) => reported.push(fault));
+  assert.deepEqual(reported.map((e) => e.message), ["email: setting up the routes failed"]);
+  await handleEmail(fake(mime()).message, [route("support@shop.example", { tag: "Reject", reason: "no" })], factory, () => {}, (fault) => reported.push(fault));
+  assert.equal(reported.length, 1);
+});
+
 test("a handler that returns something that is not a verdict is a fault", async () => {
   const f = fake(mime());
   await handleEmail(f.message, [route("support@shop.example", (async () => ({ tag: "Bogus" })) as unknown as () => Promise<EmailVerdict>)], factory, () => {});
