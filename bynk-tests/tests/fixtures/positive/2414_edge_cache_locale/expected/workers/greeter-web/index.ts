@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __applyEdgeCache, __edgeCacheGuard, __varyAcceptLanguage, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __applyEdgeCache, __answered, __edgeCacheGuard, __varyAcceptLanguage, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -39,7 +39,7 @@ async function __bynkFetch(request: globalThis.Request, env: Env, ctx?: { waitUn
         const __raw_name = __m.params["name"];
         const name = __raw_name;
         const result = await surface.http_GET_hello_Param_name(name);
-        const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyEdgeCache(__varyAcceptLanguage(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true })), 300, "public"), request), request, ["Bynk realm=\"greeter.web\""]), __security_api);
+        const __response = __answered("greeter.web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyEdgeCache(__varyAcceptLanguage(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true })), 300, "public"), request), request, ["Bynk realm=\"greeter.web\""]), __security_api));
         return method === "HEAD" ? __headResponse(__response) : __response;
       }
     }

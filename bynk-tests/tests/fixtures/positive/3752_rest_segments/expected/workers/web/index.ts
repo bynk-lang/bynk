@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __allowUnion } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __allowUnion } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -50,7 +50,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/blog", path) !== null) {
               __route = "GET /blog";
               const result = await surface.http_GET_blog();
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -58,7 +58,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/files/index.json", path) !== null) {
               __route = "GET /files/index.json";
               const result = await surface.http_GET_files_index_json();
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -72,7 +72,7 @@ export default {
               const __raw_y = __m.params["y"];
               const y = __raw_y;
               const result = await surface.http_GET_a_b_Rest_y(y);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -86,7 +86,7 @@ export default {
               const __raw_id = __m.params["id"];
               const id = __raw_id;
               const result = await surface.http_GET_a_Param_id(id);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -100,7 +100,7 @@ export default {
               const __raw_x = __m.params["x"];
               const x = __raw_x;
               const result = await surface.http_GET_a_Rest_x(x);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -114,7 +114,7 @@ export default {
               const __raw_page = __m.params["page"];
               const page = __raw_page;
               const result = await surface.http_GET_api_docs_Rest_page(page);
-              const __response = __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __cors_api, request.headers.get("origin")), __security_api);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -128,7 +128,7 @@ export default {
               const __raw_path = __m.params["path"];
               const __id_path = __raw_path;
               const result = await surface.http_GET_blog_Rest_path(__id_path);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -142,7 +142,7 @@ export default {
               const __raw_key = __m.params["key"];
               const key = __raw_key;
               const result = await surface.http_GET_files_Rest_key(key);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -156,7 +156,7 @@ export default {
               const __raw_path = __m.params["path"];
               const __id_path = __raw_path;
               const result = await surface.http_GET_raw_Rest_path(__id_path);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -195,7 +195,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_files);
               const body = __r_body.value;
               const result = await surface.http_PUT_files_Rest_key(key, body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "PUT /files/*key" }), request, ["Bynk realm=\"web\""]), __security_files);
+              return __answered("web", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "PUT /files/*key" }), request, ["Bynk realm=\"web\""]), __security_files));
             }
           }
           {
@@ -210,7 +210,7 @@ export default {
               const __raw_key = __m.params["key"];
               const key = __raw_key;
               const result = await surface.http_GET_t_Param_tenant_Rest_key(tenant, key);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -224,7 +224,7 @@ export default {
               const __raw_path = __m.params["path"];
               const __id_path = __raw_path;
               const result = await surface.http_GET_Rest_path(__id_path);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_spa);
+              const __response = __answered("web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"web\""]), __security_spa));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

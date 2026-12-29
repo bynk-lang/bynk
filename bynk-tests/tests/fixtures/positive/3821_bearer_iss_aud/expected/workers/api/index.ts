@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -43,7 +43,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/admin", path) !== null) {
               __route = "GET /admin";
               const result = await surface.http_GET_admin(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api);
+              const __response = __answered("api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -51,7 +51,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/either", path) !== null) {
               __route = "GET /either";
               const result = await surface.http_GET_either(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\"", "Bynk realm=\"api\""])), __security_api);
+              const __response = __answered("api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\"", "Bynk realm=\"api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -59,7 +59,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/internal", path) !== null) {
               __route = "GET /internal";
               const result = await surface.http_GET_internal(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api);
+              const __response = __answered("api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -67,7 +67,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/me", path) !== null) {
               __route = "GET /me";
               const result = await surface.http_GET_me(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api);
+              const __response = __answered("api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -75,7 +75,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/open", path) !== null) {
               __route = "GET /open";
               const result = await surface.http_GET_open(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api);
+              const __response = __answered("api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -83,7 +83,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/partner", path) !== null) {
               __route = "GET /partner";
               const result = await surface.http_GET_partner(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api);
+              const __response = __answered("api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

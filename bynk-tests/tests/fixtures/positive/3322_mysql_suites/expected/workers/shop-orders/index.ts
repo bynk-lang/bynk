@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -104,7 +104,7 @@ export default {
             if (method === "POST" && __matchPath("/orders", path) !== null) {
               __route = "POST /orders";
               const result = await surface.http_POST_orders();
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /orders" }), request, ["Bynk realm=\"shop.orders\""]), __security_api);
+              return __answered("shop.orders", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /orders" }), request, ["Bynk realm=\"shop.orders\""]), __security_api));
             }
           }
           if (__matchPath("/orders", path) !== null) {

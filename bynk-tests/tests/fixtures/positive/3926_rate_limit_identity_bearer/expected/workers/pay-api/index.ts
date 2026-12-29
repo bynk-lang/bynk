@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -45,7 +45,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/activity", path) !== null) {
               __route = "GET /activity";
               const result = await surface.http_GET_activity(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"pay.api\""])), __security_api);
+              const __response = __answered("pay.api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"pay.api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -55,7 +55,7 @@ export default {
               const __v = await surface.http_POST_notes__verify(request);
               if (__v.tag === "Err") {
                 const result = __v.error;
-                return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /notes" }), request, ["Bearer realm=\"pay.api\""])), __security_api);
+                return __answered("pay.api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /notes" }), request, ["Bearer realm=\"pay.api\""])), __security_api));
               }
               if (!await __rateLimitAllowsKey(env.RATELIMIT_NOTE_LIMIT, __v.value.key)) {
                 return __applySecurityHeaders(__rateLimitedResponse(60), __security_api);
@@ -86,7 +86,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_notes(body, __v.value.principal);
-              return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /notes" }), request, ["Bearer realm=\"pay.api\""])), __security_api);
+              return __answered("pay.api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /notes" }), request, ["Bearer realm=\"pay.api\""])), __security_api));
             }
           }
           {
@@ -99,7 +99,7 @@ export default {
               const __v = await surface.http_GET_notes_Param_id__verify(request);
               if (__v.tag === "Err") {
                 const result = __v.error;
-                const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"pay.api\""])), __security_api);
+                const __response = __answered("pay.api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"pay.api\""])), __security_api));
                 return method === "HEAD" ? __headResponse(__response) : __response;
               }
               if (!await __rateLimitAllowsKey(env.RATELIMIT_NOTE_LIMIT, __v.value.key)) {
@@ -110,7 +110,7 @@ export default {
               if (__r_id.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.id", violation: __r_id.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const id = __r_id.value;
               const result = await surface.http_GET_notes_Param_id(id, __v.value.principal);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"pay.api\""])), __security_api);
+              const __response = __answered("pay.api", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"pay.api\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

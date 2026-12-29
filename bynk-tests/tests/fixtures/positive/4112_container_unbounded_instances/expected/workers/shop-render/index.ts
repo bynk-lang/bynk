@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __requestHeaders, __cookieObject } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __requestHeaders, __cookieObject } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -51,7 +51,7 @@ export default {
               if (__r_cookies.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_cookies.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const cookies = __r_cookies.value;
               const result = await surface.http_GET_by_cookie(cookies);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -59,7 +59,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/by-header", path) !== null) {
               __route = "GET /by-header";
               const result = await surface.http_GET_by_header(__requestHeaders(request));
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -92,7 +92,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_by_body(body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /by-body" }), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              return __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /by-body" }), request, ["Bynk realm=\"shop.render\""]), __security_api));
             }
           }
           {
@@ -105,7 +105,7 @@ export default {
               const __raw_team = __m.params["team"];
               const team = __raw_team;
               const result = await surface.http_GET_either_Param_team(request, team);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.render\"", "Bynk realm=\"shop.render\""])), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.render\"", "Bynk realm=\"shop.render\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -119,7 +119,7 @@ export default {
               const __raw_tenant = __m.params["tenant"];
               const tenant = __raw_tenant;
               const result = await surface.http_GET_render_Param_tenant(tenant);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -133,7 +133,7 @@ export default {
               const __raw_name = __m.params["name"];
               const name = __raw_name;
               const result = await surface.http_GET_thumb_Param_name(name);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -147,7 +147,7 @@ export default {
               const __raw_name = __m.params["name"];
               const name = __raw_name;
               const result = await surface.http_POST_upload_Param_name(name);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /upload/:name" }), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              return __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /upload/:name" }), request, ["Bynk realm=\"shop.render\""]), __security_api));
             }
           }
           if (__matchPath("/by-body", path) !== null) {

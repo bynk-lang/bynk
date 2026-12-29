@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders, __untilBodyTooLarge, __requestHeaders, __applyPassThroughSecurity, __inboundRequest, __passThroughPlace, __passThroughRefuses, __passThroughResponse } from "../../__bynk_runtime/http.js";
+import { __matchPath, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders, __untilBodyTooLarge, __requestHeaders, __applyPassThroughSecurity, __inboundRequest, __passThroughPlace, __passThroughRefuses, __passThroughResponse } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -54,7 +54,7 @@ export default {
                 return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __security_proxy);
               }
               const result = __handled.value;
-              return __applyPassThroughSecurity(__applyChallenge(__passThroughResponse(result, request, {}), request, ["Bynk realm=\"demo\""]), __security_proxy);
+              return __answered("demo", __route, __applyPassThroughSecurity(__applyChallenge(__passThroughResponse(result, request, {}), request, ["Bynk realm=\"demo\""]), __security_proxy));
             }
           }
           {
@@ -72,7 +72,7 @@ export default {
                 return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __security_proxy);
               }
               const result = __handled.value;
-              return __applyPassThroughSecurity(__applyChallenge(__passThroughResponse(result, request, {}), request, ["Bynk realm=\"demo\""]), __security_proxy);
+              return __answered("demo", __route, __applyPassThroughSecurity(__applyChallenge(__passThroughResponse(result, request, {}), request, ["Bynk realm=\"demo\""]), __security_proxy));
             }
           }
           return new globalThis.Response("Not Found", { status: 404 });

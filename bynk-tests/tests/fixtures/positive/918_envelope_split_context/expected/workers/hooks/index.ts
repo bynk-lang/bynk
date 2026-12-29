@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __mediaTypeMatches, __jsonMediaTypeMatches, __headersObject } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __answered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __mediaTypeMatches, __jsonMediaTypeMatches, __headersObject } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { __verifySignatureHmacSha256, __admits } from "../../__bynk_runtime/auth.js";
 import { compose, type Env } from "./compose.js";
@@ -82,7 +82,7 @@ export default {
                 if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
                 const body = __r_body.value;
                 const result = await surface.http_POST_github__by_PushEvent(__envelope, body);
-                return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /github" }), request, ["Bynk-Signature realm=\"hooks\", header=\"X-Hub-Signature-256\""])), __security_api);
+                return __answered("hooks", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /github" }), request, ["Bynk-Signature realm=\"hooks\", header=\"X-Hub-Signature-256\""])), __security_api));
               }
               {
                 if (__bytes.length > 65536) {
@@ -93,7 +93,7 @@ export default {
                 }
                 const body = __bytes;
                 const result = await surface.http_POST_github(__envelope, body);
-                return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /github" }), request, ["Bynk-Signature realm=\"hooks\", header=\"X-Hub-Signature-256\""])), __security_api);
+                return __answered("hooks", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /github" }), request, ["Bynk-Signature realm=\"hooks\", header=\"X-Hub-Signature-256\""])), __security_api));
               }
             }
           }

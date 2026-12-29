@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __applyEdgeCache, __noStore, __edgeCacheGuard, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __applyEdgeCache, __answered, __noStore, __edgeCacheGuard, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -54,7 +54,7 @@ async function __bynkFetch(request: globalThis.Request, env: Env, ctx?: { waitUn
       if ((method === "GET" || method === "HEAD") && __matchPath("/bad-tag", path) !== null) {
         __route = "GET /bad-tag";
         const result = await surface.http_GET_bad_tag();
-        const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyEdgeCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 60, "public"), request), request, ["Bynk realm=\"registry.files\""]), __security_files);
+        const __response = __answered("registry.files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyEdgeCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 60, "public"), request), request, ["Bynk realm=\"registry.files\""]), __security_files));
         return method === "HEAD" ? __headResponse(__response) : __response;
       }
     }
@@ -62,7 +62,7 @@ async function __bynkFetch(request: globalThis.Request, env: Env, ctx?: { waitUn
       if ((method === "GET" || method === "HEAD") && __matchPath("/status", path) !== null) {
         __route = "GET /status";
         const result = await surface.http_GET_status();
-        const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__noStore(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true })), request), request, ["Bynk realm=\"registry.files\""]), __security_files);
+        const __response = __answered("registry.files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__noStore(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true })), request), request, ["Bynk realm=\"registry.files\""]), __security_files));
         return method === "HEAD" ? __headResponse(__response) : __response;
       }
     }
@@ -76,7 +76,7 @@ async function __bynkFetch(request: globalThis.Request, env: Env, ctx?: { waitUn
         const __raw_hex = __m.params["hex"];
         const hex = __raw_hex;
         const result = await surface.http_GET_dl_sha256_Param_hex(hex);
-        const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyEdgeCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 31536000, "public", true), request), request, ["Bynk realm=\"registry.files\""]), __security_files);
+        const __response = __answered("registry.files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyEdgeCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 31536000, "public", true), request), request, ["Bynk realm=\"registry.files\""]), __security_files));
         return method === "HEAD" ? __headResponse(__response) : __response;
       }
     }
@@ -90,7 +90,7 @@ async function __bynkFetch(request: globalThis.Request, env: Env, ctx?: { waitUn
         const __raw_hex = __m.params["hex"];
         const hex = __raw_hex;
         const result = await surface.http_POST_takedown_Param_hex(hex);
-        return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: boolean) => __v as __JsonValue, { notGet: "POST /takedown/:hex" }), request, ["Bynk realm=\"registry.files\""]), __security_files);
+        return __answered("registry.files", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: boolean) => __v as __JsonValue, { notGet: "POST /takedown/:hex" }), request, ["Bynk realm=\"registry.files\""]), __security_files));
       }
     }
     if (__matchPath("/bad-tag", path) !== null) {

@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -54,7 +54,7 @@ export default {
                 return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               }
               const result = await surface.http_POST_ingest(request);
-              return __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /ingest" }), request, ["Bynk-Cookie realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bynk-Signature realm=\"shop.api\", header=\"X-Sig\""])), __cors_api, request.headers.get("origin")), __security_api);
+              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /ingest" }), request, ["Bynk-Cookie realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bynk-Signature realm=\"shop.api\", header=\"X-Sig\""])), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           if (__matchPath("/ingest", path) !== null) {

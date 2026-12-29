@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -54,7 +54,7 @@ export default {
               const __raw_raw = __m.params["raw"];
               const raw = __raw_raw;
               const result = await surface.http_GET_checked_Param_raw(raw);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_checked);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_checked));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -70,7 +70,7 @@ export default {
               if (__r_tenant.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.tenant", violation: __r_tenant.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const tenant = __r_tenant.value;
               const result = await surface.http_GET_render_Param_tenant(tenant);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -86,7 +86,7 @@ export default {
               if (__r_shard.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.shard", violation: __r_shard.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_shared);
               const shard = __r_shard.value;
               const result = await surface.http_GET_shared_Param_shard(shard);
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_shared);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.render\""]), __security_shared));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -102,7 +102,7 @@ export default {
               if (__r_tenant.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.tenant", violation: __r_tenant.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const tenant = __r_tenant.value;
               const result = await surface.http_GET_thumb_Param_tenant(request, tenant);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.render\"", "Bynk realm=\"shop.render\""])), __security_api);
+              const __response = __answered("shop.render", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.render\"", "Bynk realm=\"shop.render\""])), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -118,7 +118,7 @@ export default {
               if (__r_tenant.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "RefinementViolation", path: "path.tenant", violation: __r_tenant.error })), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const tenant = __r_tenant.value;
               const result = await surface.http_POST_upload_Param_tenant(request, tenant);
-              return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /upload/:tenant" }), request, ["Bearer realm=\"shop.render\""])), __security_api);
+              return __answered("shop.render", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /upload/:tenant" }), request, ["Bearer realm=\"shop.render\""])), __security_api));
             }
           }
           if (__matchPath("/checked/:raw", path) !== null) {
