@@ -57,7 +57,7 @@ export default {
           { address: "sales@shop.example", handle: (mail, sender) => surface.queue_sales_0(mail, sender) },
           { address: "support@shop.example", fallback: "ops@ops.example", handle: (mail, sender) => surface.queue_support_0(mail, sender) },
         ];
-      });
+      }, undefined, undefined, (fault) => __bynkReportFault(ctx, fault));
     });
   },
 };

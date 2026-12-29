@@ -56,7 +56,7 @@ export default {
         return [
           { address: "support@shop.example", admits: ["DmarcPass"], handle: (mail, sender) => surface.queue_support_0(mail, sender) },
         ];
-      });
+      }, undefined, undefined, (fault) => __bynkReportFault(ctx, fault));
     });
   },
 };

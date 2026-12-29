@@ -164,9 +164,28 @@ pub(super) fn emit_email_handler(
             ),
         ])),
     };
+    // The runtime settles a fault itself, so it is reported as the other entry points
+    // report theirs (#2192), or the platform would never record it.
+    let report = TsExpr::Arrow {
+        params: vec![TsParam::new("fault", None)],
+        is_async: false,
+        generics: Vec::new(),
+        return_type: None,
+        body: Box::new(TsArrowBody::Expr(Box::new(TsExpr::Call {
+            callee: Box::new(ident("__bynkReportFault")),
+            args: vec![ident("ctx"), ident("fault")],
+        }))),
+    };
     let handled = TsExpr::Await(Box::new(TsExpr::Call {
         callee: Box::new(ident("__handleEmail")),
-        args: vec![ident("message"), thunk],
+        // The reply factory and the log sink keep their defaults.
+        args: vec![
+            ident("message"),
+            thunk,
+            ident("undefined"),
+            ident("undefined"),
+            report,
+        ],
     }));
     TsObjectEntry::Method {
         name: "email".to_string(),
