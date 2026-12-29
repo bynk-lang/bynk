@@ -7,16 +7,21 @@ use bynk_project::wrangler_keys::WranglerKey;
 /// logs are collected, and the fraction kept. Written into every Worker's
 /// `wrangler.toml`, which each named environment inherits.
 pub fn observability_block(observability: bynk_project::observability::Observability) -> TomlBlock {
-    TomlBlock::table(
-        WranglerKey::Observability,
-        vec![
-            TomlEntry::kv("enabled", TomlValue::Bool(observability.enabled)),
-            TomlEntry::kv(
-                "head_sampling_rate",
-                TomlValue::Float(observability.head_sampling_rate),
-            ),
-        ],
-    )
+    let mut entries = vec![
+        TomlEntry::kv("enabled", TomlValue::Bool(observability.enabled)),
+        TomlEntry::kv(
+            "head_sampling_rate",
+            TomlValue::Float(observability.head_sampling_rate),
+        ),
+    ];
+    // #5719: only when the project says. A deploy whose configuration lacks it turns Issues off.
+    if let Some(issues) = observability.issues {
+        entries.push(TomlEntry::kv(
+            "issues",
+            TomlValue::InlineTable(vec![("enabled", TomlValue::Bool(issues))]),
+        ));
+    }
+    TomlBlock::table(WranglerKey::Observability, entries)
 }
 
 /// #4128: the `[limits]` and `[placement]` tables of a Worker's `wrangler.toml`,
