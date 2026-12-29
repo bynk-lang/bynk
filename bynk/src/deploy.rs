@@ -81,6 +81,7 @@ use bynk_emit::emitter::wrangler::KV_NAMESPACE_ID_PLACEHOLDER;
 mod agent_move;
 mod apply;
 mod cancel_manifest;
+mod commit;
 mod config;
 pub(crate) mod containers;
 mod declared;

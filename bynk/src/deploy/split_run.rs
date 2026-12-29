@@ -397,7 +397,7 @@ fn one(
                 resolved: resolved_secrets,
                 with_upload: apply.with_upload,
             },
-            wrangler_args: &apply.opts.wrangler_args,
+            wrangler_args: apply.wrangler_args,
             environment,
             lives: apply.lives,
             built: &built,
@@ -466,7 +466,7 @@ fn one(
         "--tag".to_string(),
         tag_of(recorded.build.as_deref()),
         "--message".to_string(),
-        "bynk split".to_string(),
+        super::commit::message("bynk split", apply.commit),
     ];
     upload_args.extend(facts::var_args(&prepared.facts));
     // D11(b): a candidate caller is pinned to each split callee's candidate on a changed edge.

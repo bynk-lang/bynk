@@ -989,7 +989,9 @@ export const TraceException = {
  * because the two differ: a handler that returns a `500` is `OutcomeOk` with `status` 500.
  * `request` is `Some` only for a fetch invocation, and holds the method and path only. `scriptName`
  * and `version` are the producer's name and deployed version where the platform reports them, and
- * `None` where it does not (a local `wrangler dev` reports no name). `at` is the invocation's start;
+ * `None` where it does not (a local `wrangler dev` reports no name). `commit` is the Git commit
+ * `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not
+ * committed; it is `None` for a version deployed another way, or from outside Git. `at` is the invocation's start;
  * it is an `Option` because the platform types it as nullable. A test builds a `TraceEvent` directly:
  * every field after `outcome` has a default.
  */
@@ -997,6 +999,7 @@ export interface TraceEvent {
   readonly outcome: TraceOutcome;
   readonly scriptName: Option<string>;
   readonly version: Option<string>;
+  readonly commit: Option<string>;
   readonly at: Option<number>;
   readonly request: Option<TraceRequest>;
   readonly status: Option<number>;

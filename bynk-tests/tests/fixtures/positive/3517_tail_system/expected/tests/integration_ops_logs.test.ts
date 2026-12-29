@@ -39,7 +39,7 @@ async function test_a_fetch_event_with_logs_is_delivered_through_the_real_entry(
     const { TraceLevel, TraceOutcome } = __ns_bynk_cloudflare;
     type TraceLevel = __ns_bynk_cloudflare.TraceLevel;
     type TraceOutcome = __ns_bynk_cloudflare.TraceOutcome;
-    const e = { outcome: TraceOutcome.OutcomeOk, scriptName: Some("producer"), request: Some({ method: "GET", path: "/orders" }), status: Some(200), logs: [{ level: TraceLevel.LevelWarn, message: "slow", at: { tag: "None" as const } }], version: { tag: "None" as const }, at: { tag: "None" as const }, exceptions: [] };
+    const e = { outcome: TraceOutcome.OutcomeOk, scriptName: Some("producer"), request: Some({ method: "GET", path: "/orders" }), status: Some(200), logs: [{ level: TraceLevel.LevelWarn, message: "slow", at: { tag: "None" as const } }], version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, exceptions: [] };
     const r = await __sysdrive_trace_ship([e]);
     if (!(r === undefined)) { throw __bynkExpectFailure("src/ops/tests/logs.test.bynk:15:12", 806, 813, "expect r == ()\n  expected: r == ()\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((undefined))); }
     return { pass: true };
@@ -58,7 +58,7 @@ async function test_an_exception_with_its_stack_is_delivered() {
     const deps = __makeHarness();
     const { TraceOutcome } = __ns_bynk_cloudflare;
     type TraceOutcome = __ns_bynk_cloudflare.TraceOutcome;
-    const e = { outcome: TraceOutcome.OutcomeException, exceptions: [{ name: "Error", message: "boom", stack: Some("Error: boom\n    at pick (../../../../src/shop.bynk:6:3)"), at: { tag: "None" as const } }], scriptName: { tag: "None" as const }, version: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [] };
+    const e = { outcome: TraceOutcome.OutcomeException, exceptions: [{ name: "Error", message: "boom", stack: Some("Error: boom\n    at pick (../../../../src/shop.bynk:6:3)"), at: { tag: "None" as const } }], scriptName: { tag: "None" as const }, version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [] };
     const r = await __sysdrive_trace_ship([e]);
     if (!(r === undefined)) { throw __bynkExpectFailure("src/ops/tests/logs.test.bynk:23:12", 1118, 1125, "expect r == ()\n  expected: r == ()\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((undefined))); }
     return { pass: true };
@@ -77,7 +77,7 @@ async function test_an_empty_batch_and_an_unknown_outcome_event_are_delivered() 
     const deps = __makeHarness();
     const { TraceOutcome } = __ns_bynk_cloudflare;
     type TraceOutcome = __ns_bynk_cloudflare.TraceOutcome;
-    const r = await __sysdrive_trace_ship([{ outcome: TraceOutcome.OutcomeUnknown, scriptName: { tag: "None" as const }, version: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [], exceptions: [] }]);
+    const r = await __sysdrive_trace_ship([{ outcome: TraceOutcome.OutcomeUnknown, scriptName: { tag: "None" as const }, version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [], exceptions: [] }]);
     if (!(r === undefined)) { throw __bynkExpectFailure("src/ops/tests/logs.test.bynk:27:12", 1276, 1283, "expect r == ()\n  expected: r == ()\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((undefined))); }
     return { pass: true };
   } catch (e) {

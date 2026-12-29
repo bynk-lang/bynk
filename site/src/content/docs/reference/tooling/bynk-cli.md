@@ -888,6 +888,12 @@ correctness requirement, not a nicety: Cloudflare resolves a Service Binding at
 upload and rejects a Worker whose target does not yet exist. A `consumes` cycle
 cannot arise — the compiler rejects one before emit.
 
+Each version's message on Cloudflare names the Git commit it was built from, such as
+`bynk deploy commit 1f0c…`, ending in `-dirty` when a tracked file in the repository, or a new
+file in the project, wasn't committed. `bynk.deploy.lock` and `bynk.contracts.lock` don't count. A [Tail
+Worker](/reference/tail-workers/) reads it as `TraceEvent.commit`. A project outside Git
+deploys without it, and so does a deploy given its own `-- --message`.
+
 A Service Binding to a Worker **outside the project** (a [`Service`
 instance](/book/guides/effects-and-capabilities/call-a-foreign-worker/)) is
 planned as `service <BINDING> <worker> (foreign Worker; not provisioned)` (in

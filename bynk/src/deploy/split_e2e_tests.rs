@@ -442,6 +442,54 @@ fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
 
 /// A split of every Worker: each is uploaded and routed in dependency order, and the ledger records
 /// each at the asked percentage with the candidate's contracts filed.
+/// #5718: both ways of uploading a version name the commit in its message, and the split's
+/// deployments keep the message `bynk revert` reads.
+#[test]
+fn a_plain_and_a_split_deploy_name_the_commit_they_were_built_from() {
+    let fx = Fixture::new("commit");
+    let git = |args: &[&str]| {
+        let args = [
+            &["-c", "user.name=t", "-c", "user.email=t@example.com"],
+            args,
+        ]
+        .concat();
+        super::commit::git(&fx.proj, &args).unwrap_or_else(|| panic!("git {args:?}"))
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&[
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--quiet",
+        "-m",
+        "one",
+    ]);
+    let head = git(&["rev-parse", "HEAD"]);
+    assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+    let plain = fx.calls("deploy");
+    assert_eq!(plain.len(), 2, "{plain:?}");
+    let named = format!("--message bynk deploy commit {head}");
+    assert!(plain.iter().all(|call| call.ends_with(&named)), "{plain:?}");
+
+    fx.sources("n + 1", "r + 1");
+    assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
+    let uploads = fx.calls("versions upload");
+    assert_eq!(uploads.len(), 2, "{uploads:?}");
+    let named = format!("--message bynk split commit {head}-dirty");
+    assert!(
+        uploads.iter().all(|call| call.ends_with(&named)),
+        "{uploads:?}"
+    );
+    let routes = fx.calls("versions deploy");
+    assert!(
+        routes
+            .iter()
+            .all(|call| call.contains("--message bynk split -y")),
+        "{routes:?}"
+    );
+}
+
 #[test]
 fn a_split_uploads_and_routes_every_worker_in_order_and_records_it() {
     let fx = Fixture::new("whole");

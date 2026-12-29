@@ -993,7 +993,9 @@ export const TraceException = {
  * because the two differ: a handler that returns a `500` is `OutcomeOk` with `status` 500.
  * `request` is `Some` only for a fetch invocation, and holds the method and path only. `scriptName`
  * and `version` are the producer's name and deployed version where the platform reports them, and
- * `None` where it does not (a local `wrangler dev` reports no name). `at` is the invocation's start;
+ * `None` where it does not (a local `wrangler dev` reports no name). `commit` is the Git commit
+ * `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not
+ * committed; it is `None` for a version deployed another way, or from outside Git. `at` is the invocation's start;
  * it is an `Option` because the platform types it as nullable. A test builds a `TraceEvent` directly:
  * every field after `outcome` has a default.
  */
@@ -1001,6 +1003,7 @@ export interface TraceEvent {
   readonly outcome: TraceOutcome;
   readonly scriptName: Option<string>;
   readonly version: Option<string>;
+  readonly commit: Option<string>;
   readonly at: Option<number>;
   readonly request: Option<TraceRequest>;
   readonly status: Option<number>;
@@ -6180,6 +6183,7 @@ export function __serialise_TraceEvent(value: TraceEvent): __JsonValue {
     outcome: __serialise_TraceOutcome(value.outcome),
     scriptName: __serialise_Option_String(value.scriptName),
     version: __serialise_Option_String(value.version),
+    commit: __serialise_Option_String(value.commit),
     at: __serialise_Option_Instant(value.at),
     request: __serialise_Option_TraceRequest(value.request),
     status: __serialise_Option_Int(value.status),
@@ -6204,6 +6208,10 @@ export function __deserialise_TraceEvent(json: __JsonValue, path: string = "$"):
   const __r_version = __deserialise_Option_String(__d_version, `${path}.version`);
   if (__r_version.tag === "Err") return __r_version;
   const __version = __r_version.value;
+  const __d_commit: __JsonValue = "commit" in obj ? obj["commit"] : { kind: "None" };
+  const __r_commit = __deserialise_Option_String(__d_commit, `${path}.commit`);
+  if (__r_commit.tag === "Err") return __r_commit;
+  const __commit = __r_commit.value;
   const __d_at: __JsonValue = "at" in obj ? obj["at"] : { kind: "None" };
   const __r_at = __deserialise_Option_Instant(__d_at, `${path}.at`);
   if (__r_at.tag === "Err") return __r_at;
@@ -6224,7 +6232,7 @@ export function __deserialise_TraceEvent(json: __JsonValue, path: string = "$"):
   const __r_exceptions = __deserialise_List_TraceException(__d_exceptions, `${path}.exceptions`);
   if (__r_exceptions.tag === "Err") return __r_exceptions;
   const __exceptions = __r_exceptions.value;
-  return Ok({ outcome: __outcome, scriptName: __scriptName, version: __version, at: __at, request: __request, status: __status, logs: __logs, exceptions: __exceptions } as TraceEvent);
+  return Ok({ outcome: __outcome, scriptName: __scriptName, version: __version, commit: __commit, at: __at, request: __request, status: __status, logs: __logs, exceptions: __exceptions } as TraceEvent);
 }
 
 export function __serialise_TraceException(value: TraceException): __JsonValue {

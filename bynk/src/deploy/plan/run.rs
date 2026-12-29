@@ -665,6 +665,8 @@ fn deploy(
     sweep_and_report_stale_uploads();
     let move_account = move_account(placed.is_some(), &api)?;
     let mut writer = LedgerWriter::new(&mut lock, &lock_path);
+    let commit = crate::deploy::commit::of(project_root);
+    let wrangler_args = crate::deploy::commit::push_args(&opts.wrangler_args, commit.as_deref());
     let apply = PlanApply {
         placed: placed.as_ref(),
         move_account: move_account.as_ref().map(|a| a as _),
@@ -672,6 +674,8 @@ fn deploy(
         plan: &plan,
         order: &order,
         opts,
+        wrangler_args: &wrangler_args,
+        commit: commit.as_deref(),
         tools,
         workers_dir: &workers_dir,
         resources: &resources,

@@ -122,7 +122,7 @@ async function test_a_batch_of_events_is_handled() {
     type VectorOf<M> = __ns_bynk_cloudflare.VectorOf<M>;
     type VectorReadOf<M> = __ns_bynk_cloudflare.VectorReadOf<M>;
     type WorkerVersion = __ns_bynk_cloudflare.WorkerVersion;
-    const r = await ship.queue_ship_0([{ outcome: TraceOutcome.OutcomeOk, scriptName: { tag: "None" as const }, version: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [], exceptions: [] }, { outcome: TraceOutcome.OutcomeException, status: Some(500), scriptName: { tag: "None" as const }, version: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, logs: [], exceptions: [] }], deps);
+    const r = await ship.queue_ship_0([{ outcome: TraceOutcome.OutcomeOk, scriptName: { tag: "None" as const }, version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [], exceptions: [] }, { outcome: TraceOutcome.OutcomeException, status: Some(500), scriptName: { tag: "None" as const }, version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, logs: [], exceptions: [] }], deps);
     if (!(r === undefined)) { throw __bynkExpectFailure("tests/logs.bynk:5:12", 246, 253, "expect r == ()\n  expected: r == ()\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((undefined))); }
     return { pass: true };
   } catch (e) {

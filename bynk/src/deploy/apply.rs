@@ -314,6 +314,10 @@ pub(crate) struct PlanApply<'a> {
     pub(crate) plan: &'a Plan<'a>,
     pub(crate) order: &'a [String],
     pub(crate) opts: &'a DeployOptions,
+    /// What every plain push passes to wrangler ([`super::commit::push_args`]).
+    pub(crate) wrangler_args: &'a [String],
+    /// #5718: the commit the run was built from, for the message of a split's upload.
+    pub(crate) commit: Option<&'a str>,
     pub(crate) tools: Tools<'a>,
     pub(crate) workers_dir: &'a Path,
     pub(crate) resources: &'a BTreeMap<String, Resources>,
@@ -413,7 +417,7 @@ pub(crate) fn apply_one(
             resolved: resolved_secrets,
             with_upload,
         },
-        wrangler_args: &opts.wrangler_args,
+        wrangler_args: apply.wrangler_args,
         environment: &opts.environment,
         lives,
         built: &built,
