@@ -101,6 +101,17 @@ A faulted request keeps its `ok` outcome, since it was answered. A faulted
 queue delivery is counted as an exception, though the message is still retried
 one at a time, never the whole batch.
 
+A handler that *answers* a `500` (`ServerError`) hasn't faulted, so it has no stack, and
+nothing is reported to Cloudflare as an exception. The Worker logs one line for it, which names the same context and
+route:
+
+```text
+shop.api GET /orders/:id answered 500
+```
+
+It leaves out the error's text, which can hold a user's data. Log the reason in the handler,
+through `Logger`. Another status, such as a `503`, logs nothing.
+
 To step through a fault rather than read its stack, reproduce it under
 [`bynk dev --inspect`](/book/guides/projects-build-and-deployment/run-locally/#debugging-the-workers---inspect):
 attach a debugger, turn on pausing on caught exceptions, and send the request
