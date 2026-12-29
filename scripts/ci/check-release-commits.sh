@@ -19,13 +19,17 @@ refuse() {
   exit 1
 }
 # The file $2 of commit $1, with the version $3 written as $4.
-reading() { git show "$1:$2" | sed "s/\"${3//./\\.}\"/\"$4\"/g"; }
+reading() {
+  local from
+  from="$(printf '%s' "$3" | sed 's/[.]/[.]/g')"
+  git show "$1:$2" | sed "s/\"$from\"/\"$4\"/g"
+}
 version_at() { git show "$1:Cargo.toml" | grep -m1 '^version' | sed 's/.*"\(.*\)".*/\1/'; }
 
 bash scripts/ci/release-version.sh valid "$VERSION" || refuse "'$VERSION' is not a release version."
 [ "$(git rev-list --parents -n1 release-cut)" = "$(git rev-parse release-cut) $(git rev-parse "$BASE_SHA")" ] \
   || refuse "the release commit is not one commit on top of $BASE_SHA."
-[ "$(git rev-list --parents -n1 release-dev)" = "$(git rev-parse release-dev release-cut | paste -sd' ')" ] \
+[ "$(git rev-list --parents -n1 release-dev)" = "$(git rev-parse release-dev) $(git rev-parse release-cut)" ] \
   || refuse "the development commit is not one commit on top of the release."
 [ "$(version_at release-cut)" = "$VERSION" ] || refuse "the release commit does not read $VERSION."
 dev="$(version_at release-dev)"

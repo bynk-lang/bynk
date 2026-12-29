@@ -127,12 +127,14 @@ run_state() {
 # release-cut.yml cut is on such a commit, which has no run of its own, and its parent may be the
 # stamp batch's: hence two steps back, and no more.
 candidates=("$SHA")
+last="$SHA" # not `${candidates[-1]}`: the tests run this under macOS's bash 3.2, which has no such index
 for _ in 1 2; do
-  commit="$(gh api "repos/$REPO/commits/${candidates[-1]}" \
+  commit="$(gh api "repos/$REPO/commits/$last" \
     --jq '[(.commit.message | split("\n")[0]), .commit.author.name, (.parents[0].sha // "")] | @tsv' 2>/dev/null || true)"
   IFS=$'\t' read -r subject author parent <<< "$commit" || true
   [[ "${subject:-}" == "chore(stamp):"* ]] && [ "${author:-}" = "bynk-stamp[bot]" ] && [ -n "${parent:-}" ] || break
   candidates+=("$parent")
+  last="$parent"
 done
 
 polls_left="${PLAN_MAX_POLLS:-30}"
