@@ -2757,8 +2757,8 @@ imposed; entries keep the order they were retired in.
   [1128](../decisions/1128-api-key-list-and-revoke.md),
   [1152](../decisions/1152-api-key-expiry-and-rotation.md), [1154](../decisions/1154-api-key-sums.md).
 
-  **Named follow-ons and limits.** Scopes on a key (this track's slice 6), which belong to envelope
-  refinement ([#918](https://github.com/bynk-lang/bynk/issues/918), S8). API keys on a WebSocket
+  **Named follow-ons and limits.** Scopes on a key (this track's slice 6):
+  [#5728](https://github.com/bynk-lang/bynk/issues/5728). API keys on a WebSocket
   upgrade, refused until the upgrade has a liveness check. An atomic key roll; `mint` then `revoke`
   covers it today.
 
