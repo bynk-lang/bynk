@@ -17,6 +17,9 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1286](1286-an-answered-500-names-its-route.md) | **A `500` that a handler answers is logged by its declared route** (#5724) — Which answers a Worker logs, and what the line leaves out | Accepted (#5724) |
+| [1285](1285-a-version-names-its-commit.md) | **A deployed version names its commit, in the version's message** (#5723) — Where `bynk deploy` records the Git commit, what counts as changed, and what a Tail Worker is given | Accepted (#5723) |
+| [1284](1284-issues-setting-is-passed-through.md) | **Cloudflare's Issues is switched by one key, and unset stays unset** (#5721) — How `[workers.observability] issues` maps to Wrangler's setting, and why Bynk doesn't turn it on | Accepted (#5721) |
 | [1283](1283-envelope-ships-on-signature-actors-behind-one-gate.md) | **The envelope clause ships on `Signature` actors, with route discrimination, behind one gate** (#5705) — `bynk.actor.envelope` covers the clause, the newline separator and handlers chosen by header; other schemes wait | Accepted (#5705) |
 | [1282](1282-requests-may-name-a-build.md) | **A request may name the build that must answer it** (#5712) — How a run against a fresh deploy avoids judging the version before it | Accepted (#5712) |
 | [1281](1281-fn-given-agents.md) | **A context function calls an agent it names in `given`** (#5709) — The agent is named, its capabilities are not, and handlers name neither | Accepted (#5709) |

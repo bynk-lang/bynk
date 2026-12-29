@@ -2178,3 +2178,8 @@ revert-two-step-release 9bc604539c9984cb #5708 level=patch surface=tooling
 fn-calls-agents 69a2501ffc2805f8 #5709 adr:1281 level=minor surface=experimental
 confirm-deployed-build 1a532d6894c74c09 #5712 adr:1282 level=minor surface=tooling
 envelope-refinement d968ed3a097bbb7a #5705 adr:1283 level=minor surface=experimental
+email-fault-reported 0107329c3fc5ff6d #5717 level=patch surface=internal
+observability-issues a60958db3737d6cd #5721 adr:1284 level=patch surface=tooling
+postal-mime-4-3 9c5445bb8143d18c #5722 level=patch surface=experimental
+version-commit c96c04472e989552 #5723 adr:1285 level=minor surface=tooling,experimental
+answered-500-route e633e6daafda99f3 #5724 adr:1286 level=patch surface=internal
