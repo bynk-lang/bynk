@@ -63,7 +63,7 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: bynk-lang/bynk-deploy@422b47aeb37ba7ad0d8ba1f87755ae7e422dc462 # v2.2.2
+      - uses: bynk-lang/bynk-deploy@5f2e9d5102fbed79df318a9e70fc4b65b45127f0 # v2.4.0
         with:
           version-file: BYNK_VERSION
           environment: production
@@ -108,7 +108,7 @@ Pass the values your Workers read as dotenv lines in the action's `secrets`
 input, each taken straight from a repository or environment secret:
 
 ```yaml
-      - uses: bynk-lang/bynk-deploy@422b47aeb37ba7ad0d8ba1f87755ae7e422dc462 # v2.2.2
+      - uses: bynk-lang/bynk-deploy@5f2e9d5102fbed79df318a9e70fc4b65b45127f0 # v2.4.0
         with:
           version-file: BYNK_VERSION
           environment: production
@@ -158,7 +158,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: bynk-lang/bynk-deploy@422b47aeb37ba7ad0d8ba1f87755ae7e422dc462 # v2.2.2
+      - uses: bynk-lang/bynk-deploy@5f2e9d5102fbed79df318a9e70fc4b65b45127f0 # v2.4.0
         id: plan
         with:
           version-file: BYNK_VERSION
@@ -204,7 +204,7 @@ jobs:
     environment: staging
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: bynk-lang/bynk-deploy@422b47aeb37ba7ad0d8ba1f87755ae7e422dc462 # v2.2.2
+      - uses: bynk-lang/bynk-deploy@5f2e9d5102fbed79df318a9e70fc4b65b45127f0 # v2.4.0
         with:
           version-file: BYNK_VERSION
           environment: staging
@@ -216,7 +216,7 @@ jobs:
     environment: production # add required reviewers in the repository's settings
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: bynk-lang/bynk-deploy@422b47aeb37ba7ad0d8ba1f87755ae7e422dc462 # v2.2.2
+      - uses: bynk-lang/bynk-deploy@5f2e9d5102fbed79df318a9e70fc4b65b45127f0 # v2.4.0
         with:
           version-file: BYNK_VERSION
           environment: production
@@ -226,7 +226,9 @@ jobs:
 
 Each environment keeps its own section of `bynk.deploy.lock`, so run the first
 deploy of each locally, as above. The action can also smoke-test a deploy
-(`smoke`) and, experimentally, revert a failed smoke; see its README.
+(`smoke`) and revert one that fails its smoke (`revert-on-smoke-failure`, for
+Bynk 1.3.0 or later); see
+[its README](https://github.com/bynk-lang/bynk-deploy#reverting-a-failed-smoke).
 
 ## Why `--prune` stays manual
 
