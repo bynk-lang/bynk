@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use oxc::allocator::Allocator;
-use oxc::parser::Parser;
+use oxc::parser::{ParseOptions, Parser};
 use oxc::span::{SourceType, Span};
 
 /// One relative import of a binding: the specifier as written and its 1-based line.
@@ -20,8 +20,17 @@ pub(crate) struct RelativeImport {
 /// the parser could read; `tsc` reports the syntax error.
 pub(crate) fn relative_imports(source: &str) -> Vec<RelativeImport> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::ts()).parse();
-    let record = &parsed.module_record;
+    let options = ParseOptions {
+        // Off by default since oxc 0.164, and without it there is no record to read.
+        build_module_record: true,
+        ..ParseOptions::default()
+    };
+    let parsed = Parser::new(&allocator, source, SourceType::ts())
+        .with_options(options)
+        .parse();
+    let Some(record) = &parsed.module_record else {
+        return Vec::new();
+    };
     let text = |span: Span| source.get(span.start as usize..span.end as usize);
     let requested = record
         .requested_modules
