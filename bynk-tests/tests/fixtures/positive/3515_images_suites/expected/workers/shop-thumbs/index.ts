@@ -6,7 +6,7 @@ import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __bynkBytesFromBase64 } from "../../__bynk_runtime/bytes.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -83,7 +83,7 @@ export default {
               }
               const body = __bytes;
               const result = await surface.http_POST_avatar(body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /avatar" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_avatars);
+              return __logAnswered("shop.thumbs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /avatar" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_avatars));
             }
           }
           {
@@ -104,7 +104,7 @@ export default {
               }
               const body = __bytes;
               const result = await surface.http_POST_probe(body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /probe" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_probe);
+              return __logAnswered("shop.thumbs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /probe" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_probe));
             }
           }
           {
@@ -125,7 +125,7 @@ export default {
               }
               const body = __bytes;
               const result = await surface.http_POST_resize(body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /resize" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_streams);
+              return __logAnswered("shop.thumbs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /resize" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_streams));
             }
           }
           {
@@ -146,7 +146,7 @@ export default {
               }
               const body = __bytes;
               const result = await surface.http_POST_safe(body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /safe" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_safe);
+              return __logAnswered("shop.thumbs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /safe" }), request, ["Bynk realm=\"shop.thumbs\""]), __security_safe));
             }
           }
           if (__matchPath("/avatar", path) !== null) {

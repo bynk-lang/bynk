@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __headersObject } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __headersObject } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -51,7 +51,7 @@ export default {
               const __raw_id = __m.params["id"];
               const id = __raw_id;
               const result = await surface.http_DELETE_docs_Param_id(id);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "DELETE /docs/:id" }), request, ["Bynk realm=\"docs.api\""]), __security_api);
+              return __logAnswered("docs.api", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "DELETE /docs/:id" }), request, ["Bynk realm=\"docs.api\""]), __security_api));
             }
           }
           {
@@ -94,7 +94,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const body = __r_body.value;
               const result = await surface.http_PUT_docs_Param_id(id, headers, body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "PUT /docs/:id" }), request, ["Bynk realm=\"docs.api\""]), __security_api);
+              return __logAnswered("docs.api", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "PUT /docs/:id" }), request, ["Bynk realm=\"docs.api\""]), __security_api));
             }
           }
           if (__matchPath("/docs/:id", path) !== null) {

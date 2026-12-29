@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -47,7 +47,7 @@ export default {
             if (method === "POST" && __matchPath("/logout", path) !== null) {
               __route = "POST /logout";
               const result = await surface.http_POST_logout();
-              return __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /logout" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api);
+              return __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /logout" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           if (__matchPath("/logout", path) !== null) {

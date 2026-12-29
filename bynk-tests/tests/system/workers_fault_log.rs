@@ -7,7 +7,9 @@
 //! - one line is logged, naming the context and the route's *pattern*, with
 //!   the error;
 //! - the request's path value (`boom`) never reaches the log;
-//! - a request that doesn't fault logs nothing.
+//! - a request that doesn't fault logs nothing;
+//! - #5720: a `500` the handler answers logs one line naming the route's pattern, and
+//!   neither the error's text nor the path; any other answer logs nothing.
 //!
 //! Skips loudly without `node`; `BYNK_REQUIRE_TSC=1` turns the skip into a
 //! failure, as the other Node-driven suites do.
@@ -61,13 +63,17 @@ service api from http {
 \t\tlet loud <- Flaky.run(word)
 \t\tOk(loud)
 \t}
+
+\ton GET(\"/down/:id\") (id: String) -> Effect[HttpResult[String]] by Visitor {
+\t\tif id == \"busy\" { ServiceUnavailable(\"later\") } else { ServerError(\"the store lost \\(id)\") }
+\t}
 }
 ";
 
 /// Drives `/shout/hello` then `/shout/boom`, printing each status and body
 /// between markers so the test can tell them from the logged lines.
 const DRIVER: &str = "import worker from \"./out/workers/shop-api/index.js\";
-for (const p of [\"/shout/hello\", \"/shout/boom\"]) {
+for (const p of [\"/shout/hello\", \"/shout/boom\", \"/down/o-17\", \"/down/busy\"]) {
   const res = await worker.fetch(new Request(\"http://shop.example\" + p), {});
   console.log(`RESULT ${p} ${res.status} ${await res.text()}`);
 }
@@ -142,6 +148,21 @@ fn a_faulting_route_is_logged_by_pattern_and_answers_a_bare_500() {
     assert!(
         !stderr.contains("boom"),
         "the request's path value must not reach the log:\n{stderr}"
+    );
+
+    assert!(
+        stdout.contains("RESULT /down/o-17 500") && stdout.contains("RESULT /down/busy 503"),
+        "{stdout}"
+    );
+    let answered: Vec<&str> = stderr.lines().filter(|l| l.contains("answered")).collect();
+    assert_eq!(answered.len(), 1, "only the answered 500:\n{stderr}");
+    assert!(
+        answered[0].starts_with("shop.api GET /down/:id answered 500"),
+        "{stderr}"
+    );
+    assert!(
+        !stderr.contains("o-17") && !stderr.contains("the store lost"),
+        "neither the path nor the error reaches the log:\n{stderr}"
     );
     let _ = fs::remove_dir_all(&tmp);
 }

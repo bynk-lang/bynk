@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -43,7 +43,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/", path) !== null) {
               __route = "GET /";
               const result = await surface.http_GET();
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"app.web\""]), __security_web);
+              const __response = __logAnswered("app.web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"app.web\""]), __security_web));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -51,7 +51,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/utf8", path) !== null) {
               __route = "GET /utf8";
               const result = await surface.http_GET_utf8();
-              const __response = __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"app.web\""]), __security_web);
+              const __response = __logAnswered("app.web", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"app.web\""]), __security_web));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

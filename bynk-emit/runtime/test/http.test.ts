@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import {
+  logAnswered,
   allowUnion,
   RESERVED_RESPONSE_HEADERS,
   decodePath,
@@ -2358,4 +2359,22 @@ test("cookieValue: an enum is written under its wire name when a variant has one
   assert.equal(cookieValue("enum", { tag: "Dark" }, { Dark: "dark" }), "dark");
   assert.equal(cookieValue("enum", { tag: "Light" }, { Dark: "dark" }), "Light");
   assert.equal(cookieValue("enum", { tag: "Dark" }), "Dark");
+});
+
+test("logAnswered: a 500 is logged by its route, and every answer is returned as it was", () => {
+  const logged: unknown[][] = [];
+  const original = globalThis.console.error;
+  globalThis.console.error = (...args: unknown[]) => {
+    logged.push(args);
+  };
+  try {
+    for (const status of [200, 404, 500, 502, 503]) {
+      const response = new Response("SECRET", { status });
+      assert.equal(logAnswered("shop.api", "GET /orders/:id", response), response);
+      assert.equal(response.bodyUsed, false);
+    }
+  } finally {
+    globalThis.console.error = original;
+  }
+  assert.deepEqual(logged, [["shop.api GET /orders/:id answered 500"]]);
 });

@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __logAnswered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -45,7 +45,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/me", path) !== null) {
               __route = "GET /me";
               const result = await surface.http_GET_me(request);
-              const __response = __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk-Cookie realm=\"demo.app\""])), __security_profile);
+              const __response = __logAnswered("demo.app", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk-Cookie realm=\"demo.app\""])), __security_profile));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -53,14 +53,14 @@ export default {
             if (method === "POST" && __matchPath("/leave", path) !== null) {
               __route = "POST /leave";
               const result = await surface.http_POST_leave(request);
-              return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /leave" }), request, ["Bynk-Cookie realm=\"demo.app\""])), __security_profile);
+              return __logAnswered("demo.app", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /leave" }), request, ["Bynk-Cookie realm=\"demo.app\""])), __security_profile));
             }
           }
           {
             if (method === "POST" && __matchPath("/logout", path) !== null) {
               __route = "POST /logout";
               const result = await surface.http_POST_logout();
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /logout" }), request, ["Bynk realm=\"demo.app\""]), __security_login);
+              return __logAnswered("demo.app", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /logout" }), request, ["Bynk realm=\"demo.app\""]), __security_login));
             }
           }
           {
@@ -92,14 +92,14 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_profile);
               const body = __r_body.value;
               const result = await surface.http_POST_signin(body);
-              return __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /signin" }), request, ["Bynk realm=\"demo.app\""]), __security_profile);
+              return __logAnswered("demo.app", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /signin" }), request, ["Bynk realm=\"demo.app\""]), __security_profile));
             }
           }
           {
             if (method === "POST" && __matchPath("/signout", path) !== null) {
               __route = "POST /signout";
               const result = await surface.http_POST_signout(request);
-              return __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /signout" }), request, ["Bynk-Cookie realm=\"demo.app\""])), __security_profile);
+              return __logAnswered("demo.app", __route, __applySecurityHeaders(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /signout" }), request, ["Bynk-Cookie realm=\"demo.app\""])), __security_profile));
             }
           }
           if (__matchPath("/leave", path) !== null) {

@@ -2,7 +2,7 @@ import type { JsonValue, BoundaryError } from "./boundary.ts";
 import type { DecodeError, DecodeErrorKind } from "./errors.ts";
 import type { Result, Option } from "./result.ts";
 import type { ContentRange, HttpResult, SseEvent } from "./httpresult.ts";
-import { outgoingTraceparent } from "./traceparent.ts";
+import { outgoingTraceparent, withTrace } from "./traceparent.ts";
 
 // #3908: the path's segments, percent-decoded once (empty segments dropped, so
 // `/items`, `/items/` and `//items` agree). `null` when a segment is not valid
@@ -923,6 +923,17 @@ function baseHttpResultToResponse<T>(
     case "LengthRequired":
       return new Response(null, { status });
   }
+}
+
+/**
+ * `response`, a handler's answer to `route`, once a `500` among them is logged by its declared
+ * route (#5720): the platform records only the path that was asked for. Like a fault's line it
+ * holds nothing of the request, and nothing of the answer either. A fault has its own line,
+ * and never comes here.
+ */
+export function logAnswered(context: string, route: string, response: Response): Response {
+  if (response.status === 500) globalThis.console.error(withTrace(`${context} ${route} answered 500`));
+  return response;
 }
 
 // v0.139 (ADR 0162): rebuild a `GET` response as its `HEAD` answer — identical

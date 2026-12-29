@@ -285,6 +285,7 @@ const WORKER_ORDER: &[&str] = &[
     "__applyCors",
     "__applyEdgeCache",
     "__corsPreflightResponse",
+    "__logAnswered",
     "__faultResponse",
     "__readBodyCapped",
     "__deserialiseEventEnvelope",

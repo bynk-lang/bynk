@@ -31,6 +31,8 @@ pub(super) struct HttpRoute {
     /// #3752 (D5): for an `ANY` route, the ordinary routes that own the paths it
     /// shares with them (`pass_through::set_yields`); empty for any other route.
     pub(super) pass_through_yields: Vec<String>,
+    /// The context that serves the route, as the log names it.
+    pub(super) context: String,
     pub(super) service: String,
     pub(super) method: bynk_model::IrHttpMethod,
     pub(super) path: String,
@@ -1207,8 +1209,13 @@ fn rate_limit_refusal(
 }
 
 /// The statements that return a route's finished response: on a `GET` route a `HEAD` answers the
-/// same status and headers with an empty body.
+/// same status and headers with an empty body. #5720: a `500` the handler answered is logged by
+/// its route first (`logAnswered` in the runtime).
 pub(super) fn final_return(route: &HttpRoute, build: TsExpr) -> Vec<TsStmt> {
+    let build = call(
+        ident("__logAnswered"),
+        vec![str_lit(route.context.clone()), ident("__route"), build],
+    );
     if route.method == bynk_model::IrHttpMethod::Get {
         vec![
             const_("__response", build),
@@ -1638,6 +1645,7 @@ pub(super) fn collect_http_routes(
                 let path_kinds = path_param_kinds(h, &path, visible_types);
                 http_routes.push(HttpRoute {
                     pass_through_yields: Vec::new(),
+                    context: context.to_string(),
                     service: (*sname).clone(),
                     method,
                     path,
