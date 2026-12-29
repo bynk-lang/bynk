@@ -309,6 +309,10 @@
                     "maximum": 1,
                     "minimum": 0,
                     "type": "number"
+                  },
+                  "issues": {
+                    "description": "Whether Cloudflare's Issues groups the Worker's failures and alerts on\nthem. Unset, a deploy leaves the setting out, which turns Issues off.",
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -959,6 +963,10 @@
               "maximum": 1,
               "minimum": 0,
               "type": "number"
+            },
+            "issues": {
+              "description": "Whether Cloudflare's Issues groups the Worker's failures and alerts on\nthem. Unset, a deploy leaves the setting out, which turns Issues off.",
+              "type": "boolean"
             }
           },
           "type": "object"

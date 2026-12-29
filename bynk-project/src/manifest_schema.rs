@@ -126,6 +126,9 @@ struct ObservabilityTable {
     /// it for a noisy Worker. Default: `1`.
     #[schemars(extend("default" = 1, "minimum" = 0, "maximum" = 1))]
     head_sampling_rate: Option<f64>,
+    /// Whether Cloudflare's Issues groups the Worker's failures and alerts on
+    /// them. Unset, a deploy leaves the setting out, which turns Issues off.
+    issues: Option<bool>,
 }
 
 /// Where `bynk deploy` gets each `Postgres` capability's Hyperdrive config.

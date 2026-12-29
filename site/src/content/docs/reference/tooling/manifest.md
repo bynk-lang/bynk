@@ -758,8 +758,9 @@ head_sampling_rate = 1.0
 |---|---|---|---|
 | `enabled` | boolean | `true` | `false` turns Workers Logs off for every Worker. |
 | `head_sampling_rate` | number, 0 to 1 | `1` | The fraction of invocations whose logs are kept. Lower it for a noisy Worker, to bound log volume and cost. A rate outside 0 to 1 is an error. |
+| `issues` | boolean | unset | `true` turns on [Cloudflare's Issues](https://developers.cloudflare.com/workers/observability/issues/), which groups a Worker's failures and can alert on them. Set it here, not only in the dashboard: Cloudflare turns Issues off at the next deploy whose configuration doesn't have it, and unset leaves it out. |
 
-A [worker group](#worker-groups) overrides either key for its own Worker under
+A [worker group](#worker-groups) overrides any of these keys for its own Worker under
 `[deploy.workers.<key>.observability]`, key by key: a group that sets only
 `head_sampling_rate` keeps the project's `enabled`. A deployment environment
 inherits the setting, so `bynk deploy --env` doesn't repeat it.
@@ -944,7 +945,7 @@ routes = ["pay.example.com/*"]
 | `name` | `[deploy.workers.<key>]` | string | The Worker's script name on Cloudflare: 1 to 63 lowercase letters, digits or `-`. Default: the key. |
 | `routes` | `[deploy.workers.<key>]` | array of strings | Route patterns the Worker is attached to, like `pay.example.com/*`: a host (a leading `*.` is allowed), then `/` and a path, with no scheme. In the [default environment only](#routes-and-custom-domains). |
 | `custom_domains` | `[deploy.workers.<key>]` | array of strings | Custom domains the Worker is attached to, like `pay.example.com`. No scheme, path or wildcard. In the [default environment only](#routes-and-custom-domains). |
-| `observability` | `[deploy.workers.<key>]` | table | This Worker's [Workers Logs](#workers-logs) settings, laid over the project's `[workers.observability]` key by key (`enabled`, `head_sampling_rate`). |
+| `observability` | `[deploy.workers.<key>]` | table | This Worker's [Workers Logs](#workers-logs) settings, laid over the project's `[workers.observability]` key by key (`enabled`, `head_sampling_rate`, `issues`). |
 | `cpu_ms` | `[deploy.workers.<key>]` | integer | This Worker's CPU limit, over `[workers] cpu_ms`: `cpu_ms = 2000` for a Worker that hashes passwords. |
 | `placement` | `[deploy.workers.<key>]` | `"smart"` or `"off"` | This Worker's placement, over `[workers] placement`. |
 

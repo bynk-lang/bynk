@@ -2664,6 +2664,10 @@ mod tests {
     /// rate is refused.
     #[test]
     fn manifest_observability_reaches_wrangler_toml() {
+        let text_of = |name: &str, manifest: &str| {
+            let dir = workers_project(name, manifest);
+            greet_wrangler(try_project_options(&dir.0).expect("reads")).0
+        };
         let dir = workers_project("observability_default", "[project]\nname = \"p\"\n");
         let (text, _) = greet_wrangler(try_project_options(&dir.0).expect("reads"));
         assert!(
@@ -2681,6 +2685,20 @@ mod tests {
             let (text, _) = greet_wrangler(options);
             assert!(
                 text.contains("[observability]\nenabled = false\nhead_sampling_rate = 0.1\n"),
+                "{text}"
+            );
+        }
+        // #5719: `issues` is written only when set, whichever way it is set.
+        assert!(!text_of("observability_no_issues", "").contains("issues"));
+        for (name, on) in [
+            ("observability_issues_on", true),
+            ("observability_issues_off", false),
+        ] {
+            let text = text_of(name, &format!("[workers.observability]\nissues = {on}\n"));
+            assert!(
+                text.contains(&format!(
+                    "head_sampling_rate = 1.0\nissues = {{ enabled = {on} }}\n"
+                )),
                 "{text}"
             );
         }
@@ -2978,7 +2996,7 @@ mod tests {
     fn a_worker_group_overrides_observability_key_by_key() {
         let dir = workers_project(
             "observability_group",
-            "[workers.observability]\nhead_sampling_rate = 0.5\n\n[deploy.workers.core]\ncontexts = [\"greet\"]\n\n[deploy.workers.core.observability]\nenabled = false\n",
+            "[workers.observability]\nhead_sampling_rate = 0.5\nissues = true\n\n[deploy.workers.core]\ncontexts = [\"greet\"]\n\n[deploy.workers.core.observability]\nenabled = false\nissues = false\n",
         );
         let options = try_project_options(&dir.0).expect("reads");
         let out = project::compile_project(&options.target(project::BuildTarget::Workers))
@@ -2988,8 +3006,10 @@ mod tests {
             });
         let text = out.artefacts.docs[Path::new("workers/core/wrangler.toml")].text();
         assert!(
-            text.contains("[observability]\nenabled = false\nhead_sampling_rate = 0.5\n"),
-            "the group sets `enabled`, the project the rate: {text}"
+            text.contains(
+                "[observability]\nenabled = false\nhead_sampling_rate = 0.5\nissues = { enabled = false }\n"
+            ),
+            "the group sets `enabled` and `issues`, the project the rate: {text}"
         );
     }
 

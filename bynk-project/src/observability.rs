@@ -6,6 +6,7 @@
 //! [workers.observability]
 //! enabled = true               # the default
 //! head_sampling_rate = 0.1     # keep 10% of invocations' logs; default 1
+//! issues = true                # Cloudflare's Issues (#5719); unset writes nothing
 //!
 //! [deploy.workers.payments.observability]
 //! head_sampling_rate = 0.01    # a noisy Worker, overriding the project's
@@ -16,7 +17,7 @@
 //! key by key.
 
 /// The keys of an observability table.
-pub const KEYS: &[&str] = &["enabled", "head_sampling_rate"];
+pub const KEYS: &[&str] = &["enabled", "head_sampling_rate", "issues"];
 
 /// A Worker's resolved observability settings.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,6 +26,9 @@ pub struct Observability {
     pub enabled: bool,
     /// The fraction of invocations whose logs are kept, from 0 to 1.
     pub head_sampling_rate: f64,
+    /// #5719: whether Cloudflare's Issues watches the Worker. `None` writes no setting, which
+    /// Cloudflare reads as off at the next deploy.
+    pub issues: Option<bool>,
 }
 
 // The rate is checked to lie in 0..=1, which rules out NaN, so equality is total.
@@ -36,6 +40,7 @@ impl Default for Observability {
         Self {
             enabled: true,
             head_sampling_rate: 1.0,
+            issues: None,
         }
     }
 }
@@ -46,6 +51,7 @@ impl Default for Observability {
 pub struct ObservabilityOverride {
     pub enabled: Option<bool>,
     pub head_sampling_rate: Option<f64>,
+    pub issues: Option<bool>,
 }
 
 impl ObservabilityOverride {
@@ -54,6 +60,7 @@ impl ObservabilityOverride {
         Observability {
             enabled: self.enabled.unwrap_or(base.enabled),
             head_sampling_rate: self.head_sampling_rate.unwrap_or(base.head_sampling_rate),
+            issues: self.issues.or(base.issues),
         }
     }
 }
@@ -63,14 +70,16 @@ impl ObservabilityOverride {
 pub fn from_table(table: &toml::Table) -> Result<ObservabilityOverride, String> {
     if let Some(unknown) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
         return Err(format!(
-            "has no key named `{unknown}` (its keys are `enabled` and `head_sampling_rate`)"
+            "has no key named `{unknown}` (its keys are `enabled`, `head_sampling_rate` and `issues`)"
         ));
     }
-    let enabled = match table.get("enabled") {
-        None => None,
-        Some(toml::Value::Boolean(b)) => Some(*b),
-        Some(_) => return Err("`enabled` must be `true` or `false`".to_string()),
+    let switch = |key: &str| match table.get(key) {
+        None => Ok(None),
+        Some(toml::Value::Boolean(b)) => Ok(Some(*b)),
+        Some(_) => Err(format!("`{key}` must be `true` or `false`")),
     };
+    let enabled = switch("enabled")?;
+    let issues = switch("issues")?;
     let head_sampling_rate = match table.get("head_sampling_rate") {
         None => None,
         Some(v) => {
@@ -90,6 +99,7 @@ pub fn from_table(table: &toml::Table) -> Result<ObservabilityOverride, String> 
     Ok(ObservabilityOverride {
         enabled,
         head_sampling_rate,
+        issues,
     })
 }
 
@@ -107,7 +117,8 @@ mod tests {
             Observability::default(),
             Observability {
                 enabled: true,
-                head_sampling_rate: 1.0
+                head_sampling_rate: 1.0,
+                issues: None
             }
         );
     }
@@ -121,12 +132,14 @@ mod tests {
         let base = Observability {
             enabled: true,
             head_sampling_rate: 0.5,
+            issues: Some(true),
         };
         assert_eq!(
             group.over(base),
             Observability {
                 enabled: true,
-                head_sampling_rate: 0.0
+                head_sampling_rate: 0.0,
+                issues: Some(true)
             }
         );
     }
@@ -141,6 +154,10 @@ mod tests {
         assert!(read("head_sampling_rate = -0.1\n").is_err());
         assert!(read("head_sampling_rate = \"half\"\n").is_err());
         assert!(read("enabled = \"yes\"\n").is_err());
+        assert_eq!(
+            read("issues = \"on\"\n").unwrap_err(),
+            "`issues` must be `true` or `false`"
+        );
         assert!(
             read("sampling = 1\n")
                 .unwrap_err()
