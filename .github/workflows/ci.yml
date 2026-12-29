@@ -612,7 +612,7 @@ jobs:
           # make every push run everything after an eviction). rust-cache keys start
           # `v0-rust-<job>-<os.type()>-`. xtask/tests/ci_queue_skip.rs keeps
           # this list in step with the jobs that use rust-cache.
-          RUST_CACHES: "clippy-Linux api-docs-Linux test-Linux test-system-Linux test-Windows_NT test-Darwin msrv-Linux wasm-Linux registry-core-wasm-Linux web-assets-Linux node-floor-Linux"
+          RUST_CACHES: "clippy-Linux api-docs-Linux test-Linux test-system-Linux test-Windows_NT msrv-Linux wasm-Linux registry-core-wasm-Linux web-assets-Linux node-floor-Linux"
         run: |
           passed='[]'
           if [ "$EVENT" = "push" ] && [ "$CACHE_KEYS" != "true" ]; then
@@ -975,7 +975,7 @@ jobs:
       - *self_hosted_clean
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       - uses: Swatinem/rust-cache@770a4141d216c808f6a0edd5ce7e70f2a7731e2f # v2
-        if: runner.environment != 'self-hosted'
+        if: runner.environment != 'self-hosted' && matrix.os != 'macos-latest' # nothing is compiled on macOS
         with:
           save-if: ${{ github.event_name != 'merge_group' }}
           # The key the legs had as one `test` matrix (`v0-rust-test-<OS>-`),
@@ -1069,14 +1069,14 @@ jobs:
       # (the integration tier) and the OS-touching system tests (CLI, paths,
       # workerd) still run here. The nightly runs the full `ci` profile.
       - name: Run tests (OS tier)
-        if: matrix.os != 'ubuntu-latest' && github.event_name != 'schedule'
+        if: matrix.os == 'windows-latest' && github.event_name != 'schedule'
         run: cargo nextest run --workspace --locked --profile ci-os
         env:
           BYNK_REQUIRE_TSC: "1"
           # See the note on the next step.
           BYNK_REQUIRE_WORKERD: ${{ matrix.os == 'windows-latest' && '1' || '' }}
       - name: Run tests
-        if: matrix.os != 'ubuntu-latest' && github.event_name == 'schedule'
+        if: matrix.os == 'windows-latest' && github.event_name == 'schedule'
         run: cargo nextest run --workspace --locked --profile ci
         env:
           BYNK_REQUIRE_TSC: "1"
@@ -1089,6 +1089,20 @@ jobs:
           # required" contract in bynk-tests/tests/require/mod.rs). Linux
           # requires them in the `test-system` job.
           BYNK_REQUIRE_WORKERD: ${{ matrix.os == 'windows-latest' && '1' || '' }}
+      # The macOS leg only runs the tests: `apple-tests` compiled them on Linux. The archive unpacks
+      # into this checkout's `target/`, where the paths compiled into the tests expect it. The same
+      # two profiles as above: `ci-os`, and the full `ci` in the nightly.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: matrix.os == 'macos-latest'
+        with:
+          name: apple-tests
+          path: ${{ runner.temp }}/apple-tests
+      - name: Run the tests that Linux compiled
+        if: matrix.os == 'macos-latest'
+        run: cargo nextest run --archive-file "$RUNNER_TEMP/apple-tests/tests.tar.zst" --extract-to "$PWD" --extract-overwrite --profile "$PROFILE"
+        env:
+          BYNK_REQUIRE_TSC: "1"
+          PROFILE: ${{ github.event_name == 'schedule' && 'ci' || 'ci-os' }}
       # The README examples and the tier partition used to run here, after the
       # suite. They moved to `test-system` (see there), off the merge queue's
       # critical path.
@@ -1142,12 +1156,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  # The macOS leg's tests, compiled on Linux as in release.yml, so the leg can use the Intel runner
+  # without an hour of compiling there. Only when the leg runs: pushes to `main`, the nightly, and
+  # pull requests with MACOS_ON_PRS.
+  apple-tests:
+    name: Compile the macOS tests
+    needs: [changes, ready-gate]
+    if: >-
+      !cancelled()
+      && needs.ready-gate.result == 'success'
+      && needs.ready-gate.outputs.run == 'true'
+      && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.runtime == 'true' || needs.changes.outputs.all == 'true')
+      && contains(needs.changes.outputs.test_other, 'macos-latest')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
+        with:
+          targets: x86_64-apple-darwin
+          components: rustfmt, clippy # rust-toolchain.toml's: rustup would add them itself, and parallel calls race
+      # No rust-cache, as in `apple-cross-build`: a cold build took 8 minutes at v1.3.0.
+      - uses: ./.github/actions/install-tool
+        with:
+          tool: nextest
+      - run: scripts/ci/install-zigbuild.sh
+      - run: scripts/ci/apple-test-archive.sh x86_64-apple-darwin tests.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: apple-tests
+          path: tests.tar.zst
+          compression-level: 0 # already compressed
+          if-no-files-found: error
+          retention-days: 7
+
   # The Windows and macOS legs of the test suite: the ready set's share of
   # it (see `test` for why these are a separate job, and the stage table at
   # the top for when the ready set runs). Same steps as `test`.
   test-os:
     name: Test suite (${{ matrix.os }})
-    needs: [changes, ready-gate]
+    # Windows waits for `apple-tests` too, on the events that run macOS: one matrix has one `needs`.
+    needs: [changes, ready-gate, apple-tests]
     # `!cancelled()` rather than the implicit `success()`, which is false
     # whenever any upstream job was skipped, transitively, and path-filtered
     # skips upstream of `ready-gate` are normal. `ready-gate`'s own result and
@@ -1161,9 +1212,13 @@ jobs:
       && needs.ready-gate.outputs.run == 'true'
       && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.runtime == 'true' || needs.changes.outputs.all == 'true')
       && needs.changes.outputs.test_other != '[]'
-    runs-on: ${{ matrix.os }}
-    # 45, as for `test`.
-    timeout-minutes: 45
+      && (needs.apple-tests.result == 'success' || needs.apple-tests.result == 'skipped')
+    # The macOS leg keeps the name `Test suite (macos-latest)`, which release-test-plan.sh,
+    # rerun-unallocated.sh and `changes` look up, but runs on the Intel runner. GitHub dropped 7 of
+    # 15 arm64 macOS jobs here on 28 and 29 December 2026 for want of a runner, and no Intel one.
+    runs-on: ${{ matrix.os == 'macos-latest' && 'macos-15-intel' || matrix.os }}
+    # 45 on Windows, as for `test`. The Intel runner has taken 61 minutes over the full suite.
+    timeout-minutes: ${{ matrix.os == 'macos-latest' && 100 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -2402,6 +2457,7 @@ jobs:
       - clippy
       - api-docs
       - test
+      - apple-tests
       - test-os
       - ready-gate
       - test-system

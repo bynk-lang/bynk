@@ -33,6 +33,7 @@ jobs = [
   "clippy",
   "api-docs",
   "test",
+  "apple-tests",
   "test-os",
   "test-system",
   "node-floor",
