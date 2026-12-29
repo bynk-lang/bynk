@@ -132,7 +132,9 @@ const __bynkTailLevels: Readonly<Record<string, string>> = { LevelLog: "log", Le
 function __bynkTailItem(e: any): unknown {
   const some = (o: any): boolean => o.tag === "Some";
   const item: Record<string, unknown> = { outcome: __bynkTailOutcomes[e.outcome.tag] ?? "unknown", scriptName: some(e.scriptName) ? e.scriptName.value : null, eventTimestamp: some(e.at) ? e.at.value : null };
-  if (some(e.version)) item.scriptVersion = { id: e.version.value };
+  if (some(e.version) || some(e.commit)) {
+    item.scriptVersion = { id: some(e.version) ? e.version.value : undefined, message: some(e.commit) ? `bynk deploy commit ${e.commit.value}` : undefined };
+  }
   if (some(e.request) || some(e.status)) {
     const event: Record<string, unknown> = {};
     if (some(e.request)) event.request = { method: e.request.value.method, url: `https://worker.example${e.request.value.path}` };

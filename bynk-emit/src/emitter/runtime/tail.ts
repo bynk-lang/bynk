@@ -48,6 +48,7 @@ interface TraceEvent {
   readonly outcome: TraceOutcome;
   readonly scriptName: Option<string>;
   readonly version: Option<string>;
+  readonly commit: Option<string>;
   readonly at: Option<number>;
   readonly request: Option<TraceRequest>;
   readonly status: Option<number>;
@@ -140,6 +141,17 @@ function versionOf(v: unknown): Option<string> {
 }
 
 /**
+ * The commit `bynk deploy` wrote into the version's message (`commit <hash>`, #5718), or `None`:
+ * anyone may deploy with a message of their own, so nothing else in it is passed on.
+ */
+function commitOf(v: unknown): Option<string> {
+  const message = record(v)?.message;
+  if (typeof message !== "string") return None;
+  const found = /(?:^| )commit ((?:[0-9a-f]{40}|[0-9a-f]{64})(?:-dirty)?)$/.exec(message);
+  return found === null ? None : Some(found[1]!);
+}
+
+/**
  * One platform trace item as a `TraceEvent`. Lenient by design: an unknown outcome is
  * `OutcomeUnknown`, a null `scriptName` or `eventTimestamp` is `None`, and an event that
  * is not a `fetch` has no request and no status.
@@ -172,6 +184,7 @@ export function decodeTraceEvent(item: unknown): TraceEvent {
     outcome: { tag: (typeof it.outcome === "string" ? OUTCOMES[it.outcome] : undefined) ?? "OutcomeUnknown" },
     scriptName: text(it.scriptName),
     version: versionOf(it.scriptVersion),
+    commit: commitOf(it.scriptVersion),
     at: instant(it.eventTimestamp),
     request:
       req === undefined

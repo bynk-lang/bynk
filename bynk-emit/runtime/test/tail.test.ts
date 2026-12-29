@@ -35,6 +35,22 @@ test("an unknown outcome reads OutcomeUnknown and nulls read None", () => {
   assert.deepEqual(e.logs, []);
 });
 
+test("the commit is read from a message bynk deploy wrote, and from no other", () => {
+  const hash = "0123456789abcdef0123456789abcdef01234567";
+  const commitIn = (message: unknown) => decodeTraceEvent({ scriptVersion: { id: "v", message } }).commit;
+  for (const [message, commit] of [
+    [`bynk deploy commit ${hash}`, hash],
+    [`bynk split commit ${hash}-dirty`, `${hash}-dirty`],
+    [`bynk deploy commit ${hash.slice(0, 24)}${hash}`, `${hash.slice(0, 24)}${hash}`],
+  ]) {
+    assert.deepEqual(commitIn(message), { tag: "Some", value: commit });
+  }
+  for (const message of [undefined, 7, "", "bynk split", "commit abc123", `commit ${hash} for <b>x</b>`, `uncommit ${hash}`, `commit ${hash}-other`]) {
+    assert.deepEqual(commitIn(message), none, String(message));
+  }
+  assert.deepEqual(decodeTraceEvent({ scriptVersion: "v" }).commit, none);
+});
+
 test("a non-fetch event has no request and an unknown log level is LevelOther", () => {
   const e = decodeTraceEvent({
     outcome: "exceededCpu",
