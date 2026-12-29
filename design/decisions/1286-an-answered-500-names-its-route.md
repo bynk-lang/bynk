@@ -1,12 +1,6 @@
----
-level: patch
-surface: internal
-changelog: A Worker logs the declared route when an HTTP handler answers `500`, such as `shop.api GET /orders/:id answered 500` (#5720). A fault already named its route; an answered `500` left only the path that was asked for
----
+# 1286 — A `500` that a handler answers is logged by its declared route
 
-## ADR: an-answered-500-names-its-route
-title: A `500` that a handler answers is logged by its declared route
-summary: Which answers a Worker logs, and what the line leaves out
+- **Status:** Accepted (#5724)
 
 **Context.** A Tail Worker sees a request's path, such as `/orders/8f3c`, and not the route that served it. A fault's log line names the route, but a handler that answers `ServerError` logged nothing, so an error monitor had to guess which paths were one failure (#5720).
 

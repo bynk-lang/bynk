@@ -1,12 +1,6 @@
----
-level: minor
-surface: tooling, experimental
-changelog: `bynk deploy` names the Git commit in each version's message on Cloudflare, ending in `-dirty` for changes that weren't committed, and a `from tail` handler reads it as `TraceEvent.commit` (#5718). The commit becomes visible to anyone who can see the account's versions
----
+# 1285 — A deployed version names its commit, in the version's message
 
-## ADR: a-version-names-its-commit
-title: A deployed version names its commit, in the version's message
-summary: Where `bynk deploy` records the Git commit, what counts as changed, and what a Tail Worker is given
+- **Status:** Accepted (#5723)
 
 **Context.** An error monitor that shows a fault's `.bynk` line can link to the source only if it knows which commit was running. Nothing recorded it: Cloudflare gives a Tail Worker the version's id, tag and message, and Bynk set neither of the last two on a plain deploy (#5718).
 

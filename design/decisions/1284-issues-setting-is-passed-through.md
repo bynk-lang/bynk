@@ -1,12 +1,6 @@
----
-level: patch
-surface: tooling
-changelog: `[workers.observability]` takes `issues = true`, which keeps [Cloudflare's Issues](https://developers.cloudflare.com/workers/observability/issues/) on for the project's Workers, and a worker group can override it (#5719). Before, switching Issues on in the dashboard lasted only until the next `bynk deploy`
----
+# 1284 — Cloudflare's Issues is switched by one key, and unset stays unset
 
-## ADR: issues-setting-is-passed-through
-title: Cloudflare's Issues is switched by one key, and unset stays unset
-summary: How `[workers.observability] issues` maps to Wrangler's setting, and why Bynk doesn't turn it on
+- **Status:** Accepted (#5721)
 
 **Context.** Cloudflare turns Issues off at a deploy whose configuration lacks `observability.issues`. Bynk writes that configuration, so switching Issues on in the dashboard lasted only until the next deploy (#5719).
 
