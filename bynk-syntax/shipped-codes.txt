@@ -20,6 +20,10 @@ bynk.actor.caller_not_admitted
 bynk.actor.claim_predicate_deprecated
 bynk.actor.claim_predicate_retired
 bynk.actor.duplicate_sum_scheme
+bynk.actor.envelope_in_sum
+bynk.actor.envelope_name_reserved
+bynk.actor.envelope_scheme_unsupported
+bynk.actor.envelope_source_unsupported
 bynk.actor.foreign_context_name_unkeyable
 bynk.actor.foreign_duplicate_secret
 bynk.actor.foreign_identity_unsupported
@@ -42,6 +46,7 @@ bynk.actor.oidc_not_in_sum
 bynk.actor.oidc_trust_from_is_secret
 bynk.actor.oidc_trust_from_not_string
 bynk.actor.outside_context
+bynk.actor.predicate_mixes_admission_and_envelope
 bynk.actor.queue_actor_not_enforced
 bynk.actor.refinement_base_unsupported
 bynk.actor.refinement_in_sum
@@ -389,6 +394,7 @@ bynk.given.cross_context_unknown_capability
 bynk.given.fn_outside_context
 bynk.given.fn_unsupported
 bynk.given.kind_needs_parameter
+bynk.given.missing_for_agent_call
 bynk.given.missing_for_call
 bynk.given.parameter_name_conflict
 bynk.given.parameter_outside_commons
@@ -457,6 +463,9 @@ bynk.http.cors_wildcard_credentials
 bynk.http.cors_wildcard_expose_credentials
 bynk.http.cors_with_pass_through
 bynk.http.csp_too_large
+bynk.http.discriminated_arm_rate_limit
+bynk.http.discriminated_route_no_catch_all
+bynk.http.discriminator_overlap_unproven
 bynk.http.duplicate_rejected
 bynk.http.duplicate_route
 bynk.http.error_status_position
