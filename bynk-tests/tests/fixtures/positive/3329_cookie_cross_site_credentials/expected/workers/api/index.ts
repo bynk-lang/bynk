@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -47,21 +47,21 @@ export default {
             if (method === "POST" && __matchPath("/host", path) !== null) {
               __route = "POST /host";
               const result = await surface.http_POST_host();
-              return __answered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /host" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /host" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
             if (method === "POST" && __matchPath("/login", path) !== null) {
               __route = "POST /login";
               const result = await surface.http_POST_login();
-              return __answered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
             if (method === "POST" && __matchPath("/plain", path) !== null) {
               __route = "POST /plain";
               const result = await surface.http_POST_plain();
-              return __answered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /plain" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /plain" }), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           if (__matchPath("/host", path) !== null) {

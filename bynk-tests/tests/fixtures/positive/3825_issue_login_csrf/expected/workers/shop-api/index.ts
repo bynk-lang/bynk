@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -50,7 +50,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/logins", path) !== null) {
               __route = "GET /logins";
               const result = await surface.http_GET_logins();
-              const __response = __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              const __response = __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -60,13 +60,13 @@ export default {
               const __v = await surface.http_POST_exchange__verify(request);
               if (__v.tag === "Err") {
                 const result = __v.error;
-                return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /exchange" }), request, ["Bearer realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+                return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /exchange" }), request, ["Bearer realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
               }
               if (!await __rateLimitAllowsKey(env.RATELIMIT_EXCHANGE_LIMIT, __v.value.key)) {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
               }
               const result = await surface.http_POST_exchange(__v.value.principal);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /exchange" }), request, ["Bearer realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /exchange" }), request, ["Bearer realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
@@ -98,14 +98,14 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_login(request, body);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
             if (method === "POST" && __matchPath("/ping", path) !== null) {
               __route = "POST /ping";
               const result = await surface.http_POST_ping();
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /ping" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /ping" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           if (__matchPath("/exchange", path) !== null) {

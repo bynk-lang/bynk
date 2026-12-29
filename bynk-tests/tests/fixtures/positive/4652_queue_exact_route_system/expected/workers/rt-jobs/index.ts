@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __bynkQueueRoute, __bynkQueueUnrouted } from "../../__bynk_runtime/queue_admit.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
@@ -86,7 +86,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/high", path) !== null) {
               __route = "GET /high";
               const result = await surface.http_GET_high();
-              const __response = __answered("rt.jobs", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api));
+              const __response = __logAnswered("rt.jobs", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -94,7 +94,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/normal", path) !== null) {
               __route = "GET /normal";
               const result = await surface.http_GET_normal();
-              const __response = __answered("rt.jobs", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api));
+              const __response = __logAnswered("rt.jobs", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Int outside the safe-integer range at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"rt.jobs\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

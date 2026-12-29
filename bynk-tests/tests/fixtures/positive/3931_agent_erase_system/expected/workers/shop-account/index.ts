@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -46,7 +46,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/close", path) !== null) {
               __route = "GET /close";
               const result = await surface.http_GET_close();
-              const __response = __answered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
+              const __response = __logAnswered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -54,7 +54,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/email", path) !== null) {
               __route = "GET /email";
               const result = await surface.http_GET_email();
-              const __response = __answered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
+              const __response = __logAnswered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -62,7 +62,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/open", path) !== null) {
               __route = "GET /open";
               const result = await surface.http_GET_open();
-              const __response = __answered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
+              const __response = __logAnswered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -70,7 +70,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/open-orders", path) !== null) {
               __route = "GET /open-orders";
               const result = await surface.http_GET_open_orders();
-              const __response = __answered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
+              const __response = __logAnswered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -78,7 +78,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/orders", path) !== null) {
               __route = "GET /orders";
               const result = await surface.http_GET_orders();
-              const __response = __answered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
+              const __response = __logAnswered("shop.account", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.account\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

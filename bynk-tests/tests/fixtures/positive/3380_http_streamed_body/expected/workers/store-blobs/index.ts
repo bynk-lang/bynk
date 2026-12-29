@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders, __requestBodyStream, __untilBodyTooLarge, __mediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders, __requestBodyStream, __untilBodyTooLarge, __mediaTypeMatches } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -57,7 +57,7 @@ export default {
               }
               const body = __bytes;
               const result = await surface.http_POST_small(body);
-              return __answered("store.blobs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /small" }), request, ["Bynk realm=\"store.blobs\""]), __security_blobs));
+              return __logAnswered("store.blobs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /small" }), request, ["Bynk realm=\"store.blobs\""]), __security_blobs));
             }
           }
           {
@@ -82,7 +82,7 @@ export default {
                 return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1000000 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __security_blobs);
               }
               const result = __handled.value;
-              return __answered("store.blobs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "PUT /blobs/:name" }), request, ["Bynk realm=\"store.blobs\""]), __security_blobs));
+              return __logAnswered("store.blobs", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "PUT /blobs/:name" }), request, ["Bynk realm=\"store.blobs\""]), __security_blobs));
             }
           }
           if (__matchPath("/blobs/:name", path) !== null) {

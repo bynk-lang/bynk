@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyCache, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyCache, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -43,7 +43,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/bad-tag", path) !== null) {
               __route = "GET /bad-tag";
               const result = await surface.http_GET_bad_tag();
-              const __response = __answered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"files\""]), __security_files));
+              const __response = __logAnswered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"files\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -51,7 +51,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/big", path) !== null) {
               __route = "GET /big";
               const result = await surface.http_GET_big();
-              const __response = __answered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"files\""]), __security_files));
+              const __response = __logAnswered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), request), request, ["Bynk realm=\"files\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -65,7 +65,7 @@ export default {
               const __raw_hex = __m.params["hex"];
               const hex = __raw_hex;
               const result = await surface.http_GET_dl_Param_hex(hex);
-              const __response = __answered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 31536000, "public", true), request), request, ["Bynk realm=\"files\""]), __security_files));
+              const __response = __logAnswered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 31536000, "public", true), request), request, ["Bynk realm=\"files\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -79,7 +79,7 @@ export default {
               const __raw_name = __m.params["name"];
               const name = __raw_name;
               const result = await surface.http_GET_index_Param_name(name);
-              const __response = __answered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 60, "public"), request), request, ["Bynk realm=\"files\""]), __security_files));
+              const __response = __logAnswered("files", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyCache(__httpResultToResponse(result, (__v: void) => null, { weakEtag: true }), 60, "public"), request), request, ["Bynk realm=\"files\""]), __security_files));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

@@ -1210,10 +1210,10 @@ fn rate_limit_refusal(
 
 /// The statements that return a route's finished response: on a `GET` route a `HEAD` answers the
 /// same status and headers with an empty body. #5720: a `500` the handler answered is logged by
-/// its route first (`answered` in the runtime).
+/// its route first (`logAnswered` in the runtime).
 pub(super) fn final_return(route: &HttpRoute, build: TsExpr) -> Vec<TsStmt> {
     let build = call(
-        ident("__answered"),
+        ident("__logAnswered"),
         vec![str_lit(route.context.clone()), ident("__route"), build],
     );
     if route.method == bynk_model::IrHttpMethod::Get {

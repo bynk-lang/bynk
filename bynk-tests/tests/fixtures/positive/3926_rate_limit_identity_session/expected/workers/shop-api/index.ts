@@ -5,7 +5,7 @@ import { Ok, Err } from "../../__bynk_runtime/result.js";
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __requestHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __requestHeaders } from "../../__bynk_runtime/http.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -51,7 +51,7 @@ export default {
             if (method === "POST" && __matchPath("/logout", path) !== null) {
               __route = "POST /logout";
               const result = await surface.http_POST_logout(request);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /logout" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /logout" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
@@ -60,7 +60,7 @@ export default {
               const __v = await surface.http_POST_rename__verify(request);
               if (__v.tag === "Err") {
                 const result = __v.error;
-                return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+                return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
               }
               if (!await __rateLimitAllowsKey(env.RATELIMIT_RENAME_LIMIT, __v.value.key)) {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
@@ -91,7 +91,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_rename(body, __v.value.principal);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
@@ -100,7 +100,7 @@ export default {
               const __v = await surface.http_POST_rename_from__verify(request);
               if (__v.tag === "Err") {
                 const result = __v.error;
-                return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename-from" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+                return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename-from" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
               }
               if (!await __rateLimitAllowsKey(env.RATELIMIT_RENAME_LIMIT, __v.value.key)) {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
@@ -131,7 +131,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_rename_from(__requestHeaders(request, "__Host-session"), body, __v.value.principal);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename-from" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "POST /rename-from" }), request, ["Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           if (__matchPath("/logout", path) !== null) {

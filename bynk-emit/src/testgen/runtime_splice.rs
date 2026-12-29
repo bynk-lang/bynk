@@ -327,12 +327,10 @@ mod tests {
         out
     }
 
-    /// `(module, name)`: a runtime export a fragment spells as a local of its own, or as a word of
-    /// a message, which a word scan cannot tell from a use (`import_shadow`'s
-    /// `UNIMPORTED_RUNTIME_OK` has the same entry).
+    /// `(module, name)`: a runtime export a fragment spells as a local of its own, which a word
+    /// scan cannot tell from a use (`import_shadow`'s `UNIMPORTED_RUNTIME_OK` has the same entry).
     const LOCAL_SPELLINGS: &[(&str, &str)] = &[
         ("hmac_signer", "signature"),
-        ("remote", "answered"),
         ("stub_wire", "BoundaryError"),
         ("test_filter", "Result"),
     ];

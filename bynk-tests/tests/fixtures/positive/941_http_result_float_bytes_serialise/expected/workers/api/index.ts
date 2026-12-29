@@ -5,7 +5,7 @@ import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __bynkBytesToBase64 } from "../../__bynk_runtime/bytes.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -44,7 +44,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/blob", path) !== null) {
               __route = "GET /blob";
               const result = await surface.http_GET_blob();
-              const __response = __answered("api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: globalThis.Uint8Array) => __bynkBytesToBase64(__v) as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __security_api));
+              const __response = __logAnswered("api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: globalThis.Uint8Array) => __bynkBytesToBase64(__v) as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -52,7 +52,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/ratio", path) !== null) {
               __route = "GET /ratio";
               const result = await surface.http_GET_ratio();
-              const __response = __answered("api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isFinite(v)) throw new globalThis.Error("non-finite Float at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __security_api));
+              const __response = __logAnswered("api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: number) => ((v: number) => { if (!globalThis.Number.isFinite(v)) throw new globalThis.Error("non-finite Float at boundary"); return v as __JsonValue; })(__v), { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

@@ -931,7 +931,7 @@ function baseHttpResultToResponse<T>(
  * holds nothing of the request, and nothing of the answer either. A fault has its own line,
  * and never comes here.
  */
-export function answered(context: string, route: string, response: Response): Response {
+export function logAnswered(context: string, route: string, response: Response): Response {
   if (response.status === 500) globalThis.console.error(withTrace(`${context} ${route} answered 500`));
   return response;
 }

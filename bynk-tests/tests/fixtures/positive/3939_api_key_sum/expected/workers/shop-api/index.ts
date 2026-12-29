@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, __privateByDefault, __rateLimitAllows, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __requestHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, __privateByDefault, __rateLimitAllows, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __requestHeaders } from "../../__bynk_runtime/http.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -59,7 +59,7 @@ export default {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
               }
               const result = await surface.http_GET_headers(request, __requestHeaders(request, undefined, ["authorization", "x-api-key"]));
-              const __response = __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bynk-ApiKey realm=\"shop.api\", header=\"X-Api-Key\""])), __cors_api, request.headers.get("origin")), __security_api));
+              const __response = __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bynk-ApiKey realm=\"shop.api\", header=\"X-Api-Key\""])), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -70,7 +70,7 @@ export default {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
               }
               const result = await surface.http_GET_maybe(request);
-              const __response = __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bynk realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              const __response = __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bynk realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -81,7 +81,7 @@ export default {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
               }
               const result = await surface.http_GET_session(request);
-              const __response = __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              const __response = __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -92,7 +92,7 @@ export default {
                 return __applySecurityHeaders(__applyCors(__rateLimitedResponse(60), __cors_api, request.headers.get("origin")), __security_api);
               }
               const result = await surface.http_GET_whoami(request);
-              const __response = __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bynk-ApiKey realm=\"shop.api\", header=\"X-Api-Key\"", "Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
+              const __response = __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__privateByDefault(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bearer realm=\"shop.api\"", "Bearer realm=\"shop.api\"", "Bynk-ApiKey realm=\"shop.api\", header=\"X-Api-Key\"", "Bynk-Cookie realm=\"shop.api\""])), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -136,7 +136,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_clients_Param_id_keys(id, body);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ApiKeySecret, { notGet: "POST /clients/:id/keys" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ApiKeySecret, { notGet: "POST /clients/:id/keys" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
@@ -179,7 +179,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               const body = __r_body.value;
               const result = await surface.http_POST_robots_Param_id_keys(id, body);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ApiKeySecret, { notGet: "POST /robots/:id/keys" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ApiKeySecret, { notGet: "POST /robots/:id/keys" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           {
@@ -201,7 +201,7 @@ export default {
               if (__r_key.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_key.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
               const key = __r_key.value;
               const result = await surface.http_DELETE_clients_Param_id_keys_Param_key(id, key);
-              return __answered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "DELETE /clients/:id/keys/:key" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: void) => null, { notGet: "DELETE /clients/:id/keys/:key" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
             }
           }
           if (__matchPath("/clients/:id/keys", path) !== null) {

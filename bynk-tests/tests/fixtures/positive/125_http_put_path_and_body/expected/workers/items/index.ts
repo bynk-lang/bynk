@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -77,7 +77,7 @@ export default {
               if (__r_body.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const body = __r_body.value;
               const result = await surface.http_PUT_items_Param_id(id, body);
-              return __answered("items", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ItemView, { notGet: "PUT /items/:id" }), request, ["Bynk realm=\"items\""]), __security_api));
+              return __logAnswered("items", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, handlers.__serialise_ItemView, { notGet: "PUT /items/:id" }), request, ["Bynk realm=\"items\""]), __security_api));
             }
           }
           if (__matchPath("/items/:id", path) !== null) {

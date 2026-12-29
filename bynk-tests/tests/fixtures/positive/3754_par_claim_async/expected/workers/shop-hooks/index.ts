@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -49,7 +49,7 @@ export default {
               const __raw_id = __m.params["id"];
               const id = __raw_id;
               const result = await surface.http_POST_hooks_Param_id(id);
-              return __answered("shop.hooks", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /hooks/:id" }), request, ["Bynk realm=\"shop.hooks\""]), __security_api));
+              return __logAnswered("shop.hooks", __route, __applySecurityHeaders(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /hooks/:id" }), request, ["Bynk realm=\"shop.hooks\""]), __security_api));
             }
           }
           if (__matchPath("/hooks/:id", path) !== null) {

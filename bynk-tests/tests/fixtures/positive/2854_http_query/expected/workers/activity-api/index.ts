@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyCache, __applyChallenge, __answered, type __SecurityPolicy, __applySecurityHeaders, __queryObject, __requestQuery } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyCache, __applyChallenge, __logAnswered, type __SecurityPolicy, __applySecurityHeaders, __queryObject, __requestQuery } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -49,7 +49,7 @@ export default {
               if (__r_query.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_query.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const query = __r_query.value;
               const result = await surface.http_GET_activity(query);
-              const __response = __answered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
+              const __response = __logAnswered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -62,7 +62,7 @@ export default {
               if (__r_query.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_query.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const query = __r_query.value;
               const result = await surface.http_GET_cached(query);
-              const __response = __answered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyCache(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), 60, "public"), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
+              const __response = __logAnswered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__applyCache(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), 60, "public"), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -70,7 +70,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/echo", path) !== null) {
               __route = "GET /echo";
               const result = await surface.http_GET_echo(__requestQuery(request));
-              const __response = __answered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
+              const __response = __logAnswered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -83,7 +83,7 @@ export default {
               if (__r_query.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_query.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const query = __r_query.value;
               const result = await surface.http_GET_priced(query);
-              const __response = __answered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
+              const __response = __logAnswered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -102,7 +102,7 @@ export default {
               if (__r_query.tag === "Err") return __applySecurityHeaders(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_query.error)), { status: 400, headers: { "content-type": "application/json" } }), __security_api);
               const query = __r_query.value;
               const result = await surface.http_GET_activity_Param_owner(owner, query);
-              const __response = __answered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
+              const __response = __logAnswered("activity.api", __route, __applySecurityHeaders(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"activity.api\""]), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }

@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __answered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
 import { __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 
@@ -57,7 +57,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/partner/ping", path) !== null) {
               __route = "GET /partner/ping";
               const result = await surface.http_GET_partner_ping();
-              const __response = __answered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __cors_partner, request.headers.get("origin")), __security_partner));
+              const __response = __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __cors_partner, request.headers.get("origin")), __security_partner));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -65,7 +65,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/partners/ping", path) !== null) {
               __route = "GET /partners/ping";
               const result = await surface.http_GET_partners_ping();
-              const __response = __answered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __cors_partners, request.headers.get("origin")), __security_partners));
+              const __response = __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __cors_partners, request.headers.get("origin")), __security_partners));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
@@ -73,7 +73,7 @@ export default {
             if ((method === "GET" || method === "HEAD") && __matchPath("/ping", path) !== null) {
               __route = "GET /ping";
               const result = await surface.http_GET_ping();
-              const __response = __answered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              const __response = __logAnswered("api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"api\""]), __cors_api, request.headers.get("origin")), __security_api));
               return method === "HEAD" ? __headResponse(__response) : __response;
             }
           }
