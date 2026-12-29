@@ -3,14 +3,14 @@
   "run_id": 52553397726,
   "run_attempt": 3,
   "event": "schedule",
-  "conclusion": null,
+  "conclusion": "failure",
   "head_branch": "main",
   "head_sha": "ee6dcd3dfd3f4230abd4d5277f804645e847c675",
   "fork": false,
   "created_at": "2026-12-29T15:32:40Z",
   "run_started_at": "2026-12-29T16:30:05Z",
-  "updated_at": "2026-12-29T16:30:08Z",
-  "duration_s": 3,
+  "updated_at": "2026-12-29T16:51:12Z",
+  "duration_s": 1267,
   "pr": null,
   "jobs": [
     {
@@ -92,10 +92,10 @@
     },
     {
       "name": "Test suite (macos-latest)",
-      "conclusion": null,
+      "conclusion": "cancelled",
       "os": "macos",
       "queue_s": 0,
-      "duration_s": null
+      "duration_s": 1225
     },
     {
       "name": "Mark green draft ready for review",
@@ -138,13 +138,120 @@
       "os": "windows",
       "queue_s": -3320,
       "duration_s": 2309
+    },
+    {
+      "name": "Coverage (report-only)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3409,
+      "duration_s": 1800
+    },
+    {
+      "name": "Dev Container feature (test)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3429,
+      "duration_s": 151
+    },
+    {
+      "name": "Registry core wasm (build, size, parity)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3429,
+      "duration_s": 62
+    },
+    {
+      "name": "Installers (PSScriptAnalyzer)",
+      "conclusion": "success",
+      "os": "windows",
+      "queue_s": -3431,
+      "duration_s": 45
+    },
+    {
+      "name": "Dependency review (PRs)",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -3435
+    },
+    {
+      "name": "Lint (clippy -D warnings)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3429,
+      "duration_s": 75
+    },
+    {
+      "name": "Cross-component drift guards",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -3436
+    },
+    {
+      "name": "Browser artefacts (package)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3431,
+      "duration_s": 515
+    },
+    {
+      "name": "Runtime package (@bynk/runtime)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3419,
+      "duration_s": 33
+    },
+    {
+      "name": "API docs (cargo doc)",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": -3432,
+      "duration_s": 49
+    },
+    {
+      "name": "CI green",
+      "conclusion": "failure",
+      "os": "linux",
+      "queue_s": 14,
+      "duration_s": 8
+    },
+    {
+      "name": "Report a failed nightly",
+      "conclusion": "success",
+      "os": "linux",
+      "queue_s": 7,
+      "duration_s": 9
+    },
+    {
+      "name": "Record the suite result",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": -1
+    },
+    {
+      "name": "Decide what the suite record says",
+      "conclusion": "skipped",
+      "os": "linux",
+      "queue_s": 0,
+      "duration_s": 0
+    },
+    {
+      "name": "Report the suite record to the CI-health issue",
+      "conclusion": "skipped",
+      "os": "other",
+      "queue_s": 0,
+      "duration_s": 0
     }
   ],
-  "failed_jobs": [],
+  "failed_jobs": [
+    "CI green"
+  ],
   "runner_s": {
-    "linux": 4033,
-    "macos": 25,
-    "windows": 2332
+    "linux": 6735,
+    "macos": 1250,
+    "windows": 2377
   },
   "ejection": false,
   "merge": null,
