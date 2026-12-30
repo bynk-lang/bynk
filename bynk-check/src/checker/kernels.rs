@@ -3068,11 +3068,23 @@ pub(crate) fn check_string_kernel_method(
             ExprKind::StrLit(literal, ..) => {
                 if let Err(e) = super::refinements::check_regex_literal(literal, pattern.span) {
                     ctx.errors.push(e);
-                } else if matches!(op, Some(StringOp::FindRegexNamed)) {
-                    if let Some(name) = crate::regex_groups::duplicate_group_name(literal) {
-                        ctx.errors.push(duplicate_group_name(&name, pattern.span));
-                    } else if crate::regex_groups::group_names(literal).is_empty() {
-                        ctx.errors.push(no_named_groups(pattern.span));
+                } else {
+                    ctx.errors.extend(super::refinements::inline_flags_warning(
+                        literal,
+                        pattern.span,
+                    ));
+                    if matches!(op, Some(StringOp::FindRegexNamed)) {
+                        if let Some(name) = crate::regex_groups::duplicate_group_name(literal) {
+                            ctx.errors.push(duplicate_group_name(&name, pattern.span));
+                        } else if crate::regex_groups::group_names(literal).is_empty() {
+                            ctx.errors.push(no_named_groups(pattern.span));
+                        }
+                    } else {
+                        ctx.errors
+                            .extend(super::refinements::repeated_group_name_warning(
+                                literal,
+                                pattern.span,
+                            ));
                     }
                 }
             }
