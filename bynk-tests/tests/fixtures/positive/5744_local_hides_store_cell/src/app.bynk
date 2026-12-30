@@ -1,0 +1,64 @@
+---
+#5744: a parameter, a `let`, a pattern binding and a lambda parameter each hide a `store` cell of the
+same name. Each handler's types differ from the cell's where they can, so a mix-up can't type-check.
+---
+context app
+
+agent Thing {
+  key id: String
+
+  store owner: Cell[String] = "cell"
+
+  on call byParam(owner: Int) -> Effect[Int] {
+    owner + 1
+  }
+
+  on call byLet() -> Effect[String] {
+    let owner = "local"
+    owner
+  }
+
+  on call byArm(x: Option[Int]) -> Effect[Int] {
+    match x {
+      Some(owner) => owner + 1
+      None => 0
+    }
+  }
+
+  on call byLetElse(x: Option[Int]) -> Effect[Int] {
+    let Some(owner) = x else { 0 }
+    owner + 1
+  }
+
+  on call byLambda(xs: List[Int]) -> Effect[List[Int]] {
+    xs.map((owner) => owner + 1)
+  }
+
+  // A method on a hidden name is the local's own, not the cell's `update`.
+  on call paramMethod(owner: List[Int]) -> Effect[Int] {
+    owner.length()
+  }
+
+  on call letMethod() -> Effect[List[Int]] {
+    let owner = [1, 2]
+    owner.map((n) => n + 1)
+  }
+
+  on call setTrimmed(who: String) -> Effect[()] {
+    let owner = who.trim()
+    owner := owner
+  }
+
+  // The write's target is always the cell, and its value the parameter.
+  on call set(owner: String) -> Effect[()] {
+    owner := owner
+  }
+
+  on call shout() -> Effect[()] {
+    owner.update((owner) => "\(owner)!")
+  }
+
+  on call get() -> Effect[String] {
+    owner
+  }
+}

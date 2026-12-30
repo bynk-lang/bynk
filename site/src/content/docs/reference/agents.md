@@ -106,7 +106,9 @@ field's type type-checks. (Legal-transition tables are a later increment;
 
 ## Reading and writing state
 
-- **Read** a `store` field by its bare name (`count`, `status`).
+- **Read** a `store` field by its bare name (`count`, `status`). A handler parameter or
+  a local of the same name hides the field, so `on call set(count: Int)` can write
+  `count := count`: the target is the field, and the value is the parameter.
 - **Write** a `Cell` with `name := <value>`. A `:=` is valid only against a
   `store Cell` field (`bynk.cell.invalid_target`); the value must match the cell's
   type; and a `:=` whose right-hand side names its own field is rejected

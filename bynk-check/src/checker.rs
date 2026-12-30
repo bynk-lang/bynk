@@ -2461,7 +2461,10 @@ pub fn check_handler_body(
         param_scope.insert(binder, binder_ty);
     }
     if let Some(self_scope) = agent_self_scope {
-        param_scope.extend(self_scope);
+        // #5744: a parameter hides a `Cell` of the same name.
+        for (name, ty) in self_scope {
+            param_scope.entry(name).or_insert(ty);
+        }
     }
     let effectful = return_ty.is_effect(tys);
     // #3959: a capability parameter on a handler was refused, not unused.
@@ -4436,12 +4439,12 @@ pub struct UnrecordedArgs {
 #[derive(Debug, Clone)]
 pub struct StoreNames {
     pub agent: String,
-    /// The `Cell` fields: in the handler's outermost scope, where a bare name reads them (and wins
-    /// over a parameter of the same name).
+    /// The `Cell` fields: in the handler's outermost scope, where a bare name reads them unless a
+    /// parameter has the same name (#5744).
     pub cells: HashSet<String>,
     /// The `Map`, `Set`, `Cache` and `Log` fields: in no scope, so any binding of the name shadows.
     pub collections: HashSet<String>,
-    /// #5742: the handler's parameters. A record's shorthand field named like one reads it.
+    /// #5744: the handler's parameters. Each hides a field of the same name.
     pub params: HashSet<String>,
     /// #5742: while the right-hand side of a `:=` is checked, the cell it writes.
     pub writing: Option<CellWrite>,
@@ -4728,6 +4731,8 @@ impl<'a> Ctx<'a> {
     /// handler's own binding shadows (a `let`, a pattern or a lambda parameter, anything in an inner
     /// scope) is that binding's, not the field's. The agent's fields live in the outermost scope, and
     /// a collection field (`Map`, `Set`, `Cache`, `Log`) is in no scope at all.
+    ///
+    /// [`Self::reads_cell`] is the same question for a `Cell` alone.
     pub fn record_store_use(&mut self, id: &Ident) {
         let Some(owner) = &self.store_names else {
             return;
@@ -4742,7 +4747,9 @@ impl<'a> Ctx<'a> {
         } else {
             return;
         };
-        if self.scopes.iter().skip(skip).any(|s| s.contains_key(name)) {
+        if owner.params.contains(name)
+            || self.scopes.iter().skip(skip).any(|s| s.contains_key(name))
+        {
             return;
         }
         let key = format!("{}.{name}", owner.agent);
@@ -4778,19 +4785,25 @@ impl<'a> Ctx<'a> {
 
     /// #5742: the type of the binding a record's shorthand field `{ name }` reads. Inside a `:=`, a
     /// shorthand that reads the cell being written is noted ([`Self::begin_cell_write`]): it is no
-    /// expression, so [`expr_reads_ident`] does not see it. A binding of an inner scope or a
-    /// parameter is what the shorthand reads instead, as in the emitter's `shorthand_value`.
+    /// expression, so [`expr_reads_ident`] does not see it.
     pub fn shorthand_ty(&mut self, name: &str) -> Option<TyId> {
-        let inner = self.scopes.iter().skip(1).any(|s| s.contains_key(name));
-        if let Some(names) = &mut self.store_names
-            && !inner
-            && !names.params.contains(name)
-            && let Some(w) = &mut names.writing
+        if self.reads_cell(name)
+            && let Some(w) = self.store_names.as_mut().and_then(|n| n.writing.as_mut())
             && w.cell == name
         {
             w.read_by_shorthand = true;
         }
         self.lookup(name)
+    }
+
+    /// #5744: whether `name`, read here, is the agent's `Cell` of that name: a parameter or a binding
+    /// of an inner scope (a `let`, a pattern, a lambda parameter) hides it, as in the emitter's
+    /// `state_field_read`.
+    pub fn reads_cell(&self, name: &str) -> bool {
+        self.store_names
+            .as_ref()
+            .is_some_and(|n| n.cells.contains(name) && !n.params.contains(name))
+            && !self.scopes.iter().skip(1).any(|s| s.contains_key(name))
     }
 
     /// #5742: start checking the right-hand side of a `:=` to `cell`. Returns the write it is nested
@@ -6495,7 +6508,10 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                         let outer = ctx.begin_cell_write(&a.target.name);
                         let value_ty = type_of(&a.value, Some(elem_ty), ctx);
                         let shorthand_read = ctx.end_cell_write(outer);
-                        if shorthand_read || expr_reads_ident(&a.value, &a.target.name) {
+                        if shorthand_read
+                            || (ctx.reads_cell(&a.target.name)
+                                && expr_reads_ident(&a.value, &a.target.name))
+                        {
                             ctx.errors.push(
                                 CompileError::new(
                                     "bynk.cell.self_reference",
@@ -6976,18 +6992,17 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             // `store_fields` map, then dispatch by kind, instead of five
             // sequential per-kind lookups.
             //
-            // Note: unlike the other store kinds, a `Cell` field is
-            // deliberately bound into scope by `self_scope` (v0.81: "each
-            // `Cell` store field is a bare local of its element type") so a
-            // bare read derefs it — so `ctx.lookup` legitimately finds it and
-            // no `is_none()` guard belongs there; a local sharing a cell's
-            // name is a scope-construction question, not a dispatch-order
-            // one. Every other kind requires `ctx.lookup(...).is_none()` so a
-            // local that happens to share a store field's name is not
-            // shadowed by the store dispatch.
+            // A local that shares a store field's name hides it. A `Cell` field
+            // is itself bound into scope by `self_scope` (v0.81: "each `Cell`
+            // store field is a bare local of its element type") so a bare read
+            // derefs it, so `ctx.lookup` finds it and `reads_cell` tells the two
+            // apart (#5744); every other kind is in no scope.
             if let ExprKind::Ident(id) = &receiver.kind
                 && let Some(field) = ctx.store_field_use(id)
-                && (matches!(field, StoreField::Cell(_)) || ctx.lookup(id.name.as_str()).is_none())
+                && match field {
+                    StoreField::Cell(_) => ctx.reads_cell(&id.name),
+                    _ => ctx.lookup(id.name.as_str()).is_none(),
+                }
             {
                 match field {
                     // v0.82 (ADR 0110): `<map>.<op>(…)` on a `store Map[K, V]`

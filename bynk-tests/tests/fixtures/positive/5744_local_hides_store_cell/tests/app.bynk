@@ -1,0 +1,54 @@
+suite app
+
+case "a parameter hides the cell" {
+  let v <- Thing("a").byParam(1)
+  expect v == 2
+}
+
+case "a let hides the cell" {
+  let v <- Thing("a").byLet()
+  expect v == "local"
+}
+
+case "a match binding hides the cell" {
+  let v <- Thing("a").byArm(Some(1))
+  expect v == 2
+}
+
+case "a let-else binding hides the cell" {
+  let v <- Thing("a").byLetElse(Some(1))
+  expect v == 2
+}
+
+case "a lambda parameter hides the cell" {
+  let v <- Thing("a").byLambda([1])
+  expect v == [2]
+}
+
+case "a cell is written from a parameter of its name" {
+  do Thing("b").set("given")
+  do Thing("b").shout()
+  let v <- Thing("b").get()
+  expect v == "given!"
+}
+
+case "a method on a hiding parameter is the parameter's" {
+  let v <- Thing("d").paramMethod([1, 2, 3])
+  expect v == 3
+}
+
+case "a method on a hiding let is the let's" {
+  let v <- Thing("d").letMethod()
+  expect v == [2, 3]
+}
+
+case "a cell is written from a let of its name" {
+  do Thing("e").setTrimmed(" given ")
+  let v <- Thing("e").get()
+  expect v == "given"
+}
+
+case "an unhidden name still reads the cell" {
+  let v <- Thing("c").get()
+  expect v == "cell"
+}

@@ -194,8 +194,13 @@ pub(super) fn lower_ident(e: &Expr, id: &Ident, cx: &mut LowerCtx) -> bynk_ts::T
     local_read(&id.name, cx)
 }
 
-/// The read of an agent's state field by its bare name, or `None` when `name` is not one here.
+/// The read of an agent's state field by its bare name, or `None` when `name` is not one here: a
+/// local or parameter of the same name hides the field (#5744), as the checker's `Ctx::reads_cell`
+/// types it.
 fn state_field_read(name: &str, cx: &LowerCtx) -> Option<bynk_ts::TsExpr> {
+    if cx.is_local(name) {
+        return None;
+    }
     // v0.80: inside an invariant predicate, a state field is read off the
     // proposed-state value (`s.<field>`).
     if let Some((var, fields)) = cx.invariant_state()
@@ -225,15 +230,9 @@ fn local_read(name: &str, cx: &LowerCtx) -> bynk_ts::TsExpr {
     )
 }
 
-/// #5742: what a record literal's shorthand field `{ name }` reads: the local of that name when
-/// there is one, else the agent's state field.
+/// #5742: what a record literal's shorthand field `{ name }` reads, as `{ name: name }` would.
 pub(super) fn shorthand_value(name: &str, cx: &LowerCtx) -> bynk_ts::TsExpr {
-    if !cx.is_local(name)
-        && let Some(read) = state_field_read(name, cx)
-    {
-        return read;
-    }
-    local_read(name, cx)
+    state_field_read(name, cx).unwrap_or_else(|| local_read(name, cx))
 }
 
 pub(super) fn lower_field_access(
