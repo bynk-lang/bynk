@@ -34,6 +34,21 @@ agent Thing {
     xs.map((owner) => owner + 1)
   }
 
+  // A method on a hidden name is the local's own, not the cell's `update`.
+  on call paramMethod(owner: List[Int]) -> Effect[Int] {
+    owner.length()
+  }
+
+  on call letMethod() -> Effect[List[Int]] {
+    let owner = [1, 2]
+    owner.map((n) => n + 1)
+  }
+
+  on call setTrimmed(who: String) -> Effect[()] {
+    let owner = who.trim()
+    owner := owner
+  }
+
   // The write's target is always the cell, and its value the parameter.
   on call set(owner: String) -> Effect[()] {
     owner := owner

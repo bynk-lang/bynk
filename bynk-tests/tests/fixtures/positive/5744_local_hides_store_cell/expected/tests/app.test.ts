@@ -115,13 +115,65 @@ async function test_a_cell_is_written_from_a_parameter_of_its_name() {
 }
 
 // case tier: unit
+async function test_a_method_on_a_hiding_parameter_is_the_parameter_s() {
+  try {
+    __ns_app.__resetAgents();
+    const deps = __makeTestDeps();
+    const { Thing, __makeThing } = __ns_app;
+    const v = await __makeThing("d").paramMethod([1, 2, 3], deps);
+    if (!(v === 3)) { throw __bynkExpectFailure("tests/app.bynk:37:10", 759, 765, "expect v == 3\n  expected: v == 3\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow((3))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
+async function test_a_method_on_a_hiding_let_is_the_let_s() {
+  try {
+    __ns_app.__resetAgents();
+    const deps = __makeTestDeps();
+    const { Thing, __makeThing } = __ns_app;
+    const v = await __makeThing("d").letMethod(deps);
+    if (!(__bynkEq(v, [2, 3]))) { throw __bynkExpectFailure("tests/app.bynk:42:10", 859, 870, "expect v == [2, 3]\n  expected: v == [2, 3]\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(([2, 3]))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
+async function test_a_cell_is_written_from_a_let_of_its_name() {
+  try {
+    __ns_app.__resetAgents();
+    const deps = __makeTestDeps();
+    const { Thing, __makeThing } = __ns_app;
+    await __makeThing("e").setTrimmed(" given ", deps);
+    const v = await __makeThing("e").get(deps);
+    if (!(v === "given")) { throw __bynkExpectFailure("tests/app.bynk:48:10", 999, 1011, "expect v == \"given\"\n  expected: v == \"given\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("given"))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
 async function test_an_unhidden_name_still_reads_the_cell() {
   try {
     __ns_app.__resetAgents();
     const deps = __makeTestDeps();
     const { Thing, __makeThing } = __ns_app;
     const v = await __makeThing("c").get(deps);
-    if (!(v === "cell")) { throw __bynkExpectFailure("tests/app.bynk:37:10", 730, 741, "expect v == \"cell\"\n  expected: v == \"cell\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("cell"))); }
+    if (!(v === "cell")) { throw __bynkExpectFailure("tests/app.bynk:53:10", 1099, 1110, "expect v == \"cell\"\n  expected: v == \"cell\"\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(("cell"))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -133,7 +185,7 @@ async function test_an_unhidden_name_still_reads_the_cell() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a parameter hides the cell", "a let hides the cell", "a match binding hides the cell", "a let-else binding hides the cell", "a lambda parameter hides the cell", "a cell is written from a parameter of its name", "an unhidden name still reads the cell"];
+export const __bynkCases: readonly string[] = ["a parameter hides the cell", "a let hides the cell", "a match binding hides the cell", "a let-else binding hides the cell", "a lambda parameter hides the cell", "a cell is written from a parameter of its name", "a method on a hiding parameter is the parameter's", "a method on a hiding let is the let's", "a cell is written from a let of its name", "an unhidden name still reads the cell"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -171,6 +223,24 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a cell is written from a parameter of its name")) {
     const started = __bynkCaseNow();
     const r = { name: "a cell is written from a parameter of its name", ...(await test_a_cell_is_written_from_a_parameter_of_its_name()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a method on a hiding parameter is the parameter's")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a method on a hiding parameter is the parameter's", ...(await test_a_method_on_a_hiding_parameter_is_the_parameter_s()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a method on a hiding let is the let's")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a method on a hiding let is the let's", ...(await test_a_method_on_a_hiding_let_is_the_let_s()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a cell is written from a let of its name")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a cell is written from a let of its name", ...(await test_a_cell_is_written_from_a_let_of_its_name()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

@@ -1,2 +1,2 @@
 # #5744: run by tests/system/behaviour_fixtures.rs; see that file for the format.
-passed=7 failed=0
+passed=10 failed=0

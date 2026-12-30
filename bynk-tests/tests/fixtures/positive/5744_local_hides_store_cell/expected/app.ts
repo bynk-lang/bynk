@@ -101,6 +101,28 @@ export class Thing {
     return (xs).map((__x: number) => ((owner: number) => __bynkIntAdd(owner, 1))(__x));
   }
 
+  async paramMethod(owner: readonly number[], deps: {}): globalThis.Promise<number> {
+    const __state = await this.loadState();
+    return (owner).length;
+  }
+
+  async letMethod(deps: {}): globalThis.Promise<readonly number[]> {
+    const __state = await this.loadState();
+    const owner = [1, 2];
+    return (owner).map((__x: number) => ((n: number) => __bynkIntAdd(n, 1))(__x));
+  }
+
+  async setTrimmed(who: string, deps: {}): globalThis.Promise<void> {
+    const __state = { ...(await this.loadState()) };
+    const __result = await (async () => {
+      const owner = who.trim();
+      __state.owner = owner;
+      return undefined;
+    })();
+    await this.commitState(__state);
+    return __result;
+  }
+
   async set(owner: string, deps: {}): globalThis.Promise<void> {
     const __state = { ...(await this.loadState()) };
     const __result = await (async () => {
