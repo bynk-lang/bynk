@@ -1713,6 +1713,22 @@ jobs:
                    tree-sitter-bynk.wasm highlights.scm VERSION; do
             grep -qx "bynk-web-v0.0.0-ci/$f" listing || { echo "::error::bynk-web tarball is missing $f"; exit 1; }
           done
+      # Cloudflare refuses a static asset over 25 MiB (26214400 bytes), so a larger module can't be
+      # deployed by the playground; bynk-lang/vscode-bynk holds it to the same size. v1.4.0 shipped
+      # over it, and nothing here noticed. The budget is below that limit, so growth fails here with
+      # room left to deal with it. It was 17.4 MB on 30 December 2026.
+      # For a change to a compiler crate this is a post-merge check: the job's path filter leaves
+      # those out, because the build is slow, so such growth fails on `main` and not in its own PR.
+      - name: Size budget of the compiler module
+        env:
+          BUDGET_BYTES: "20971520" # 20 MiB, after wasm-opt
+        run: |
+          size="$(tar xzOf "$RUNNER_TEMP/web-assets/bynk-web-v0.0.0-ci.tar.gz" bynk-web-v0.0.0-ci/bynk_wasm_bg.wasm | wc -c)"
+          echo "bynk_wasm_bg.wasm: $size bytes (budget $BUDGET_BYTES)"
+          if [ "$size" -gt "$BUDGET_BYTES" ]; then
+            echo "::error::bynk_wasm_bg.wasm is $size bytes, over the $BUDGET_BYTES budget. Find what grew; Cloudflare refuses it past 26214400."
+            exit 1
+          fi
       # bynk-lang/playground src/app.ts: `import init, { bynk_compile, bynk_analyze,
       # bynk_hover, bynk_complete } from "./vendor/bynk_wasm.js"`. Each signature
       # is matched as a whole line, so a changed parameter or return type fails
