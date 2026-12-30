@@ -1,0 +1,7 @@
+# CodeQL canary — deliberately vulnerable; see ../README.md.
+[project]
+name = "canary-login-csrf-agent"
+version = "0.1.0"
+
+[deploy.workers.both]
+contexts = ["idp", "web"]

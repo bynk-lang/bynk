@@ -1,0 +1,27 @@
+context signin
+
+consumes bynk { Cookie, Clock }
+
+type UserId = String where NonEmpty
+
+type Login = {
+  user: String,
+}
+
+actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
+
+---
+CANARY (CWE-352, login CSRF), once `unfix.sed` has taken the check out: the
+route issues its session through a function.
+---
+fn startSession(id: UserId) -> Effect[Cookie] given Clock {
+  Member.issue(id)
+}
+
+service api from http {
+  on POST("/login") (body: Login) -> Effect[HttpResult[String]] by Visitor given Clock {
+    let Ok(id) = UserId.of(body.user) else { BadRequest("bad user") }
+    let c <- startSession(id)
+    Created("welcome").withCookie(c)
+  }
+}

@@ -7,8 +7,9 @@ name: CodeQL (emitted TypeScript)
 # The stock JS/TS models have no notion of a Cloudflare module Worker, so on
 # their own they see no user input in Bynk's output and pass forever. The
 # models in .github/codeql/bynk-emitted/ add the Worker request as a source and
-# the Response `Location` header as a redirect sink, and four deliberately
-# vulnerable canary projects prove they still fire: a canary that is not
+# the Response `Location` header as a redirect sink, its rule queries check
+# promises only Bynk makes, and deliberately vulnerable canary projects prove
+# they still fire: a canary that is not
 # flagged fails this run (and its results are not uploaded, so a broken model
 # can't quietly close real alerts).
 #
@@ -43,6 +44,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The other body of real programs to scan. Its default branch, not a pin:
+      # the point is what this compiler makes of it today.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bynk-lang/showcase
+          path: .showcase
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # 1.98.0
       # Restore only: a nightly-only entry saved every night would count
       # against the repo's cache quota and could evict the PR stage's caches.
@@ -59,10 +67,11 @@ jobs:
         id: codeql
         with:
           languages: javascript-typescript
-      - name: Compile examples + canaries and analyse
+      - name: Compile, stage and analyse
         env:
           BYNK: ${{ github.workspace }}/target/debug/bynk
           CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+          SHOWCASE: ${{ github.workspace }}/.showcase
         run: |
           out="$RUNNER_TEMP/codeql-emitted"
           scripts/codeql-emitted.sh "$out"
@@ -74,7 +83,7 @@ jobs:
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           # The category (`emitted-ts`) is embedded by the script.
-          sarif_file: ${{ runner.temp }}/codeql-emitted/results-examples.sarif
+          sarif_file: ${{ runner.temp }}/codeql-emitted/results-upload.sarif
 
   report:
     name: Report a failed scan

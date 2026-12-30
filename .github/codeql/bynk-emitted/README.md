@@ -11,6 +11,32 @@ in the output, so `codeql.yml` never sees it.
 - It is **out of band on purpose**. It has no PR, merge-queue or push trigger,
   is not part of `CI green`, and is not run by any release job.
 
+## What it scans
+
+| corpus | from | why |
+|---|---|---|
+| `examples` | `examples/*`, compiled | whole programs |
+| `showcase` | [bynk-lang/showcase](https://github.com/bynk-lang/showcase)'s default branch, compiled by this compiler | whole programs that use about twice as much of the runtime |
+| `fixtures` | `bynk-tests/tests/fixtures/positive/*/expected/workers`, as checked in | the shapes real programs rarely have, which is where a rule gets missed |
+
+- A showcase project that doesn't build for Workers is built as a bundle. One
+  this compiler refuses is skipped and named in the summary.
+- The fixtures have no runtime modules, so the rule queries see them but flows
+  that pass through the runtime do not.
+
+## Rule queries
+
+The stock queries know nothing of what Bynk promises about its own output. A
+rule query states one promise and follows calls to check it.
+
+| query | promise |
+|---|---|
+| [`bynk/emitted-login-csrf`](queries/LoginCsrf.ql) | a non-`GET` route that can reach `Actor.issue` is refused by `__csrfAllowed` first |
+
+[`BynkReach.qll`](BynkReach.qll) says what a route reaches. It adds to CodeQL's
+call graph the calls that are strings or RPC in the generated code: another
+context's service (`__callService`) and an agent's handler (`__make<Agent>`).
+
 ## Why custom models
 
 CodeQL's stock JavaScript/TypeScript models know Express and Node, not a
@@ -18,13 +44,14 @@ Cloudflare module Worker. Over Bynk's output they find **no user input at all**.
 The #255 experiment got zero results from 89 queries, and a scan with only the
 stock models would pass whatever the emitter produced.
 
-[`BynkEmitted.qll`](BynkEmitted.qll) adds two models and one taint step:
+[`BynkEmitted.qll`](BynkEmitted.qll) adds two models, a taint step and a sanitiser:
 
 | model | what it is |
 |---|---|
 | `WorkerFetchRequest` | the `request` parameter of `export default { fetch(request, env, ctx) }`, as a remote source (and as a redirect source) |
 | `ReadBodyCappedStep` | taint steps through `__readBodyCapped(request, cap)` and the `new TextDecoder().decode(bytes)` after it; the capped read copies the body via a stream reader and `Uint8Array.set` (neither is followed by default); without it every JSON-body flow is cut at the capped read (#4410) |
 | `ResponseLocationHeader` | `new Response(_, { headers: { location: v } })` (how `httpResultToResponse` writes the 3xx `HttpResult`s), or `headers.set/append("location", v)`, as a URL-redirect sink |
+| `UrlSafeRefinement` | a value whose refined type's `Matches(...)` allows only letters, digits, `-` and `_` can't change a URL's host, path or query, so it is not a request-forgery source |
 
 The canaries showed which other models are **not** needed:
 
@@ -75,8 +102,16 @@ issue.
 | `ssrf-option` | `Option[String]` body field → `Fetch.send` URL | the `Option` codec |
 | `redirect-query` | `?next=` → `Found` | the query decoder, `httpResultToResponse` |
 | `redirect-result` | body field → `Result` → `SeeOther` | the `Result` codec |
+| `ssrf-refined` | refined body field → `Fetch.send` URL | a `Matches` that allows any host |
+| `login-csrf-fn` | session issued with no cross-site check | a function |
+| `login-csrf-service` | the same | another context's service |
+| `login-csrf-agent` | the same | an agent, then a context in the same Worker group |
 
-Canary results are stripped before upload (`results-examples.sarif`), so the
+The compiler won't write a route without its cross-site check, so the
+`login-csrf-*` canaries are compiled and then have it taken out by their
+`unfix.sed`. If that finds nothing to remove, the script exits 1.
+
+Canary results are stripped before upload (`results-upload.sarif`), so the
 deliberate bugs never become open alerts. When a canary is not flagged, nothing
 is uploaded, so blind models can't mark real alerts as fixed.
 
@@ -84,12 +119,20 @@ is uploaded, so blind models can't mark real alerts as fixed.
 
 ```sh
 scripts/codeql-emitted.sh /tmp/emitted   # needs `bynk` and `codeql` on PATH (or BYNK=/CODEQL=)
-cat /tmp/emitted/summary.md
+cat /tmp/emitted/summary.md /tmp/emitted/findings.md
 ```
 
-The examples-only SARIF is uploaded with the category `emitted-ts`.
+Set `SHOWCASE=<checkout>` to scan showcase too. It takes about 8 minutes on
+four cores.
 
-- Its paths (`examples/<name>/workers/…`) are relative to the compiled output,
+**Findings stay out of the public log.** On GitHub the script prints only the
+canaries' verdict and what it scanned. A finding may be a vulnerability nobody
+has fixed, so it goes to the code-scanning alerts, which only people with write
+access can read.
+
+The canary-free SARIF is uploaded with the category `emitted-ts`.
+
+- Its paths (`<corpus>/<name>/workers/…`) are relative to the compiled output,
   not the repository. A code-scanning alert therefore points at generated code
   that isn't in the tree.
 - To read an alert, run the script and look under `stage/`.
