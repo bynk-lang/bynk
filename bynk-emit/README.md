@@ -62,8 +62,8 @@ directly.
 
 ```toml
 [dependencies]
-bynk-driver = "1.3"
-bynk-emit = "1.3"
+bynk-driver = "1.4"
+bynk-emit = "1.4"
 ```
 
 <!-- Not a doctest: it drives `bynk-driver`, which `bynk-emit` does not depend on, even for its tests

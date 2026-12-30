@@ -27,6 +27,10 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
+## v1.4.0
+
+A sign-in route (not a `GET`) that calls `Actor.issue` through something it calls (a function, another context's service, a capability or an agent) now answers `403` to a cross-site request and to a client that sends neither `Sec-Fetch-Site` nor `Origin`, as a route that calls it directly always has. This is a security fix, and no diagnostic reports it. Browsers on the service's own origin need no change. For a sign-in from another origin, list it in the service's `cors { origins: [...], credentials: true }`. A client that is not a browser sends a listed `Origin` or `Sec-Fetch-Site: same-origin`. Also, on a route shared by several actors, a `Signature` actor that declares a `timestamp` no longer accepts a request without that header: the next actor is tried, and if none accepts it the answer is `401`. A sender that signs the body alone must also sign and send the timestamp (Soundness fix: the reference says a non-`GET` route that issues a session is refused a cross-site request before its body runs, and the compiler left that check out when the call was in a function. It drew no warning first because the gap was itself a security fault) (#5740)
+
 ## v1.2.0
 
 A project that names a type of an experimental item without opting in to the item, such as `R2Object` without `"bynk.cloudflare.R2"`, is refused with `bynk.stability.experimental`. Add the entry the error names to `[unstable] allow` in `bynk.toml`. Where several items use the type, any one of their entries is enough. A project that already uses the item needs no change (#5623)
