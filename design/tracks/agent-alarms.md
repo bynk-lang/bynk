@@ -1,11 +1,12 @@
 # Agent alarms: an agent schedules its own future work
 
-- **Status:** Settling. The draft of 22 November 2026 (#3990), brought up to date
-  on 30 December 2026 against `main` at `0e8e0e0c`. No question in §12 is settled
-  until the maintainer rules on it. Spine issue: #3934.
+- **Status:** Settled (30 December 2026): the maintainer adopted the design as
+  recommended, all ten questions in §12 included. No slice is built until its
+  proposal is `accepted`. It began as the draft of 22 November 2026 (#3990), and
+  describes `main` at `0e8e0e0c`. Spine issue: #3934.
 - **Realises:** `design/bynk-design-notes.md` §7 ("Alarm") and §6 ("alarm firings
   are at-least-once").
-- **Gate:** `bynk.agent.timers` (proposed). Experimental, so nothing here is
+- **Gate:** `bynk.agent.timers`. Experimental, so nothing here is
   promised until it is stabilised, except that a pending timer is stored data
   (§5.1).
 - **Posture:** Feature track per
@@ -441,7 +442,7 @@ tests that a deployable build has none.
 
 | # | Slice | Depends on |
 |---|---|---|
-| 0 | The ADRs below | the rulings on §12 |
+| 0 | The ADRs below | — |
 | 1 | Timers on Workers, behind the gate: the syntax, checks, stored schedule, shared alarm, wake, retries, erase and the schema lock | 0 |
 | 2 | Tests: `advance` fires timers, `fire`, the `system` tier | 1 |
 | 3 | `bundle` | 1 |
@@ -481,10 +482,9 @@ completion, semantic tokens and signature help (ADR 0156).
 is one request to the object, one lease and one commit. Pending timers keep an object
 stored but not running.
 
-## 12. Questions for the maintainer
+## 12. Decisions
 
-Each has a recommendation. The first four matter most, because they are hard to
-change later or change what was planned.
+The maintainer adopted every recommendation below on 30 December 2026.
 
 1. **One `on alarm` handler, or named timers?** *Recommended: named timers.* With one
    handler, every program would keep its own list of pending work and pick from it,
@@ -522,5 +522,4 @@ change later or change what was planned.
     `provides Clock` is not used, so the clock that stamps a timer is always the one
     that judges it.
 
-The other rulings this doc asks for are the gate's name, `bynk.agent.timers`, and
-the program that will prove the feature.
+The program that will prove the feature is still to be named (§11).
