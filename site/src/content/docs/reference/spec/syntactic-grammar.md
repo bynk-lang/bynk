@@ -805,6 +805,15 @@ parses and is refused by the checker (`bynk.tail.by_clause`). `trace` is matched
 by identifier text right after `on`, as `batch` is, and stays an ordinary
 identifier elsewhere.
 
+### §4.4.7e timer_handler
+
+{{#grammar timer_handler}}
+
+`on timer <name>(payload)` — an agent's own future work. A name, parameters, `->`
+`Effect[()]`, an optional `given` clause, and a block body. `timer` is matched by
+identifier text right after `on`, as `batch` is, and stays an ordinary identifier
+elsewhere. Well-formedness: §5.4.5.
+
 ### §4.4.7a WebSocket handlers {#447a-websocket-handlers-v0103}
 
 A `from websocket(in: I, out: O)` service declares the connection-lifecycle
@@ -1679,6 +1688,15 @@ identifier, which no expression continues with, so a binding or a function named
 is written only as a value of a typed `seed` (§4.8.7a′), where the schema lock's structural type for the
 named version says what it is; elsewhere the parser refuses it. Every field is written in full: there is
 no shorthand. Well-formedness — each field exists in that structural type and is written once: §5.
+
+### §4.8.7a‴ fire_stmt {#487a-fire_stmt}
+
+{{#grammar fire_stmt}}
+
+The contextual word `fire` and an expression naming a timer of an agent instance with its
+payload — a run of that timer in a test case. `fire` opens a statement only before an
+identifier, so a binding or a function named `fire` is unaffected. Well-formedness — only in
+a `case` body, on `Agent(key).<timer>(…)`: §5.
 
 ### §4.8.7b par_stmt {#487b-par_stmt-2640}
 

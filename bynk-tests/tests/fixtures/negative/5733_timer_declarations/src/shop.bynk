@@ -1,0 +1,31 @@
+context shop
+
+type Line = {
+  sku: String,
+  price: Float,
+}
+
+agent Basket {
+  key timers: String
+
+  store open: Cell[Bool] = true
+
+  on call expire() -> Effect[()] {
+    open := false
+  }
+
+  // A name an operation has.
+  on timer expire() -> Effect[()] {
+    open := false
+  }
+
+  // A timer answers nobody.
+  on timer count() -> Effect[Int] {
+    1
+  }
+
+  // What a `Map` can't be keyed by.
+  on timer weigh(line: Line, seen: List[Int]) -> Effect[()] {
+    open := line.sku == ""
+  }
+}

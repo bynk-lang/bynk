@@ -1,0 +1,9 @@
+bynk.test.fire_outside_case `fire` is only valid inside a `case` body
+bynk.test.fire_not_a_timer `fire` runs a timer of one agent instance, written `Agent(key).<timer>(…)`
+bynk.timer.unknown agent `Basket` has no timer named `start`
+bynk.timer.unknown agent `Basket` has no timer named `expires`
+bynk.agent.handler_arity timer `Basket.expire` expects 1 argument(s), but 0 were given
+bynk.types.type_mismatch `Basket.expire` has type `Int`, but `String` is required
+bynk.timer.not_callable `Basket.expire` is a timer: the runtime runs it when it is due, and nothing can call it
+
+# exact

@@ -1605,6 +1605,17 @@ decoded batch and returning `Effect[BatchResult]`.
 `from tail` — `on trace(events: List[TraceEvent])`, the handler of a Tail Worker
 consumer, returning `Effect[()]`. Experimental behind `bynk.tail`.
 
+### timer_handler {#rule-timer_handler}
+
+{{#grammar timer_handler}}
+
+`on timer` — work an agent instance schedules for itself. The handler returns
+`Effect[()]`, and only the runtime runs it. Agents only. Experimental behind
+`bynk.agent.timers`. See [Timers](/reference/agents/#timers).
+
+**Static semantics.**
+{{#grammar-semantics timer_handler}}
+
 ### ws_open_handler {#rule-ws_open_handler}
 
 {{#grammar ws_open_handler}}
@@ -2492,6 +2503,17 @@ contextual: `seed` opens a statement only before an identifier. See
 **Static semantics.**
 {{#grammar-semantics seed_stmt}}
 
+### fire_stmt {#rule-fire_stmt}
+
+{{#grammar fire_stmt}}
+
+`fire <instance>.<timer>(<payload>)` runs an agent's timer now, in a test case. `fire`
+is contextual: it opens a statement only before an identifier. See
+[Testing an agent's timers](/reference/testing/#testing-timers).
+
+**Static semantics.**
+{{#grammar-semantics fire_stmt}}
+
 ### anon_record {#rule-anon_record}
 
 {{#grammar anon_record}}
@@ -2607,10 +2629,11 @@ surface. A test-only builtin.
 
 {{#grammar _contextual_identifier}}
 
-`trace`, `advance`, `seed`, `raw` and `par` used as ordinary names. Each is a contextual
+`trace`, `advance`, `seed`, `raw`, `fire` and `par` used as ordinary names. Each is a contextual
 keyword — `trace` only in [`trace_expr`](#rule-trace_expr), `advance` only in
 [`advance_stmt`](#rule-advance_stmt), `seed` and `raw` only in
-[`seed_stmt`](#rule-seed_stmt) and `par` only in [`par_stmt`](#rule-par_stmt) — so outside
+[`seed_stmt`](#rule-seed_stmt), `fire` only in [`fire_stmt`](#rule-fire_stmt) and `par` only in
+[`par_stmt`](#rule-par_stmt) — so outside
 those shapes each is an [`identifier`](#rule-identifier) like any other: a binding, a
 parameter, a call, or an assignment target.
 

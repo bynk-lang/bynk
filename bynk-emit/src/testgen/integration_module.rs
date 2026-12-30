@@ -307,6 +307,16 @@ pub(super) fn emit_integration_module(
     // #2991: a suite calling `Json.encodePlain` needs its own `Option` encoders to
     // carry the plain branch.
     runtime_use.set_plain_json(plain_json);
+    // #5733: a participant's agent with timers goes by the harness clock (a remote run has none).
+    let agent_timers = remote.is_none()
+        && harness_participants.iter().any(|p| {
+            unit_tables
+                .get(p)
+                .is_some_and(|t| t.agents.values().any(|a| a.has_timers()))
+        });
+    if agent_timers {
+        runtime_use.note_agent_timers();
+    }
     let sanitized = sanitise_suite(suite);
     let module_path = PathBuf::from(format!("tests/integration_{sanitized}.test.ts"));
     // #1486: `stmts` collects the module's own real top-level nodes instead of
@@ -752,6 +762,9 @@ pub(super) fn emit_integration_module(
         }
         // #2137: each case's harness clock starts at the epoch.
         case_out.push(TsStmt::assign(ident("__bynkClockNow"), num_lit(0), None));
+        if agent_timers {
+            case_out.push(super::test_deps::use_timers_stmt());
+        }
         // #3147: a case that peeks at D1 holds the handles on `deps` (`deps.db`), so `deps` is
         // declared `any`. Typing the body comes first: the declaration is written once, knowing.
         // #1855: the lowering reads the case's checked types (a literal at a
@@ -1039,10 +1052,10 @@ fn expose_seeded_agents<'a>(
     bindings_of: &dyn Fn(&String) -> &'a Vec<WorkerBinding>,
     exposed: &mut Vec<String>,
 ) {
-    if !cases
-        .iter()
-        .any(|c| super::test_module::case_seeds_agent(&c.case.body))
-    {
+    if !cases.iter().any(|c| {
+        super::test_module::case_seeds_agent(&c.case.body)
+            || super::test_module::case_fires_timer(&c.case.body)
+    }) {
         return;
     }
     for p in harness_participants {

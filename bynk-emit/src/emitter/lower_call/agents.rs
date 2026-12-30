@@ -5,6 +5,7 @@
 //! first (Decision D).
 
 use bynk_check::checker::Callee;
+use bynk_check::checker::timers::TimerOp;
 
 use super::super::lower::Pre;
 use super::super::lower_ctx::LowerCtx;
@@ -189,6 +190,32 @@ pub(in crate::emitter) fn lower_agent_erase_call(
 ) -> Option<bynk_ts::TsExpr> {
     matches!(cx.commons().callees.get(&e.id), Some(Callee::AgentErase))
         .then(|| call(ident("__markErased"), vec![ident("__erasure")]))
+}
+
+/// #5733: lower `self.timers.<timer>(<payload>).<op>(…)` to `__timers.<op>("<timer>", [<payload>], …)`, or
+/// `None` when the call is not one. The change is held until the handler commits.
+pub(in crate::emitter) fn lower_agent_timer_call(
+    e: &Expr,
+    receiver: &Expr,
+    args: &[Expr],
+    cx: &mut LowerCtx,
+    pre: &mut Pre,
+) -> Option<bynk_ts::TsExpr> {
+    let Some(Callee::AgentTimer { agent, timer, op }) = cx.commons().callees.get(&e.id).cloned()
+    else {
+        return None;
+    };
+    let ExprKind::MethodCall { args: payload, .. } = &receiver.kind else {
+        unreachable!("the checker records `AgentTimer` on `self.timers.<timer>(…).<op>(…)` only");
+    };
+    // Below the `system` tier the timer runs on the `deps` of the call that scheduled it.
+    if op != TimerOp::Cancel {
+        cx.record_agent_call(&agent, &timer);
+    }
+    let payload = payload.iter().map(|a| pre.lower_node(a, cx)).collect();
+    let mut out = vec![str_lit(&timer), bynk_ts::TsExpr::array(payload)];
+    out.extend(args.iter().map(|a| pre.lower_node(a, cx)));
+    Some(call(member(ident("__timers"), op.name()), out))
 }
 
 #[cfg(test)]

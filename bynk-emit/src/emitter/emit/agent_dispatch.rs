@@ -3,12 +3,12 @@
 
 use super::{
     AgentStoreLayout, GivenDeps, UniqueIndex, WsOpenHost, agent_env_const_stmt, agent_key_assign,
-    agent_key_codec, agent_key_codec_name, agent_wire_name, agent_wire_table, append_deps_field,
-    build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
+    agent_key_codec, agent_key_codec_name, agent_timer_plan, agent_wire_name, agent_wire_table,
+    append_deps_field, build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
     emit_ws_dispatch_handlers, events_decl_item, events_dispatch_ty, events_flush_item,
-    given_deps_const_stmt, hands_agent_events_on, object_assign_key, record_cast,
-    result_closure_item, return_result_item, wake_and_inspect_branches, ws_open_fetch_branch_stmt,
-    ws_open_hosts_for,
+    fired_param, given_deps_const_stmt, hands_agent_events_on, object_assign_key, record_cast,
+    result_closure_item, return_result_item, timer_method_name, timers_decl,
+    wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{AgentStoreState, BodyMode, HandlerShared, ModuleCtx};
@@ -158,11 +158,17 @@ pub(super) fn emit_agent_handlers(
         // #934: mirrors the `method` name resolved below (all non-`method_name`
         // agent handler kinds resolve to `"call"`), computed here so it's
         // available before the body lowers.
-        let scope_method = h
+        let name = h
             .method_name
             .as_ref()
             .map(|m| m.name.clone())
             .unwrap_or_else(|| "call".to_string());
+        // #5733: a timer and a call may not share a name, but a claim or a history entry says which it was.
+        let scope_method = if h.is_timer() {
+            ["timer ", &name].concat()
+        } else {
+            name.clone()
+        };
         let mut module = ModuleCtx::for_unit(commons, ctx);
         module.note_unit(ctx);
         // #1960: the body lowers for the build target, as a service body
@@ -238,26 +244,24 @@ pub(super) fn emit_agent_handlers(
             "deps".to_string(),
             Some(bynk_ts::TsType::Object(deps_members)),
         ));
+        if h.is_timer() {
+            params.push(fired_param());
+        }
         let ret = ts_type_ref_to_ts_type(&h.return_type, None);
-        let method = h
-            .method_name
-            .as_ref()
-            .map(|m| m.name.clone())
-            .unwrap_or_else(|| match lower_handler_kind_ir(&h.kind) {
-                IrHandlerKind::Call => "call".to_string(),
-                // HTTP/cron/queue/open handlers are service-only (rejected in
-                // agents by the parser); these arms are defensive and unreachable
-                // here.
-                IrHandlerKind::Http { .. }
-                | IrHandlerKind::Cron { .. }
-                | IrHandlerKind::Message
-                | IrHandlerKind::Batch
-                | IrHandlerKind::Open
-                | IrHandlerKind::Close
-                | IrHandlerKind::Event
-                | IrHandlerKind::Trace
-                | IrHandlerKind::Rejected => "call".to_string(),
-            });
+        // Every other kind is a service's alone (the parser refuses it in an agent).
+        let method = match lower_handler_kind_ir(&h.kind) {
+            IrHandlerKind::Timer => timer_method_name(&name),
+            IrHandlerKind::Call
+            | IrHandlerKind::Http { .. }
+            | IrHandlerKind::Cron { .. }
+            | IrHandlerKind::Message
+            | IrHandlerKind::Batch
+            | IrHandlerKind::Open
+            | IrHandlerKind::Close
+            | IrHandlerKind::Event
+            | IrHandlerKind::Trace
+            | IrHandlerKind::Rejected => name,
+        };
         // Load state at entry. A handler binds a mutable working record `__state`; reads/writes go through it, and (if it writes)
         // the body is wrapped so `commitState` runs once at handler end — the
         // implicit, atomic commit (ADR 0109). A fault before that flush persists
@@ -272,6 +276,7 @@ pub(super) fn emit_agent_handlers(
             writes_state,
             body_emits_directly,
             bynk_model::block_uses_erase(&h.body, &commons.callees),
+            HandlerTimers::of(h, a, commons),
             history_handler(ctx, &scope_method),
             // #3898 slice 5b: on Workers an agent's emissions go through its outbox.
             agent_has_outbox(a, commons, ctx),
@@ -332,6 +337,31 @@ fn this_await(method: &str, args: Vec<bynk_ts::TsExpr>) -> bynk_ts::TsExpr {
     }))
 }
 
+/// #5733: how a handler stands to its agent's timers.
+#[derive(Clone, Copy)]
+enum HandlerTimers {
+    /// The agent declares none.
+    NoTimers,
+    /// The agent declares some, and this handler neither runs nor schedules one.
+    Unused,
+    /// It holds its schedule changes for its commit. A timer's own handler always does: its commit
+    /// removes the entry it was run for.
+    Staged { is_timer: bool },
+}
+
+impl HandlerTimers {
+    fn of(h: &bynk_syntax::ast::Handler, a: &AgentDecl, commons: &TypedCommons) -> Self {
+        let is_timer = h.is_timer();
+        if is_timer || bynk_model::block_uses_timers(&h.body, &commons.callees) {
+            Self::Staged { is_timer }
+        } else if a.has_timers() {
+            Self::Unused
+        } else {
+            Self::NoTimers
+        }
+    }
+}
+
 /// One agent handler method's prologue + lowered body + epilogue (#3167). A
 /// store handler that writes wraps its body in the implicit-commit closure; one
 /// that emits events directly flushes them after it. The body items are
@@ -341,6 +371,7 @@ fn assemble_agent_body(
     writes_state: bool,
     body_emits_directly: bool,
     erases: bool,
+    timers: HandlerTimers,
     history_handler: Option<&str>,
     outbox: bool,
 ) -> Body {
@@ -373,8 +404,13 @@ fn assemble_agent_body(
             None,
         ))));
     }
+    if let HandlerTimers::Staged { is_timer } = timers {
+        body.push(Item::Node(Box::new(timers_decl(is_timer))));
+    }
+    // #5733: a handler that changes timers alone commits them without the state.
+    let timers_alone = !writes_state && matches!(timers, HandlerTimers::Staged { .. });
     // Only a handler that wraps its body (a commit, or direct events) needs the closure.
-    if !writes_state && !body_emits_directly {
+    if !writes_state && !body_emits_directly && !timers_alone {
         body.append(lowered);
         return body;
     }
@@ -393,6 +429,17 @@ fn assemble_agent_body(
             } else {
                 bynk_ts::TsExpr::Ident("undefined".to_string())
             });
+        }
+        // #5733: its timer changes, in the same transaction. Left out by a handler that makes none,
+        // unless the history handler's name follows.
+        match timers {
+            HandlerTimers::Staged { .. } => {
+                args.push(bynk_ts::TsExpr::Ident("__timers".to_string()))
+            }
+            HandlerTimers::Unused if history_handler.is_some() => {
+                args.push(bynk_ts::TsExpr::Ident("undefined".to_string()));
+            }
+            HandlerTimers::Unused | HandlerTimers::NoTimers => {}
         }
         if let Some(h) = history_handler {
             args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(h.to_string())));
@@ -434,9 +481,19 @@ fn assemble_agent_body(
             }
         }
     }
+    if timers_alone {
+        let mut args = vec![this_storage(), crate::ts_build::ident("__timers")];
+        if outbox && body_emits_directly {
+            args.push(outbox_stage_expr());
+        }
+        body.push(Item::Node(Box::new(await_call_stmt(
+            "__commitTimers",
+            args,
+        ))));
+    }
     if body_emits_directly {
         body.push(if outbox {
-            outbox_flush_item(writes_state)
+            outbox_flush_item(writes_state || timers_alone)
         } else {
             events_flush_item(true)
         });
@@ -848,7 +905,8 @@ pub(super) fn emit_agent_dispatch(
             ..fetch_method
         });
         // The alarm that flushes the outbox: for every agent with one (#4732: a websocket body that emits counts).
-        if agent_has_outbox(a, commons, ctx) {
+        // One with timers wakes for both (`timer_wake_methods`).
+        if agent_has_outbox(a, commons, ctx) && agent_timer_plan(a, ctx).is_none() {
             methods.push(agent_alarm_method(a));
         }
         // v0.106 (slice 3b-iii): the inbound/close dispatch — Cloudflare calls

@@ -83,6 +83,15 @@ fn every_contextual_keyword_has_a_hover_path() {
             "{word}: no hover path — describe_seed_at returned None"
         );
     }
+    // #5733: `fire` is a keyword only in a test case's `fire <instance>.<timer>(…)`.
+    let fire = "suite Scaffold {\n  case \"t\" {\n    fire Cart(\"a\").expire()\n  }\n}\n";
+    for kw in CONTEXTUAL_KEYWORDS.iter().filter(|k| k.word == "fire") {
+        let offset = fire.find(kw.word).expect("`fire` is in the fixture");
+        assert!(
+            bynk_ide::agent_timers::describe_timer_at(fire, offset).is_some(),
+            "fire: no hover path — describe_timer_at returned None"
+        );
+    }
     // #3191: `by` is a keyword only in its clause positions.
     let by = "context Scaffold\n\nservice s from http {\n  on GET(\"/\") () -> Effect[HttpResult[String]] by who: Visitor {\n    Ok(\"x\")\n  }\n}\n";
     assert!(
@@ -173,6 +182,7 @@ fn every_contextual_keyword_has_a_hover_path() {
                 | "template"
                 | "tests"
                 | "seed"
+                | "fire"
                 | "raw"
                 | "at"
         )
@@ -202,6 +212,7 @@ fn every_handler_kind_has_its_editor_surface_decided() {
     fn contextual_word(kind: &HandlerKind) -> Option<&'static str> {
         match kind {
             HandlerKind::Batch => Some("batch"),
+            HandlerKind::Timer => Some("timer"),
             HandlerKind::Call
             | HandlerKind::Http { .. }
             | HandlerKind::Cron { .. }
@@ -216,6 +227,17 @@ fn every_handler_kind_has_its_editor_surface_decided() {
         }
     }
     assert_eq!(contextual_word(&HandlerKind::Batch), Some("batch"));
+    assert_eq!(contextual_word(&HandlerKind::Timer), Some("timer"));
+
+    let agent = "context shop\n\nagent Basket {\n  key id: String\n  on timer expire() -> Effect[()] { () }\n  on \n}\n";
+    let word = agent.find("timer expire").unwrap() + 1;
+    assert!(
+        bynk_ide::agent_timers::describe_timer_at(agent, word).is_some(),
+        "timer: no hover path"
+    );
+    assert_eq!(bynk_ide::agent_timers::timer_keyword_spans(agent).len(), 1);
+    let fresh = agent.rfind("  on \n").unwrap() + "  on ".len();
+    assert!(bynk_ide::agent_timers::offers_timer_handler(agent, fresh));
 
     let src = "context ops.jobs\n\nconsumes bynk.cloudflare { Queued, BatchResult }\n\nservice sweep from queue(\"jobs\") {\n  on batch(items: List[Queued[String]]) -> Effect[BatchResult] by Producer {\n    BatchResult {}\n  }\n}\n\nservice fresh from queue(\"fresh\") {\n  on \n}\n\nservice web from http {\n  on \n}\n";
     let word = src.find("batch(items").unwrap() + 1;

@@ -58,6 +58,7 @@ pub mod agent_busy;
 pub mod agent_effects;
 pub mod agent_erase;
 pub mod agent_jurisdiction;
+pub mod agent_timers;
 pub mod api_key_completion;
 pub mod binding_completion;
 pub(crate) mod binding_hover;

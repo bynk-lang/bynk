@@ -27,7 +27,14 @@ pub(crate) const AUDITED_SURFACE: &[&str] = &[
 /// changed-or-unknown trigger set, and the cron warning.
 pub(crate) fn check_surface(run: &Run<'_>, declared: &Resources, sides: Sides<'_>) -> Findings {
     let mut findings = Findings::default();
-    for construct in unsupported(declared) {
+    // #5733: an instance's alarm runs on whichever version Cloudflare picks, so a timer one version
+    // scheduled can fall to a version that does not have it.
+    let timers = [sides.stable, sides.candidate]
+        .into_iter()
+        .flatten()
+        .any(|side| !side.agent_timers.is_empty())
+        .then_some("an agent with timers");
+    for construct in unsupported(declared).into_iter().chain(timers) {
         findings.refuse(
             Entry::new(
                 code::UNSUPPORTED_SURFACE,

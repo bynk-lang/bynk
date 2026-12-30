@@ -1041,6 +1041,7 @@ mod tests {
                         })
                         .collect(),
                     renamed_from: Vec::new(),
+                    timers: Vec::new(),
                 },
             );
         }

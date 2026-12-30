@@ -50,6 +50,8 @@ pub struct Shapes {
     /// ([`bynk_check::agent_surface`]), which `deploy` records in the facts a version carries.
     /// Empty (and so absent) for a Worker with no agents.
     pub agent_shapes: BTreeMap<String, String>,
+    /// #5733: the agent classes that have timers, sorted, which `deploy` records beside them.
+    pub agent_timers: Vec<String>,
 }
 
 /// Render a context's contract manifest: what it **provides**, and what it
@@ -127,6 +129,11 @@ pub fn emit_contracts_manifest(
             part.push_str(",\n  \"agent_shapes\": ");
             part.push_str(&json_map(&shapes.agent_shapes, 2));
         }
+        // #5733: additive within version 1, and absent for a Worker with no timers.
+        if !shapes.agent_timers.is_empty() {
+            let classes: Vec<String> = shapes.agent_timers.iter().map(|c| json_string(c)).collect();
+            part.push_str(&[",\n  \"agent_timers\": [", &classes.join(", "), "]"].concat());
+        }
         part
     };
     Some(format!(
@@ -152,6 +159,8 @@ pub struct ContractParts {
     pub provides_owner: BTreeMap<String, String>,
     /// #5129: agent class to the hash of its surface.
     pub agent_shapes: BTreeMap<String, String>,
+    /// #5733: the agent classes that have timers.
+    pub agent_timers: Vec<String>,
 }
 
 impl ContractParts {
@@ -166,6 +175,7 @@ impl ContractParts {
                 accepts: self.accepts.clone(),
                 owners: self.provides_owner.clone(),
                 agent_shapes: self.agent_shapes.clone(),
+                agent_timers: self.agent_timers.clone(),
             },
         )
     }
@@ -191,6 +201,8 @@ impl ContractParts {
             all.provides_shapes.extend(part.provides_shapes);
             all.accepts.extend(part.accepts);
             all.agent_shapes.extend(part.agent_shapes);
+            all.agent_timers.extend(part.agent_timers);
+            all.agent_timers.sort();
             for (dep, services) in part.expects {
                 if !members.contains(&dep) {
                     all.expects.entry(dep).or_default().extend(services);

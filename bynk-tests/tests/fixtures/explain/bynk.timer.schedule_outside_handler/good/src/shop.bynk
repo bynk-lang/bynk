@@ -1,0 +1,16 @@
+context shop
+
+agent Basket {
+	key id: String
+
+	store open: Cell[Bool] = false
+
+	on call start() -> Effect[()] {
+		open := true
+		do self.timers.tidy().after(1.hour)
+	}
+
+	on timer tidy() -> Effect[()] {
+		open := false
+	}
+}

@@ -44,6 +44,10 @@ pub(crate) struct Facts {
     /// no agents, ignored by a reader that predates it, and absent from a version pushed before it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) agent_shapes: BTreeMap<String, String>,
+    /// #5733: the agent classes that have timers (`<context>.<Agent>`), sorted. A build without the
+    /// field has none. Additive: omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) agent_timers: Vec<String>,
     /// #5130: the cron schedules the push declared (`[triggers] crons`), sorted: what a gradual
     /// deployment compares to tell whether the trigger set changed, since `wrangler versions
     /// upload` does not apply triggers (P4). `None` is **no record** (a version pushed before the
@@ -264,6 +268,7 @@ pub(crate) fn build_facts(
             .collect(),
         layout: (bynk_emit::STORAGE_LAYOUT > 1).then_some(bynk_emit::STORAGE_LAYOUT),
         agent_shapes: manifest.agent_shapes.clone(),
+        agent_timers: manifest.agent_timers.clone(),
         crons: Some(declared.crons.clone()),
         routes: None,
         custom_domains: None,

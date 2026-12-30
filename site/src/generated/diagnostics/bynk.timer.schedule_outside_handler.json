@@ -1,0 +1,10 @@
+{
+  "blurb": "Scheduling a timer changes what the instance stores, so it happens in the agent's own `on call` and `on timer` handlers, and is stored with whatever else the handler writes. An invariant, a `transition` and a `migrate` step only look at or convert stored state, and nothing they do is stored for its own sake. Schedule the timer in the handler that makes the change.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.schedule_outside_handler",
+  "constructs": [],
+  "example": "agent Basket {\n    // …\n    invariant watched: self.timers.tidy().cancel()  // ✗ an invariant changes nothing\n\n    on call start() -> Effect[()] {\n        open := true\n        do self.timers.tidy().after(1.hour)         // ✓\n    }\n}",
+  "severity": "error",
+  "summary": "A timer is scheduled or cancelled outside an agent's `on call` or `on timer` handler."
+}

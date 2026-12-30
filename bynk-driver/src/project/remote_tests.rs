@@ -64,6 +64,31 @@ mod tests {
         }
     }
 
+    /// #5733: a deployed instance's timers run when they are due, and nothing outside can run one.
+    #[test]
+    fn a_remote_run_refuses_fire() {
+        let api = "context shop.api\n\nagent Basket {\n  key id: String\n  store open: Cell[Bool] = true\n  on timer expire() -> Effect[()] {\n    open := false\n  }\n}\n\nservice api from http {\n  on GET(\"/n\") () -> Effect[HttpResult[Int]] by Visitor {\n    Ok(1)\n  }\n}\n";
+        let case = suite("    fire shop.api.Basket(\"b1\").expire()");
+        let failure = compile_files_in_memory_remote(
+            &[("shop/api.bynk", api), ("tests/api.bynk", &case)],
+            BuildTarget::Workers,
+            Default::default(),
+            true,
+            Some(&RemoteTests::default()),
+            None,
+        );
+        let codes: Vec<_> = match failure {
+            Ok(_) => panic!("`fire` should be refused remotely"),
+            Err(f) => f.flatten().iter().map(|e| e.category.to_string()).collect(),
+        };
+        assert!(
+            codes
+                .iter()
+                .any(|c| c == "bynk.test.remote_unsupported_fire"),
+            "{codes:?}"
+        );
+    }
+
     #[test]
     fn a_case_env_that_disagrees_with_the_target_vars_is_refused() {
         let suite = "suite shop.api as system {\n  env { PAYMENTS = \"fake\" }\n  case \"c\" {\n    let n <- api.GET(\"/n\") by Visitor\n    expect n is Ok(1)\n  }\n}\n";

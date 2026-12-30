@@ -83,7 +83,8 @@ pub(super) fn not_described(service: &ServiceDecl, h: &Handler) -> bool {
         | IrHandlerKind::Event
         | IrHandlerKind::Rejected
         | IrHandlerKind::Batch
-        | IrHandlerKind::Trace => true,
+        | IrHandlerKind::Trace
+        | IrHandlerKind::Timer => true,
     }
 }
 

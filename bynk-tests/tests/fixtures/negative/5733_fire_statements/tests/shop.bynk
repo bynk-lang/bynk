@@ -1,0 +1,11 @@
+suite shop
+
+case "what fire can run" {
+  let basket = Basket("b1")
+  fire basket
+  fire Basket("b1").start("o1")
+  fire Basket("b1").expires("o1")
+  fire Basket("b1").expire()
+  fire Basket("b1").expire(1)
+  do Basket("b1").expire("o1")
+}

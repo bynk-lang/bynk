@@ -152,7 +152,19 @@ pub fn complete_in(
     doc_text: &str,
     files: Option<&HashMap<PathBuf, String>>,
 ) -> Vec<Completion> {
+    let timers = crate::agent_timers::timer_member_candidates(line_prefix, doc_text, files);
+    // #5733: after `self.timers.` and what follows it, only a timer's members exist.
+    let own_member = crate::agent_erase::erase_member_candidates(line_prefix, doc_text).is_some();
+    let own_timers = match timers {
+        Some(items) if !own_member => return items,
+        own => own.unwrap_or_default(),
+    };
     let mut items = complete_base(project_root, line_prefix, doc_text, files);
+    for t in own_timers {
+        if !items.iter().any(|i| i.label == t.label) {
+            items.push(t);
+        }
+    }
     // #3931: `self.<cursor>` in a document with an agent — `erase`, offered beside whatever else the
     // position offers (the key's fields), not instead of it.
     if let Some(erase) = crate::agent_erase::erase_member_candidates(line_prefix, doc_text) {
@@ -3519,6 +3531,12 @@ pub const SNIPPETS: &[(&str, &str)] = &[
         "property",
         "property \"${1:invariant holds}\" {\n\tfor all ${2:x}: ${3:Int} {\n\t\texpect ${4:x == x}\n\t}\n}",
     ),
+    // #5733: an agent's own future work, and running it from a `case`.
+    (
+        "on timer",
+        "on timer ${1:name}(${2}) -> Effect[()] {\n\t$0\n}",
+    ),
+    ("fire", "fire ${1:Agent}(${2:key}).${3:timer}(${4})"),
     // #2137: move the test harness's clock (a `case` body statement).
     ("advance Clock by", "advance Clock by ${1:15.minutes}"),
 ];

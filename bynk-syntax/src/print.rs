@@ -1013,6 +1013,7 @@ fn stmt_to_string(s: &Statement) -> String {
         Statement::Advance(a) => {
             format!("advance {} by {}", a.cap.name, expr_with_prec(&a.amount, 0))
         }
+        Statement::Fire(f) => format!("fire {}", expr_with_prec(&f.call, 0)),
         Statement::Seed(s) => match &s.body {
             SeedBody::Raw { json, .. } => format!(
                 "seed {} raw {}",

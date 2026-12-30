@@ -1,0 +1,7 @@
+context shop
+
+service orders {
+	on timer expire(order: String) -> Effect[()] {
+		Effect.pure(())
+	}
+}

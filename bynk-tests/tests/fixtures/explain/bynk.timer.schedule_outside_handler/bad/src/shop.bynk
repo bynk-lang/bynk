@@ -1,0 +1,17 @@
+context shop
+
+agent Basket {
+	key id: String
+
+	store open: Cell[Bool] = false
+
+	invariant watched: self.timers.tidy().cancel()
+
+	on call start() -> Effect[()] {
+		open := true
+	}
+
+	on timer tidy() -> Effect[()] {
+		open := false
+	}
+}

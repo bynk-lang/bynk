@@ -605,6 +605,7 @@ pub fn wire_contract(
         BoundaryKind::Rejected => "rejected".to_string(),
         BoundaryKind::Batch => "batch".to_string(),
         BoundaryKind::Trace => "trace".to_string(),
+        BoundaryKind::Timer => "timer".to_string(),
     };
     let mut out = vec![
         format!(

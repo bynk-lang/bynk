@@ -108,6 +108,7 @@ Not lexer keywords: the lexer treats these as ordinary identifiers, and they car
 | `by` | A clause word only in its positions — naming the actor a handler consumes after the return type or on a service header (`… -> T by <name>: <Actor>`), the actor of a call (`let r <- f() by User("bob")`), and the amount of `advance Clock by <Duration>`; an ordinary name (a parameter, a binding, a field) everywhere else. |
 | `derives` | After a type declaration's body, opts the type into a constraint (`type Priority = enum { Low, High } derives Ord`): the type is then ordered by declaration order. |
 | `drop` | Inside a `migrate` step, discard a stored field's value on purpose (`drop owner`). |
+| `fire` | Run an agent's timer now in a `case`, whether or not one is pending (`fire Basket("b1").expire("o1")`); an ordinary name everywhere else. |
 | `fixture` | In a suite, declares a project file's text as a `String` constant for its cases (`fixture issue = "fixtures/issue.json"`): test-only, read from the `fixtures/` folder and never deployed. |
 | `key` | The agent's identity field — one per agent; keys the store. |
 | `migrate` | An agent's migration step: carries a stored record from an older schema version to the current shape (`migrate from 1 (old: CartV1) { … }`). |

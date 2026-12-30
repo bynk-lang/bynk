@@ -1,0 +1,4 @@
+# #5733: run by bynk-tests/tests/system/behaviour_fixtures.rs; see that file for the format.
+passed=11 failed=1
+# The handler faults before the bank opens, and `fire` reports it.
+fail a timer that faults under fire fails the case

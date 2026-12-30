@@ -6,7 +6,7 @@
 // The plain names stay exported for the runtime's own tests.
 import { BynkSecret } from "./secret.ts";
 import { containerClass } from "./container.ts";
-import { AGENT_WIRE_PASS, agentNamespace, StateRegistry, agentBusyAfter, agentBusyResponse, callAgentOutcome, decodeAgentArgs, decodeAgentKey, encodeAgentResult, makeAgent, serialiseAgentClass, serialiseAgentKey, stubAgents, sweepAgentInstances, wakeForMigration, type AgentWire, type DurableObjectNamespace } from "./agent.ts";
+import { AGENT_WIRE_PASS, agentNamespace, StateRegistry, agentBusyAfter, agentTimers, agentBusyResponse, callAgentOutcome, decodeAgentArgs, decodeAgentKey, encodeAgentResult, makeAgent, serialiseAgentClass, serialiseAgentKey, stubAgents, sweepAgentInstances, wakeForMigration, type AgentWire, type DurableObjectNamespace } from "./agent.ts";
 import { admissionPredicateHolds, bearerTrust, oidcTrust, tokenClaims, verifyBearerJwtHs256, verifyOidcJwt, verifySignatureHmacSha256 } from "./auth.ts";
 import { apiKeyEqual, apiKeyList, apiKeyLiveKidsOf, apiKeyRevoke, apiKeySweep, apiKeyBadKey, apiKeyCountCompares, apiKeyExpectCompares, apiKeyForTest, apiKeyPeppersOf, apiKeyRevokedForTest, mintApiKey, apiKeyCurrentKid, apiKeyDummyDigest, apiKeyFirstDigest, apiKeyLiveKids, apiKeyNow, apiKeyPresented, apiKeyCredentialOf, apiKeyDigests, apiKeyIdOf, formatApiKey, freshApiKey, loadApiKeyPeppers, newApiKeyHandle, newApiKeyPepper, parseApiKey, parseApiKeyId } from "./apikey.ts";
 import { currentSession, expireSessionCookie, issueSessionCookie, newSessionKey, sessionKeysOf, signSessionCookie, verifySignedCookie } from "./session.ts";
@@ -19,9 +19,11 @@ import { admitQueueBody, batchOutcome, batchRetries, deliverEventMessage, delive
 import { measureEvent } from "./queue_signing.ts";
 import { sendEvents, sendEventsAfterCommit } from "./event_send.ts";
 import { agentAlarm, commitOutbox, flushAfterReply, flushAgentOutbox, outboxStage, type OutboxStage } from "./outbox.ts";
+import { newTimers, timerAlarm, type FiredTimer, type TimerStage } from "./timers.ts";
+import { advanceTimers, fireTimer, fireTimerIn, useTimerHarness } from "./testing/timers.ts";
 import { handleTail } from "./tail.ts";
 import { dmarcVerdictOf, handleEmail, type InboundMessage, type SenderIdentity } from "./email.ts";
-import { checkUnique, commitStored, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
+import { checkUnique, commitStored, commitTimers, committedSize, eraseStored, markErased, newErasure, moveRenamedEntries, noteClock, readStored, readsLazily, storeKey, then } from "./entries.ts";
 import { storeKeyWire } from "./storekey.ts";
 import { attachLazy } from "./lazy.ts";
 import { scanAll, scanAny, scanFilter, scanFirst, scanFirstOrElse, scanFlatMap, scanMap, scanSkip, scanTake } from "./scan.ts";
@@ -86,6 +88,7 @@ export {
   callServiceOutcome as __callServiceOutcome,
   attachLazy as __attachLazy,
   commitStored as __commitStored,
+  commitTimers as __commitTimers,
   eraseStored as __eraseStored,
   markErased as __markErased,
   newErasure as __newErasure,
@@ -116,6 +119,12 @@ export {
   commitOutbox as __bynkCommitOutbox,
   flushAgentOutbox as __bynkFlushOutbox,
   agentAlarm as __bynkAgentAlarm,
+  timerAlarm as __bynkTimerAlarm,
+  newTimers as __newTimers,
+  useTimerHarness as __bynkUseTimers,
+  advanceTimers as __bynkAdvanceTimers,
+  fireTimer as __bynkFireTimer,
+  fireTimerIn as __bynkFireTimerIn,
   flushAfterReply as __bynkFlushAfterReply,
   eventEnvelopeOf as __eventEnvelopeOf,
   currentTraceId as __currentTraceId,
@@ -230,6 +239,7 @@ export {
   selectPluralArm as __selectPluralArm,
   serialiseAgentKey as __serialiseAgentKey,
   agentBusyAfter as __agentBusyAfter,
+  agentTimers as __agentTimers,
   agentNamespace as __agentNamespace,
   agentBusyResponse as __agentBusyResponse,
   callAgentOutcome as __callAgentOutcome,
@@ -327,6 +337,8 @@ export type {
   D1Database as __D1Database,
   DurableObjectState as __DurableObjectState,
   OutboxStage as __OutboxStage,
+  FiredTimer as __FiredTimer,
+  TimerStage as __TimerStage,
   JsonValue as __JsonValue,
   Hyperdrive as __Hyperdrive,
   KVNamespace as __KVNamespace,

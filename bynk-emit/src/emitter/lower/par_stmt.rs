@@ -54,6 +54,7 @@ pub(in crate::emitter) fn emit_par(
             | Statement::Assign(..)
             | Statement::Advance(..)
             | Statement::Seed(..)
+            | Statement::Fire(..)
             | Statement::Par(..) => {
                 cx.emitted_await = saved_await;
                 continue;

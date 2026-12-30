@@ -90,7 +90,8 @@ impl Scan<'_> {
             | Statement::Do(_)
             | Statement::Assign(_)
             | Statement::Advance(_)
-            | Statement::Seed(_) => {
+            | Statement::Seed(_)
+            | Statement::Fire(_) => {
                 let mut exprs = Vec::new();
                 bynk_syntax::ast::statement_exprs(s, &mut exprs);
                 for e in exprs {

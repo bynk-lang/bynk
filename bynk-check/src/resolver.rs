@@ -4685,6 +4685,9 @@ fn check_statement_references(stmt: &Statement, cx: &mut RefCheckCtx) {
         Statement::Advance(a) => {
             check_expr_references(&a.amount, cx);
         }
+        Statement::Fire(f) => {
+            check_expr_references(&f.call, cx);
+        }
         Statement::Seed(s) => {
             check_expr_references(&s.instance, cx);
             for e in s.body.exprs() {

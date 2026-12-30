@@ -1,0 +1,12 @@
+{
+  "blurb": null,
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.bundle_unsupported",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": null,
+  "severity": "error",
+  "summary": "An agent with a timer is built for the `bundle` target, which does not run timers yet; build it for `--target workers`."
+}

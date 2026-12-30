@@ -2113,6 +2113,17 @@ pub struct AgentDecl {
     pub trivia: Trivia,
 }
 
+impl AgentDecl {
+    /// #5733: the agent's `on timer` handlers, in declaration order.
+    pub fn timers(&self) -> impl Iterator<Item = &Handler> {
+        self.handlers.iter().filter(|h| h.is_timer())
+    }
+
+    pub fn has_timers(&self) -> bool {
+        self.timers().next().is_some()
+    }
+}
+
 /// A migration step (state-migrations S2, #2224): `migrate from N (old: T) {
 /// … }`. `old` names a record type declaring the version-`N` fields the step
 /// reads; the body assigns current `store` fields with record-literal
@@ -2598,6 +2609,11 @@ pub struct Handler {
 }
 
 impl Handler {
+    /// Whether this is an agent's `on timer` handler, which the runtime runs and nothing can call.
+    pub fn is_timer(&self) -> bool {
+        matches!(self.kind, HandlerKind::Timer)
+    }
+
     /// The handler's own `@limit(maxBody:)` byte cap, if it carries a well-formed
     /// one (ADR 0165). The checker rejects a malformed `@limit`, so a bad value
     /// reads as no cap here.
@@ -2802,6 +2818,11 @@ pub enum HandlerKind {
     /// (#3517). Like `batch`, `trace` is matched by plain ident text right after `on`, with no lexer
     /// reservation.
     Trace,
+    /// `on timer <name>(<params>) -> Effect[()]` — an agent's own future work (#5733): the runtime
+    /// runs it when a timer the agent scheduled with `self.timers.<name>(…)` is due. Agents only;
+    /// the name is the handler's `method_name`, and nothing can call it. `timer` is matched by plain
+    /// ident text right after `on`, with no lexer reservation.
+    Timer,
 }
 
 impl HandlerKind {
@@ -4381,6 +4402,10 @@ pub enum Statement {
     /// first touches it (#5157). `seed` is contextual: it opens a statement only before an
     /// identifier, which no expression continues with. Only valid in a `case` body.
     Seed(SeedStmt),
+    /// `fire <instance>.<timer>(<args>)` — run an agent's timer handler now, pending or not (#5733).
+    /// `fire` is contextual: it opens a statement only before an identifier. Only valid in a `case`
+    /// body.
+    Fire(FireStmt),
     /// `par { let a <- e1  let b <- e2 }` — a concurrent binding block (#2640,
     /// concurrent-effects slice 0). `par` is contextual: it opens a statement
     /// only before `{`. The parser admits any statements inside; the checker
@@ -4397,6 +4422,7 @@ impl Statement {
             Statement::Assign(a) => a.span,
             Statement::Advance(a) => a.span,
             Statement::Seed(s) => s.span,
+            Statement::Fire(f) => f.span,
             Statement::Par(p) => p.span,
         }
     }
@@ -4427,6 +4453,18 @@ pub struct AdvanceStmt {
     pub cap: Ident,
     /// The `Duration` to move it by.
     pub amount: Expr,
+    pub span: Span,
+    pub trivia: Trivia,
+}
+
+/// #5733: `fire <instance>.<timer>(<args>)` — runs an agent's timer handler at once, whether or not
+/// one is pending. The only way to test a repeated firing.
+#[derive(Debug, Clone)]
+pub struct FireStmt {
+    /// The contextual `fire` keyword.
+    pub keyword: Span,
+    /// The timer to run, as written: `Basket("b1").expire("o1")`, a method call on an instance.
+    pub call: Expr,
     pub span: Span,
     pub trivia: Trivia,
 }
@@ -5912,6 +5950,7 @@ pub fn statement_exprs<'a>(s: &'a Statement, out: &mut Vec<&'a Expr>) {
         Statement::Do(d) => out.push(&d.value),
         Statement::Assign(a) => out.push(&a.value),
         Statement::Advance(a) => out.push(&a.amount),
+        Statement::Fire(f) => out.push(&f.call),
         Statement::Seed(s) => {
             out.push(&s.instance);
             out.extend(s.body.exprs());
@@ -6666,6 +6705,12 @@ fn f(x: Int) -> Int {
                 span: _,
                 trivia: _,
             }) => out.push(("advance.amount", amount)),
+            Statement::Fire(FireStmt {
+                keyword: _,
+                call,
+                span: _,
+                trivia: _,
+            }) => out.push(("fire.call", call)),
             Statement::Seed(SeedStmt {
                 keyword: _,
                 instance,

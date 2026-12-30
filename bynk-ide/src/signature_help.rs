@@ -35,7 +35,9 @@ pub struct CallContext {
 pub fn call_context(text: &str, offset: usize) -> Option<CallContext> {
     let prefix = text.get(..offset)?;
     let open = innermost_unclosed_paren(prefix)?;
-    let callee = callee_before(&prefix[..open])?;
+    // #5733: a timer's payload and operation follow a call or `self.timers`, which no name callee does.
+    let callee = crate::agent_timers::timer_callee(&prefix[..open])
+        .or_else(|| callee_before(&prefix[..open]))?;
     let active = top_level_commas(&prefix[open + 1..]);
     Some(CallContext {
         callee,
@@ -245,6 +247,9 @@ pub fn resolve_label(
     doc_text: &str,
     files: Option<&HashMap<PathBuf, String>>,
 ) -> Option<String> {
+    if callee.contains('!') {
+        return crate::agent_timers::timer_label(callee, doc_text, files);
+    }
     if let Some((recv, member)) = callee.rsplit_once('.') {
         // #3894: `<context>.<service>.outcome(…)`.
         if member == "outcome"

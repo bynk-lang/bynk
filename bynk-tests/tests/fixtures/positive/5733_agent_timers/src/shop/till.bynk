@@ -1,0 +1,29 @@
+context shop
+
+consumes bynk { Clock }
+
+// Settles once the bank opens, two minutes in. Until then the handler faults, and its writes with it.
+agent Till {
+  key id: Int
+
+  store settledAt: Cell[Int] = 0
+  store runs: Cell[Int] = 0
+
+  invariant bankOpen: settledAt == 0 || settledAt >= 120000
+
+  on call close() -> Effect[()] {
+    do self.timers.settle(self.id, true).after(1.second)
+  }
+
+  on call settled() -> Effect[Bool] {
+    settledAt != 0 && runs == 1
+  }
+
+  on timer settle(till: Int, final: Bool) -> Effect[()] given Clock {
+    let now <- Clock.now()
+    do runs.update((n) => n + 1)
+    if till == self.id && final {
+      settledAt := now.toEpochMillis()
+    }
+  }
+}

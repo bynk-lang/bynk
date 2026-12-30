@@ -1214,6 +1214,7 @@ pub fn describe_seed_at(source: &str, offset: usize) -> Option<String> {
 pub fn describe_contextual_word_at(source: &str, offset: usize) -> Option<String> {
     describe_advance_at(source, offset)
         .or_else(|| describe_seed_at(source, offset))
+        .or_else(|| crate::agent_timers::describe_timer_at(source, offset))
         .or_else(|| crate::queue_delivery::describe_delivery_at(source, offset))
         .or_else(|| crate::email_fallback::describe_fallback_at(source, offset))
         .or_else(|| crate::field_rename::describe_replaces_at(source, offset))
@@ -3445,12 +3446,20 @@ pub(crate) fn describe_agent_handler(a: &AgentDecl, h: &Handler, handler_name: &
         .iter()
         .map(|p| format!("{}: {}", p.name.name, type_ref_str(&p.type_ref)))
         .collect();
+    // #5733: a timer is run by the runtime, never called.
+    let (form, what) = match h.is_timer() {
+        true => (
+            "on timer",
+            "A timer of agent `{}`: the runtime runs it when it is due, and nothing can call it.",
+        ),
+        false => ("fn", "A handler of agent `{}`."),
+    };
     let mut out = format!(
-        "```bynk\nfn {}({}) -> {}\n```\n\nA handler of agent `{}`.\n",
+        "```bynk\n{form} {}({}) -> {}\n```\n\n{}\n",
         handler_name,
         params.join(", "),
         type_ref_str(&h.return_type),
-        a.name.name
+        what.replace("{}", &a.name.name),
     );
     if let Some(doc) = &h.documentation {
         out.push('\n');
@@ -4301,6 +4310,7 @@ pub(crate) fn handler_line(h: &Handler) -> String {
         IrHandlerKind::Event => "on event".to_string(),
         IrHandlerKind::Rejected => "on rejected".to_string(),
         IrHandlerKind::Trace => "on trace".to_string(),
+        IrHandlerKind::Timer => "on timer".to_string(),
     }
 }
 

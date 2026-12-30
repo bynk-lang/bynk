@@ -2501,6 +2501,7 @@ fn check_test_bodies(
             crossing.check_property_stubbed(stubs, target_name, prop, &mut errors);
             check_advance_in_property(prop, &mut errors);
             check_seed_in_property(prop, &mut errors);
+            check_fire_in_property(prop, &mut errors);
             check_snapshot_in_property(prop, &mut errors);
         }
         drop_consume_hint_for_unknown_variant(&mut errors, suite_from);
@@ -2683,6 +2684,30 @@ fn check_seed_in_property(prop: &bynk_syntax::ast::PropertyDecl, errors: &mut Ve
             )
             .with_note(
                 "a property runs its body once per generated input, against agent state that is reset for each; seed the record in a `case`",
+            ),
+        );
+    }
+}
+
+/// #5733: a `property` runs its body once per generated input, with no clock and no schedule of its
+/// own, so a `fire` there is `bynk.test.fire_outside_case`.
+fn check_fire_in_property(prop: &bynk_syntax::ast::PropertyDecl, errors: &mut Vec<CompileError>) {
+    let spans = statement_spans_in_property(prop, &|s| match s {
+        Statement::Fire(f) => Some(f.keyword),
+        _ => None,
+    });
+    for span in spans {
+        errors.push(
+            CompileError::new(
+                "bynk.test.fire_outside_case",
+                span,
+                format!(
+                    "`fire` is only valid inside a `case` body, but this is in property `\"{}\"`",
+                    prop.name
+                ),
+            )
+            .with_note(
+                "a property runs its body once per generated input, against agent state that is reset for each; run the timer in a `case`",
             ),
         );
     }
@@ -3734,6 +3759,14 @@ pub fn remote_unsupported(
             "a deployed Worker reads wall-clock time, which the test can't move",
         );
     }
+    // #5733: only a test build has a way to run a timer from outside; a deployed Worker must not.
+    if block_has_fire(&case.body) {
+        return refusal(
+            "bynk.test.remote_unsupported_fire",
+            "runs a timer with `fire`".to_string(),
+            "a deployed agent's timers run only when they are due; a deployment has no way to run one from outside",
+        );
+    }
     // #5157: a deployed instance's storage is out of the runner's reach, and reaching it would
     // make a test run write real data. The code is shared with D1 seeding (#3563): the case
     // seeds a participant's storage, which a deployment does not let a test write.
@@ -4067,6 +4100,11 @@ fn block_has_advance(block: &Block) -> bool {
 /// #5157: whether `block` (or a block nested in it) holds a `seed`.
 fn block_has_seed(block: &Block) -> bool {
     block_has_statement(block, &|s| matches!(s, Statement::Seed(_)))
+}
+
+/// #5733: whether `block` (or a block nested in it) holds a `fire`.
+fn block_has_fire(block: &Block) -> bool {
+    block_has_statement(block, &|s| matches!(s, Statement::Fire(_)))
 }
 
 /// Whether `block`, or a block nested in one of its expressions, holds a statement `wanted` accepts.

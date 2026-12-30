@@ -435,6 +435,21 @@ most 128), the handler's emissions are written as rows with the alarm, and the m
 finds the outbox empty removes the marker and the alarm in the transaction that sees it empty. The events flush
 that follows is the one of any other handler.
 
+**Timers.** An agent with an `on timer` handler emits one method per timer, `__bynkTimer_<name>`, which no
+call reaches, and an `alarm()` that hands the wake to the runtime (`__bynkTimerAlarm`). The class is registered
+with the name and the parameter codecs of each timer (`__agentTimers`). A handler that schedules declares
+`const __timers = __newTimers(this, deps)`, `self.timers.expire(o).after(d)` lowers to
+`__timers.after("expire", [o], d)`, and `commitState` takes the stage, so the entries and the alarm are written in
+the handler's own storage transaction. Each pending timer is two storage entries: `t/d/<due>/<name>/<payload>`,
+in the order they are due, and `t/i/<name>/<payload>`, which finds the first. The record `t` counts them and
+holds when the outbox next wants the alarm. The alarm is always set to the earlier of the two. This format is
+versioned, and a later runtime reads every earlier one.
+
+A wake first sets the alarm a minute ahead, so one that is killed is followed by another. It then runs at most 64
+due timers, each in its own place in the instance's queue, and starts none after 10 minutes. Before a timer's
+body runs, its next attempt is committed, so an instance that the body crashes counts it as an attempt. An
+agent with no timer keeps the output it had.
+
 ### §7.3.4 HTTP services
 
 On the `workers` target, each context with HTTP handlers emits

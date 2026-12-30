@@ -1,0 +1,29 @@
+suite shop as system
+
+case "an unpaid order expires in the deployed Worker" {
+  do api.POST("/orders/:id", "o1")
+  advance Clock by 29.minutes
+  let before <- api.GET("/expired")
+  expect before is Ok(0)
+  advance Clock by 1.minute
+  let after <- api.GET("/expired")
+  expect after is Ok(1)
+}
+
+case "a paid order does not" {
+  do api.POST("/orders/:id", "o1")
+  do api.DELETE("/orders/:id", "o1")
+  advance Clock by 1.hour
+  let after <- api.GET("/expired")
+  expect after is Ok(0)
+}
+
+case "fire reaches the participant's own instance" {
+  do api.POST("/orders/:id", "o1")
+  fire shop.Basket("b1").expire("o1")
+  let once <- api.GET("/expired")
+  expect once is Ok(1)
+  advance Clock by 1.hour
+  let still <- api.GET("/expired")
+  expect still is Ok(1)
+}

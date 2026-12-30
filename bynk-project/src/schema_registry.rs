@@ -52,6 +52,11 @@ pub const ORDERS_LOCK_VERSION: u32 = 3;
 /// does not know. A lock with no recorded mapping stays at the version its other tables need.
 pub const ANALYTICS_LOCK_VERSION: u32 = 4;
 
+/// #5733: the lock version a document carries once an agent has recorded timers, for the same reason
+/// again: a toolchain that does not know them would drop the names of removed ones. A lock with none
+/// stays at the version its other tables need.
+pub const TIMERS_LOCK_VERSION: u32 = 5;
+
 /// The last lock version without `[agents]`. [`parse`] reads it as the
 /// current version with an empty agent table; the next build writes it back
 /// at [`lock_version`]. `check`/`test` read it and never write (ADR 0493).
@@ -187,6 +192,7 @@ impl SchemaRegistry {
     /// Record agent class `entry` under `key`, overwriting any prior entry.
     pub fn insert_agent(&mut self, key: String, entry: AgentEntry) {
         self.agents.insert(key, entry);
+        self.settle_version();
     }
 
     /// The recorded order of `derives Ord` type `key` (`<unit>.<Type>`).
@@ -210,7 +216,7 @@ impl SchemaRegistry {
     /// [`ANALYTICS_LOCK_VERSION`] from the first one.
     pub fn insert_analytics(&mut self, key: String, entry: AnalyticsEntry) {
         self.analytics.insert(key, entry);
-        self.version = ANALYTICS_LOCK_VERSION;
+        self.settle_version();
     }
 
     /// Every recorded mapping, in key order.
@@ -218,10 +224,13 @@ impl SchemaRegistry {
         self.analytics.iter()
     }
 
-    /// The version the tables this registry records need: [`ANALYTICS_LOCK_VERSION`] with an
-    /// `[analytics]` mapping, [`ORDERS_LOCK_VERSION`] with `[orders]`, else [`lock_version`].
+    /// The version the tables this registry records need: [`TIMERS_LOCK_VERSION`] with an agent's
+    /// timers, [`ANALYTICS_LOCK_VERSION`] with an `[analytics]` mapping, [`ORDERS_LOCK_VERSION`] with
+    /// `[orders]`, else [`lock_version`].
     fn settle_version(&mut self) {
-        self.version = if !self.analytics.is_empty() {
+        self.version = if self.agents.values().any(|a| !a.timers.is_empty()) {
+            TIMERS_LOCK_VERSION
+        } else if !self.analytics.is_empty() {
             ANALYTICS_LOCK_VERSION
         } else if !self.orders.is_empty() {
             ORDERS_LOCK_VERSION
@@ -284,9 +293,45 @@ pub struct AgentEntry {
     /// empty, so the lock format is unchanged for every class never renamed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed_from: Vec<String>,
+    /// #5733: every timer the class has declared, sorted by name. An instance may hold one pending
+    /// from any earlier build, so a timer that is no longer declared stays, marked `removed`. Omitted
+    /// when empty, so the entry of a class with no timers is unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub timers: Vec<TimerShape>,
+}
+
+/// #5733: what a pending timer stores, by the timer's declaration: its name, and each parameter's
+/// type, in order. A parameter's name is not stored.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TimerShape {
+    pub name: String,
+    /// The class no longer declares the timer: one still pending is dropped when due.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<TimerParamShape>,
+}
+
+/// One timer parameter's stored shape: a [`StoreShape`] without the storage kind.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TimerParamShape {
+    #[serde(rename = "type")]
+    pub ty: String,
+    pub refinement: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<PathShape>,
 }
 
 impl AgentEntry {
+    /// The names of the timers the class no longer declares (#5733).
+    pub fn removed_timers(&self) -> Vec<String> {
+        self.timers
+            .iter()
+            .filter(|t| t.removed)
+            .map(|t| t.name.clone())
+            .collect()
+    }
+
     /// The entry's own invariants: `1 <= floor <= version`, and exactly one
     /// snapshot for every version from `floor` to `version`, in order. A
     /// hand-edit or a bad merge of two branches that each bumped the class can
@@ -483,7 +528,12 @@ pub fn parse(existing: Option<&str>, project_root: &Path) -> Result<SchemaRegist
     if reg.version == ANALYTICS_LOCK_VERSION && reg.analytics.is_empty() {
         reg.settle_version();
     }
+    // #5733: and a version-5 one an agent's timers.
+    if reg.version == TIMERS_LOCK_VERSION {
+        reg.settle_version();
+    }
     if reg.version != lock_version()
+        && reg.version != TIMERS_LOCK_VERSION
         && reg.version != ORDERS_LOCK_VERSION
         && reg.version != ANALYTICS_LOCK_VERSION
     {
@@ -632,6 +682,7 @@ mod tests {
                     },
                 ],
                 renamed_from: Vec::new(),
+                timers: Vec::new(),
             },
         );
         let body = serialize(&reg);
@@ -674,6 +725,7 @@ mod tests {
             floor,
             shapes,
             renamed_from: Vec::new(),
+            timers: Vec::new(),
         };
         // Baseline only.
         assert_eq!(entry(1, 1, vec![shape(1, false)]).oldest_readable(), 1);
@@ -706,6 +758,7 @@ mod tests {
                 floor: 1,
                 shapes: vec![snap(1), snap(2), snap(3)],
                 renamed_from: Vec::new(),
+                timers: Vec::new(),
             },
         );
         assert_eq!(reg.raise_floor("u.A", 3), Ok(true));

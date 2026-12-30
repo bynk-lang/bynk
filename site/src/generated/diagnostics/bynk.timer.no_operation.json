@@ -1,0 +1,10 @@
+{
+  "blurb": "`self.timers.expire(order)` says which timer is meant, and does nothing by itself. What to do with it comes next: `.after(<Duration>)` or `.at(<Instant>)` schedules it, replacing the time it was due if it was already pending, and `.cancel()` stops it. The three words belong together, so neither `self.timers` nor a timer without an operation is a value that can be bound, passed or returned.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.no_operation",
+  "constructs": [],
+  "example": "on call place(order: String) -> Effect[()] {\n    do unpaid.put(order, 1)\n    do self.timers.expire(order)                    // ✗ and then what?\n    do self.timers.expire(order).after(30.minutes)  // ✓\n}",
+  "severity": "error",
+  "summary": "A timer is named without `.after(…)`, `.at(…)` or `.cancel()`, or `self.timers` is used as a value."
+}

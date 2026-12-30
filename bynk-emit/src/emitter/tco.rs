@@ -304,6 +304,8 @@ fn self_call_args<'e>(
         | Callee::Cross { .. }
         | Callee::AgentInit(_)
         | Callee::AgentErase
+        | Callee::AgentTimer { .. }
+        | Callee::TimerFire { .. }
         | Callee::Agent { .. }
         | Callee::TestService { .. }
         | Callee::TestAssetFetch { .. }

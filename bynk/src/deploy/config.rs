@@ -1007,6 +1007,10 @@ pub(crate) struct ContractsManifest {
     /// version 1: absent for a Worker with no agents, and from a build by an older compiler.
     #[serde(default)]
     pub(crate) agent_shapes: BTreeMap<String, String>,
+    /// #5733: the agent classes that have timers (`<context>.<Agent>`). Additive within version 1:
+    /// absent for a Worker with none, and from a build by an older compiler, which has none.
+    #[serde(default)]
+    pub(crate) agent_timers: Vec<String>,
 }
 
 const CONTRACTS_MANIFEST_VERSION: u32 = 1;

@@ -91,6 +91,12 @@ const ORDER: &[&str] = &[
     "__markErased",
     "__newErasure",
     "__noteClock",
+    "__FiredTimer",
+    "__TimerStage",
+    "__agentTimers",
+    "__newTimers",
+    "__commitTimers",
+    "__bynkTimerAlarm",
     // The handles and wire helpers an agent's state is made of, sorted.
     "__StoreCache",
     "__StoreLog",
@@ -423,6 +429,10 @@ const TEST_ORDER: &[&str] = &[
     "__requestQuerySearch",
     "__signSessionCookie",
     "__newSessionKey",
+    "__bynkUseTimers",
+    "__bynkAdvanceTimers",
+    "__bynkFireTimer",
+    "__bynkFireTimerIn",
 ];
 
 /// The runtime names `stmts` (a module's imports, if it has any besides the

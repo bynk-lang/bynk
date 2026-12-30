@@ -979,6 +979,7 @@ fn canon_handler_kind(k: &HandlerKindSignature) -> String {
         HandlerKindSignature::Rejected => "rejected".to_string(),
         HandlerKindSignature::Batch => "batch".to_string(),
         HandlerKindSignature::Trace => "trace".to_string(),
+        HandlerKindSignature::Timer => "timer".to_string(),
     }
 }
 

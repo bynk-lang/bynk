@@ -361,6 +361,10 @@ mod system {
     mod agent_outbox_behaviour;
     #[path = "agent_state_schema_lock.rs"]
     mod agent_state_schema_lock;
+    #[path = "agent_timers_build.rs"]
+    mod agent_timers_build;
+    #[path = "agent_timers_workerd.rs"]
+    mod agent_timers_workerd;
     #[path = "alias_service_workerd.rs"]
     mod alias_service_workerd;
     #[path = "analyse_mode_corpus.rs"]

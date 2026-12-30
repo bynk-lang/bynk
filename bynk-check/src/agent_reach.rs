@@ -17,6 +17,7 @@ use bynk_syntax::ast::{Block, CapRef, CommonsItem, ExprId, FnDecl, FnName, Handl
 use bynk_syntax::error::{Applicability, CompileError};
 use bynk_syntax::span::Span;
 
+use crate::checker::timers::TimerOp;
 use crate::checker::{Callee, TypedCommons};
 use crate::exec_plan::visit_block;
 use crate::symbols::UnitTable;
@@ -148,6 +149,15 @@ impl AgentReach {
                 Some(Callee::Cross { .. }) => reach.crosses = true,
                 Some(Callee::Agent { agent, handler }) => {
                     if let Some(id) = by_name.get(&(agent.as_str(), handler.as_str())) {
+                        edges.push(Edge {
+                            to: *id,
+                            is_fn: false,
+                        });
+                    }
+                }
+                // #5733: on `bundle` a timer runs on the `deps` of the call that scheduled it.
+                Some(Callee::AgentTimer { agent, timer, op }) if *op != TimerOp::Cancel => {
+                    if let Some(id) = by_name.get(&(agent.as_str(), timer.as_str())) {
                         edges.push(Edge {
                             to: *id,
                             is_fn: false,

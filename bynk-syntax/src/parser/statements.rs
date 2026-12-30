@@ -328,7 +328,8 @@ impl<'a> Parser<'a> {
             ) || self.assign_ahead()
                 || self.advance_ahead()
                 || self.par_ahead()
-                || self.seed_ahead();
+                || self.seed_ahead()
+                || self.fire_ahead();
             if self.peek_kind() == Some(TokenKind::Let) && self.let_pattern_ahead() {
                 self.enter_recursion("this chain of `let … else` steps")?;
                 *let_else_depth += 1;
@@ -789,6 +790,16 @@ impl<'a> Parser<'a> {
                 .is_some_and(|t| self.slice(t.span) == "by")
     }
 
+    /// #5733: `fire <Ident>` opens a fire statement, contextual as `seed` is and for the same reason.
+    fn fire_ahead(&self) -> bool {
+        self.peek_kind() == Some(TokenKind::Ident)
+            && self
+                .tokens
+                .get(self.pos)
+                .is_some_and(|t| self.slice(t.span) == "fire")
+            && self.tokens.get(self.pos + 1).map(|t| t.kind) == Some(TokenKind::Ident)
+    }
+
     /// #5157: `seed <Ident>` opens a seed statement. `seed` is contextual, and two identifiers in
     /// a row continue no expression, so the lookahead is unambiguous: a call of a function named
     /// `seed` is `seed(`, and a binding named `seed` is followed by an operator or a newline.
@@ -926,7 +937,8 @@ impl<'a> Parser<'a> {
             ) || self.assign_ahead()
                 || self.advance_ahead()
                 || self.par_ahead()
-                || self.seed_ahead();
+                || self.seed_ahead()
+                || self.fire_ahead();
             if !is_statement {
                 let (span, found) = match self.peek() {
                     Some(t) => (t.span, t.kind.describe().to_string()),
@@ -1110,6 +1122,17 @@ impl<'a> Parser<'a> {
         }
         if self.seed_ahead() {
             return self.parse_seed_stmt();
+        }
+        if self.fire_ahead() {
+            let keyword = self.expect_ident("to start a `fire` statement")?.span;
+            let call = self.parse_expr()?;
+            let span = keyword.merge(call.span);
+            return Ok(Statement::Fire(FireStmt {
+                keyword,
+                call,
+                span,
+                trivia: Trivia::default(),
+            }));
         }
         if self.advance_ahead() {
             let keyword = self.expect_ident("to start an advance statement")?.span;
@@ -1567,6 +1590,7 @@ fn attach_trivia(stmt: &mut Statement, leading: Vec<Comment>, trailing: Option<S
         Statement::Assign(a) => &mut a.trivia,
         Statement::Advance(a) => &mut a.trivia,
         Statement::Seed(s) => &mut s.trivia,
+        Statement::Fire(f) => &mut f.trivia,
         Statement::Par(p) => &mut p.trivia,
     };
     trivia.leading = leading;

@@ -1,0 +1,13 @@
+{
+  "blurb": "Inside an agent, `self.<key>` is the instance's key, and `self.timers` names the agent's timers. In an agent that has both a timer and a key called `timers`, the one word would mean two things, so the key needs another name. Renaming a key changes nothing that is stored: an instance is found by its key's value, not by its name. An agent with no timer may keep a key called `timers`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.key_named_timers",
+  "constructs": [
+    "key_decl",
+    "timer_handler"
+  ],
+  "example": "agent Basket {\n    key timers: String  // ✗ `self.timers` would be the key\n    key id: String      // ✓\n\n    // …\n}",
+  "severity": "error",
+  "summary": "An agent with a timer names its key `timers`, which `self.timers` could not tell from the timers."
+}

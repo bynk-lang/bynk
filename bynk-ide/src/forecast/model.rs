@@ -306,8 +306,12 @@ impl<'a> Reader<'a> {
             .iter()
             .map(|h| lower_handler_kind_ir(&h.kind))
             .collect();
-        let started =
-            |k: &IrHandlerKind| !matches!(k, IrHandlerKind::Call | IrHandlerKind::Rejected);
+        let started = |k: &IrHandlerKind| {
+            !matches!(
+                k,
+                IrHandlerKind::Call | IrHandlerKind::Rejected | IrHandlerKind::Timer
+            )
+        };
         let one = kinds.iter().filter(|k| started(k)).count() == 1;
         for (i, (handler, kind)) in service.handlers.iter().zip(&kinds).enumerate() {
             let named = |event: &str| match one {
@@ -316,7 +320,8 @@ impl<'a> Reader<'a> {
             };
             let handled = |event| (Section::Handlers, named(event), None);
             let (section, key, cron) = match kind {
-                IrHandlerKind::Call | IrHandlerKind::Rejected => continue,
+                // A timer is an agent's, never a service's.
+                IrHandlerKind::Call | IrHandlerKind::Rejected | IrHandlerKind::Timer => continue,
                 IrHandlerKind::Http { method, path, .. } => {
                     (Section::Routes, format!("{} {path}", method.as_str()), None)
                 }

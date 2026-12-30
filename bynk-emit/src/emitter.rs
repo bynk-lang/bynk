@@ -132,6 +132,7 @@ mod lower_list;
 mod lower_seed;
 mod lower_seed_wire;
 pub(crate) mod lower_stmt;
+mod lower_timers;
 pub(crate) mod runtime_header;
 pub(crate) mod runtime_use;
 mod tco;

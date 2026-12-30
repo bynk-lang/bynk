@@ -1,0 +1,16 @@
+context shop
+
+type Line = {
+	sku: String,
+	price: Float,
+}
+
+agent Basket {
+	key id: String
+
+	store unpaid: Map[String, Int]
+
+	on timer expire(line: Line) -> Effect[()] {
+		do unpaid.remove(line.sku)
+	}
+}

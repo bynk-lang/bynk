@@ -3513,6 +3513,7 @@ fn check_method_call_inner(
     }
     if let Some(r) = super::kernels::check_cookie_call(receiver, method, args, span, expr_id, ctx)
         .or_else(|| super::erase::check_erase_call(receiver, method, args, span, expr_id, ctx))
+        .or_else(|| super::timers::check_timer_call(receiver, method, args, span, expr_id, ctx))
     {
         return r;
     }
@@ -4091,6 +4092,17 @@ fn check_method_call_inner(
             }
             return None;
         };
+        if handler.is_timer() {
+            ctx.errors.push(super::timers::not_callable(
+                &type_name,
+                method,
+                ctx.in_test_body,
+            ));
+            for a in args {
+                let _ = type_of(a, None, ctx);
+            }
+            return None;
+        }
         ctx.callees.insert(
             expr_id,
             Callee::Agent {

@@ -3,11 +3,12 @@
 
 use super::{
     AgentDispatchFacts, AgentLoadFns, AgentPersistFns, AgentStoreLayout, GivenDeps, UniqueIndex,
-    WsDepsRebuild, WsOpenHost, agent_key_codec_name, agent_reads_key, classify_agent_store,
-    consumed_type_ns, emit_agent_dispatch, emit_agent_factory, emit_agent_handlers,
-    emit_agent_history_driver, emit_agent_load_commit_state, emit_agent_state_persistence,
-    emit_ws_do_method, ws_close_do_method_name, ws_message_do_method_name, ws_open_do_method_name,
-    ws_open_hosts_for, ws_register_encoder_stmt,
+    WsDepsRebuild, WsOpenHost, agent_key_codec_name, agent_reads_key, agent_timer_plan,
+    classify_agent_store, consumed_type_ns, emit_agent_dispatch, emit_agent_factory,
+    emit_agent_handlers, emit_agent_history_driver, emit_agent_load_commit_state,
+    emit_agent_state_persistence, emit_ws_do_method, register_timers_stmt, timer_wake_methods,
+    ws_close_do_method_name, ws_message_do_method_name, ws_open_do_method_name, ws_open_hosts_for,
+    ws_register_encoder_stmt,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, ModuleCtx};
@@ -727,8 +728,11 @@ pub(crate) fn emit_agent(
         && ws_open_hosts_for(&a.name.name, commons, &ctx.local_agents, &ctx.actors)
             .iter()
             .any(|h| h.emits(commons));
+    // #5733: a wake rebuilds its timers' deps from the object's own `env`, and may flush the outbox.
+    let timer_plan = agent_timer_plan(a, ctx);
+    let wakes_timers = is_workers && timer_plan.is_some();
     let needs_env_ctor = env_ctor_wanted(
-        rpc_rebuilds_env || agent_uses_emit,
+        rpc_rebuilds_env || agent_uses_emit || wakes_timers,
         ws_hosts_reach_env,
         ws_hosts_emit,
     );
@@ -827,6 +831,13 @@ pub(crate) fn emit_agent(
         commons,
         ctx,
     );
+    if timer_plan.is_some() {
+        let rebuild = WsDepsRebuild {
+            given: given_deps_expr.clone(),
+            reaches_env: agent_reaches_env,
+        };
+        methods.extend(timer_wake_methods(a, &rebuild, ctx));
+    }
     // #2270: what follows the last method belongs to the agent, not to that method's
     // final body line.
     let class = bynk_ts::TsDecl::class(a.name.name.as_str(), fields, Some(constructor), methods)
@@ -839,6 +850,9 @@ pub(crate) fn emit_agent(
     // with it (the socket's attachment names the service).
     for host in &ws_open_hosts {
         stmts.extend(ws_register_encoder_stmt(host, commons, ctx));
+    }
+    if let Some(plan) = &timer_plan {
+        stmts.push(register_timers_stmt(a, plan, ctx));
     }
     // #3932: `@busyAfter(d)` lowers this class's queue wait; the runtime reads it where the
     // class is wrapped, on every target and tier.

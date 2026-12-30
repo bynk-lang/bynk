@@ -97,6 +97,7 @@ pub(super) fn check_par(p: &ParStmt, scope_end: usize, ctx: &mut Ctx) {
                     Statement::Assign(_) => "`:=`, since `store` writes stay sequential",
                     Statement::Advance(_) => "`advance`",
                     Statement::Seed(_) => "`seed`",
+                    Statement::Fire(_) => "`fire`",
                     Statement::Par(_) => "a nested `par`",
                     Statement::EffectLet(_) | Statement::Do(_) => unreachable!(),
                 };
@@ -309,6 +310,16 @@ fn reject_store_write(value: &Expr, ctx: &mut Ctx) {
                 .with_note("perform the write before or after the block"),
         );
     }
+    // #5733: a schedule is a store write too, and two of one timer are applied in order.
+    if let Some(Callee::AgentTimer { timer, .. }) = ctx.callees.get(&value.id) {
+        let msg = format!(
+            "a `par` block cannot schedule or cancel the timer `{timer}`: store writes stay sequential"
+        );
+        ctx.errors.push(
+            CompileError::new("bynk.par.invalid_statement", value.span, msg)
+                .with_note("do it before or after the block"),
+        );
+    }
 }
 
 /// One store access found in a closure: where, which field, which operation
@@ -333,6 +344,14 @@ fn scan_store_access(e: &Expr, ctx: &Ctx, shadow: &mut Vec<String>, out: &mut Ve
             field: field.clone(),
             op: op.name().to_string(),
             writes: op.mutates(),
+        });
+    }
+    if let Some(Callee::AgentTimer { timer, op, .. }) = ctx.callees.get(&e.id) {
+        out.push(StoreAccess {
+            span: e.span,
+            field: format!("self.timers.{timer}"),
+            op: op.name().to_string(),
+            writes: true,
         });
     }
     let named = |name: &Ident, shadow: &[String]| {

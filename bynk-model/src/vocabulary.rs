@@ -646,6 +646,8 @@ pub enum IrHandlerKind {
     Batch,
     /// `on trace` (a `from tail` service's one handler, #3517).
     Trace,
+    /// `on timer` (an agent's own future work, #5733).
+    Timer,
 }
 
 /// [`IrHandlerKind::Http`]'s own method field — a field-for-field mirror of
@@ -763,6 +765,23 @@ pub fn block_uses_erase(b: &Block, callees: &HashMap<ExprId, bynk_check::checker
         if matches!(
             callees.get(&e.id),
             Some(bynk_check::checker::Callee::AgentErase)
+        ) {
+            found = true;
+        }
+    });
+    found
+}
+
+/// #5733: whether a handler body schedules or cancels one of its agent's timers.
+pub fn block_uses_timers(
+    b: &Block,
+    callees: &HashMap<ExprId, bynk_check::checker::Callee>,
+) -> bool {
+    let mut found = false;
+    walk_block_exprs(b, &mut |e| {
+        if matches!(
+            callees.get(&e.id),
+            Some(bynk_check::checker::Callee::AgentTimer { .. })
         ) {
             found = true;
         }

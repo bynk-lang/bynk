@@ -227,6 +227,7 @@ impl Walker<'_> {
             Statement::Do(d) => self.walk_expr(&d.value, paths, false),
             Statement::Expect(e) => self.walk_expr(&e.value, paths, false),
             Statement::Advance(a) => self.walk_expr(&a.amount, paths, false),
+            Statement::Fire(f) => self.walk_expr(&f.call, paths, false),
             Statement::Seed(s) => {
                 let paths = self.walk_expr(&s.instance, paths, false);
                 s.body

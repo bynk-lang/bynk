@@ -482,6 +482,8 @@ fn trigger(handler: &Handler) -> Trigger {
         IrHandlerKind::Call => TriggerKind::Call,
         IrHandlerKind::Http { .. } => TriggerKind::Request,
         IrHandlerKind::Cron { .. } => TriggerKind::Schedule,
+        // #5733: a timer the instance scheduled for itself.
+        IrHandlerKind::Timer => TriggerKind::Schedule,
         // #3517: a batch of trace events the platform hands a `from tail` service, as an event is.
         IrHandlerKind::Event | IrHandlerKind::Trace => TriggerKind::Event,
         IrHandlerKind::Message | IrHandlerKind::Batch => TriggerKind::Message,
@@ -514,6 +516,10 @@ fn discriminator(handler: &Handler) -> String {
         IrHandlerKind::Event => "event".to_string(),
         IrHandlerKind::Rejected => "rejected".to_string(),
         IrHandlerKind::Trace => "trace".to_string(),
+        IrHandlerKind::Timer => match handler.method_name.as_ref() {
+            Some(m) => format!("timer {}", m.name),
+            None => "timer".to_string(),
+        },
     }
 }
 
@@ -901,6 +907,7 @@ impl<'a> Builder<'a> {
                 self.emit_assign(a, current_block);
             }
             Statement::Advance(a) => self.walk_value(&a.amount, current_block, depth, None, false),
+            Statement::Fire(f) => self.walk_value(&f.call, current_block, depth, None, false),
             Statement::Seed(s) => {
                 self.walk_value(&s.instance, current_block, depth, None, false);
                 for e in s.body.exprs() {

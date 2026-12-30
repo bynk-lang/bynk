@@ -1133,6 +1133,11 @@ export function makeIntegrationDoNamespace(
     const state = states.get(name) as { storage: { put(key: string, value: unknown): Promise<void> } };
     await state.storage.put("state", record);
   };
+  // #5733: a `system` case's `fire <participant>.<Agent>(key).<timer>(…)` runs one timer of an instance.
+  (doNamespace as unknown as { __bynkInstance: unknown }).__bynkInstance = (name: string): unknown => {
+    doNamespace.get(name);
+    return instances.get(name);
+  };
   return doNamespace;
 }
 

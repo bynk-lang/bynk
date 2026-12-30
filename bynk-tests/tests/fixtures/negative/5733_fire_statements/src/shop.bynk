@@ -1,0 +1,16 @@
+context shop
+
+agent Basket {
+  key id: String
+
+  store open: Cell[Bool] = true
+
+  on call start(order: String) -> Effect[()] {
+    do self.timers.expire(order).after(1.minute)
+    fire Basket("b2").expire(order)
+  }
+
+  on timer expire(order: String) -> Effect[()] {
+    open := order == ""
+  }
+}

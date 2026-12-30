@@ -90,6 +90,9 @@ pub struct RuntimeUse {
     /// #2683: the test module runs on virtual time, so an addressed call is
     /// driven by `__bynkSettleVirtual`.
     virtual_time: Cell<bool>,
+    /// #5733: a case of the test module can reach an agent with timers, so `advance Clock by` also
+    /// fires what falls due.
+    agent_timers: Cell<bool>,
     /// #3277: a case reads the cookies of an `HttpResult`, so names the `bynk` `Cookie` type.
     http_result_cookie: Cell<bool>,
     /// Constrained generics slice 1: the comparator helpers (`__bynkCmpInt`,
@@ -143,6 +146,16 @@ impl RuntimeUse {
     /// Record that the module references the `Bytes` runtime helpers.
     pub fn note_bytes(&self) {
         self.bytes.set(true);
+    }
+
+    /// Record that a case of the test module can reach an agent with timers (#5733).
+    pub fn note_agent_timers(&self) {
+        self.agent_timers.set(true);
+    }
+
+    /// Whether a case of the test module can reach an agent with timers (#5733).
+    pub fn agent_timers(&self) -> bool {
+        self.agent_timers.get()
     }
 
     /// Record that the test module runs on virtual time (#2683).

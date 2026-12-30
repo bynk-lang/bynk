@@ -1,0 +1,6 @@
+suite shop {
+	case "an unpaid order expires" {
+		do Basket("b1").place("o1")
+		fire Basket("b1")
+	}
+}

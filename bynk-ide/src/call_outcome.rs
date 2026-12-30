@@ -186,7 +186,7 @@ fn agent_outcome_signature(
             let Some(h) = a
                 .handlers
                 .iter()
-                .find(|h| h.method_name.as_ref().is_some_and(|n| n.name == op))
+                .find(|h| !h.is_timer() && h.method_name.as_ref().is_some_and(|n| n.name == op))
             else {
                 continue;
             };

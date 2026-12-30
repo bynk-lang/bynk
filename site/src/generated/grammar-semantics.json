@@ -86,6 +86,10 @@
     {
       "code": "bynk.resolve.reserved_host_name",
       "summary": "A declaration is named `globalThis`, which the generated TypeScript uses to reach host globals."
+    },
+    {
+      "code": "bynk.timer.removed",
+      "summary": "A timer that `bynk.schema.lock` records is no longer declared. One still pending is dropped when it falls due; to run those, keep the timer declared until they have (warning)."
     }
   ],
   "applied_type_ref": [
@@ -944,6 +948,20 @@
       "summary": "A name after `HttpResult.` that is not one of its variants. An unknown member of a type you declared is `bynk.resolve.unknown_static_member`."
     }
   ],
+  "fire_stmt": [
+    {
+      "code": "bynk.test.fire_not_a_timer",
+      "summary": "A `fire` statement does not name a timer of an agent instance."
+    },
+    {
+      "code": "bynk.test.fire_outside_case",
+      "summary": "A `fire` statement appears outside a test `case` body; in a program only the runtime runs a timer."
+    },
+    {
+      "code": "bynk.test.remote_unsupported_fire",
+      "summary": "A case a remote run drives uses `fire`; a deployed agent's timers run when they are due, and nothing outside the agent can run one."
+    }
+  ],
   "fixture_decl": [
     {
       "code": "bynk.fixture.binary_content",
@@ -1420,6 +1438,12 @@
     {
       "code": "bynk.types.or_pattern_type_mismatch",
       "summary": "An or-pattern's alternatives give a shared binding different types (or refinements)."
+    }
+  ],
+  "key_decl": [
+    {
+      "code": "bynk.timer.key_named_timers",
+      "summary": "An agent with a timer names its key `timers`, which `self.timers` could not tell from the timers."
     }
   ],
   "lambda_expr": [
@@ -2260,6 +2284,40 @@
     {
       "code": "bynk.types.annotation_unknown",
       "summary": "A type or a sum variant carries an annotation other than `@discriminator(\"…\")` on a type or `@name(\"…\")` on a variant."
+    }
+  ],
+  "timer_handler": [
+    {
+      "code": "bynk.timer.bundle_unsupported",
+      "summary": "An agent with a timer is built for the `bundle` target, which does not run timers yet; build it for `--target workers`."
+    },
+    {
+      "code": "bynk.timer.duplicate_name",
+      "summary": "A timer has the name of another handler of the same agent."
+    },
+    {
+      "code": "bynk.timer.key_named_timers",
+      "summary": "An agent with a timer names its key `timers`, which `self.timers` could not tell from the timers."
+    },
+    {
+      "code": "bynk.timer.not_callable",
+      "summary": "A timer's handler is called; only the runtime runs one, when it is due."
+    },
+    {
+      "code": "bynk.timer.outside_agent",
+      "summary": "An `on timer` handler is declared outside an agent."
+    },
+    {
+      "code": "bynk.timer.param_not_key",
+      "summary": "A parameter of an `on timer` handler is not a `Key` type."
+    },
+    {
+      "code": "bynk.timer.payload_changed",
+      "summary": "A timer's payload changed since `bynk.schema.lock` recorded it, so one already pending could not be read back."
+    },
+    {
+      "code": "bynk.timer.return_not_unit",
+      "summary": "An `on timer` handler returns something other than `Effect[()]`."
     }
   ],
   "type_decl": [

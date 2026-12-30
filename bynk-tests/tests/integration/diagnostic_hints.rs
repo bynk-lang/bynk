@@ -394,6 +394,68 @@ fn the_five_hints_name_forms_that_compile() {
     }
 }
 
+/// #5733: each refusal of a timer says what to write instead. The fixtures pin the messages, several to a
+/// file; the notes are pinned here.
+#[test]
+fn a_refused_timer_says_what_to_write() {
+    let cases: &[(&str, &[(&str, &str)])] = &[
+        (
+            "5733_timer_declarations",
+            &[
+                ("bynk.timer.duplicate_name", ""),
+                ("bynk.timer.key_named_timers", ""),
+                ("bynk.timer.param_not_key", ""),
+                ("bynk.timer.return_not_unit", ""),
+            ],
+        ),
+        ("5733_timer_in_service", &[("bynk.timer.outside_agent", "")]),
+        (
+            "5733_timer_schedules",
+            &[
+                ("bynk.timer.no_operation", "`.after(<Duration>)`"),
+                ("bynk.timer.not_callable", ""),
+                (
+                    "bynk.timer.schedule_outside_handler",
+                    "when the handler commits",
+                ),
+                ("bynk.timer.unknown", "the timers of `Basket`: `expire`"),
+            ],
+        ),
+        (
+            "5733_fire_statements",
+            &[
+                ("bynk.test.fire_outside_case", "only the runtime runs one"),
+                (
+                    "bynk.test.fire_not_a_timer",
+                    "`fire Basket(\"b1\").expire(\"o1\")`",
+                ),
+                ("bynk.timer.unknown", "`do Basket(key).start(…)`"),
+                ("bynk.timer.not_callable", "`fire Basket(key).expire(…)`"),
+            ],
+        ),
+    ];
+    for (fixture, notes) in cases {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/negative")
+            .join(fixture);
+        let target = bynk_driver::project::BuildTarget::Bundle;
+        let Err(failure) = super::e2e::compile_fixture(&dir, target) else {
+            panic!("{fixture}: expected a compile failure");
+        };
+        for (code, want) in *notes {
+            let mut found = failure
+                .errors
+                .iter()
+                .filter(|a| a.error.category == *code)
+                .flat_map(|a| &a.error.notes);
+            assert!(
+                found.any(|n| n.contains(want)),
+                "{fixture}: a note of `{code}` should say {want}"
+            );
+        }
+    }
+}
+
 /// #4996, #5309: the parser cannot see whether a bare `if` or `match` holds an effect, so it offers the
 /// `let _ =` guess (`MaybeIncorrect`) for a pure one. Where the checker finds the value is an effect it
 /// reports `unbound_effect` at the same place with the fix that compiles, `do ` (`let _ <- ` for an

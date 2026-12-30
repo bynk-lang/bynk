@@ -1,3 +1,4 @@
+import { restoreAlarm } from "./alarm.ts";
 import type { DurableObjectState } from "./storage.ts";
 import { makeTestState } from "./storage.ts";
 import type { BoundaryError, CallOutcome, JsonValue } from "./boundary.ts";
@@ -532,6 +533,31 @@ export function agentBusyAfter(cls: object, ms: number): void {
   busyAfterByClass.set(cls, ms);
 }
 
+// #5733: an agent class's timers, recorded on the class by the emitted module as `@busyAfter` is.
+// What each timer's payload is read back through, the key's codec (an alarm has no caller to send
+// the key), and the timers `bynk.schema.lock` says the agent used to have.
+export interface AgentTimers {
+  readonly agent: string;
+  readonly key: WireCodec;
+  readonly timers: Readonly<Record<string, readonly WireCodec[]>>;
+  readonly removed: readonly string[];
+}
+
+const timersByClass = new globalThis.WeakMap<object, AgentTimers>();
+
+export function agentTimers(cls: object, timers: AgentTimers): void {
+  timersByClass.set(cls, timers);
+}
+
+/** The timers of an agent's class, which may be the serialised subclass of the emitted one. */
+export function agentTimersOf(cls: unknown): AgentTimers | undefined {
+  for (let c: unknown = cls; typeof c === "function"; c = globalThis.Object.getPrototypeOf(c)) {
+    const timers = timersByClass.get(c);
+    if (timers !== undefined) return timers;
+  }
+  return undefined;
+}
+
 function busyAfterOf(cls: unknown): number | undefined {
   return typeof cls === "function" ? busyAfterByClass.get(cls) : undefined;
 }
@@ -701,6 +727,18 @@ export class AgentQueue {
   }
 }
 
+/**
+ * Run `fn` in its own place in the instance's queue, as a call from outside runs (#5733: a due timer).
+ * `self` is the agent instance: on Workers it carries its gate, on `bundle` its state names the queue.
+ */
+export function inInstanceQueue<T>(self: object, fn: () => Promise<T>): Promise<T> {
+  const gate = (self as Record<symbol, InstanceGate | undefined>)[GATE];
+  if (gate !== undefined) return runGated(gate, [], fn);
+  const ctor = (self as { constructor: { name: string } }).constructor;
+  const queue = bundleQueueOf((self as { state: DurableObjectState }).state);
+  return queue.run(ctor.name, busyAfterOf(ctor) ?? AGENT_QUEUE_WAIT_MS, fn);
+}
+
 // Bundle mode: an agent value is rebuilt around the instance's one state on
 // every call, so the queue is keyed by that state. A call from outside goes
 // through the queue; a handler calling a sibling on `this` calls the raw
@@ -708,22 +746,26 @@ export class AgentQueue {
 // caught by the queue-wait timeout.
 const bundleQueues = new globalThis.WeakMap<object, AgentQueue>();
 
-export function serialiseBundleAgent<C>(
-  state: DurableObjectState,
-  instance: C,
-  waitMsOverride?: number,
-): C {
+function bundleQueueOf(state: DurableObjectState): AgentQueue {
   let queue = bundleQueues.get(state);
   if (queue === undefined) {
     queue = new AgentQueue();
     bundleQueues.set(state, queue);
   }
-  const q = queue;
+  return queue;
+}
+
+export function serialiseBundleAgent<C>(
+  state: DurableObjectState,
+  instance: C,
+  waitMsOverride?: number,
+): C {
+  const q = bundleQueueOf(state);
   const ctor = (instance as { constructor: { name: string } }).constructor;
   const agent = ctor.name;
   const waitMs =
     waitMsOverride ?? busyAfterOf((instance as { constructor: unknown }).constructor) ?? AGENT_QUEUE_WAIT_MS;
-  return new Proxy(instance as object, {
+  const proxy = new Proxy(instance as object, {
     get(target, prop, receiver) {
       const v = Reflect.get(target, prop, receiver) as unknown;
       if (typeof v !== "function" || typeof prop !== "string") return v;
@@ -733,7 +775,17 @@ export function serialiseBundleAgent<C>(
         return q.run(agent, waitMs, async () => Reflect.apply(v, target, args));
       };
     },
-  }) as C;
+  });
+  bundleInstances.set(proxy, instance as object);
+  return proxy as C;
+}
+
+// The instance behind each value `serialiseBundleAgent` hands out, for a caller that takes its own
+// place in the queue (#5733: a test's `fire`).
+const bundleInstances = new globalThis.WeakMap<object, object>();
+
+export function bundleInstanceOf(agent: object): object {
+  return bundleInstances.get(agent) ?? agent;
 }
 
 interface InstanceGate {
@@ -746,6 +798,8 @@ interface InstanceGate {
   chain: readonly string[];
   // Gives the running handler's place up early; unset between handlers.
   yieldSlot?: () => void;
+  // #5733: whether this object has seen to its timers' alarm since it started.
+  alarmSeen?: boolean;
 }
 
 function isNamespace(v: unknown): v is DurableObjectNamespace {
@@ -825,6 +879,25 @@ function stateIdOf(state: DurableObjectState): string {
 const ENTRY_POINTS = ["fetch", "webSocketMessage", "webSocketClose", "webSocketError", "alarm"] as const;
 const GATE = Symbol("bynk.agentGate");
 
+// Run `fn` in its place in the instance's queue, with the chain it was reached through.
+function runGated<T>(gate: InstanceGate, incoming: readonly string[], fn: () => Promise<T>): Promise<T> {
+  return gate.queue.run(gate.agent, gate.waitMs, async (yieldSlot) => {
+    const chain = [...incoming, gate.id];
+    gate.chain = chain;
+    gate.yieldSlot = yieldSlot;
+    try {
+      return await fn();
+    } finally {
+      // A handler that yielded its place must not clear what the next
+      // handler set.
+      if (gate.chain === chain) {
+        gate.chain = [];
+        gate.yieldSlot = undefined;
+      }
+    }
+  });
+}
+
 // A Durable Object class whose entry points run one at a time per instance.
 // Exported from the Worker entry in place of the emitted class, and used by
 // the integration namespace, so the same rule holds under `bynk test`.
@@ -848,9 +921,13 @@ export function serialiseAgentClass<C extends new (...args: never[]) => object>(
     }
   }
   const proto = Serialised.prototype as Record<string, unknown>;
+  const timed = agentTimersOf(Base) !== undefined;
   for (const name of ENTRY_POINTS) {
     const original = (Base.prototype as Record<string, unknown>)[name];
     if (typeof original !== "function") continue;
+    // #5733: a wake is many timers, and each takes its own place in the queue (`inInstanceQueue`), so a
+    // backlog does not lock callers out; the wake itself holds none.
+    if (name === "alarm" && timed) continue;
     proto[name] = function (this: object, ...args: unknown[]): Promise<unknown> {
       const gate = (this as Record<symbol, InstanceGate>)[GATE] as InstanceGate;
       let incoming: readonly string[] = [];
@@ -874,20 +951,12 @@ export function serialiseAgentClass<C extends new (...args: never[]) => object>(
           new globalThis.Response(reentrantAgentCall(gate.agent).message, { status: 500 }),
         );
       }
-      const run = gate.queue.run(gate.agent, gate.waitMs, async (yieldSlot) => {
-        const chain = [...incoming, gate.id];
-        gate.chain = chain;
-        gate.yieldSlot = yieldSlot;
-        try {
-          return await Reflect.apply(original, this, args);
-        } finally {
-          // A handler that yielded its place must not clear what the next
-          // handler set.
-          if (gate.chain === chain) {
-            gate.chain = [];
-            gate.yieldSlot = undefined;
-          }
+      const run = runGated(gate, incoming, async () => {
+        if (timed && !gate.alarmSeen) {
+          await restoreAlarm((this as { readonly state: DurableObjectState }).state.storage);
+          gate.alarmSeen = true;
         }
+        return Reflect.apply(original, this, args) as unknown;
       });
       // A contention fault answers a `fetch` as the emitted dispatch answers a
       // fault, so the caller's `callDurableObjectMethod` throws its message.
@@ -911,5 +980,5 @@ export function serialiseAgentClass<C extends new (...args: never[]) => object>(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { AGENT_WIRE_PASS as __AGENT_WIRE_PASS, StateRegistry as __StateRegistry, decodeAgentArgs as __decodeAgentArgs, decodeAgentKey as __decodeAgentKey, encodeAgentResult as __encodeAgentResult, makeAgent as __makeAgent, serialiseAgentKey as __serialiseAgentKey, agentBusyAfter as __agentBusyAfter, agentNamespace as __agentNamespace, agentBusyResponse as __agentBusyResponse, callAgentOutcome as __callAgentOutcome, stubAgents as __stubAgents, serialiseAgentClass as __serialiseAgentClass, sweepAgentInstances as __sweepAgentInstances, wakeForMigration as __wakeForMigration };
+export { AGENT_WIRE_PASS as __AGENT_WIRE_PASS, StateRegistry as __StateRegistry, decodeAgentArgs as __decodeAgentArgs, decodeAgentKey as __decodeAgentKey, encodeAgentResult as __encodeAgentResult, makeAgent as __makeAgent, serialiseAgentKey as __serialiseAgentKey, agentBusyAfter as __agentBusyAfter, agentTimers as __agentTimers, agentNamespace as __agentNamespace, agentBusyResponse as __agentBusyResponse, callAgentOutcome as __callAgentOutcome, stubAgents as __stubAgents, serialiseAgentClass as __serialiseAgentClass, sweepAgentInstances as __sweepAgentInstances, wakeForMigration as __wakeForMigration };
 export type { AgentWire as __AgentWire, DurableObjectNamespace as __DurableObjectNamespace };

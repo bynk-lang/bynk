@@ -6669,6 +6669,23 @@ let up <- c.startTls()    // ✓ upgraded before anything is sent",
                   }",
     },
     Explain {
+        code: "bynk.test.fire_not_a_timer",
+        blurb: "`fire` runs one timer of one agent instance, so what follows it names all three: the agent, its key and the timer, with the timer's payload, as in `fire Basket(\"b1\").expire(\"o1\")`. In a `system` case the agent is a participant's, so its context comes first: `fire shop.Basket(\"b1\").expire(\"o1\")`. Anything else, such as an instance with no timer named or a value that is no agent, has nothing to run. To call an `on call` handler, use `do` or `let x <- …`.",
+        example: "case \"an unpaid order expires\" {\n\
+                  \x20   do Basket(\"b1\").place(\"o1\")\n\
+                  \x20   fire Basket(\"b1\")               // ✗ which timer?\n\
+                  \x20   fire Basket(\"b1\").expire(\"o1\")  // ✓\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.test.fire_outside_case",
+        blurb: "`fire` runs a timer's handler at once, so that a `case` need not wait for it. It exists only in tests: in a program the runtime runs a timer when it is due, and nothing else can, which is what lets the timer's handler trust that its time has come. To have a timer run soon, schedule it with `.after(0.minutes)`. To do its work now, put that work in a function which both handlers call.",
+        example: "on call settle(order: String) -> Effect[()] {\n\
+                  \x20   fire Basket(\"b1\").expire(order)                 // ✗ only a test runs a timer\n\
+                  \x20   do self.timers.expire(order).after(0.minutes)   // ✓ due at once\n\
+                  }",
+    },
+    Explain {
         code: "bynk.test.forged_needs_signature_route",
         blurb: "`by Forged` and `by Stale` send a bad credential to a real auth seam, so the route must have a seam that can refuse it. `Forged` needs a `Signature`, `Bearer` or `Oidc` actor. `Stale` needs a `Signature` actor, since only a signature carries a timestamp to age. On any other route there is nothing to refuse and the case would test nothing, so it is refused. Drive a route with the right seam. See `bynk.test.stale_needs_timestamp` for a `Signature` actor with no timestamp.",
         example: "// demo/api.bynk\non GET(\"/me\") () -> Effect[HttpResult[String]] by u: User { … }\non POST(\"/hook\") (body: String) -> Effect[HttpResult[String]] by Hook { … }\n\n// tests/api.test.bynk\nlet r <- api.GET(\"/me\") by Stale             // ✗ a `Bearer` route has no signature to age\nlet r <- api.POST(\"/hook\", \"x\") by Stale     // ✓ `Hook` is a `Signature` actor",
@@ -7379,6 +7396,129 @@ let up <- c.startTls()    // ✓ upgraded before anything is sent",
         code: "bynk.tier.system_needs_wire",
         blurb: "A `system` case exists to cross a real serialise, JSON, deserialise boundary. A target has one if it consumes another context, or exposes an `http`, `queue`, `email` or `from websocket` service. One with neither has nothing to cross, so a `system` suite adds nothing over `unit`. Run the suite at `unit` or `integration`, or give the target a service that has a boundary.",
         example: "suite commerce.payment as system {   // ✗ no other context, and no `http`, `queue`, `email` or `from websocket` service\n    case \"authorises\" { … }\n}\n\nsuite commerce.payment as integration {   // ✓ real collaborators, no wire\n    case \"authorises\" { … }\n}",
+    },
+    Explain {
+        code: "bynk.timer.duplicate_name",
+        blurb: "An agent's handlers share one set of names: `self.timers.expire(…)`, a log line and a test each name a timer `Basket.expire`, and a call names its handler the same way. Two handlers with one name leave no way to say which is meant, whether both are timers or one is an `on call`. Rename one. A timer's payload is not part of its name, so two timers that differ only in their parameters clash too: give them different names, or one timer a parameter that tells the cases apart.",
+        example: "agent Basket {\n\
+                  \x20   // …\n\
+                  \x20   on call cancel(order: String) -> Effect[()] {   // ✓\n\
+                  \x20       do unpaid.remove(order)\n\
+                  \x20   }\n\
+                  \x20   on timer expire(order: String) -> Effect[()] {  // ✗ where the call above is named `expire` too\n\
+                  \x20       do unpaid.remove(order)\n\
+                  \x20   }\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.key_named_timers",
+        blurb: "Inside an agent, `self.<key>` is the instance's key, and `self.timers` names the agent's timers. In an agent that has both a timer and a key called `timers`, the one word would mean two things, so the key needs another name. Renaming a key changes nothing that is stored: an instance is found by its key's value, not by its name. An agent with no timer may keep a key called `timers`.",
+        example: "agent Basket {\n\
+                  \x20   key timers: String  // ✗ `self.timers` would be the key\n\
+                  \x20   key id: String      // ✓\n\
+                  \n\
+                  \x20   // …\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.no_operation",
+        blurb: "`self.timers.expire(order)` says which timer is meant, and does nothing by itself. What to do with it comes next: `.after(<Duration>)` or `.at(<Instant>)` schedules it, replacing the time it was due if it was already pending, and `.cancel()` stops it. The three words belong together, so neither `self.timers` nor a timer without an operation is a value that can be bound, passed or returned.",
+        example: "on call place(order: String) -> Effect[()] {\n\
+                  \x20   do unpaid.put(order, 1)\n\
+                  \x20   do self.timers.expire(order)                    // ✗ and then what?\n\
+                  \x20   do self.timers.expire(order).after(30.minutes)  // ✓\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.not_callable",
+        blurb: "An `on timer` handler is run by the runtime when the timer is due, and by nothing else, so it cannot be called as an `on call` handler is, from the agent or from outside. To have it run, schedule it from one of the agent's own handlers. Where a caller wants the same work done now, put the work in an `on call` handler or a function, and let the timer's handler do the same. A test runs a timer directly with `fire`.",
+        example: "on call(order: String) -> Effect[()] by c: Caller {\n\
+                  \x20   Basket(\"b1\").expire(order)  // ✗ a timer\n\
+                  \x20   Basket(\"b1\").cancel(order)  // ✓ an `on call` handler\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.outside_agent",
+        blurb: "A timer belongs to one instance of an agent: it is stored with that instance's state, and wakes it. A service holds no state and has no instances, so there is nothing for a timer to wake. Declare the timer in the agent whose work it is. For work on a fixed schedule that belongs to no instance, use a `from cron` service.",
+        example: "service orders {\n\
+                  \x20   on timer expire(order: String) -> Effect[()] {  // ✗ a service has no instance to wake\n\
+                  \x20       // …\n\
+                  \x20   }\n\
+                  }\n\
+                  \n\
+                  agent Basket {\n\
+                  \x20   // …\n\
+                  \x20   on timer expire(order: String) -> Effect[()] {  // ✓\n\
+                  \x20       do unpaid.remove(order)\n\
+                  \x20   }\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.param_not_key",
+        blurb: "A timer's payload is stored, and it also says which timer is meant: `self.timers.expire(order).cancel()` stops the one that was scheduled with the same `order`. So each parameter needs an equality that never changes, which is what `Key` means: a `String`, an `Int`, a `Bool`, an enum, a refinement of one of those, or a record made of them. A `Float`, a list or a function will not do. Keep larger data in a `store` field, and pass the key that finds it.",
+        example: "type Line = {\n\
+                  \x20   sku: String,\n\
+                  \x20   price: Float,\n\
+                  }\n\
+                  \n\
+                  agent Basket {\n\
+                  \x20   // …\n\
+                  \x20   on timer expire(line: Line) -> Effect[()] {   // ✗ a `Float` has no stable equality\n\
+                  \x20       do unpaid.remove(line.sku)\n\
+                  \x20   }\n\
+                  \x20   on timer expire(sku: String) -> Effect[()] {  // ✓\n\
+                  \x20       do unpaid.remove(sku)\n\
+                  \x20   }\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.payload_changed",
+        blurb: "A pending timer is stored under its name and its payload, and the schema lock records what each timer's payload was. A deployed instance may still hold one from the last build. If the payload's shape changes, that build's timers can no longer be read, or can no longer be found to cancel them, so the build refuses the change. Declare a timer with a new name for the new payload, and keep the old one until the timers it was given have run. Renaming a parameter is fine, since its name is not stored, and so is a new variant of a sum. If the agent was never deployed, delete the timer's entry from the lock.",
+        example: "on timer expire(order: String, attempt: Int) -> Effect[()] {    // ✗ built before with `order` alone\n\
+                  \x20   do unpaid.remove(order)\n\
+                  }\n\
+                  \n\
+                  on timer expire(order: String) -> Effect[()] {\n\
+                  \x20   do unpaid.remove(order)\n\
+                  }\n\
+                  \n\
+                  on timer expireAt(order: String, attempt: Int) -> Effect[()] {  // ✓ another timer\n\
+                  \x20   do unpaid.remove(order)\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.return_not_unit",
+        blurb: "The runtime runs a timer's handler, and has no use for an answer, so the handler returns `Effect[()]`. Put what it found where someone will look: in a `store` field, which a later call reads, or in an event. A handler that cannot do its work should fault, and the runtime then tries it again. A `Result` would be dropped without a word, which is why it is refused.",
+        example: "on timer expire(order: String) -> Effect[Int] {  // ✗ nobody reads it\n\
+                  \x20   do unpaid.remove(order)\n\
+                  \x20   1\n\
+                  }\n\
+                  \n\
+                  on timer expire(order: String) -> Effect[()] {   // ✓\n\
+                  \x20   do unpaid.remove(order)\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.schedule_outside_handler",
+        blurb: "Scheduling a timer changes what the instance stores, so it happens in the agent's own `on call` and `on timer` handlers, and is stored with whatever else the handler writes. An invariant, a `transition` and a `migrate` step only look at or convert stored state, and nothing they do is stored for its own sake. Schedule the timer in the handler that makes the change.",
+        example: "agent Basket {\n\
+                  \x20   // …\n\
+                  \x20   invariant watched: self.timers.tidy().cancel()  // ✗ an invariant changes nothing\n\
+                  \n\
+                  \x20   on call start() -> Effect[()] {\n\
+                  \x20       open := true\n\
+                  \x20       do self.timers.tidy().after(1.hour)         // ✓\n\
+                  \x20   }\n\
+                  }",
+    },
+    Explain {
+        code: "bynk.timer.unknown",
+        blurb: "`self.timers.<name>(…)` and `fire Agent(key).<name>(…)` name a timer the agent declares with `on timer <name>(…)`, and this agent declares none of that name. The note lists those it has. An `on call` handler is not a timer: call it, or give the agent a timer that does the same work.",
+        example: "on call place(order: String) -> Effect[()] {\n\
+                  \x20   do unpaid.put(order, 1)\n\
+                  \x20   do self.timers.expires(order).after(30.minutes)  // ✗ the timer is `expire`\n\
+                  \x20   do self.timers.expire(order).after(30.minutes)   // ✓\n\
+                  }",
     },
     Explain {
         code: "bynk.transition.collection_scan",
@@ -13315,6 +13455,16 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["case"],
     ),
     dg(
+        "bynk.test.fire_not_a_timer",
+        "A `fire` statement does not name a timer of an agent instance.",
+        &["fire_stmt"],
+    ),
+    dg(
+        "bynk.test.fire_outside_case",
+        "A `fire` statement appears outside a test `case` body; in a program only the runtime runs a timer.",
+        &["fire_stmt"],
+    ),
+    dg(
         "bynk.test.forged_needs_signature_route",
         "A case drives `by Forged` at an address that is not an http route with a `Signature`, `Bearer` or `Oidc` actor, or `by Stale` at one with no `Signature` actor (alone, or as a member of an actor sum); they send a bad credential, so only a `Signature`, `Bearer` or `Oidc` seam can refuse them.",
         &["case"],
@@ -13438,6 +13588,11 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.test.remote_unsupported_env",
         "A `system` case's `env` disagrees with the named target it would run against (`bynk test --against`): it sets a secret, sets a name the target doesn't declare under `vars` or declares with another value, or leaves unset a name the target declares.",
         &["case"],
+    ),
+    dg(
+        "bynk.test.remote_unsupported_fire",
+        "A case a remote run drives uses `fire`; a deployed agent's timers run when they are due, and nothing outside the agent can run one.",
+        &["fire_stmt"],
     ),
     dg(
         "bynk.test.remote_unsupported_oidc",
@@ -13685,6 +13840,63 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     d(
         "bynk.tier.system_needs_wire",
         "An `as system` suite whose target has no serialisation edge: it consumes no other context and exposes no `http`, `queue`, `email` or `from websocket` service, so there is no wire for a `system` case to cross.",
+    ),
+    dg(
+        "bynk.timer.bundle_unsupported",
+        "An agent with a timer is built for the `bundle` target, which does not run timers yet; build it for `--target workers`.",
+        &["timer_handler"],
+    ),
+    dg(
+        "bynk.timer.duplicate_name",
+        "A timer has the name of another handler of the same agent.",
+        &["timer_handler"],
+    ),
+    dg(
+        "bynk.timer.key_named_timers",
+        "An agent with a timer names its key `timers`, which `self.timers` could not tell from the timers.",
+        &["key_decl", "timer_handler"],
+    ),
+    d(
+        "bynk.timer.no_operation",
+        "A timer is named without `.after(…)`, `.at(…)` or `.cancel()`, or `self.timers` is used as a value.",
+    ),
+    dg(
+        "bynk.timer.not_callable",
+        "A timer's handler is called; only the runtime runs one, when it is due.",
+        &["timer_handler"],
+    ),
+    dg(
+        "bynk.timer.outside_agent",
+        "An `on timer` handler is declared outside an agent.",
+        &["timer_handler"],
+    ),
+    dg(
+        "bynk.timer.param_not_key",
+        "A parameter of an `on timer` handler is not a `Key` type.",
+        &["timer_handler"],
+    ),
+    dg(
+        "bynk.timer.payload_changed",
+        "A timer's payload changed since `bynk.schema.lock` recorded it, so one already pending could not be read back.",
+        &["timer_handler"],
+    ),
+    warn(dg(
+        "bynk.timer.removed",
+        "A timer that `bynk.schema.lock` records is no longer declared. One still pending is dropped when it falls due; to run those, keep the timer declared until they have (warning).",
+        &["agent_decl"],
+    )),
+    dg(
+        "bynk.timer.return_not_unit",
+        "An `on timer` handler returns something other than `Effect[()]`.",
+        &["timer_handler"],
+    ),
+    d(
+        "bynk.timer.schedule_outside_handler",
+        "A timer is scheduled or cancelled outside an agent's `on call` or `on timer` handler.",
+    ),
+    d(
+        "bynk.timer.unknown",
+        "A timer is named that the agent does not declare.",
     ),
     d(
         "bynk.transition.collection_scan",

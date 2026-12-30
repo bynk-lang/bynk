@@ -1,0 +1,46 @@
+context shop
+
+consumes bynk { Clock }
+
+agent Basket {
+  key id: String
+
+  store open: Cell[Bool] = true
+
+  invariant sensible: self.timers.expire("o1").cancel() == ()
+
+  on call start(order: String) -> Effect[()] given Clock {
+    let now <- Clock.now()
+    do self.timers.expire(order)
+    do self.timers.expire.after(1.minute)
+    do self.timers.expiry(order).after(1.minute)
+    do self.timers.expire().after(1.minute)
+    do self.timers.expire(1).after(1.minute)
+    do self.timers.expire(order).after(now)
+    do self.timers.expire(order).at(1.minute)
+    do self.timers.expire(order).cancel(now)
+    do self.timers.expire(order).pause()
+    let all = self.timers
+  }
+
+  on timer expire(order: String) -> Effect[()] {
+    open := order == ""
+  }
+}
+
+agent Shelf {
+  key id: String
+
+  store baskets: Cell[Int] = 0
+
+  // Another agent's timer can't be called, and `self` has only its own.
+  on call clear() -> Effect[()] {
+    do Basket("b1").expire("o1")
+    do self.timers.expire("o1").cancel()
+    baskets := 0
+  }
+}
+
+fn later(id: String) -> Effect[()] {
+  self.timers.expire(id).after(1.minute)
+}

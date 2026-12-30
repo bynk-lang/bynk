@@ -27,6 +27,7 @@ agent Counter {
 | `key <name>: <Type>` | the agent's identity; one key field. A handler reads it as `self.<name>`: the key this instance was addressed by. |
 | `store <name>: <Kind>[…]` | a persistent field of a storage kind (`Cell`, `Map`, `Set`, `Cache`, `Log`). Every field needs an **initial value** — an explicit initialiser or an implicit zero (see below). |
 | `on call <name>(…) -> Effect[T]` | a handler. The return type must be an `Effect` (`bynk.agent.return_not_effect`). |
+| `on timer <name>(…) -> Effect[()]` | work the instance schedules for itself. Experimental: see [Timers](#timers). |
 
 A `Cell[T]` is a single stored value, read by its bare name and written with `:=`;
 the other kinds (`Map`, `Set`, `Cache`, `Log`) expose effectful methods. See the
@@ -624,10 +625,116 @@ storage.
   new key starts in.
 - **Events are still released.** Emit one first, as above, so a subscriber learns of the erasure and
   the erasure can be audited.
-- **Only in an `on call` handler.** Not in a `migrate` step, an invariant or a function. To remove
+- **Only in an `on call` or [`on timer`](#timers) handler.** Not in a `migrate` step, an invariant or a function. To remove
   every instance of a class, see [Renaming and removing an agent](#renaming-and-removing-an-agent).
 - **Tests** observe the reset by calling a read handler, as a user of the agent would
   ([guide](/book/guides/agents-and-state/delete-a-users-data/)).
+
+## Timers {#timers}
+
+An agent can do work later without being called: expire an unpaid order, send a reminder, time out a
+session. It declares a **timer** with `on timer`, and its handlers schedule it for their own instance.
+Timers are [experimental](/reference/stability/): they need `[unstable] allow = ["bynk.agent.timers"]`
+in `bynk.toml`.
+
+```bynk
+context shop
+
+agent Basket {
+	key id: String
+
+	store unpaid: Map[String, Int]
+
+	on call place(order: String, cents: Int) -> Effect[()] {
+		do unpaid.put(order, cents)
+		do self.timers.expire(order).after(30.minutes)
+	}
+
+	on call pay(order: String) -> Effect[()] {
+		do unpaid.remove(order)
+		do self.timers.expire(order).cancel()
+	}
+
+	on timer expire(order: String) -> Effect[()] {
+		do unpaid.remove(order)
+	}
+}
+```
+
+`on timer <name>(<payload>)` is a handler like any other: it reads and writes the `store` fields, takes
+a `given`, emits events and commits when it returns. It returns `Effect[()]`, since nobody waits for an
+answer (`bynk.timer.return_not_unit`), it shares one set of names with the agent's `on call` handlers
+(`bynk.timer.duplicate_name`), and nothing can call it (`bynk.timer.not_callable`): only the runtime
+runs it, when it is due. Put logic that a call shares in a function.
+
+### Scheduling
+
+`self.timers.<name>(<payload>)` names one timer of this instance. Do one of three things with it, in an
+`on call` or an `on timer` handler (`bynk.timer.schedule_outside_handler` anywhere else):
+
+| Operation | Meaning |
+|---|---|
+| `.after(d)` | Due the `Duration` `d` from now. A negative one, which only a computed value can be, faults. |
+| `.at(t)` | Due at the `Instant` `t`. One in the past is due at once. |
+| `.cancel()` | Removes the pending timer. Nothing happens when there is none. |
+
+- **A timer is its name and its payload.** `expire("o1")` and `expire("o2")` are two timers. Scheduling
+  one that is pending moves it to the new time, earlier or later, so there is never a second.
+- **Each parameter is of a [`Key`](/reference/types/#keys) type** (`bynk.timer.param_not_key`), because
+  the payload is part of what identifies the timer. It is stored in the timer's key, which the platform
+  limits to 2 KiB: keep larger data in a `store` field, and pass its key.
+- **The schedule is part of the handler's commit.** A handler that faults schedules and cancels nothing.
+  Within one handler the last operation on a timer wins.
+- **Only this instance's timers.** To schedule work for another instance, call it, and let it schedule
+  its own.
+- **To repeat, schedule again** from the timer's own handler.
+- **The time is the first-party `Clock`'s**, and no `given Clock` is needed for it. A context's own
+  `provides Clock` is not used.
+- **An instance holds at most 10,000 pending timers.** A commit that would pass that faults.
+
+### When a timer runs {#timer-runs}
+
+- **At least once.** A timer whose schedule was committed runs even if the instance is evicted or the
+  Worker is deployed in between. Its `store` writes and its events happen once, with the commit that
+  uses the timer up. An outside effect does not have that guarantee: a `Fetch` or an email is sent
+  before the commit, so a run that is cut short sends it again. Give such an effect an
+  [`Idempotency`](/reference/capabilities/) claim.
+- **Late, never early.** It waits its turn behind the instance's other handlers, and behind other due
+  timers. Two that are due together run in the order of their names, then their payloads.
+- **A fault is retried.** The handler's writes are discarded and it runs again after 30 seconds, then 1,
+  2 and 4 minutes. After the fifth attempt the timer is removed and the Worker logs
+  `TimerAbandoned <Agent>.<timer>`, never the key or the payload. A handler that needs longer can catch
+  the failure and schedule itself again.
+- **Waiting is not a fault.** A timer that finds its instance busy for too long stays pending, and uses
+  no attempt.
+- **[`self.erase()`](#erase)** removes the instance's timers with everything else.
+
+### Changing a timer {#changing-a-timer}
+
+A pending timer is stored data, so [`bynk.schema.lock`](/reference/tooling/bynk-cli/) records each
+timer's payload.
+
+- **A changed payload is refused** (`bynk.timer.payload_changed`): a timer already pending could not be
+  read. Declare a timer with a new name, and keep the old one until those pending have run. Renaming a
+  parameter is fine, since its name is not stored, and so is a new variant of a sum. A field added to a
+  record in the payload is a change, even one with a default.
+- **A changed refinement** warns (`bynk.agent.refinement_changed`): a pending timer that no longer
+  satisfies it can't run.
+- **A removed timer** warns (`bynk.timer.removed`). One still pending is dropped when it falls due, with
+  a line in the log. The lock keeps the name, which can come back only with the same payload.
+- **After a rollback** to a build that has never heard of a timer, a pending one is kept, not dropped. If
+  the older build's agent has no timers at all, nothing wakes it: when you deploy the newer build again,
+  each instance runs what is due after its next call. `bynk revert` warns when it would do that.
+- **An agent with timers can't be in a [gradual deployment](/book/guides/projects-build-and-deployment/gradual-deployments/)**,
+  before or after. Deploy it to everyone at once.
+
+### Where timers run {#timers-targets}
+
+On the `workers` target, timers use the Durable Object's alarm, so an instance sleeps until one is due.
+Each firing is a request to the object, and each schedule writes a few rows. On the `bundle` target a
+deployable build refuses an agent that has timers (`bynk.timer.bundle_unsupported`), because nothing
+there would wake it; `bynk test` runs them for either target, on the test clock. See
+[Testing an agent's timers](/reference/testing/#testing-timers).
 
 ## Data residency: `@jurisdiction` {#jurisdiction}
 

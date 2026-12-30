@@ -1,0 +1,36 @@
+version = 5
+
+[events]
+
+[agents."shop.Basket"]
+version = 1
+floor = 1
+
+[[agents."shop.Basket".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Basket".shapes.fields]]
+name = "unpaid"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+
+[[agents."shop.Basket".shapes.fields.paths]]
+path = "unpaid#0"
+type = "String"
+
+[[agents."shop.Basket".shapes.fields.paths]]
+path = "unpaid#1"
+type = "Int"
+
+[[agents."shop.Basket".timers]]
+name = "expire"
+
+[[agents."shop.Basket".timers.params]]
+type = "String"
+refinement = "String"
+
+[[agents."shop.Basket".timers.params.paths]]
+path = "#0"
+type = "String"

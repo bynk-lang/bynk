@@ -119,6 +119,8 @@ pub(super) fn emit_test_deps(
     // #2050: whether the target's handlers emit, so their `deps` require
     // `__eventsDispatch` ([`target_emits_events`]).
     uses_emit: bool,
+    // #5733: whether the cases can reach an agent with timers ([`suite_reaches_timers`]).
+    agent_timers: bool,
     wire: Option<&crate::emitter::RuntimeUse>,
 ) -> TestDeps {
     let mut units: BTreeSet<String> = BTreeSet::new();
@@ -347,6 +349,12 @@ pub(super) fn emit_test_deps(
     if !surface_entries.is_empty() {
         entries.push(("surface".to_string(), TsExpr::object(surface_entries)));
     }
+    // #5733: each case, and each run of a property, starts with no timer pending and the clock at the
+    // epoch.
+    if agent_timers {
+        body.insert(0, use_timers_stmt());
+        body.insert(0, reset_clock_stmt());
+    }
     // #1994/#2683: the execution context a `detach`-ing handler hands its promise to,
     // plus, on a virtual-time module, the harness's timers (`within` reads them).
     let virtual_time = module_is_virtual_time(target_name, target_kind, stubs, unit_tables);
@@ -448,6 +456,55 @@ pub(super) fn emit_test_deps(
         doubles,
         unstubbed: unstubbed.get(),
     }
+}
+
+/// `__bynkClockNow = 0;`
+fn reset_clock_stmt() -> TsStmt {
+    TsStmt::assign(ident("__bynkClockNow"), num_lit(0), None)
+}
+
+/// `__bynkUseTimers(() => __bynkClockNow);`: agents' timers go by the harness clock, and none is pending.
+pub(super) fn use_timers_stmt() -> TsStmt {
+    let now = TsExpr::Arrow {
+        params: Vec::new(),
+        is_async: false,
+        generics: Vec::new(),
+        return_type: None,
+        body: Box::new(bynk_ts::TsArrowBody::Expr(Box::new(ident(
+            "__bynkClockNow",
+        )))),
+    };
+    TsStmt::expr_stmt(call(ident("__bynkUseTimers"), vec![now]), None)
+}
+
+/// #5733: whether a suite over `targets` can reach an agent with timers: one of theirs, or of a context
+/// they consume, however far. Such a suite's `advance Clock by` fires what falls due.
+pub(super) fn suite_reaches_timers<'a>(
+    targets: impl IntoIterator<Item = &'a str>,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_consumes: &HashMap<String, Vec<String>>,
+) -> bool {
+    let mut todo: Vec<&str> = targets.into_iter().collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    while let Some(unit) = todo.pop() {
+        if !seen.insert(unit) {
+            continue;
+        }
+        if unit_tables
+            .get(unit)
+            .is_some_and(|t| t.agents.values().any(|a| a.has_timers()))
+        {
+            return true;
+        }
+        todo.extend(
+            unit_consumes
+                .get(unit)
+                .into_iter()
+                .flatten()
+                .map(String::as_str),
+        );
+    }
+    false
 }
 
 /// #3892: the double of a consumed context whose services the suite stubs, built

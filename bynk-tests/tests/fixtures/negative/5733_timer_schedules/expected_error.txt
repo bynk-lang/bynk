@@ -1,0 +1,16 @@
+bynk.resolve.self_outside_method `self` can only be used inside a method body
+bynk.timer.schedule_outside_handler a timer can only be scheduled in an agent's `on call` or `on timer` handler
+bynk.timer.no_operation `self.timers.expire(…)` names a timer and does nothing with it
+bynk.timer.no_operation a timer is named with its payload, and is not a value
+bynk.timer.unknown agent `Basket` has no timer named `expiry`
+bynk.agent.handler_arity timer `Basket.expire` expects 1 argument(s), but 0 were given
+bynk.types.type_mismatch `Basket.expire` has type `Int`, but `String` is required
+bynk.types.type_mismatch `.after` has type `Instant`, but `Duration` is required
+bynk.types.type_mismatch `.at` has type `Duration`, but `Instant` is required
+bynk.types.method_arity `.cancel` takes 0 arguments, got 1
+bynk.types.method_not_found a timer has no operation named `pause`
+bynk.timer.no_operation `self.timers` is not a value
+bynk.timer.not_callable `Basket.expire` is a timer: the runtime runs it when it is due, and nothing can call it
+bynk.timer.unknown agent `Shelf` has no timer named `expire`
+
+# exact

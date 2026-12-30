@@ -1,0 +1,12 @@
+{
+  "blurb": "A timer's payload is stored, and it also says which timer is meant: `self.timers.expire(order).cancel()` stops the one that was scheduled with the same `order`. So each parameter needs an equality that never changes, which is what `Key` means: a `String`, an `Int`, a `Bool`, an enum, a refinement of one of those, or a record made of them. A `Float`, a list or a function will not do. Keep larger data in a `store` field, and pass the key that finds it.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.param_not_key",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": "type Line = {\n    sku: String,\n    price: Float,\n}\n\nagent Basket {\n    // …\n    on timer expire(line: Line) -> Effect[()] {   // ✗ a `Float` has no stable equality\n        do unpaid.remove(line.sku)\n    }\n    on timer expire(sku: String) -> Effect[()] {  // ✓\n        do unpaid.remove(sku)\n    }\n}",
+  "severity": "error",
+  "summary": "A parameter of an `on timer` handler is not a `Key` type."
+}
