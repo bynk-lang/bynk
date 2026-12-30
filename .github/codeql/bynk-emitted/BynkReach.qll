@@ -16,7 +16,7 @@ class WorkerFile extends File {
   string rest;
 
   WorkerFile() {
-    exists(string re | re = "(.*?)/?workers/([^/]+)/(.+)\\.ts" |
+    exists(string re | re = "((?:.*?/)?)workers/([^/]+)/(.+)\\.ts" |
       project = this.getRelativePath().regexpCapture(re, 1) and
       dir = this.getRelativePath().regexpCapture(re, 2) and
       rest = this.getRelativePath().regexpCapture(re, 3)
@@ -73,11 +73,12 @@ predicate serviceCall(Function caller, Surface callee) {
   )
 }
 
-/** `__makeDesk(key, env).sign(…)` lands in `class Desk`'s `sign`. */
+/** `__makeDesk(key, env).sign(…)`, or the same through a local, lands in `class Desk`'s `sign`. */
 predicate agentCall(Function caller, Function callee) {
   exists(MethodCallExpr c, ClassDefinition k, string agent |
     c.getEnclosingFunction() = caller and
-    c.getReceiver().getUnderlyingValue().(CallExpr).getCalleeName() = "__make" + agent and
+    c.getReceiver().flow().getALocalSource().(DataFlow::CallNode).getCalleeName() =
+      "__make" + agent and
     k.getName() = agent and
     k.getFile().(WorkerFile).getProject() = c.getFile().(WorkerFile).getProject() and
     callee = k.getInstanceMethod(c.getMethodName()).getBody()

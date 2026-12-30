@@ -114,7 +114,7 @@ private class ReadBodyCappedStep extends TaintTracking::SharedTaintStep {
  * `__bynkRegExp("^(?:" + "<pattern>" + ")$", "u").test(value)`, whose whole-value match admits no
  * character that could change the host, the path's shape or the query of a URL. Only plain letter
  * and digit ranges, `-` and `_`, groups and repetition count; anything else (`.`, `/`, `:`, `\\`,
- * a negated class, any other range) leaves the value tainted.
+ * a negated class, any other range, such as the `+-a` of `[+-a-z]`) leaves the value tainted.
  */
 class UrlSafeRefinement extends RequestForgery::Sanitizer {
   UrlSafeRefinement() {
@@ -125,7 +125,7 @@ class UrlSafeRefinement extends RequestForgery::Sanitizer {
       pattern =
         re.getArgument(0).getStringValue().regexpCapture("(?s)\\^\\(\\?:(.*)\\)\\$", 1) and
       pattern
-          .regexpReplaceAll("a-z|A-Z|0-9", "")
+          .regexpReplaceAll("(?<!-)(a-z|A-Z|0-9)", "")
           .regexpMatch("([A-Za-z0-9_\\[\\](){},+*|]|-(?=[\\[\\])|]|$))*") and
       test.getArgument(0) = v.getAnAccess() and
       g.getTest() = test and

@@ -103,9 +103,11 @@ issue.
 | `redirect-query` | `?next=` → `Found` | the query decoder, `httpResultToResponse` |
 | `redirect-result` | body field → `Result` → `SeeOther` | the `Result` codec |
 | `ssrf-refined` | refined body field → `Fetch.send` URL | a `Matches` that allows any host |
+| `ssrf-refined-range` | the same | a `Matches` whose range takes in `/`, `:` and `.` |
 | `login-csrf-fn` | session issued with no cross-site check | a function |
 | `login-csrf-service` | the same | another context's service |
 | `login-csrf-agent` | the same | an agent, then a context in the same Worker group |
+| `login-csrf-bound_workers` | the same | an agent bound to a name, in a project named like the `workers` folder |
 
 The compiler won't write a route without its cross-site check, so the
 `login-csrf-*` canaries are compiled and then have it taken out by their

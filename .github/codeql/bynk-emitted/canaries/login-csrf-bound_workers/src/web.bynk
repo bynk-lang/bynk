@@ -1,0 +1,28 @@
+context web
+
+consumes idp
+consumes bynk { Cookie }
+
+agent Desk {
+  key id: String
+  store n: Cell[Int]
+
+  on call sign(user: String) -> Effect[Cookie] {
+    let c <- idp.begin(user)
+    c
+  }
+}
+
+service api from http {
+  ---
+  CANARY (CWE-352, login CSRF), once `unfix.sed` has taken the check out: the
+  route binds an agent to a name first, and asks it. The project is named to end in
+  `_workers`, as many fixtures are: the queries must not take that for the
+  `workers` folder.
+  ---
+  on POST("/login") () -> Effect[HttpResult[String]] by Visitor {
+    let desk = Desk("a")
+    let c <- desk.sign("ada")
+    Created("welcome").withCookie(c)
+  }
+}

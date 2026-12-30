@@ -1,0 +1,14 @@
+context idp
+
+consumes bynk { Cookie, Clock }
+
+type UserId = String where NonEmpty
+
+actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
+
+service begin {
+  on call(user: String) -> Effect[Cookie] by Caller given Clock {
+    let Ok(id) = UserId.of(user) else { Member.expire() }
+    Member.issue(id)
+  }
+}
