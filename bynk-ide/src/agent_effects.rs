@@ -212,7 +212,11 @@ impl Walker<'_> {
             }
             paths = self.walk_stmt(stmt, paths);
         }
-        let paths = self.walk_expr(&block.tail, paths, tail);
+        // #5743: a `let … else` shows the value it was written with, not the hidden binder.
+        let paths = match block.let_else_match() {
+            Some((value, arms)) => self.walk_match(value, arms, paths, tail),
+            None => self.walk_expr(&block.tail, paths, tail),
+        };
         self.bound.truncate(scope);
         paths
     }
@@ -277,32 +281,7 @@ impl Walker<'_> {
                 self.join(out)
             }
             ExprKind::Match { discriminant, arms } => {
-                self.scan(discriminant, &mut paths);
-                let subject = bynk_fmt::expr_to_string(discriminant);
-                let mut out = Vec::new();
-                for arm in arms {
-                    let mut arm_paths = guarded(
-                        paths.clone(),
-                        format!("{subject} is {}", pattern_summary(&arm.pattern)),
-                    );
-                    let scope = self.bound.len();
-                    self.bound.extend(
-                        arm.pattern
-                            .bound_names()
-                            .into_iter()
-                            .map(|n| n.name.clone()),
-                    );
-                    if let Some(g) = &arm.guard {
-                        self.scan(g, &mut arm_paths);
-                        arm_paths = guarded(arm_paths, bynk_fmt::expr_to_string(g));
-                    }
-                    out.extend(match &arm.body {
-                        MatchBody::Expr(e) => self.walk_expr(e, arm_paths, tail),
-                        MatchBody::Block(b) => self.walk_block(b, arm_paths, tail),
-                    });
-                    self.bound.truncate(scope);
-                }
-                self.join(out)
+                self.walk_match(discriminant, arms, paths, tail)
             }
             ExprKind::Block(b) => self.walk_block(b, paths, tail),
             _ => {
@@ -332,6 +311,41 @@ impl Walker<'_> {
                 paths
             }
         }
+    }
+
+    fn walk_match(
+        &mut self,
+        scrutinee: &Expr,
+        arms: &[MatchArm],
+        mut paths: Vec<Path>,
+        tail: bool,
+    ) -> Vec<Path> {
+        self.scan(scrutinee, &mut paths);
+        let subject = bynk_fmt::expr_to_string(scrutinee);
+        let mut out = Vec::new();
+        for arm in arms {
+            let mut arm_paths = guarded(
+                paths.clone(),
+                format!("{subject} is {}", pattern_summary(&arm.pattern)),
+            );
+            let scope = self.bound.len();
+            self.bound.extend(
+                arm.pattern
+                    .bound_names()
+                    .into_iter()
+                    .map(|n| n.name.clone()),
+            );
+            if let Some(g) = &arm.guard {
+                self.scan(g, &mut arm_paths);
+                arm_paths = guarded(arm_paths, bynk_fmt::expr_to_string(g));
+            }
+            out.extend(match &arm.body {
+                MatchBody::Expr(e) => self.walk_expr(e, arm_paths, tail),
+                MatchBody::Block(b) => self.walk_block(b, arm_paths, tail),
+            });
+            self.bound.truncate(scope);
+        }
+        self.join(out)
     }
 
     /// Record the reads and agent calls in `expr` (descending into every
@@ -378,6 +392,18 @@ impl Walker<'_> {
             {
                 reads.insert(id.name.clone());
             }
+            // #5742: a shorthand field `{ cell }` reads the cell.
+            ExprKind::RecordConstruction { fields, .. }
+            | ExprKind::RecordSpread {
+                overrides: fields, ..
+            } => reads.extend(
+                fields
+                    .iter()
+                    .filter(|f| f.value.is_none())
+                    .map(|f| &f.name.name)
+                    .filter(|n| self.store.contains_key(*n) && !shadow.contains(n))
+                    .cloned(),
+            ),
             ExprKind::MethodCall {
                 receiver, method, ..
             } => {
@@ -685,6 +711,50 @@ agent Basket {
         assert_eq!(rows[0].2, v(&["total"]));
         assert_eq!(rows[0].3, v(&["Counter.bump"]));
         assert_eq!(rows[0].4, v(&["c"]));
+    }
+
+    #[test]
+    fn a_let_else_guard_names_the_value_it_was_written_with() {
+        // #5743: the hidden binder a `let … else` desugars to never shows.
+        let src = r#"context demo
+agent A {
+  key id: String
+  store n: Cell[Int] = 0
+  on call go(x: Option[Int]) -> Effect[Bool] {
+    let Some(v) = x else { false }
+    n := v
+    true
+  }
+}
+"#;
+        let all = effects(src, "A", &[]);
+        let guards: Vec<_> = summary(handler(&all, "go"))
+            .into_iter()
+            .map(|r| r.0)
+            .collect();
+        assert_eq!(guards, [v(&["x is Some"]), v(&["x is _"])]);
+    }
+
+    #[test]
+    fn a_shorthand_field_reads_the_cell_it_names() {
+        // #5742: `Snap { n }` is `Snap { n: n }`; a binding of the name shadows the cell.
+        let src = r#"context demo
+type Snap = { n: Int }
+agent A {
+  key id: String
+  store n: Cell[Int] = 0
+  on call view() -> Effect[Snap] { Snap { n } }
+  on call spread(s: Snap) -> Effect[Snap] { Snap { ...s, n } }
+  on call local(x: Int) -> Effect[Snap] {
+    let n = x
+    Snap { n }
+  }
+}
+"#;
+        let all = effects(src, "A", &[]);
+        assert_eq!(summary(handler(&all, "view"))[0].2, v(&["n"]));
+        assert_eq!(summary(handler(&all, "spread"))[0].2, v(&["n"]));
+        assert_eq!(summary(handler(&all, "local"))[0].2, v(&[]));
     }
 
     #[test]

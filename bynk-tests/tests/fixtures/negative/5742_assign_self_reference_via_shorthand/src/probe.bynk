@@ -1,0 +1,14 @@
+context probe
+
+type Box = { count: Int }
+
+agent Tally {
+  key id: String
+
+  store count: Cell[Int]
+
+  // The shorthand reads the written cell, as `Box { count: count }` does (#5742).
+  on call bump() -> Effect[()] {
+    count := Box { count }.count + 1
+  }
+}

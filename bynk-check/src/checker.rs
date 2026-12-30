@@ -3141,6 +3141,8 @@ pub fn check_invariants(
                 agent: agent_name.to_string(),
                 cells: field_scope.keys().cloned().collect(),
                 collections: HashSet::new(),
+                params: HashSet::new(),
+                writing: None,
             }),
             in_agent_handler: false,
             in_service_handler: false,
@@ -3573,6 +3575,8 @@ pub fn check_transitions(
                 agent: agent_name.to_string(),
                 cells: HashSet::new(),
                 collections: HashSet::new(),
+                params: HashSet::new(),
+                writing: None,
             }),
             in_agent_handler: false,
             in_service_handler: false,
@@ -4013,6 +4017,8 @@ pub(crate) fn check_admission_predicate(
             agent: type_name.clone(),
             cells: fields.iter().map(|(name, _)| name.clone()).collect(),
             collections: HashSet::new(),
+            params: HashSet::new(),
+            writing: None,
         }),
     };
     let scope: HashMap<String, TyId> = match names {
@@ -4401,6 +4407,16 @@ impl StoreNames {
             agent: agent.name.name.clone(),
             cells,
             collections,
+            params: HashSet::new(),
+            writing: None,
+        }
+    }
+
+    /// The same, in the body of a handler with these parameters.
+    pub fn with_params(self, params: &[Param]) -> Self {
+        Self {
+            params: params.iter().map(|p| p.name.name.clone()).collect(),
+            ..self
         }
     }
 }
@@ -4425,6 +4441,17 @@ pub struct StoreNames {
     pub cells: HashSet<String>,
     /// The `Map`, `Set`, `Cache` and `Log` fields: in no scope, so any binding of the name shadows.
     pub collections: HashSet<String>,
+    /// #5742: the handler's parameters. A record's shorthand field named like one reads it.
+    pub params: HashSet<String>,
+    /// #5742: while the right-hand side of a `:=` is checked, the cell it writes.
+    pub writing: Option<CellWrite>,
+}
+
+/// #5742: the cell a `:=` writes, and whether a shorthand field in its right-hand side reads it.
+#[derive(Debug, Clone)]
+pub struct CellWrite {
+    pub cell: String,
+    pub read_by_shorthand: bool,
 }
 
 /// One agent `store` field's kind and shape (finding #36) — the checker's
@@ -4747,6 +4774,42 @@ impl<'a> Ctx<'a> {
     pub fn store_field_use(&mut self, id: &Ident) -> Option<StoreField> {
         self.record_store_use(id);
         self.store_fields.get(&id.name).cloned()
+    }
+
+    /// #5742: the type of the binding a record's shorthand field `{ name }` reads. Inside a `:=`, a
+    /// shorthand that reads the cell being written is noted ([`Self::begin_cell_write`]): it is no
+    /// expression, so [`expr_reads_ident`] does not see it. A binding of an inner scope or a
+    /// parameter is what the shorthand reads instead, as in the emitter's `shorthand_value`.
+    pub fn shorthand_ty(&mut self, name: &str) -> Option<TyId> {
+        let inner = self.scopes.iter().skip(1).any(|s| s.contains_key(name));
+        if let Some(names) = &mut self.store_names
+            && !inner
+            && !names.params.contains(name)
+            && let Some(w) = &mut names.writing
+            && w.cell == name
+        {
+            w.read_by_shorthand = true;
+        }
+        self.lookup(name)
+    }
+
+    /// #5742: start checking the right-hand side of a `:=` to `cell`. Returns the write it is nested
+    /// in, for [`Self::end_cell_write`].
+    fn begin_cell_write(&mut self, cell: &str) -> Option<CellWrite> {
+        self.store_names.as_mut().and_then(|n| {
+            n.writing.replace(CellWrite {
+                cell: cell.to_string(),
+                read_by_shorthand: false,
+            })
+        })
+    }
+
+    /// Finish it: whether a shorthand field in it read the cell.
+    fn end_cell_write(&mut self, outer: Option<CellWrite>) -> bool {
+        self.store_names
+            .as_mut()
+            .and_then(|n| std::mem::replace(&mut n.writing, outer))
+            .is_some_and(|w| w.read_by_shorthand)
     }
 
     /// #5297: the type's spelling when `name` resolves into the frame of the `with` predicate being
@@ -6429,7 +6492,10 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                         // §10: a `:=` whose RHS reads its own LHS is a hidden
                         // read-modify-write — require `.update(fn)` instead, so the
                         // dependency is visible (and retry-safe).
-                        if expr_reads_ident(&a.value, &a.target.name) {
+                        let outer = ctx.begin_cell_write(&a.target.name);
+                        let value_ty = type_of(&a.value, Some(elem_ty), ctx);
+                        let shorthand_read = ctx.end_cell_write(outer);
+                        if shorthand_read || expr_reads_ident(&a.value, &a.target.name) {
                             ctx.errors.push(
                                 CompileError::new(
                                     "bynk.cell.self_reference",
@@ -6446,7 +6512,7 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                                 ),
                             );
                         }
-                        if let Some(vt) = type_of(&a.value, Some(elem_ty), ctx)
+                        if let Some(vt) = value_ty
                             && !compatible(vt, elem_ty, tys)
                         {
                             ctx.errors.push(CompileError::new(
