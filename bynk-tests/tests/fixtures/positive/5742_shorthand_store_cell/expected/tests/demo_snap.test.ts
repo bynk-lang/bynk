@@ -103,13 +103,33 @@ async function test_a_local_wins_over_the_cell() {
 }
 
 // case tier: unit
+async function test_a_parameter_wins_over_the_cell() {
+  try {
+    __ns_demo_snap.__resetAgents();
+    const deps = __makeTestDeps();
+    const { Snap, Thing, __makeThing, tidy } = __ns_demo_snap;
+    type Snap = __ns_demo_snap.Snap;
+    const v = await __makeThing("f").param("given", deps);
+    if (!(__bynkEq(v, { owner: "given", n: 0 }))) { throw __bynkExpectFailure("tests/demo/snap.bynk:32:10", 818, 852, "expect v == Snap { owner: \"given\", n: 0 }\n  expected: v == Snap { owner: \"given\", n: 0 }\n  actual:   " + __bynkShow((v)) + " == " + __bynkShow(({ owner: "given", n: 0 }))); }
+    const kept = await __makeThing("f").view(deps);
+    if (!(__bynkEq(kept, { owner: "given", n: 0 }))) { throw __bynkExpectFailure("tests/demo/snap.bynk:34:10", 894, 931, "expect kept == Snap { owner: \"given\", n: 0 }\n  expected: kept == Snap { owner: \"given\", n: 0 }\n  actual:   " + __bynkShow((kept)) + " == " + __bynkShow(({ owner: "given", n: 0 }))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+// case tier: unit
 async function test_a_shorthand_field_reads_the_latest_let_of_its_name() {
   try {
     __ns_demo_snap.__resetAgents();
     const deps = __makeTestDeps();
     const { Snap, Thing, __makeThing, tidy } = __ns_demo_snap;
     type Snap = __ns_demo_snap.Snap;
-    if (!(__bynkEq(tidy(" ada ", 1), { owner: "ada!", n: 1 }))) { throw __bynkExpectFailure("tests/demo/snap.bynk:31:10", 801, 849, "expect tidy(\" ada \", 1) == Snap { owner: \"ada!\", n: 1 }\n  expected: tidy(\" ada \", 1) == Snap { owner: \"ada!\", n: 1 }\n  actual:   " + __bynkShow((tidy(" ada ", 1))) + " == " + __bynkShow(({ owner: "ada!", n: 1 }))); }
+    if (!(__bynkEq(tidy(" ada ", 1), { owner: "ada!", n: 1 }))) { throw __bynkExpectFailure("tests/demo/snap.bynk:38:10", 1004, 1052, "expect tidy(\" ada \", 1) == Snap { owner: \"ada!\", n: 1 }\n  expected: tidy(\" ada \", 1) == Snap { owner: \"ada!\", n: 1 }\n  actual:   " + __bynkShow((tidy(" ada ", 1))) + " == " + __bynkShow(({ owner: "ada!", n: 1 }))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -121,7 +141,7 @@ async function test_a_shorthand_field_reads_the_latest_let_of_its_name() {
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a shorthand field reads the cell", "a spread's shorthand override reads the cell", "a shorthand field sees an earlier write", "a cell is written from other cells", "a local wins over the cell", "a shorthand field reads the latest let of its name"];
+export const __bynkCases: readonly string[] = ["a shorthand field reads the cell", "a spread's shorthand override reads the cell", "a shorthand field sees an earlier write", "a cell is written from other cells", "a local wins over the cell", "a parameter wins over the cell", "a shorthand field reads the latest let of its name"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -153,6 +173,12 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("a local wins over the cell")) {
     const started = __bynkCaseNow();
     const r = { name: "a local wins over the cell", ...(await test_a_local_wins_over_the_cell()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a parameter wins over the cell")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a parameter wins over the cell", ...(await test_a_parameter_wins_over_the_cell()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

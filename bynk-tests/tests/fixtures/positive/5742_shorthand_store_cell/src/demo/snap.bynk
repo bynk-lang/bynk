@@ -49,6 +49,12 @@ agent Thing {
     let owner = "local"
     Snap { owner, n }
   }
+
+  // So is a parameter, which makes this `:=` no read of the cell it writes.
+  on call param(owner: String) -> Effect[Snap] {
+    owner := Snap { owner, n }.owner
+    Snap { owner, n }
+  }
 }
 
 fn tidy(owner: String, n: Int) -> Snap {

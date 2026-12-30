@@ -27,6 +27,13 @@ case "a local wins over the cell" {
   expect v == Snap { owner: "local", n: 0 }
 }
 
+case "a parameter wins over the cell" {
+  let v <- Thing("f").param("given")
+  expect v == Snap { owner: "given", n: 0 }
+  let kept <- Thing("f").view()
+  expect kept == Snap { owner: "given", n: 0 }
+}
+
 case "a shorthand field reads the latest let of its name" {
   expect tidy(" ada ", 1) == Snap { owner: "ada!", n: 1 }
 }

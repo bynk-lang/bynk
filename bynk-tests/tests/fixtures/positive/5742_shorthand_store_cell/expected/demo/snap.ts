@@ -133,6 +133,16 @@ export class Thing {
     const owner: string = "local";
     return { owner, n: __state.n };
   }
+
+  async param(owner: string, deps: {}): globalThis.Promise<Snap> {
+    const __state = { ...(await this.loadState()) };
+    const __result = await (async () => {
+      __state.owner = { owner, n: __state.n }.owner;
+      return { owner, n: __state.n };
+    })();
+    await this.commitState(__state);
+    return __result;
+  }
 }
 
 export function __makeThing(key: string, env?: { THING?: __DurableObjectNamespace }): Thing {

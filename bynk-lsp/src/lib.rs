@@ -10040,6 +10040,38 @@ mod tests {
         assert!(clash.is_err(), "a clash is refused: {clash:?}");
     }
 
+    /// #5742: a record's shorthand field that reads a cell (`Snap { total }`) names the record's field
+    /// at that span, so a rename of the cell can't rewrite it. The rename is refused, never applied
+    /// around it.
+    #[tokio::test]
+    async fn a_store_field_read_by_a_shorthand_is_not_renamed_around_it() {
+        let src = "context demo.a\n\ntype Snap = { total: Int }\n\nagent Counter {\n  key id: String\n  store total: Cell[Int] = 0\n\n  on call view() -> Effect[Snap] {\n    Snap { total }\n  }\n}\n";
+        let s = scratch_project(
+            "rename_store_field_shorthand",
+            &[
+                ("bynk.toml", "[project]\nname=\"demo\"\n"),
+                ("src/demo/a.bynk", src),
+            ],
+        );
+        let backend = backend_at(&s.0).await;
+        let uri = file_uri(&s.0, "src/demo/a.bynk");
+        backend.run_round().await;
+        let renamed = backend
+            .rename(RenameParams {
+                text_document_position: TextDocumentPositionParams {
+                    text_document: TextDocumentIdentifier { uri },
+                    position: crate::position::offset_to_position(
+                        src,
+                        src.find("total: Cell").unwrap() + 1,
+                    ),
+                },
+                new_name: "count".into(),
+                work_done_progress_params: Default::default(),
+            })
+            .await;
+        assert!(renamed.is_err(), "refused: {renamed:?}");
+    }
+
     const LOST_VALUE_SRC: &str = "context shop.cart\n\nevent Paid = {\n  orderId: String,\n}\n\nagent Cart {\n  key id: String\n  store total: Cell[Int] = 0\n  store note: Cell[String] = \"\"\n\n  on call bump(n: Int) -> Effect[Int] {\n    total := n\n    Effect.pure(total)\n  }\n}\n";
     const LOST_VALUE_LOCK: &str = "version = 2\n\n[events.\"shop.cart.Paid\"]\nschema = 1\n\n[[events.\"shop.cart.Paid\".fields]]\nname = \"orderId\"\ntype = \"String\"\ndefault = false\n\n[agents.\"shop.cart.Cart\"]\nversion = 1\nfloor = 1\n\n[[agents.\"shop.cart.Cart\".shapes]]\nversion = 1\nadditive = false\n\n[[agents.\"shop.cart.Cart\".shapes.fields]]\nname = \"total\"\nkind = \"Cell\"\ntype = \"Int\"\nrefinement = \"Int\"\n";
 
