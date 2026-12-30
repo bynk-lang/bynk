@@ -1,0 +1,32 @@
+context relay
+
+consumes bynk { Fetch, Request, Method }
+
+---
+CANARY (CWE-918, server-side request forgery). Deliberately vulnerable: the
+caller picks the URL, and the refined type that checks it allows any host.
+`UrlSafeRefinement` must not take this pattern for one that makes a URL safe.
+---
+type Link = String where Matches("https?://.+")
+
+type RelayRequest = {
+  target: Link,
+}
+
+service api from http {
+  on POST("/relay") (body: RelayRequest) -> Effect[HttpResult[Int]] by Visitor given Fetch {
+    let req = Request {
+      method:        Post,
+      url:           body.target,
+      contentType:   None,
+      authorization: None,
+      headers:       Map.empty(),
+      body:          None,
+    }
+    let res <- Fetch.send(req)
+    match res {
+      Ok(r)  => Ok(r.status)
+      Err(_) => ServerError("relay failed")
+    }
+  }
+}

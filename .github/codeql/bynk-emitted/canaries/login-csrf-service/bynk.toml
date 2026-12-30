@@ -1,0 +1,4 @@
+# CodeQL canary — deliberately vulnerable; see ../README.md.
+[project]
+name = "canary-login-csrf-service"
+version = "0.1.0"

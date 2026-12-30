@@ -1,0 +1,25 @@
+context web
+
+consumes idp
+consumes bynk { Cookie }
+
+agent Desk {
+  key id: String
+  store n: Cell[Int]
+
+  on call sign(user: String) -> Effect[Cookie] {
+    let c <- idp.begin(user)
+    c
+  }
+}
+
+service api from http {
+  ---
+  CANARY (CWE-352, login CSRF), once `unfix.sed` has taken the check out: the
+  route asks an agent, which asks another context.
+  ---
+  on POST("/login") () -> Effect[HttpResult[String]] by Visitor {
+    let c <- Desk("a").sign("ada")
+    Created("welcome").withCookie(c)
+  }
+}

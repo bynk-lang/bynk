@@ -1,0 +1,32 @@
+context relay
+
+consumes bynk { Fetch, Request, Method }
+
+---
+CANARY (CWE-918, server-side request forgery). Deliberately vulnerable: the
+caller picks the URL. `[+-a-z]` reads like `+`, `-` and the letters, but its
+range runs from `+` to `a`, which takes in `/`, `:` and `.`.
+---
+type Link = String where Matches("[+-a-z]+")
+
+type RelayRequest = {
+  target: Link,
+}
+
+service api from http {
+  on POST("/relay") (body: RelayRequest) -> Effect[HttpResult[Int]] by Visitor given Fetch {
+    let req = Request {
+      method:        Post,
+      url:           body.target,
+      contentType:   None,
+      authorization: None,
+      headers:       Map.empty(),
+      body:          None,
+    }
+    let res <- Fetch.send(req)
+    match res {
+      Ok(r)  => Ok(r.status)
+      Err(_) => ServerError("relay failed")
+    }
+  }
+}

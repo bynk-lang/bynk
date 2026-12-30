@@ -1,0 +1,15 @@
+context web
+
+consumes idp
+consumes bynk { Cookie }
+
+service api from http {
+  ---
+  CANARY (CWE-352, login CSRF), once `unfix.sed` has taken the check out: the
+  session is issued by another context, in another Worker.
+  ---
+  on POST("/login") () -> Effect[HttpResult[String]] by Visitor {
+    let c <- idp.begin("ada")
+    Created("welcome").withCookie(c)
+  }
+}

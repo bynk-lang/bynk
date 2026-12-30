@@ -4,3 +4,9 @@ ssrf-body	bynk/emitted-request-forgery
 ssrf-option	bynk/emitted-request-forgery
 redirect-query	bynk/emitted-url-redirection
 redirect-result	bynk/emitted-url-redirection
+ssrf-refined	bynk/emitted-request-forgery
+login-csrf-fn	bynk/emitted-login-csrf
+login-csrf-service	bynk/emitted-login-csrf
+login-csrf-agent	bynk/emitted-login-csrf
+login-csrf-bound_workers	bynk/emitted-login-csrf
+ssrf-refined-range	bynk/emitted-request-forgery
