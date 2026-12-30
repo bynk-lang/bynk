@@ -2547,11 +2547,12 @@ pub fn uses_span_of(
 /// under its alias. A name an adapter type reaches that the unit binds to another declaration (its
 /// own `SameSite` beside `Cookie`'s) is filed under a qualified key, `bynk__SameSite`, and the
 /// reference renamed, as for a consumed context's types (#2087). Both sides of a call hash the
-/// contract from this one table.
+/// contract from this one table. Each type added is recorded in `owners` under its adapter.
 fn add_adapter_signature_types(
     table: &UnitTable,
     unit_tables: &HashMap<String, UnitTable>,
     types: &mut HashMap<String, Arc<TypeDecl>>,
+    owners: &mut HashMap<String, String>,
 ) {
     let adapters: Vec<(&String, &UnitTable)> = table
         .first_party_consumes
@@ -2606,6 +2607,9 @@ fn add_adapter_signature_types(
                 types,
                 &mut imported,
             );
+            for key in &imported {
+                owners.entry(key.clone()).or_insert_with(|| unit.clone());
+            }
         }
     }
 }
@@ -2663,6 +2667,39 @@ fn import_adapter_type(
     }
 }
 
+/// Take the types an adapter declares out of `owners`, a consumed context's view of who declares
+/// each type of `types`. A context's type is named through that context, which the caller must
+/// consume; an adapter's is named through the adapter's own module, by the name declared there
+/// (found by its span, which a copy filed under an alias or a qualified key keeps).
+fn split_adapter_types(
+    owners: &mut HashMap<String, String>,
+    types: &HashMap<String, Arc<TypeDecl>>,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> HashMap<String, resolver::AdapterType> {
+    let mut out = HashMap::new();
+    owners.retain(|key, owner| {
+        let Some(table) = unit_tables
+            .get(owner)
+            .filter(|t| t.kind == Some(UnitKind::Adapter))
+        else {
+            return true;
+        };
+        let declared = types.get(key).and_then(|decl| {
+            table
+                .types
+                .iter()
+                .find(|(_, d)| d.span == decl.span)
+                .map(|(n, _)| n.clone())
+        });
+        if let Some(declared) = declared {
+            let adapter = owner.clone();
+            out.insert(key.clone(), resolver::AdapterType { adapter, declared });
+        }
+        false
+    });
+    out
+}
+
 /// Build the [`resolver::CrossContextInfo`] for a given consuming context.
 /// Used by both the resolver/checker (per-file processing) and the emitter
 /// (composition root + boundary casts).
@@ -2690,6 +2727,8 @@ pub fn build_cross_context_info(
     let mut consumed_event_names: HashMap<String, std::collections::HashSet<String>> =
         HashMap::new();
     let mut consumed_type_owners: HashMap<String, HashMap<String, String>> = HashMap::new();
+    let mut consumed_adapter_types: HashMap<String, HashMap<String, resolver::AdapterType>> =
+        HashMap::new();
     let mut consumed_type_aliases: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut callee_type_aliases: HashMap<String, HashMap<String, String>> = HashMap::new();
     let mut callee_alias_keys_out: HashMap<String, HashMap<String, String>> = HashMap::new();
@@ -2772,6 +2811,10 @@ pub fn build_cross_context_info(
                     .map(|(alias, key)| (key.clone(), alias.clone()))
                     .collect(),
             );
+        }
+        let adapter_types = split_adapter_types(&mut owners, &other_types_combined, unit_tables);
+        if !adapter_types.is_empty() {
+            consumed_adapter_types.insert(t.clone(), adapter_types);
         }
         consumed_types.insert(t.clone(), other_types_combined);
         if !owners.is_empty() {
@@ -2874,6 +2917,7 @@ pub fn build_cross_context_info(
             .unwrap_or_default(),
         consumed_event_names,
         consumed_type_owners,
+        consumed_adapter_types,
         consumed_type_aliases,
         callee_type_aliases,
         callee_alias_keys: callee_alias_keys_out,
@@ -3492,7 +3536,7 @@ fn contract_types_inner(
         }
     }
     if let Some(table) = unit_tables.get(unit) {
-        add_adapter_signature_types(table, unit_tables, &mut out);
+        add_adapter_signature_types(table, unit_tables, &mut out, &mut owners);
     }
     walk.visiting.remove(unit);
     if !cyclic {

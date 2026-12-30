@@ -1,0 +1,41 @@
+context jar
+
+// #5755: services whose signatures take types from `bynk`: a `Cookie` returned, passed, in a
+// collection, in a record, and beside this context's own `SameSite`, which is not `Cookie`'s.
+consumes bynk { Cookie }
+exports transparent { Session, SameSite }
+
+type SameSite = enum { Mine, Yours }
+
+type Session = {
+	cookie: Cookie,
+	owner: SameSite,
+}
+
+service issue {
+	on call(value: String) -> Effect[Cookie] by Caller {
+		Cookie {
+			name: "sid",
+			value: value,
+		}
+	}
+}
+
+service open {
+	on call(value: String) -> Effect[Session] by Caller {
+		Session {
+			cookie: Cookie {
+				name: "sid",
+				value: value,
+				path: "/app",
+			},
+			owner: Yours,
+		}
+	}
+}
+
+service swap {
+	on call(cookie: Cookie, spare: List[Cookie]) -> Effect[Option[Cookie]] by Caller {
+		if spare.isEmpty() { None } else { Some(cookie) }
+	}
+}

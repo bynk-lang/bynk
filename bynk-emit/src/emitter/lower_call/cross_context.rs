@@ -552,6 +552,9 @@ fn param_cast_type(
                     .or_else(|| spelled.as_ref().and_then(|s| o.get(s)))
             })
             .map(String::as_str)
+            // An adapter's type (`Cookie`) is named through the adapter's module.
+            .or_else(|| adapter_of(info, consumed, spelled.as_deref()?))
+            .or_else(|| adapter_of(info, consumed, name))
             .unwrap_or(consumed);
         let ns = if in_test_scaffold {
             test_scaffold_ns(owner)
@@ -576,17 +579,48 @@ fn param_cast_type(
         let mut names = HashSet::new();
         type_ref_names(ptype_ref, &mut names);
         if !names.is_empty() {
-            let ns = if in_test_scaffold {
-                test_scaffold_ns(consumed)
-            } else {
-                qualified_to_ns(consumed)
-            };
-            return Some(crate::emitter::ts_types::ts_type_ref_qualified_ts_type(
-                ptype_ref, &names, &ns,
-            ));
+            let type_ns: HashMap<String, String> = names
+                .into_iter()
+                .map(|n| {
+                    let owner = adapter_of(info, consumed, &n).unwrap_or(consumed);
+                    let ns = if in_test_scaffold {
+                        test_scaffold_ns(owner)
+                    } else {
+                        qualified_to_ns(owner)
+                    };
+                    (n, ns)
+                })
+                .collect();
+            return Some(
+                crate::emitter::ts_types::ts_type_ref_qualified_multi_ts_type(ptype_ref, &type_ns),
+            );
         }
     }
     None
+}
+
+/// The adapter that declares `name` (`bynk` for `Cookie`), where `consumed` takes it from one:
+/// `consumed`'s own module does not export it. `name` is as `consumed`'s view keys it, or, for a
+/// type `consumed` renamed, as [`unalias_type_ref`] leaves it, the name the adapter declares.
+fn adapter_of<'a>(
+    info: &'a bynk_check::resolver::CrossContextInfo,
+    consumed: &str,
+    name: &str,
+) -> Option<&'a str> {
+    let types = info.consumed_adapter_types.get(consumed)?;
+    // A name the view holds is the type it holds it as: a `SameSite` of `consumed`'s own is not
+    // the adapter's, which is then keyed `bynk__SameSite`.
+    let bound = info
+        .consumed_types
+        .get(consumed)
+        .is_some_and(|t| t.contains_key(name));
+    types
+        .get(name)
+        .or_else(|| {
+            let mut renamed = types.values().filter(|_| !bound);
+            renamed.find(|t| t.declared == name)
+        })
+        .map(|t| t.adapter.as_str())
 }
 
 /// #2887: `tr` with the types this context renames from `consumed` spelled as
@@ -703,6 +737,7 @@ pub(crate) fn return_cast(
                 .get(consumed)
                 .and_then(|o| o.get(n))
                 .map(String::as_str)
+                .or_else(|| adapter_of(info, consumed, n))
                 .unwrap_or(consumed);
             (n.clone(), ns_of(owner))
         })

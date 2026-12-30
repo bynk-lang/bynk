@@ -217,7 +217,15 @@ pub(super) fn emit_consumed_context_helpers(
         // through `c`'s, whose `handlers.ts` re-exports each consumed type it
         // imports (#2044).
         let owners = info.consumed_type_owners.get(c);
+        let adapter_types = info.consumed_adapter_types.get(c);
         for (renamed, original) in &hidden {
+            // An adapter's type (`Cookie`) is named through the adapter's module:
+            // `c`'s own does not export it.
+            if let Some(t) = adapter_types.and_then(|types| types.get(original)) {
+                let adapter_ns = qualified_to_ns(&t.adapter);
+                qual.insert(renamed.clone(), format!("{adapter_ns}.{}", t.declared));
+                continue;
+            }
             let owner = owners.and_then(|o| o.get(original));
             let owner_ns = owner
                 .filter(|owner| info.consumed_contexts.contains(*owner))

@@ -326,6 +326,16 @@ pub struct ResolvedCommons {
     pub stability: crate::stability::UnitStability,
 }
 
+/// Where a type a consumed context takes from an adapter is declared
+/// (`CrossContextInfo::consumed_adapter_types`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdapterType {
+    /// The adapter's unit name (`bynk`, `bynk.cloudflare`).
+    pub adapter: String,
+    /// The name the adapter declares it by, which the key may not be (an alias, or `bynk__SameSite`).
+    pub declared: String,
+}
+
 /// Static information about the consuming context: the set of contexts it
 /// `consumes`, and any aliases introduced via `as Alias` clauses. Used by
 /// the resolver to recognise cross-context service calls and by the checker
@@ -378,6 +388,12 @@ pub struct CrossContextInfo {
     /// `shop.ledger`). A boundary cast or codec names such a type through its
     /// declaring context, not the consumed one.
     pub consumed_type_owners: HashMap<String, HashMap<String, String>>,
+    /// For each consumed context, the types in its `consumed_types` table that a
+    /// first-party adapter declares (`Cookie`, from `bynk`), mapped to where
+    /// they are declared. The consumed context's module does not export such a
+    /// type, and this context need not consume the adapter, so a boundary cast
+    /// or codec names it through the adapter's own module.
+    pub consumed_adapter_types: HashMap<String, HashMap<String, AdapterType>>,
     /// #2887: for each consumed context, the types this context renames with
     /// `consumes U { T as Alias }`, alias → the name `U` declares. The checker
     /// works in the alias; anything the callee also reads (the contract hash,

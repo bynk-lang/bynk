@@ -1,0 +1,11 @@
+context plain
+
+// A caller that does not consume `bynk` itself.
+consumes jar
+
+service api from http {
+	on POST("/login") () -> Effect[HttpResult[String]] by v: Visitor {
+		let cookie <- jar.issue("e")
+		Ok(cookie.value).withCookie(cookie)
+	}
+}

@@ -185,6 +185,7 @@ pub(crate) fn cross_context(c: &CrossContextInfo) -> String {
         flattened_caps,
         consumed_event_names,
         consumed_type_owners,
+        consumed_adapter_types,
         consumed_type_aliases,
         callee_type_aliases,
         callee_alias_keys,
@@ -226,6 +227,10 @@ pub(crate) fn cross_context(c: &CrossContextInfo) -> String {
         format!(
             "consumed_type_owners={{{}}}",
             two_level(consumed_type_owners)
+        ),
+        format!(
+            "consumed_adapter_types={{{}}}",
+            two_level(consumed_adapter_types)
         ),
         format!(
             "consumed_type_aliases={{{}}}",

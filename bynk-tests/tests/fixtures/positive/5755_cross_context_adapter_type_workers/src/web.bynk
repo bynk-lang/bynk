@@ -1,0 +1,28 @@
+context web
+
+consumes jar
+consumes bynk { Cookie }
+
+service api from http {
+	on POST("/login") () -> Effect[HttpResult[String]] by v: Visitor {
+		let cookie <- jar.issue("a")
+		Ok("\(cookie.name)=\(cookie.value)\(cookie.path)").withCookie(cookie)
+	}
+
+	on POST("/open") () -> Effect[HttpResult[String]] by v: Visitor {
+		let session <- jar.open("b")
+		Ok("\(session.cookie.value)\(session.cookie.path)").withCookie(session.cookie)
+	}
+
+	on POST("/swap") () -> Effect[HttpResult[String]] by v: Visitor {
+		let mine = Cookie {
+			name: "sid",
+			value: "c",
+		}
+		let swapped <- jar.swap(mine, [mine])
+		match swapped {
+			Some(cookie) => Ok(cookie.value).withCookie(cookie),
+			None => NotFound,
+		}
+	}
+}
