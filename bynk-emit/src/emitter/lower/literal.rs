@@ -3,10 +3,11 @@
 
 use bynk_syntax::ast::{BaseType, Expr, FieldInit, Ident, InterpPart, RefinableLiteral, TypeBody};
 
+use super::super::decimal_signed_coef;
 use super::super::default_value::{Slot, default_value_node};
 use super::super::lower_ctx::LowerCtx;
 use super::super::ts_types::ts_ty_to_ts_type;
-use super::super::{decimal_signed_coef, ts_ident};
+use super::ident::shorthand_value;
 use super::{Lowered, Pre};
 use crate::ts_build::{ident, num_lit, str_lit};
 
@@ -187,9 +188,10 @@ enum FieldSlot {
 }
 
 /// The fields of a record literal as `(slot, child)` pairs, lowering each
-/// value through `pre`. A shorthand `{ x }` references the binding `x`; if the
-/// binding was renamed (a reserved word) it expands to `x: __id_x` — the key is
-/// wire format and must keep the source spelling.
+/// value through `pre`. A shorthand `{ x }` reads the binding `x`
+/// ([`shorthand_value`]); if that is not the bare name `x` (a reserved word or a
+/// re-bound `let` is renamed, a store cell is read off the state) it expands to
+/// `x: <read>`. The key is wire format and must keep the source spelling.
 fn field_inits(
     fields: &[FieldInit],
     pre: &mut Pre,
@@ -204,11 +206,11 @@ fn field_inits(
                 slots.push(FieldSlot::Prop(f.name.name.clone()));
             }
             None => {
-                let v = ts_ident(&f.name.name);
-                if v == f.name.name {
+                let v = shorthand_value(&f.name.name, cx);
+                if v == ident(&f.name.name) {
                     slots.push(FieldSlot::Shorthand(f.name.name.clone()));
                 } else {
-                    children.push(ident(&v));
+                    children.push(v);
                     slots.push(FieldSlot::Prop(f.name.name.clone()));
                 }
             }

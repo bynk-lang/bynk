@@ -107,21 +107,10 @@ pub(super) fn lower_ident(e: &Expr, id: &Ident, cx: &mut LowerCtx) -> bynk_ts::T
             return ident(new_var);
         }
     }
-    // v0.80: inside an invariant predicate, a bare ident naming a state field
-    // reads it off the proposed-state value (`s.<field>`). Checked first so a
-    // field never collides with the variant-constructor heuristics below.
-    if let Some((var, fields)) = cx.invariant_state()
-        && fields.contains(&id.name)
-    {
-        return member_node(var, &id.name);
-    }
-    // v0.81: inside a `store`-agent handler, a bare ident naming a `Cell` field
-    // reads it off the mutable working state (`__state.<cell>`), so a read after
-    // a `:=` write in the same handler sees the written value (read-your-writes).
-    if let Some((var, cells)) = cx.agent_store_cells()
-        && cells.contains(&id.name)
-    {
-        return member_node(var, &id.name);
+    // Checked before the variant-constructor heuristics below, so a field never
+    // collides with them.
+    if let Some(read) = state_field_read(&id.name, cx) {
+        return read;
     }
     // v0.104/v0.105 (real-time track slice 3b): a bare held-`Map` ident used as a
     // value is a lazy `Query` over its **resolved** connections — the persisted
@@ -202,13 +191,49 @@ pub(super) fn lower_ident(e: &Expr, id: &Ident, cx: &mut LowerCtx) -> bynk_ts::T
     {
         return member_node("deps", "who");
     }
+    local_read(&id.name, cx)
+}
+
+/// The read of an agent's state field by its bare name, or `None` when `name` is not one here.
+fn state_field_read(name: &str, cx: &LowerCtx) -> Option<bynk_ts::TsExpr> {
+    // v0.80: inside an invariant predicate, a state field is read off the
+    // proposed-state value (`s.<field>`).
+    if let Some((var, fields)) = cx.invariant_state()
+        && fields.contains(name)
+    {
+        return Some(member_node(var, name));
+    }
+    // v0.81: inside a `store`-agent handler, a `Cell` field is read off the
+    // mutable working state (`__state.<cell>`), so a read after a `:=` write in
+    // the same handler sees the written value (read-your-writes).
+    if let Some((var, cells)) = cx.agent_store_cells()
+        && cells.contains(name)
+    {
+        return Some(member_node(var, name));
+    }
+    None
+}
+
+/// The read of a local by its bare name.
+fn local_read(name: &str, cx: &LowerCtx) -> bynk_ts::TsExpr {
     // #908: a re-`let` of this name (in this or an enclosing block) renamed
     // its emitted binding — resolve to it rather than the natural
     // (now-shadowed) `ts_ident` name.
     ident(
-        cx.resolved_local_name(&id.name)
-            .unwrap_or_else(|| ts_ident(&id.name)),
+        cx.resolved_local_name(name)
+            .unwrap_or_else(|| ts_ident(name)),
     )
+}
+
+/// #5742: what a record literal's shorthand field `{ name }` reads: the local of that name when
+/// there is one, else the agent's state field.
+pub(super) fn shorthand_value(name: &str, cx: &LowerCtx) -> bynk_ts::TsExpr {
+    if !cx.is_local(name)
+        && let Some(read) = state_field_read(name, cx)
+    {
+        return read;
+    }
+    local_read(name, cx)
 }
 
 pub(super) fn lower_field_access(

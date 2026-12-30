@@ -4591,6 +4591,26 @@ impl Expr {
     }
 }
 
+impl Block {
+    /// #5743: when the block's tail is the `match` a `let <pattern> … else …`
+    /// was desugared into, the value the author wrote and the arms: the `match`
+    /// with the hidden binder read back as what it holds. An analysis that
+    /// reasons about, or prints, what a `match` tests reads it here.
+    pub fn let_else_match(&self) -> Option<(&Expr, &[MatchArm])> {
+        let ExprKind::Match { arms, .. } = &self.tail.kind else {
+            return None;
+        };
+        match self.statements.last()? {
+            Statement::Let(l) | Statement::EffectLet(l)
+                if l.let_else.is_some() && self.tail.is_let_else_match() =>
+            {
+                Some((&l.value, arms))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// #2010: whether `name` is a binding the compiler generated rather than one
 /// the author wrote. Editor surfaces (inlay hints, locals, symbols) skip these.
 pub fn is_generated_binding(name: &str) -> bool {

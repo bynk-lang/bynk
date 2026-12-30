@@ -4031,7 +4031,7 @@ pub(crate) fn check_record_spread(
         );
         let value_ty = match &f.value {
             Some(v) => type_of(v, expected_ty, ctx),
-            None => ctx.lookup(&f.name.name),
+            None => ctx.shorthand_ty(&f.name.name),
         };
         // #4921: an overriding literal is checked against the field's inline refinement.
         if let Some(v) = &f.value {
@@ -4183,7 +4183,7 @@ pub(crate) fn check_record_construction(
                 let expected = resolve_type_ref(&declared_field.type_ref, &ctx.input.types, tys);
                 let value_ty = match &f.value {
                     Some(v) => type_of(v, expected, ctx),
-                    None => ctx.lookup(&f.name.name),
+                    None => ctx.shorthand_ty(&f.name.name),
                 };
                 // #4921: a literal in a field with an inline refinement is checked here.
                 if let Some(v) = &f.value {
@@ -4258,7 +4258,7 @@ pub(crate) fn check_record_construction(
             let expected_now = pattern.map(|p| substitute(p, &subst, tys));
             let value_ty = match &f.value {
                 Some(v) => type_of(v, expected_now, ctx),
-                None => ctx.lookup(&f.name.name),
+                None => ctx.shorthand_ty(&f.name.name),
             };
             // #4921: a literal in a field with an inline refinement, as for a non-generic record.
             if let Some(v) = &f.value {

@@ -878,7 +878,12 @@ impl Walker<'_> {
             }
             paths = self.walk_stmt(stmt, paths);
         }
-        let paths = self.walk_expr(&block.tail, paths, tail);
+        // #5743: a `let … else` is the `match` it stands for, on the value it was
+        // written with: that narrows the field, and is what a guard should name.
+        let paths = match block.let_else_match() {
+            Some((value, arms)) => self.walk_match(value, arms, paths, tail),
+            None => self.walk_expr(&block.tail, paths, tail),
+        };
         self.bound.truncate(scope);
         paths
     }
@@ -2419,6 +2424,51 @@ agent M {
             .find(|(m, _)| m.starts_with("`undo()`"))
             .unwrap_or_else(|| panic!("{w:?}"));
         assert_eq!(undo.1[1], "`y()` moves `s` to `B`");
+    }
+
+    #[test]
+    fn a_let_else_narrows_and_names_what_its_match_would() {
+        // #5743: `let P = s else { … }` is `match s { P => …, _ => … }`.
+        let agent = |body: &str| {
+            format!(
+                "context demo\ntype S = enum {{ A, B, C }}\nagent M {{\n  key id: String\n  \
+                 store s: Cell[S] = A\n  store n: Cell[Int] = 0\n  transition only_from_b: new.s is C implies old.s is B | C\n  \
+                 on call touch() -> Effect[()] {{ n := 1 }}\n  \
+                 on call step() -> Effect[()] {{ if s is A {{ s := B }} }}\n  \
+                 on call go(x: Option[Int]) -> Effect[Bool] {{\n{body}\n  }}\n}}\n"
+            )
+        };
+        let go = |body: &str| {
+            warnings(&agent(body), "M")
+                .into_iter()
+                .map(|(m, _)| m)
+                .collect::<Vec<_>>()
+        };
+        for ruled_out in [
+            "let S.B = s else { false }\n s := C\n true",
+            "let S.B = (s) else { false }\n s := C\n true",
+            "let S.B = s else match { S.A => false, S.C => false }\n s := C\n true",
+            "let Some(_) = x else { false }\n let S.B = s else { false }\n s := C\n true",
+        ] {
+            assert_eq!(go(ruled_out), Vec::<String>::new(), "{ruled_out}");
+        }
+        assert_eq!(
+            go("let S.A = s else { false }\n s := C\n true"),
+            ["`go()` can move `s` from `A` to `C`, which `only_from_b` refuses at commit"]
+        );
+        // The `else` is reached from what the pattern leaves.
+        assert_eq!(
+            go("let S.B = s else { s := C\n false }\n true"),
+            ["`go()` can move `s` from `A` to `C`, which `only_from_b` refuses at commit"]
+        );
+        // A guard names the value the author wrote, not the hidden binder.
+        assert_eq!(
+            go("let Some(_) = x else { false }\n s := C\n true"),
+            [
+                "`go()` can move `s` from `A` to `C` (when `x is Some`), which `only_from_b` \
+                 refuses at commit"
+            ]
+        );
     }
 
     #[test]

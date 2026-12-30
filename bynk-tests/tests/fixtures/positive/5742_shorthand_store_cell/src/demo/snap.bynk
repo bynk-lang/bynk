@@ -1,0 +1,58 @@
+---
+#5742: a record literal's shorthand field reads what its long form would: an agent's `store` cell,
+a `let` that re-binds a name, or an ordinary local.
+---
+context demo.snap
+
+type Snap = {
+  owner: String,
+  n: Int,
+}
+
+agent Thing {
+  key id: String
+
+  store owner: Cell[String] = "nobody"
+  store n: Cell[Int] = 0
+  store last: Cell[Option[Snap]] = None
+
+  // An invariant reads the proposed state by shorthand too.
+  invariant whole: Snap { owner, n } == Snap { owner: owner, n: n }
+
+  on call set(who: String, count: Int) -> Effect[()] {
+    owner := who
+    n := count
+  }
+
+  on call view() -> Effect[Snap] {
+    Snap { owner, n }
+  }
+
+  on call withOwner(base: Snap) -> Effect[Snap] {
+    Snap { ...base, owner }
+  }
+
+  // A read after a write in the same handler sees the written value.
+  on call setAndView(who: String) -> Effect[Snap] {
+    owner := who
+    Snap { owner, n }
+  }
+
+  // `last` is written from the other cells.
+  on call keep() -> Effect[Option[Snap]] {
+    last := Some(Snap { owner, n })
+    last
+  }
+
+  // A binding in the handler is what the shorthand names, not the cell.
+  on call local() -> Effect[Snap] {
+    let owner = "local"
+    Snap { owner, n }
+  }
+}
+
+fn tidy(owner: String, n: Int) -> Snap {
+  let owner = owner.trim()
+  let owner = "\(owner)!"
+  Snap { owner, n }
+}

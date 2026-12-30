@@ -1018,7 +1018,8 @@ rejected (`bynk.agents.non_zeroable_state_field`).
 
 A `:=` store write MUST target a `store Cell` field (`bynk.cell.invalid_target`),
 and its right-hand side MUST NOT read the cell being written
-(`bynk.cell.self_reference`) — a read-modify-write reads the old value into a
+(`bynk.cell.self_reference`), a shorthand field that names it (`Box { count }`)
+included — a read-modify-write reads the old value into a
 `let` first. A handler's writes are staged and committed atomically when it
 returns. Constructing or calling an agent MUST use the right key arity
 and type and a declared handler (`bynk.agent.construction_arity`,

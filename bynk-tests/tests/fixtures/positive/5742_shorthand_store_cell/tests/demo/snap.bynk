@@ -1,0 +1,32 @@
+suite demo.snap
+
+case "a shorthand field reads the cell" {
+  do Thing("a").set("ada", 3)
+  let v <- Thing("a").view()
+  expect v == Snap { owner: "ada", n: 3 }
+}
+
+case "a spread's shorthand override reads the cell" {
+  do Thing("b").set("ada", 3)
+  let v <- Thing("b").withOwner(Snap { owner: "base", n: 9 })
+  expect v == Snap { owner: "ada", n: 9 }
+}
+
+case "a shorthand field sees an earlier write" {
+  let v <- Thing("c").setAndView("grace")
+  expect v == Snap { owner: "grace", n: 0 }
+}
+
+case "a cell is written from other cells" {
+  let v <- Thing("d").keep()
+  expect v == Some(Snap { owner: "nobody", n: 0 })
+}
+
+case "a local wins over the cell" {
+  let v <- Thing("e").local()
+  expect v == Snap { owner: "local", n: 0 }
+}
+
+case "a shorthand field reads the latest let of its name" {
+  expect tidy(" ada ", 1) == Snap { owner: "ada!", n: 1 }
+}
