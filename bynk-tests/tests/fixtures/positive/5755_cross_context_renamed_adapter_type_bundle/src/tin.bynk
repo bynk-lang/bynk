@@ -1,0 +1,10 @@
+context tin
+
+// #5755: a service whose signature names `bynk`'s `Cookie` by this context's own name for it.
+consumes bynk { Cookie as Biscuit }
+
+service keep {
+	on call(biscuit: Biscuit) -> Effect[Option[Biscuit]] by Caller {
+		Some(biscuit)
+	}
+}

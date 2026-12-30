@@ -2691,6 +2691,10 @@ fn split_adapter_types(
                 .find(|(_, d)| d.span == decl.span)
                 .map(|(n, _)| n.clone())
         });
+        debug_assert!(
+            declared.is_some(),
+            "`{owner}` declares no type with the span of `{key}`"
+        );
         if let Some(declared) = declared {
             let adapter = owner.clone();
             out.insert(key.clone(), resolver::AdapterType { adapter, declared });
