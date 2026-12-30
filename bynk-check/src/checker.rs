@@ -79,6 +79,7 @@ mod html_rewriter_calls;
 mod rewriter;
 pub mod sql_literal;
 mod sql_tag_hint;
+pub mod timers;
 pub use fragments::{fragment_analysis, fragment_inline_code};
 mod int_products;
 mod kernel_hint;
@@ -1131,6 +1132,15 @@ pub enum Callee {
     /// #3931: `self.erase()` in an agent handler — the instance's stored state is deleted when the
     /// handler commits, instead of the handler's other writes.
     AgentErase,
+    /// #5733: `self.timers.<timer>(…).<op>(…)` in an agent handler — a change to the instance's
+    /// schedule, stored when the handler commits.
+    AgentTimer {
+        agent: String,
+        timer: String,
+        op: timers::TimerOp,
+    },
+    /// #5733: the call a `case`'s `fire` runs, `Agent(key).<timer>(…)`.
+    TimerFire { agent: String, timer: String },
     /// A test-body service address (`svc.call`/`svc.<VERB>("/path", …)`/
     /// `svc.schedule(...)`/`svc.message(...)`). `check_test_service_address`
     /// always returns `None` by design (the runner recovers the outcome
@@ -6380,7 +6390,9 @@ pub(crate) fn type_of_block(block: &Block, expected: Option<TyId>, ctx: &mut Ctx
                     }
                 }
             }
-            Statement::Advance(_) | Statement::Seed(_) => seed::check_test_statement(stmt, ctx),
+            Statement::Advance(_) | Statement::Seed(_) | Statement::Fire(_) => {
+                seed::check_test_statement(stmt, ctx)
+            }
             Statement::Par(p) => par::check_par(p, block.span.end, ctx),
             Statement::Do(d) => check_do(d, true, ctx),
             Statement::Assign(a) => {
@@ -6796,6 +6808,8 @@ pub(crate) fn type_of(expr: &Expr, expected: Option<TyId>, ctx: &mut Ctx) -> Opt
             d1::check_statement_fields(ty, fields, ctx);
             Some(ty)
         }
+        // #5733: `self.timers` is a word of the scheduling form, not a value.
+        ExprKind::FieldAccess { .. } if timers::check_timers_field(expr, ctx) => None,
         ExprKind::FieldAccess { receiver, field } if is_run_id(receiver, field, ctx) => {
             // #2138 (track §3.7): `run.id`, the test run's identity, in a test
             // body where nothing else is named `run`.

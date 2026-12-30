@@ -68,14 +68,21 @@ fn statement_erases(s: &Statement, ctx: &Ctx) -> bool {
         | Statement::Assign(_)
         | Statement::Advance(_)
         | Statement::Seed(_)
+        | Statement::Fire(_)
         | Statement::Par(_) => false,
     }
 }
 
-/// The mutating store operation `e` runs, if it is one (`do orders.put(k, v)`), as the field name.
+/// The mutating store operation `e` runs, if it is one (`do orders.put(k, v)`), as the field name; or
+/// the timer it schedules (#5733), which the commit that erases the instance drops as well.
 fn store_write(e: &Expr, ctx: &Ctx) -> Option<String> {
     match ctx.callees.get(&e.id) {
-        Some(Callee::Store { field, op }) if op.mutates() => Some(field.clone()),
+        Some(Callee::Store { field, op }) if op.mutates() => {
+            Some(format!("the write to `{field}`"))
+        }
+        Some(Callee::AgentTimer { timer, op, .. }) if *op != super::timers::TimerOp::Cancel => {
+            Some(format!("scheduling the timer `{timer}`"))
+        }
         _ => None,
     }
 }
@@ -91,22 +98,23 @@ pub(crate) fn warn_writes_after_erase(block: &Block, erased: bool, ctx: &mut Ctx
     for s in &block.statements {
         if erased {
             let target = match s {
-                Statement::Assign(a) => Some((a.span, a.target.name.clone())),
+                Statement::Assign(a) => Some((a.span, format!("the write to `{}`", a.target.name))),
                 Statement::Do(d) => store_write(&d.value, ctx).map(|f| (d.value.span, f)),
                 Statement::EffectLet(l) => store_write(&l.value, ctx).map(|f| (l.value.span, f)),
                 Statement::Let(_)
                 | Statement::Expect(_)
                 | Statement::Advance(_)
                 | Statement::Seed(_)
+                | Statement::Fire(_)
                 | Statement::Par(_) => None,
             };
-            if let Some((span, name)) = target {
+            if let Some((span, what)) = target {
                 ctx.errors.push(
                     CompileError::new(
                         "bynk.agent.write_after_erase",
                         span,
                         format!(
-                            "the write to `{name}` has no effect: `self.erase()` above deletes this instance's state when the handler commits"
+                            "{what} has no effect: `self.erase()` above deletes this instance's state when the handler commits"
                         ),
                     )
                     .with_note("an erased instance keeps none of the handler's writes, whether they come before or after the call"),
@@ -126,9 +134,11 @@ fn statement_exprs(s: &Statement) -> Vec<&Expr> {
         Statement::Let(l) | Statement::EffectLet(l) => vec![&l.value],
         Statement::Do(d) => vec![&d.value],
         Statement::Assign(a) => vec![&a.value],
-        Statement::Expect(_) | Statement::Advance(_) | Statement::Seed(_) | Statement::Par(_) => {
-            Vec::new()
-        }
+        Statement::Expect(_)
+        | Statement::Advance(_)
+        | Statement::Seed(_)
+        | Statement::Fire(_)
+        | Statement::Par(_) => Vec::new(),
     }
 }
 

@@ -510,6 +510,7 @@ pub fn body_writes_state(body: &Block, program: &TypedCommons) -> bool {
             Statement::Expect(a) => expr(&a.value, program),
             Statement::Do(d) => expr(&d.value, program),
             Statement::Advance(a) => expr(&a.amount, program),
+            Statement::Fire(f) => expr(&f.call, program),
             Statement::Seed(s) => {
                 expr(&s.instance, program) || s.body.exprs().into_iter().any(|e| expr(e, program))
             }
@@ -1148,6 +1149,7 @@ pub fn lower_handler_kind_ir(k: &HandlerKind) -> IrHandlerKind {
         HandlerKind::Event => IrHandlerKind::Event,
         HandlerKind::Rejected => IrHandlerKind::Rejected,
         HandlerKind::Trace => IrHandlerKind::Trace,
+        HandlerKind::Timer => IrHandlerKind::Timer,
     }
 }
 

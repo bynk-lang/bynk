@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {},
+  "agent_shapes": {
+    "shop.Basket": "450071b5c1028083",
+    "shop.Meter": "ed0d6f120ae59ec6",
+    "shop.Till": "7a6105e6793aa52d"
+  },
+  "agent_timers": ["shop.Basket", "shop.Meter", "shop.Till"]
+}

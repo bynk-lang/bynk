@@ -1,0 +1,18 @@
+context shop
+
+service api from http {
+  on POST("/orders/:id") (id: OrderId) -> Effect[HttpResult[()]] by v: Visitor {
+    do Basket("b1").place(id, 100)
+    NoContent
+  }
+
+  on DELETE("/orders/:id") (id: OrderId) -> Effect[HttpResult[()]] by v: Visitor {
+    do Basket("b1").pay(id)
+    NoContent
+  }
+
+  on GET("/expired") () -> Effect[HttpResult[Int]] by v: Visitor {
+    let n <- Basket("b1").expiredCount()
+    Ok(n)
+  }
+}

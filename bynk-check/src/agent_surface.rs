@@ -169,6 +169,29 @@ pub fn agent_surface_text(
     for h in handlers {
         let _ = writeln!(out, "call {h}");
     }
+
+    // #5733: a timer one build scheduled may be run by the other, which reads its payload back.
+    let mut timers: Vec<String> = agent
+        .timers()
+        .filter_map(|h| {
+            Some(
+                ServiceShape {
+                    name: h.method_name.as_ref()?.name.clone(),
+                    params: h
+                        .params
+                        .iter()
+                        .map(|p| (p.name.name.clone(), wire(&p.type_ref)))
+                        .collect(),
+                    ret: Shape::Unit,
+                }
+                .normal_form(),
+            )
+        })
+        .collect();
+    timers.sort();
+    for t in timers {
+        let _ = writeln!(out, "timer {t}");
+    }
     out
 }
 
@@ -268,6 +291,21 @@ agent Cart {
             "qty: Int) -> Effect[()]",
             "qty: Int64) -> Effect[()]"
         ));
+    }
+
+    #[test]
+    fn a_timer_and_its_payload_move_it() {
+        let with = |params: &str| {
+            let timer = format!(
+                "    on timer expire({params}) -> Effect[()] {{\n        Effect.pure(())\n    }}\n}}\n"
+            );
+            let end = BASE.rfind("}\n").expect("the agent's end");
+            hash_of(&[&BASE[..end], &timer].concat())
+        };
+        assert_ne!(with(""), hash_of(BASE));
+        assert_ne!(with(""), with("sku: String"));
+        assert_ne!(with("sku: String"), with("sku: Int"));
+        assert_eq!(with("sku: String"), with("sku: String"));
     }
 
     #[test]

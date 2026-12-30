@@ -1,0 +1,6 @@
+[project]
+name = "5733-timer-gate"
+version = "0.1.0"
+
+[paths]
+include = ["src"]

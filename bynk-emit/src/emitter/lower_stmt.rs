@@ -1037,6 +1037,11 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             let mut pre = Pre::new();
             let amount = pre.lower_node(&a.amount, cx);
             body.extend(pre.items());
+            if cx.runtime_use().agent_timers() {
+                cx.emitted_await = true;
+                body.push(do_item(super::lower_timers::advance(amount, cx)));
+                return;
+            }
             body.push(stmt_item(bynk_ts::TsStmt::expr_stmt(
                 bynk_ts::TsExpr::Call {
                     callee: Box::new(bynk_ts::TsExpr::Ident("__bynkAdvanceClock".to_string())),
@@ -1046,6 +1051,7 @@ fn statement(body: &mut Body, stmt: &Statement, cx: &mut LowerCtx) {
             )));
         }
         Statement::Seed(s) => super::lower_seed::lower_seed(body, s, cx),
+        Statement::Fire(f) => super::lower_timers::lower_fire(body, f, cx),
         Statement::Do(d) => {
             // v0.146 (ADR 0170): `do expr` → `await expr;`. The binder-free
             // `let _ <- expr` — the effect runs and joins the handler, its

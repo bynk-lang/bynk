@@ -154,6 +154,7 @@ pub mod test_env;
 pub mod test_suites;
 #[cfg(test)]
 pub(crate) mod testkit;
+mod timer_lock;
 pub mod ty_ref;
 pub mod unit_signature;
 pub mod unparsed;

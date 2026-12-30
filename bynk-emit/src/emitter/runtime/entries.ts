@@ -918,7 +918,7 @@ async function writeEntries(
   encoded: Readonly<Record<string, unknown>>,
   fields: readonly EntryField[],
   now: number | undefined,
-  outbox: OutboxStage | undefined,
+  alongside: Alongside | undefined,
 ): Promise<void> {
   const base = bases.get(self)?.entries ?? new Map<string, unknown>();
   const { record, entries } = planEntries(encoded, fields, base, now);
@@ -926,7 +926,7 @@ async function writeEntries(
   const overlay = new EntryOverlay(storage);
   for (const [k, v] of Object.entries(puts)) overlay.put(k, v);
   for (const k of deletes) overlay.delete(k);
-  await overlay.flush({ state: record }, outboxWriter(outbox));
+  await overlay.flush({ state: record }, alongside);
   // The base keeps its own copies: a handler mutates the values it was given in place, and
   // that must show up as a difference from the base, not change it too.
   const next = new Map(base);
@@ -944,7 +944,7 @@ async function commitLazy(
   encoded: Readonly<Record<string, unknown>>,
   fields: readonly EntryField[],
   now: number | undefined,
-  outbox: OutboxStage | undefined,
+  alongside: Alongside | undefined,
 ): Promise<void> {
   if (now !== undefined) {
     let budget = CACHE_REAP_LIMIT;
@@ -960,7 +960,7 @@ async function commitLazy(
     for (const ix of f.indexes ?? []) delete record[ix.recordField];
   }
   record[LAYOUT_KEY] = LAYOUT_PER_ENTRY;
-  await ctx.overlay.flush({ state: record }, outboxWriter(outbox));
+  await ctx.overlay.flush({ state: record }, alongside);
 }
 
 /**
@@ -976,14 +976,47 @@ export async function commitStored(
   fields: readonly EntryField[],
   state?: object,
   outbox?: OutboxStage,
+  timers?: CommitPart,
 ): Promise<void> {
+  const alongside = writersOf(outbox, timers);
   const now = state === undefined ? undefined : clocks.get(state);
   const lazy = lazyContextOf(state, fields);
   if (lazy !== undefined) {
-    await commitLazy(lazy, encoded as Readonly<Record<string, unknown>>, fields, now, outbox);
-    return;
+    await commitLazy(lazy, encoded as Readonly<Record<string, unknown>>, fields, now, alongside);
+  } else {
+    await writeEntries(self, storage, encoded as Readonly<Record<string, unknown>>, fields, now, alongside);
   }
-  await writeEntries(self, storage, encoded as Readonly<Record<string, unknown>>, fields, now, outbox);
+  timers?.committed();
+}
+
+/** What a commit writes in its own transaction beside the state. */
+type Alongside = (txn: DurableObjectTransaction) => Promise<void>;
+
+/** A handler's own part of its commit: its timer changes (`timers.ts`, #5733). */
+export interface CommitPart {
+  write(txn: DurableObjectTransaction): Promise<void>;
+  /** The transaction has landed. */
+  committed(): void;
+}
+
+/**
+ * The commit of a handler that changes its instance's timers and writes no state (#5733): those changes,
+ * and the rows of what it emitted, in one transaction. As for a handler that only emits, no invariant
+ * or `transition` is judged, since the state they judge is the one already stored.
+ */
+export async function commitTimers(storage: DurableObjectStorage, timers: CommitPart, outbox?: OutboxStage): Promise<void> {
+  await storage.transaction(writersOf(outbox, timers)!);
+  timers.committed();
+}
+
+/** The outbox rows first: an instance's first timer reads the alarm they set. */
+function writersOf(outbox: OutboxStage | undefined, timers: CommitPart | undefined): Alongside | undefined {
+  const rows = outboxWriter(outbox);
+  if (timers === undefined) return rows;
+  return async (txn) => {
+    if (rows !== undefined) await rows(txn);
+    await timers.write(txn);
+  };
 }
 
 // Cache reaping (#3189). A `Cache` operation reads the program's injected `Clock`, never the
@@ -1087,4 +1120,4 @@ export async function uniqueDuplicates(
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { commitStored as __commitStored, eraseStored as __eraseStored, markErased as __markErased, newErasure as __newErasure, checkUnique as __checkUnique, committedSize as __committedSize, storeKey as __bynkStoreKey, noteClock as __noteClock, moveRenamedEntries as __moveRenamedEntries, readStored as __readStored, readsLazily as __readsLazily, then as __bynkThen };
+export { commitStored as __commitStored, commitTimers as __commitTimers, eraseStored as __eraseStored, markErased as __markErased, newErasure as __newErasure, checkUnique as __checkUnique, committedSize as __committedSize, storeKey as __bynkStoreKey, noteClock as __noteClock, moveRenamedEntries as __moveRenamedEntries, readStored as __readStored, readsLazily as __readsLazily, then as __bynkThen };

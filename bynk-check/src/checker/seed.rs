@@ -9,12 +9,13 @@
 use super::calls::check_arg;
 use super::*;
 
-/// Check a statement only a test `case` has: `advance` and `seed`. Both are refused outside a case
-/// (`bynk.test.advance_outside_case`, `bynk.test.seed_outside_case`).
+/// Check a statement only a test `case` has: `advance`, `seed` and `fire`. All are refused outside a
+/// case (`bynk.test.advance_outside_case`, `bynk.test.seed_outside_case`, `bynk.test.fire_outside_case`).
 pub(super) fn check_test_statement(stmt: &Statement, ctx: &mut Ctx) {
     match stmt {
         Statement::Advance(a) => super::check_advance(a, ctx),
         Statement::Seed(s) => check_seed(s, ctx),
+        Statement::Fire(f) => super::timers::check_fire(f, ctx),
         _ => {}
     }
 }
@@ -37,7 +38,7 @@ fn check_seed(s: &SeedStmt, ctx: &mut Ctx) {
     // The instance is `Agent(key)`: an agent class applied to its key. Checked as the expression
     // it is, so the key is typed and an unknown agent reads as an unknown name. In a `system` case
     // the agent is a participant's, written `<participant>.Agent(key)`.
-    let target = if let Some(qualified) = check_qualified_instance(&s.instance, ctx) {
+    let target = if let Some(qualified) = check_qualified_instance(&s.instance, "seed", ctx) {
         qualified
     } else {
         let local = match &s.instance.kind {
@@ -94,7 +95,17 @@ pub(super) struct Target {
 ///
 /// A `system` case stands up the participants' own Durable Object namespaces, so the instance is
 /// reached through the named participant, not by a bare agent name.
-fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> Option<Option<Target>> {
+///
+/// `verb` is the statement that names it, `seed` or `fire` (#5733).
+pub(super) fn check_qualified_instance(
+    instance: &Expr,
+    verb: &'static str,
+    ctx: &mut Ctx,
+) -> Option<Option<Target>> {
+    let (code, done, example) = match verb {
+        "fire" => ("bynk.test.fire_not_a_timer", "fired", ".<timer>(…)"),
+        _ => ("bynk.test.seed_not_an_instance", "seeded", " raw \"{…}\""),
+    };
     let ExprKind::MethodCall {
         receiver,
         method,
@@ -117,7 +128,7 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> Option<Option<Tar
         };
         ctx.errors.push(
             CompileError::new(
-                "bynk.test.seed_not_an_instance",
+                code,
                 method.span,
                 format!("`{participant}` declares no agent `{}`", method.name),
             )
@@ -131,16 +142,16 @@ fn check_qualified_instance(instance: &Expr, ctx: &mut Ctx) -> Option<Option<Tar
     if args.len() != 1 {
         ctx.errors.push(
             CompileError::new(
-                "bynk.test.seed_not_an_instance",
+                code,
                 instance.span,
                 format!(
-                    "agent `{}` is seeded by one key argument, but {} given",
+                    "agent `{}` is {done} by one key argument, but {} given",
                     method.name,
                     crate::arity_text::count_given(args.len())
                 ),
             )
             .with_note(format!(
-                "write `seed {participant}.{}(<{}>) raw \"{{…}}\"`",
+                "write `{verb} {participant}.{}(<{}>){example}`",
                 method.name, agent.key_name.name
             )),
         );

@@ -1,0 +1,12 @@
+{
+  "blurb": "An `on timer` handler is run by the runtime when the timer is due, and by nothing else, so it cannot be called as an `on call` handler is, from the agent or from outside. To have it run, schedule it from one of the agent's own handlers. Where a caller wants the same work done now, put the work in an `on call` handler or a function, and let the timer's handler do the same. A test runs a timer directly with `fire`.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.not_callable",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": "on call(order: String) -> Effect[()] by c: Caller {\n    Basket(\"b1\").expire(order)  // ✗ a timer\n    Basket(\"b1\").cancel(order)  // ✓ an `on call` handler\n}",
+  "severity": "error",
+  "summary": "A timer's handler is called; only the runtime runs one, when it is due."
+}

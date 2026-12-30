@@ -1,0 +1,3 @@
+bynk.timer.outside_agent an `on timer` handler belongs to an `agent`; a service has no instance to keep a timer
+
+# exact

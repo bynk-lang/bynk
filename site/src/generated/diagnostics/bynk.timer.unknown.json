@@ -1,0 +1,10 @@
+{
+  "blurb": "`self.timers.<name>(…)` and `fire Agent(key).<name>(…)` name a timer the agent declares with `on timer <name>(…)`, and this agent declares none of that name. The note lists those it has. An `on call` handler is not a timer: call it, or give the agent a timer that does the same work.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.unknown",
+  "constructs": [],
+  "example": "on call place(order: String) -> Effect[()] {\n    do unpaid.put(order, 1)\n    do self.timers.expires(order).after(30.minutes)  // ✗ the timer is `expire`\n    do self.timers.expire(order).after(30.minutes)   // ✓\n}",
+  "severity": "error",
+  "summary": "A timer is named that the agent does not declare."
+}

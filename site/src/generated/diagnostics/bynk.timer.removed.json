@@ -1,0 +1,12 @@
+{
+  "blurb": null,
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.removed",
+  "constructs": [
+    "agent_decl"
+  ],
+  "example": null,
+  "severity": "warning",
+  "summary": "A timer that `bynk.schema.lock` records is no longer declared. One still pending is dropped when it falls due; to run those, keep the timer declared until they have (warning)."
+}

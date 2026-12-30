@@ -253,6 +253,10 @@ pub const CONTEXTUAL_KEYWORDS: &[KeywordInfo] = &[
         "Inside a `migrate` step, discard a stored field's value on purpose (`drop owner`).",
     ),
     k(
+        "fire",
+        "Run an agent's timer now in a `case`, whether or not one is pending (`fire Basket(\"b1\").expire(\"o1\")`); an ordinary name everywhere else.",
+    ),
+    k(
         "fixture",
         "In a suite, declares a project file's text as a `String` constant for its cases (`fixture issue = \"fixtures/issue.json\"`): test-only, read from the `fixtures/` folder and never deployed.",
     ),

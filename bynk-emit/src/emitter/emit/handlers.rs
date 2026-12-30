@@ -90,13 +90,22 @@ pub fn collect_handler_labels(commons: &TypedCommons) -> Option<String> {
                         IrHandlerKind::Rejected => ("rejected".to_string(), "rejected".to_string()),
                         // #3517: exactly one `on trace` per `from tail` service.
                         IrHandlerKind::Trace => ("trace".to_string(), "trace".to_string()),
+                        // An agent's alone, never a service's.
+                        IrHandlerKind::Timer => continue,
                     };
                     entries.push(pair);
                 }
             }
             CommonsItem::Agent(a) => {
                 for h in &a.handlers {
-                    if let Some(name) = &h.method_name {
+                    if let Some(name) = &h.method_name
+                        && h.is_timer()
+                    {
+                        entries.push((
+                            super::timer_method_name(&name.name),
+                            ["timer ", &handler_op_label(&name.name, &h.params)].concat(),
+                        ));
+                    } else if let Some(name) = &h.method_name {
                         entries.push((name.name.clone(), handler_op_label(&name.name, &h.params)));
                     }
                 }

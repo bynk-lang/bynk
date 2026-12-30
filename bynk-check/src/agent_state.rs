@@ -575,6 +575,7 @@ fn stmt_commits(s: &Statement, store: &HashMap<String, String>, bound: &mut Vec<
         Statement::Expect(a) => expr_commits(&a.value, store, bound),
         Statement::Do(d) => expr_commits(&d.value, store, bound),
         Statement::Advance(a) => expr_commits(&a.amount, store, bound),
+        Statement::Fire(f) => expr_commits(&f.call, store, bound),
         Statement::Seed(s) => seed_exprs(s).iter().any(|e| expr_commits(e, store, bound)),
         Statement::Par(p) => p
             .statements
@@ -893,6 +894,7 @@ impl Walker<'_> {
             Statement::Do(d) => self.walk_expr(&d.value, paths, false),
             Statement::Expect(e) => self.walk_expr(&e.value, paths, false),
             Statement::Advance(a) => self.walk_expr(&a.amount, paths, false),
+            Statement::Fire(f) => self.walk_expr(&f.call, paths, false),
             Statement::Seed(s) => seed_exprs(s)
                 .into_iter()
                 .fold(paths, |paths, e| self.walk_expr(e, paths, false)),

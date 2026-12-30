@@ -1,0 +1,15 @@
+context shop
+
+agent Basket {
+  key id: String
+
+  store open: Cell[Bool] = true
+
+  on call start() -> Effect[()] {
+    do self.timers.expire().after(30.minutes)
+  }
+
+  on timer expire() -> Effect[()] {
+    open := false
+  }
+}

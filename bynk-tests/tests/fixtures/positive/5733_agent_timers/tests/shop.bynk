@@ -1,0 +1,108 @@
+suite shop
+
+case "an unpaid order expires after half an hour" {
+  do Basket("b1").place("o1", 100)
+  advance Clock by 29.minutes
+  let before <- Basket("b1").expiredCount()
+  expect before == 0
+  advance Clock by 1.minute
+  let after <- Basket("b1").expiredCount()
+  expect after == 1
+  expect Events.emit[OrderExpired] called once
+}
+
+case "a paid order does not expire" {
+  do Basket("b1").place("o1", 100)
+  do Basket("b1").pay("o1")
+  advance Clock by 2.hours
+  let count <- Basket("b1").expiredCount()
+  expect count == 0
+  expect Logger.info never called
+}
+
+case "placing an order again moves its timer" {
+  do Basket("b1").place("o1", 100)
+  advance Clock by 20.minutes
+  do Basket("b1").place("o1", 200)
+  advance Clock by 20.minutes
+  let before <- Basket("b1").expiredCount()
+  expect before == 0
+  advance Clock by 10.minutes
+  let after <- Basket("b1").expiredCount()
+  expect after == 1
+}
+
+case "each order has its own timer, and so has each basket" {
+  do Basket("b1").place("o1", 100)
+  do Basket("b1").place("o2", 100)
+  do Basket("b2").place("o1", 100)
+  do Basket("b1").pay("o1")
+  advance Clock by 30.minutes
+  let first <- Basket("b1").expiredCount()
+  let second <- Basket("b2").expiredCount()
+  expect first == 1
+  expect second == 1
+}
+
+case "a refused call schedules nothing" {
+  expect Basket("b1").placeRefused("o1") violates counted
+  advance Clock by 1.hour
+  expect Logger.info never called
+}
+
+case "erasing an instance ends its timers" {
+  do Basket("b1").place("o1", 100)
+  do Basket("b1").close()
+  advance Clock by 1.hour
+  let count <- Basket("b1").expiredCount()
+  expect count == 0
+  expect Logger.info never called
+}
+
+case "a timer schedules the next one with a record payload" {
+  do Basket("b1").startReminders("o1", Channel.Post, Instant.fromEpochMillis(1000))
+  advance Clock by 10.days
+  let sent <- Basket("b1").sent()
+  expect sent == ["post 1", "post 2", "post 3"]
+}
+
+case "a repeating timer runs at each due time" {
+  do Meter("eu").start(3)
+  advance Clock by 90.minutes
+  let early <- Meter("eu").read()
+  expect early.ticks == 1
+  expect early.lastAt == Instant.fromEpochMillis(3600000)
+  advance Clock by 1.day
+  let late <- Meter("eu").read()
+  expect late.ticks == 3
+  expect late.lastAt == Instant.fromEpochMillis(10800000)
+}
+
+case "fire runs a pending timer and uses it up" {
+  do Basket("b1").place("o1", 100)
+  fire Basket("b1").expire("o1")
+  let count <- Basket("b1").expiredCount()
+  expect count == 1
+  advance Clock by 1.hour
+  expect Logger.info never called
+}
+
+case "fire runs a timer that is not pending" {
+  fire Basket("b1").expire("o1")
+  expect Logger.info called once
+}
+
+case "a timer that faults is tried again, and only the run that commits counts" {
+  do Till(7).close()
+  advance Clock by 1.minute
+  let early <- Till(7).settled()
+  expect !early
+  advance Clock by 1.hour
+  let late <- Till(7).settled()
+  expect late
+}
+
+case "a timer that faults under fire fails the case" {
+  advance Clock by 1.minute
+  fire Till(7).settle(7, true)
+}

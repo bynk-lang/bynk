@@ -1,0 +1,12 @@
+{
+  "blurb": "An agent's handlers share one set of names: `self.timers.expire(…)`, a log line and a test each name a timer `Basket.expire`, and a call names its handler the same way. Two handlers with one name leave no way to say which is meant, whether both are timers or one is an `on call`. Rename one. A timer's payload is not part of its name, so two timers that differ only in their parameters clash too: give them different names, or one timer a parameter that tells the cases apart.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.duplicate_name",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": "agent Basket {\n    // …\n    on call cancel(order: String) -> Effect[()] {   // ✓\n        do unpaid.remove(order)\n    }\n    on timer expire(order: String) -> Effect[()] {  // ✗ where the call above is named `expire` too\n        do unpaid.remove(order)\n    }\n}",
+  "severity": "error",
+  "summary": "A timer has the name of another handler of the same agent."
+}

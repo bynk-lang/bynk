@@ -1,0 +1,9 @@
+[project]
+name = "5733-timer-in-service"
+version = "0.1.0"
+
+[paths]
+include = ["src"]
+
+[unstable]
+allow = ["bynk.agent.timers"]

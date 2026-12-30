@@ -440,6 +440,21 @@ fn unsupported_surface_names_each_construct() {
     assert!(AUDITED_SURFACE.contains(&"cron triggers (set unchanged)"));
 }
 
+/// #5733: a timer on either side, whichever version would run its alarm.
+#[test]
+fn an_agent_with_timers_is_unsupported_surface() {
+    let timed = |side: &mut Option<Facts>| {
+        side.as_mut().unwrap().agent_timers = vec!["shop.Cart".into()];
+    };
+    let mut case = Case::clean();
+    timed(&mut case.stable);
+    assert_eq!(case.codes(), ["bynk.split.unsupported_surface"]);
+    let mut case = Case::clean();
+    timed(&mut case.stable);
+    timed(&mut case.candidate);
+    assert_eq!(case.codes(), ["bynk.split.unsupported_surface"]);
+}
+
 #[test]
 fn a_changed_cron_set_is_unsupported_surface() {
     let mut case = Case::clean();

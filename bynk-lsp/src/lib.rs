@@ -2778,6 +2778,12 @@ impl Backend {
                 .into_iter()
                 .map(|s| (s, crate::semantic_tokens::TOK_KEYWORD)),
         );
+        // #5733: the `timer` of an `on timer` handler and the `fire` of a case, as `keyword`.
+        dt.extend(
+            bynk_ide::agent_timers::timer_keyword_spans(text)
+                .into_iter()
+                .map(|s| (s, crate::semantic_tokens::TOK_KEYWORD)),
+        );
         // #3975: each `@name` / `@discriminator` wire-name annotation, as `decorator`.
         dt.extend(
             bynk_ide::wire_names::wire_annotation_token_spans(text)
@@ -4656,6 +4662,14 @@ impl LanguageServer for Backend {
         {
             items.push(to_completion_item(
                 bynk_ide::queue_batch::batch_handler_candidate(),
+            ));
+        }
+        // #5733: `timer` after `on`, in an agent.
+        if completion::is_handler_kind_position(&line_prefix)
+            && bynk_ide::agent_timers::offers_timer_handler(&text, offset)
+        {
+            items.push(to_completion_item(
+                bynk_ide::agent_timers::timer_handler_candidate(),
             ));
         }
         // #3793: `replaces` after a field's type.

@@ -368,7 +368,7 @@ fn wire_boundary_roots(
     let mut roots = if workers {
         agent_call_boundary_roots(agents, inspect_agents)
     } else {
-        Vec::new()
+        agent_timer_roots(agents)
     };
     roots.extend(ws_out_roots(commons));
     if workers {
@@ -435,6 +435,22 @@ pub(crate) fn agent_call_boundary_roots(
     }
     roots
         .into_iter()
+        .filter(|t| !serialisation::agent_wire_passes_through(t))
+        .collect()
+}
+
+/// #5733: what a timer stores: its payload, and its instance's key. On `workers` these are among the
+/// agent-call roots; on `bundle`, where a call needs no codec, they are the only ones.
+fn agent_timer_roots(agents: &HashMap<String, AgentDecl>) -> Vec<TypeRef> {
+    let mut with_timers: Vec<&AgentDecl> = agents.values().filter(|a| a.has_timers()).collect();
+    with_timers.sort_by(|a, b| a.name.name.cmp(&b.name.name));
+    with_timers
+        .into_iter()
+        .flat_map(|a| {
+            a.timers()
+                .flat_map(|h| h.params.iter().map(|p| p.type_ref.clone()))
+                .chain([a.key_type.clone()])
+        })
         .filter(|t| !serialisation::agent_wire_passes_through(t))
         .collect()
 }

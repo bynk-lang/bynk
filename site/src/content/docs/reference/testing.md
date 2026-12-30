@@ -709,7 +709,7 @@ from a target named under `[test.targets]` in `bynk.toml`, signing with
 secrets read from the environment. The route's own answer is what the case sees, a
 redirect included: a `303` reads as `SeeOther(_)` (with its `Location`), as it does in a
 process, and is not followed to the page it names. Only the public `http` routes are
-reachable there, so a case that moves the clock, addresses an `on call`
+reachable there, so a case that moves the clock, runs an agent's timer with `fire`, addresses an `on call`
 service, delivers a queue message or an event, runs a cron handler, or fetches an asset is refused (`bynk.test.remote_unsupported_*`), or skipped under
 `--skip-unsupported`. A case that reads a participant's database with
 [`D1.peek`](#peek-a-database) is refused the same way
@@ -2265,10 +2265,10 @@ case "a hold older than fifteen minutes has expired" {
   the operations it names.
 - **It governs the first-party `Clock` only.** A context's own `provides Clock`
   is untouched. So are the runtime's own clocks: JWT `exp`, the `Signature`
-  tolerance and Durable Object alarms keep reading wall-clock time, so a test
-  token never expires because a case advanced the clock. An `ApiKey` key's
-  expiry and last use are the exception: `mint` stamps them with the `Clock`,
-  so the seam reads the same clock.
+  tolerance and the retries of an agent's event deliveries keep reading wall-clock
+  time, so a test token never expires because a case advanced the clock. Two things
+  are exceptions, because the `Clock` stamped their times: an `ApiKey` key's expiry
+  and last use, and [an agent's timers](#testing-timers).
 - **The scheduled time isn't defaulted.** A cron address still takes its
   scheduled time explicitly when the handler declares it
   ([Cron and queue at `system`](#cron-queue-system)).
@@ -2279,6 +2279,51 @@ case "a hold older than fifteen minutes has expired" {
   `Instant.fromEpochMillis(0)`, is warned about
   (`bynk.test.remote_clock_dependent`): compare instants the run produced
   (`expires > created`) instead.
+
+## Testing an agent's timers {#testing-timers}
+
+An agent's [timers](/reference/agents/#timers) run on the harness clock. `advance Clock by` runs each
+one that falls due on the way, in order, and waits for it:
+
+```bynk,fragment
+case "an unpaid order expires after half an hour" {
+  do Basket("b1").place("o1", 100)
+  advance Clock by 29.minutes
+  let before <- Basket("b1").expired()
+  expect before == 0
+  advance Clock by 1.minute
+  let after <- Basket("b1").expired()
+  expect after == 1
+}
+```
+
+- **The clock stops at each due time.** A timer that reads the `Clock` reads the time it was due, and one
+  that schedules another within the span has that one run in the same `advance`.
+- **A timer that faults is retried** as it is in production: it is logged, and tried again when the clock
+  reaches the next attempt. The case doesn't fail for it, so assert what should have happened.
+- **At every tier.** At `system` the timer runs inside the participant's own Worker.
+- **A `stub Clock.now`** doesn't move timers. They follow the harness clock.
+
+**`fire <instance>.<timer>(<payload>)`** runs a timer at once, whether or not one is pending. It is the
+way to test that a repeated run does no harm:
+
+```bynk,fragment
+case "expiry is safe to repeat" {
+  do Basket("b1").place("o1", 100)
+  fire Basket("b1").expire("o1")
+  fire Basket("b1").expire("o1")
+  let expired <- Basket("b1").expired()
+  expect expired == 1
+}
+```
+
+- **A pending timer with the same payload is used up**, as it would be by its own run.
+- **A handler that faults fails the case.**
+- **`fire` is a statement of a `case` body** (`bynk.test.fire_outside_case`) and names a timer of one agent
+  instance (`bynk.test.fire_not_a_timer`). In a `system` case the instance is written with its context:
+  `fire shop.Basket("b1").expire("o1")`. `fire` stays an ordinary name everywhere else.
+- **Against a deployment** it is refused (`bynk.test.remote_unsupported_fire`), or skipped under
+  `--skip-unsupported`: a deployed Worker has no way to run a timer from outside.
 
 ## Reading a participant's database {#peek-a-database}
 

@@ -119,7 +119,7 @@ fn reached_paths(
 }
 
 /// [`crate::contract::storage_paths`] as the lock records it.
-fn path_shapes(
+pub(crate) fn path_shapes(
     t: &TypeRef,
     root: &str,
     types: &std::collections::HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
@@ -913,21 +913,21 @@ fn classify_agent_change_keyed(
 
 /// #2676: how one stored field's recorded paths relate to its live ones.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct PathChange {
+pub(crate) struct PathChange {
     /// What makes the change non-additive, one clause per path.
-    problems: Vec<String>,
+    pub(crate) problems: Vec<String>,
     /// The topmost new paths, each a record field that declares a default.
-    added: Vec<String>,
+    pub(crate) added: Vec<String>,
     /// Existing record fields that gained a default.
     gained: Vec<String>,
     /// #2691: the topmost new sum variants. No stored value names one, so each
     /// is additive, payload fields included.
-    variants: Vec<String>,
+    pub(crate) variants: Vec<String>,
     /// Whether a position both shapes have changed its predicates only.
     refined: bool,
     /// #4483: each recorded record field a `replaces` renamed, as `old → new`. The stored value
     /// is read under the new name, so it is additive, as a top-level rename is.
-    renamed: Vec<String>,
+    pub(crate) renamed: Vec<String>,
 }
 
 /// #2676 (Decisions A and E). Every recorded path must still exist with the
@@ -939,7 +939,7 @@ struct PathChange {
 /// without a default) is a problem. A new sum variant is additive (#2691): a
 /// value stored before it cannot name it, and a newer record is stopped on
 /// rollback by the `__v` marker.
-fn compare_paths(stored: &[PathShape], live: &[PathShape]) -> PathChange {
+pub(crate) fn compare_paths(stored: &[PathShape], live: &[PathShape]) -> PathChange {
     let (stored, renamed) = apply_field_renames(stored, live);
     let old: BTreeMap<&str, &PathShape> = stored.iter().map(|p| (p.path.as_str(), p)).collect();
     let new: BTreeMap<&str, &PathShape> = live.iter().map(|p| (p.path.as_str(), p)).collect();
@@ -1122,6 +1122,9 @@ pub struct AgentVersions {
     /// #3793: each `(old, new)` pair a `store` field's `replaces` asks loading to read: a record
     /// stored under `old` is read as `new`. Only the names a retained stored version still uses.
     pub renames: Vec<(String, String)>,
+    /// #5733: the timers the agent used to declare. An instance may still have one pending, which is
+    /// dropped when it falls due.
+    pub removed_timers: Vec<String>,
 }
 
 /// What the emitter needs to run one `migrate from N` step (#2224 Decision D).
@@ -1553,6 +1556,7 @@ pub fn reconcile_agents(
                         fields: current.clone(),
                     }],
                     renamed_from: Vec::new(),
+                    timers: Vec::new(),
                 },
                 Some(stored_entry) => {
                     // `parse` refuses an entry whose `version` names no
@@ -1646,6 +1650,8 @@ pub fn reconcile_agents(
             // A rename applied by this build is remembered on the entry.
             let mut entry = entry;
             remember_class_rename(&mut entry, renamed_now);
+            entry.timers =
+                crate::timer_lock::reconcile_timers(agent, &types, &entry.timers, errors);
             // Every other step is checked against the reconciled entry and
             // the current shape; each valid one covers a range of versions.
             let mut steps = Vec::new();
@@ -1704,6 +1710,7 @@ pub fn reconcile_agents(
                     oldest_readable,
                     steps,
                     renames,
+                    removed_timers: entry.removed_timers(),
                 },
             );
             updated.insert_agent(key, entry);
@@ -1946,6 +1953,11 @@ pub fn diff_against_lock_with(
                     nested: Vec::new(),
                 };
             }
+            out.extend(crate::timer_lock::timer_change(
+                (unit_name, agent),
+                &types,
+                stored_entry,
+            ));
             if change == AgentChange::Unchanged {
                 continue;
             }

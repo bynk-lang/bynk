@@ -114,6 +114,7 @@ pub enum WcBoundaryKind {
     Rejected,
     Batch,
     Trace,
+    Timer,
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -687,6 +688,7 @@ fn boundary_kind_wire(k: &BoundaryKind) -> WcBoundaryKind {
         BoundaryKind::Rejected => WcBoundaryKind::Rejected,
         BoundaryKind::Batch => WcBoundaryKind::Batch,
         BoundaryKind::Trace => WcBoundaryKind::Trace,
+        BoundaryKind::Timer => WcBoundaryKind::Timer,
     }
 }
 

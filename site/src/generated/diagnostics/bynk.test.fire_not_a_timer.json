@@ -1,0 +1,12 @@
+{
+  "blurb": "`fire` runs one timer of one agent instance, so what follows it names all three: the agent, its key and the timer, with the timer's payload, as in `fire Basket(\"b1\").expire(\"o1\")`. In a `system` case the agent is a participant's, so its context comes first: `fire shop.Basket(\"b1\").expire(\"o1\")`. Anything else, such as an instance with no timer named or a value that is no agent, has nothing to run. To call an `on call` handler, use `do` or `let x <- …`.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.fire_not_a_timer",
+  "constructs": [
+    "fire_stmt"
+  ],
+  "example": "case \"an unpaid order expires\" {\n    do Basket(\"b1\").place(\"o1\")\n    fire Basket(\"b1\")               // ✗ which timer?\n    fire Basket(\"b1\").expire(\"o1\")  // ✓\n}",
+  "severity": "error",
+  "summary": "A `fire` statement does not name a timer of an agent instance."
+}

@@ -1980,7 +1980,8 @@ pub(crate) fn check_service_protocols(
                         HandlerKind::Open | HandlerKind::Close => "from websocket(in: …, out: …)",
                         HandlerKind::Event => "from Events(EventType)",
                         HandlerKind::Trace => "from tail",
-                        HandlerKind::Call => continue,
+                        // #5733: the parser refuses `on timer` outside an agent.
+                        HandlerKind::Call | HandlerKind::Timer => continue,
                     };
                     errors.push(
                         CompileError::new(
@@ -5657,6 +5658,14 @@ fn check_agent_decls(
             &resolved_for_handler.types,
         ));
 
+        // #5733: the rules of the agent's timers.
+        checker::timers::check_timer_declarations(
+            agent,
+            &resolved_for_handler.types,
+            &resolved_for_handler.stability.policy,
+            errors,
+        );
+
         for handler in &agent.handlers {
             // v0.99 (DECISION H): `by` is a service-edge clause — it establishes
             // the actor (`identity`/`who`) from the inbound request. An agent
@@ -5686,8 +5695,8 @@ fn check_agent_decls(
                     handler_caps.insert(cap_ref.key().to_string(), info);
                 }
             }
-            // The handler return type must be Effect[T].
-            if !matches!(handler.return_type, TypeRef::Effect(_, _)) {
+            // The handler return type must be Effect[T]. A timer's has a rule of its own.
+            if !handler.is_timer() && !matches!(handler.return_type, TypeRef::Effect(_, _)) {
                 errors.push(CompileError::new(
                     "bynk.agent.return_not_effect",
                     handler.return_type.span(),

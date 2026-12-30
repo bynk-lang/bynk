@@ -1,8 +1,9 @@
 # Agent alarms: an agent schedules its own future work
 
 - **Status:** Settled (30 December 2026): the maintainer adopted the design as
-  recommended, all ten questions in §12 included. No slice is built until its
-  proposal is `accepted`. It began as the draft of 22 November 2026 (#3990), and
+  recommended, all ten questions in §12 included. Slices 1 and 2 are built as
+  #5733, behind the gate, and §13 says where the build differs from this text.
+  Slices 3 and 4 each need a proposal of their own. It began as the draft of 22 November 2026 (#3990), and
   describes `main` at `0e8e0e0c`. Spine issue: #3934.
 - **Realises:** `design/bynk-design-notes.md` §7 ("Alarm") and §6 ("alarm firings
   are at-least-once").
@@ -29,8 +30,8 @@
   (the event outbox, which owns the object's alarm today),
   [ADR 1227](../decisions/1227-gradual-deployments-audited-splittable-surface.md)
   (what may be split between two versions).
-- **Code on `main`:** cited by symbol, never by line. The examples' timer syntax
-  is proposed and does not compile today; the rest of each example does.
+- **Code on `main`:** cited by symbol, never by line. §2 describes `main` before
+  slice 1.
 
 ## 1. The theme
 
@@ -523,3 +524,27 @@ The maintainer adopted every recommendation below on 30 December 2026.
     that judges it.
 
 The program that will prove the feature is still to be named (§11).
+
+## 13. Where the build differs
+
+Settled while building slices 1 and 2 (#5733). The ADRs in the pending file of that
+change are the record; this is the list.
+
+- **A field added to a payload's record is refused** (§8 said an additive change is
+  accepted). The payload's text is part of the timer's key, so the new build would
+  write a different text for the same payload, and could not find a pending timer to
+  replace or cancel it. A new sum variant and a parameter's new name are accepted.
+- **After rolling forward again, an instance's next call sets its alarm** (§8 left
+  this open). A build with no timers has no `alarm()`, and the platform drops the
+  alarm after its retries. The first call to reach the object under a build that has
+  them sets the alarm from the stored schedule.
+- **The schedule record decides who owns the alarm**, per instance. One that has
+  never scheduled a timer keeps the outbox's alarm as it was, without the record.
+- **A handler that changes only its timers** commits them alone, and no invariant or
+  transition is judged, because no state changed.
+- **`fire` uses up a pending timer with the same payload,** and a fault in it fails
+  the case. A fault under `advance` is logged and retried, as in production.
+- **A provider that calls a handler which schedules a timer** lists what the timer's
+  handler needs, as it lists what the called handler needs.
+- **A deployable `bundle` build refuses a timer** until slice 3. The test build of a
+  `bundle` runs them.

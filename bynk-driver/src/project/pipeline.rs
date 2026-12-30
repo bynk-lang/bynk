@@ -868,6 +868,10 @@ pub(super) fn run_checks(
             for warning in bynk_check::assets::bundle_not_served_warnings(pf.items()) {
                 errors.push_for(Some(&pf.identity_path()), warning);
             }
+            // #5733: nor does it wake an agent for its timers; `bynk test` fires them on the test clock.
+            for error in bynk_check::checker::timers::bundle_refusals(pf.items()) {
+                errors.push_for(Some(&pf.identity_path()), error);
+            }
         }
     }
 

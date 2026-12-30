@@ -1,0 +1,8 @@
+context shop
+
+// Only an agent has an instance to wake.
+service sweep {
+  on timer nightly() -> Effect[()] {
+    ()
+  }
+}

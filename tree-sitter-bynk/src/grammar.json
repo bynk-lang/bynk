@@ -5347,8 +5347,17 @@
                 }
               },
               {
-                "type": "SYMBOL",
-                "name": "call_handler"
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "SYMBOL",
+                    "name": "call_handler"
+                  },
+                  {
+                    "type": "SYMBOL",
+                    "name": "timer_handler"
+                  }
+                ]
               }
             ]
           }
@@ -6243,6 +6252,132 @@
               "type": "BLANK"
             }
           ]
+        },
+        {
+          "type": "STRING",
+          "value": "("
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "SYMBOL",
+                  "name": "param"
+                },
+                {
+                  "type": "REPEAT",
+                  "content": {
+                    "type": "SEQ",
+                    "members": [
+                      {
+                        "type": "STRING",
+                        "value": ","
+                      },
+                      {
+                        "type": "SYMBOL",
+                        "name": "param"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": ","
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "STRING",
+          "value": ")"
+        },
+        {
+          "type": "STRING",
+          "value": "->"
+        },
+        {
+          "type": "FIELD",
+          "name": "return_type",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_type_ref"
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "by",
+              "content": {
+                "type": "SYMBOL",
+                "name": "by_clause"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "given",
+              "content": {
+                "type": "SYMBOL",
+                "name": "given_clause"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "FIELD",
+          "name": "body",
+          "content": {
+            "type": "SYMBOL",
+            "name": "block"
+          }
+        }
+      ]
+    },
+    "timer_handler": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "on"
+        },
+        {
+          "type": "STRING",
+          "value": "timer"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
         },
         {
           "type": "STRING",
@@ -8656,6 +8791,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "fire_stmt"
+        },
+        {
+          "type": "SYMBOL",
           "name": "par_stmt"
         },
         {
@@ -9574,6 +9713,23 @@
         }
       ]
     },
+    "fire_stmt": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "fire"
+        },
+        {
+          "type": "FIELD",
+          "name": "timer",
+          "content": {
+            "type": "SYMBOL",
+            "name": "_expression"
+          }
+        }
+      ]
+    },
     "par_stmt": {
       "type": "SEQ",
       "members": [
@@ -9624,6 +9780,10 @@
         {
           "type": "SYMBOL",
           "name": "seed_stmt"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "fire_stmt"
         },
         {
           "type": "SYMBOL",
@@ -11384,6 +11544,10 @@
           {
             "type": "STRING",
             "value": "raw"
+          },
+          {
+            "type": "STRING",
+            "value": "fire"
           },
           {
             "type": "STRING",
@@ -13344,6 +13508,10 @@
     ],
     [
       "seed_stmt",
+      "_contextual_identifier"
+    ],
+    [
+      "fire_stmt",
       "_contextual_identifier"
     ],
     [

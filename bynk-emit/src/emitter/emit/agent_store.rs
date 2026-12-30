@@ -671,18 +671,20 @@ pub(super) fn history_variant_tag(handler: &str) -> String {
 /// factory and, on workers, sent with each call), so every other agent's output
 /// is unchanged.
 pub(crate) fn agent_reads_key(a: &AgentDecl) -> bool {
-    a.handlers.iter().any(|h| {
-        let mut found = false;
-        bynk_model::walk_block_exprs(&h.body, &mut |e| {
-            if let ExprKind::FieldAccess { receiver, field } = &e.kind
-                && matches!(&receiver.kind, ExprKind::Ident(id) if id.name == "self")
-                && field.name == a.key_name.name
-            {
-                found = true;
-            }
-        });
-        found
-    })
+    // #5733: an alarm has no caller to send the key, so an agent with timers stores it with its first.
+    a.has_timers()
+        || a.handlers.iter().any(|h| {
+            let mut found = false;
+            bynk_model::walk_block_exprs(&h.body, &mut |e| {
+                if let ExprKind::FieldAccess { receiver, field } = &e.kind
+                    && matches!(&receiver.kind, ExprKind::Ident(id) if id.name == "self")
+                    && field.name == a.key_name.name
+                {
+                    found = true;
+                }
+            });
+            found
+        })
 }
 
 /// #1818: `this.__key = __decodeAgentKey(<codec>, <json>) as <K>;`, setting the
@@ -756,7 +758,10 @@ pub(super) fn agent_key_codec(
 
 /// One wire position's codec: `{ enc, dec }` from the type's boundary codec, or
 /// the pass-through for a type with no wire form.
-fn agent_wire_codec(t: &TypeRef, ru: &crate::emitter::runtime_use::RuntimeUse) -> bynk_ts::TsExpr {
+pub(super) fn agent_wire_codec(
+    t: &TypeRef,
+    ru: &crate::emitter::runtime_use::RuntimeUse,
+) -> bynk_ts::TsExpr {
     if serialisation::agent_wire_passes_through(t) {
         bynk_ts::TsExpr::Ident("__AGENT_WIRE_PASS".to_string())
     } else {
@@ -796,6 +801,8 @@ pub(super) fn agent_wire_table(
     let methods = a
         .handlers
         .iter()
+        // #5733: a timer has no caller, and a method with no codec is one no call can reach.
+        .filter(|h| !h.is_timer())
         .map(|h| {
             let name = h
                 .method_name

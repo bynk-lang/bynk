@@ -25,6 +25,7 @@
   "schedule"
   "message"
   "batch"
+  "timer"
   "Events"
   "envelope"
 ] @keyword
@@ -150,6 +151,7 @@
 ; only as a token of a `seed_stmt`: `seed Agent(key) raw "…"` and `seed Agent(key) at 1 { … }`.
 ; The `raw` here is the statement's own token, not a raw string (which has no keyword).
 (seed_stmt ["seed" "raw" "at"] @keyword)
+(fire_stmt "fire" @keyword)
 
 ; v0.117: the `trace(Cap.op)` escape hatch — a test-only builtin.
 "trace" @keyword

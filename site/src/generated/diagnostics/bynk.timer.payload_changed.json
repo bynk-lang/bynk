@@ -1,0 +1,12 @@
+{
+  "blurb": "A pending timer is stored under its name and its payload, and the schema lock records what each timer's payload was. A deployed instance may still hold one from the last build. If the payload's shape changes, that build's timers can no longer be read, or can no longer be found to cancel them, so the build refuses the change. Declare a timer with a new name for the new payload, and keep the old one until the timers it was given have run. Renaming a parameter is fine, since its name is not stored, and so is a new variant of a sum. If the agent was never deployed, delete the timer's entry from the lock.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.payload_changed",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": "on timer expire(order: String, attempt: Int) -> Effect[()] {    // ✗ built before with `order` alone\n    do unpaid.remove(order)\n}\n\non timer expire(order: String) -> Effect[()] {\n    do unpaid.remove(order)\n}\n\non timer expireAt(order: String, attempt: Int) -> Effect[()] {  // ✓ another timer\n    do unpaid.remove(order)\n}",
+  "severity": "error",
+  "summary": "A timer's payload changed since `bynk.schema.lock` recorded it, so one already pending could not be read back."
+}

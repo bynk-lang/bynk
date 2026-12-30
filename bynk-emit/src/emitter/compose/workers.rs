@@ -498,6 +498,8 @@ pub fn emit_worker_compose(
                         &runtime_use,
                     ));
                 }
+                // An agent's alone.
+                bynk_model::IrHandlerKind::Timer => {}
                 bynk_model::IrHandlerKind::Cron { .. } => {
                     return_entries.push(emit_cron_wrapper(sname, cron_idx, h));
                     cron_idx += 1;

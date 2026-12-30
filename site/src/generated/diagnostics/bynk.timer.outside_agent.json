@@ -1,0 +1,12 @@
+{
+  "blurb": "A timer belongs to one instance of an agent: it is stored with that instance's state, and wakes it. A service holds no state and has no instances, so there is nothing for a timer to wake. Declare the timer in the agent whose work it is. For work on a fixed schedule that belongs to no instance, use a `from cron` service.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.outside_agent",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": "service orders {\n    on timer expire(order: String) -> Effect[()] {  // ✗ a service has no instance to wake\n        // …\n    }\n}\n\nagent Basket {\n    // …\n    on timer expire(order: String) -> Effect[()] {  // ✓\n        do unpaid.remove(order)\n    }\n}",
+  "severity": "error",
+  "summary": "An `on timer` handler is declared outside an agent."
+}

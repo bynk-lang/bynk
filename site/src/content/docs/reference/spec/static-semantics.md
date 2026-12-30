@@ -1411,7 +1411,7 @@ field holds the record, in a `Cell` or in the value of a `Map`, `Cache` or `Log`
 
 ### §5.4.4 Erasing an instance {#erase}
 
-`self.erase()` is legal in an agent `on call` handler (not in `migrate`, an invariant, a `transition` or
+`self.erase()` is legal in an agent `on call` or `on timer` handler (not in `migrate`, an invariant, a `transition` or
 a function). It has type `Effect[()]` and is valid only in an effectful body. A handler that calls it,
 on any path, **erases its instance when it commits**: the commit deletes every stored field, entry,
 index posting and marker for the key **instead of** writing the handler's state, and the next call to
@@ -1420,6 +1420,50 @@ before or after the call is discarded. No invariant or `transition` predicate is
 initial state it returns to. The erasure is part of the atomic commit: a handler that faults commits
 nothing, so erases nothing. Events the handler emitted are released as at any commit. A `:=` after a
 `do self.erase()` in the same block is `bynk.agent.write_after_erase` (a warning).
+
+### §5.4.5 Timers {#timers}
+
+An `on timer <name>(p: T, …) -> Effect[()]` handler declares a **timer** of its agent. It MUST be
+declared in an agent (`bynk.timer.outside_agent`), MUST return `Effect[()]`
+(`bynk.timer.return_not_unit`), MUST NOT share its name with another handler of the agent
+(`bynk.timer.duplicate_name`), and each parameter's type MUST be a `Key` (`bynk.timer.param_not_key`).
+An agent that declares one MUST NOT name its key field `timers` (`bynk.timer.key_named_timers`). A timer
+MUST NOT be called (`bynk.timer.not_callable`). The form is experimental:
+`[unstable] allow = ["bynk.agent.timers"]`, else `bynk.stability.experimental`.
+
+`self.timers.<name>(a, …).after(d)`, `.at(t)` and `.cancel()`, with `d` a `Duration` and `t` an
+`Instant`, have type `Effect[()]`. The name MUST be one of the agent's own timers (`bynk.timer.unknown`)
+and the arguments MUST match its parameters (`bynk.agent.handler_arity`, `bynk.types.type_mismatch`).
+They MUST occur in an `on call` or `on timer` handler (`bynk.timer.schedule_outside_handler`), in an
+effectful position. Neither `self.timers` nor a timer without its operation is a value
+(`bynk.timer.no_operation`).
+
+A pending timer of an instance is identified by its name and payload, payloads being the same when they
+are `==`. An `after` or `at` makes the timer pending at the due time, replacing the due time of one that
+is pending, and a `cancel` makes it not pending. The changes of a handler apply in order, are staged with
+its `store` writes and are committed with them: a handler that faults changes no timer. A commit that
+would leave more than 10,000 timers pending faults. The due time is read from the first-party `Clock`.
+
+When a timer is due the implementation runs its handler as a handler of the instance (§5.4, handler
+serialisation), and the handler's commit makes the timer not pending, unless the handler scheduled the
+same timer again. Until that commit the timer stays pending: a run that faults, or is cut short, is
+followed by another, so a timer **runs at least once**. After five attempts, 30 seconds, 1, 2 and 4
+minutes apart, the timer is removed and `TimerAbandoned` is reported with the agent and the timer's name,
+and never the key or the payload. A run that can't begin because the instance is busy is not an attempt. A handler MUST NOT
+run before its timer is due.
+
+`self.erase()` (§5.4.4) makes every timer of the instance not pending.
+
+The schema lock records each timer's name and payload types. A build MUST refuse a payload a timer
+pending under the recorded one could not be read as (`bynk.timer.payload_changed`): a parameter added,
+removed or retyped, or a record field of the payload added, removed or renamed. A new variant of a sum and
+a new name for a parameter are not such a change. A recorded timer that is no longer declared is
+`bynk.timer.removed` (a warning). When one falls due it is dropped, and its name can be declared again
+only with the recorded payload.
+
+A deployable `bundle` build MUST refuse an agent with a timer (`bynk.timer.bundle_unsupported`).
+
+{{#grammar-semantics timer_handler}}
 
 ## §5.5 Effects, capabilities & providers
 
@@ -3319,6 +3363,17 @@ starts at the epoch; the `Clock` test double reads it at `unit` and
 `integration`, in a module whose target calls `within` or whose `stub`s take time
 ([§5.9d](#59d-test-double-provision--stub-v0118)), the clock is **virtual time**:
 `advance` also fires every timer that falls due by then, earliest first.
+
+`advance` also runs each [timer](#timers) of an agent instance that falls due by then, at every tier:
+in order of due time, with the harness clock at that time, and awaited. A run that faults is logged and retried when
+the clock reaches its next attempt. A module whose target reaches no agent with a timer is emitted without this.
+
+A `fire <instance>.<timer>(<args>)` statement ([`fire_stmt`](/reference/grammar/#rule-fire_stmt)) MUST
+occur only in a `case` body (`bynk.test.fire_outside_case`) and MUST name a timer of one agent instance,
+`Agent(key).<timer>(…)` (`bynk.test.fire_not_a_timer`, `bynk.timer.unknown`); in a `system`-tier `case`,
+`<participant>.Agent(key).<timer>(…)`. It runs the timer's handler at once, whether or not the timer is
+pending, and makes it not pending when the handler commits. A handler that faults faults the case. A case
+that holds a `fire` is refused in a run against a real runtime (`bynk.test.remote_unsupported_fire`).
 
 A `seed <instance> raw <json>` statement
 ([`seed_stmt`](/reference/grammar/#rule-seed_stmt)) MUST occur only in a `case`

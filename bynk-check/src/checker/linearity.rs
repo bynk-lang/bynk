@@ -194,6 +194,7 @@ impl Lin<'_> {
             Statement::Do(d) => self.walk_expr(&d.value, state),
             Statement::Assign(a) => self.walk_expr(&a.value, state),
             Statement::Advance(a) => self.walk_expr(&a.amount, state),
+            Statement::Fire(f) => self.walk_expr(&f.call, state),
             Statement::Seed(s) => {
                 self.walk_expr(&s.instance, state);
                 for e in s.body.exprs() {

@@ -263,6 +263,11 @@ pub(super) fn emit_test_module(
     // #1975: an adapter suite tests its binding, so its factory builds the
     // binding for real; a context's `integration` cases get a second factory
     // that builds each consumed adapter's binding, when that differs.
+    let agent_timers =
+        suite_reaches_timers(std::iter::once(target_name), unit_tables, unit_consumes);
+    if agent_timers {
+        runtime_use.note_agent_timers();
+    }
     let deps = emit_test_deps(
         target_name,
         target_kind,
@@ -274,6 +279,7 @@ pub(super) fn emit_test_module(
         (target_kind == UnitKind::Adapter).then_some(binding_modules),
         "__makeTestDeps",
         uses_emit,
+        agent_timers,
         None,
     );
     let has_integration_case = indices.iter().any(|&i| {
@@ -295,6 +301,7 @@ pub(super) fn emit_test_module(
             Some(binding_modules),
             name,
             uses_emit,
+            agent_timers,
             Some(runtime_use),
         )
     };
@@ -460,11 +467,13 @@ pub(super) fn emit_test_module(
     }
     // #2137: a module whose cases `advance Clock` gets the harness clock, and
     // its `Clock` double reads it (fresh per case, from the epoch).
-    let uses_advance = indices.iter().any(|&i| {
-        parsed[i]
-            .test()
-            .is_some_and(|t| t.cases.iter().any(|c| case_advances_clock(&c.body)))
-    });
+    // #5733: so does one whose cases can reach an agent with timers, which go by it.
+    let uses_advance = agent_timers
+        || indices.iter().any(|&i| {
+            parsed[i]
+                .test()
+                .is_some_and(|t| t.cases.iter().any(|c| case_advances_clock(&c.body)))
+        });
     // #5157: a module whose cases `seed` an agent instance gets the helper that writes the record.
     if indices.iter().any(|&i| {
         parsed[i]
@@ -1411,6 +1420,11 @@ pub(super) fn case_advances_clock(b: &Block) -> bool {
 /// `__bynkSeedAgent`.
 pub(super) fn case_seeds_agent(b: &Block) -> bool {
     block_holds_statement(b, &|s| matches!(s, bynk_syntax::ast::Statement::Seed(_)))
+}
+
+/// #5733: whether a case body (or a block nested in it) holds a `fire`.
+pub(super) fn case_fires_timer(b: &Block) -> bool {
+    block_holds_statement(b, &|s| matches!(s, bynk_syntax::ast::Statement::Fire(_)))
 }
 
 /// Whether `b`, or a block nested in one of its expressions, holds a statement `wanted` accepts.

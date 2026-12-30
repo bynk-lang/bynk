@@ -1,0 +1,12 @@
+{
+  "blurb": "The runtime runs a timer's handler, and has no use for an answer, so the handler returns `Effect[()]`. Put what it found where someone will look: in a `store` field, which a later call reads, or in an event. A handler that cannot do its work should fault, and the runtime then tries it again. A `Result` would be dropped without a word, which is why it is refused.",
+  "category": "Other",
+  "categoryAnchor": "other",
+  "code": "bynk.timer.return_not_unit",
+  "constructs": [
+    "timer_handler"
+  ],
+  "example": "on timer expire(order: String) -> Effect[Int] {  // ✗ nobody reads it\n    do unpaid.remove(order)\n    1\n}\n\non timer expire(order: String) -> Effect[()] {   // ✓\n    do unpaid.remove(order)\n}",
+  "severity": "error",
+  "summary": "An `on timer` handler returns something other than `Effect[()]`."
+}

@@ -626,6 +626,7 @@ mod tests {
                 })
                 .collect(),
             renamed_from: Vec::new(),
+            timers: Vec::new(),
         }
     }
 
@@ -662,6 +663,7 @@ mod tests {
                 oldest_readable: 4,
                 steps: vec![step(3, 3)],
                 renames: Vec::new(),
+                removed_timers: Vec::new(),
             },
         )]);
         let deployed = BTreeMap::from([(

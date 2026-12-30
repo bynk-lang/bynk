@@ -1,0 +1,105 @@
+================================================================================
+Agent timers — on timer <name>(…) (#5733)
+================================================================================
+
+context shop
+
+agent Basket {
+  key id: String
+
+  on call place(order: String) -> Effect[()] {
+    do self.timers.expire(order).after(30.minutes)
+  }
+
+  on timer expire(order: String) -> Effect[()] given Clock {
+    let timer = order
+    do Clock.now()
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (context_decl
+    (qualified_name
+      (identifier))
+    (agent_decl
+      (identifier)
+      (key_decl
+        (identifier)
+        (base_type))
+      (call_handler
+        (identifier)
+        (param
+          (identifier)
+          (base_type))
+        (generic_type_ref
+          (builtin_type)
+          (unit_type))
+        (block
+          (do_stmt
+            (method_call
+              (method_call
+                (field_access
+                  (self_expr)
+                  (identifier))
+                (identifier)
+                (identifier))
+              (identifier)
+              (field_access
+                (number_literal)
+                (identifier))))))
+      (timer_handler
+        (identifier)
+        (param
+          (identifier)
+          (base_type))
+        (generic_type_ref
+          (builtin_type)
+          (unit_type))
+        (given_clause
+          (qualified_name
+            (identifier)))
+        (block
+          (let_stmt
+            (identifier)
+            (identifier))
+          (do_stmt
+            (method_call
+              (identifier)
+              (identifier))))))))
+
+================================================================================
+Firing a timer — fire Agent(key).<timer>(…) (#5733)
+================================================================================
+
+suite shop {
+  case "fires" {
+    fire Basket("b1").expire("o1")
+    let fire = 1
+    expect fire == 1
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (suite_decl
+    (qualified_name
+      (identifier))
+    (case
+      (string_literal)
+      (fire_stmt
+        (method_call
+          (call
+            (identifier)
+            (string_literal))
+          (identifier)
+          (string_literal)))
+      (let_stmt
+        (identifier)
+        (number_literal))
+      (expect_expr
+        (binary_expr
+          (identifier)
+          (number_literal))))))

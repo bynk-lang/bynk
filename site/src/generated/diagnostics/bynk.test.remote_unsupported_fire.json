@@ -1,0 +1,12 @@
+{
+  "blurb": null,
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.remote_unsupported_fire",
+  "constructs": [
+    "fire_stmt"
+  ],
+  "example": null,
+  "severity": "error",
+  "summary": "A case a remote run drives uses `fire`; a deployed agent's timers run when they are due, and nothing outside the agent can run one."
+}

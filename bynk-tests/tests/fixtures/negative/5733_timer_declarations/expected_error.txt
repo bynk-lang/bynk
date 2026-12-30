@@ -1,0 +1,6 @@
+bynk.timer.duplicate_name agent `Basket` already has a handler named `expire`
+bynk.timer.return_not_unit a timer handler returns `Effect[()]`, but `count` returns `Effect[Int]`
+bynk.timer.param_not_key a timer's parameter must be `Key`, and `Float` is not
+bynk.timer.key_named_timers an agent with a timer cannot name its key `timers`
+
+# exact

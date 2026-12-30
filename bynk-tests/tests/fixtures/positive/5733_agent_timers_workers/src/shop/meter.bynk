@@ -1,0 +1,37 @@
+context shop
+
+consumes bynk { Clock }
+
+type Reading = {
+  ticks: Int,
+  lastAt: Instant,
+}
+
+// Counts the hours since it was started, and stops itself after `limit` of them.
+agent Meter {
+  key region: String
+
+  store limit: Cell[Int] = 0
+  store ticks: Cell[Int] = 0
+  store lastAt: Cell[Instant] = Instant.fromEpochMillis(0)
+
+  on call start(hours: Int) -> Effect[()] {
+    limit := hours
+    do self.timers.tick().after(1.hour)
+  }
+
+  on call read() -> Effect[Reading] {
+    Reading { ticks: ticks, lastAt: lastAt }
+  }
+
+  on timer tick() -> Effect[()] given Clock {
+    let now <- Clock.now()
+    lastAt := now
+    do ticks.update((n) => n + 1)
+    let n = ticks
+    let most = limit
+    if n < most {
+      do self.timers.tick().after(1.hour)
+    }
+  }
+}

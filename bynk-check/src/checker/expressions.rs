@@ -2207,6 +2207,8 @@ fn body_performs_effects(e: &Expr, ctx: &Ctx) -> bool {
                 Statement::Advance(_) => return true,
                 // #5157: writing a record into an instance's storage is an effect on the case.
                 Statement::Seed(_) => return true,
+                // #5733: so is running a timer.
+                Statement::Fire(_) => return true,
                 Statement::Par(_) => return true,
             }
         }
@@ -7163,6 +7165,14 @@ pub(super) fn agent_self_member_error(
             .iter()
             .any(|h| h.method_name.as_ref().is_some_and(|n| n.name == field.name))
     });
+    let is_timer = ctx.input.agents.get(agent).is_some_and(|a| {
+        a.handlers
+            .iter()
+            .any(|h| h.is_timer() && h.method_name.as_ref().is_some_and(|n| n.name == field.name))
+    });
+    if is_timer {
+        return super::timers::not_callable(agent, field, false);
+    }
     if is_op {
         return CompileError::new(
             "bynk.agents.self_operation",

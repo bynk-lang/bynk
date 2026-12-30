@@ -4947,6 +4947,8 @@ impl<'a> Parser<'a> {
             "batch" => HandlerKind::Batch,
             // #3517: a `from tail` service's one handler.
             "trace" => HandlerKind::Trace,
+            // #5733: an agent's own future work. Matched by ident text, no lexer reservation.
+            "timer" => HandlerKind::Timer,
             "schedule" => {
                 let (expr, named) = self.parse_schedule_header()?;
                 schedule_const = named;
@@ -4972,7 +4974,7 @@ impl<'a> Parser<'a> {
                     "bynk.parse.unknown_handler_kind",
                     kind_ident.span,
                     format!(
-                        "unknown handler form `{other}` — expected `call`, an HTTP method (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `rejected`, `schedule`, `message`, `batch`, or `trace`"
+                        "unknown handler form `{other}` — expected `call`, an HTTP method (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`), `rejected`, `schedule`, `message`, `batch`, `trace`, or, in an agent, `timer`"
                     ),
                 )
                 .with_note(
@@ -4980,12 +4982,23 @@ impl<'a> Parser<'a> {
                 ));
             }
         };
-        // Only `on call` handlers are valid inside an agent.
-        if is_agent && !matches!(kind, HandlerKind::Call) {
+        // #5733: a timer is an agent's own: it is scheduled on `self` and stored with the instance.
+        if !is_agent && matches!(kind, HandlerKind::Timer) {
+            return Err(CompileError::new(
+                "bynk.timer.outside_agent",
+                kind_ident.span,
+                "an `on timer` handler belongs to an `agent`; a service has no instance to keep a timer",
+            )
+            .with_note(
+                "use `on schedule(\"…\")` in a `from cron` service for work at a fixed time, or declare the timer in the agent whose instance it acts on",
+            ));
+        }
+        // Only `on call` and `on timer` handlers are valid inside an agent.
+        if is_agent && !matches!(kind, HandlerKind::Call | HandlerKind::Timer) {
             return Err(CompileError::new(
                 "bynk.parse.handler_in_agent",
                 kind_ident.span,
-                "only `on call` handlers are valid inside an `agent`; protocol handlers belong on a `service`",
+                "only `on call` and `on timer` handlers are valid inside an `agent`; protocol handlers belong on a `service`",
             )
             .with_note(
                 "agents persist state and respond to `on call`; HTTP routes, schedules, and queue messages belong on services",
@@ -4993,6 +5006,7 @@ impl<'a> Parser<'a> {
         }
         // Agent handlers have a method name before the parameter list:
         //   on call addItem(item: CartItem) -> ...
+        //   on timer expire(order: OrderId) -> ...
         // Service handlers have just the parameter list:
         //   on call(amount: Money) -> ...
         let method_name = if is_agent

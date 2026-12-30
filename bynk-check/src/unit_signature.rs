@@ -190,6 +190,7 @@ pub enum HandlerKindSignature {
     Rejected,
     Batch,
     Trace,
+    Timer,
 }
 
 fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
@@ -207,6 +208,7 @@ fn handler_kind_signature(k: &HandlerKind) -> HandlerKindSignature {
         HandlerKind::Rejected => HandlerKindSignature::Rejected,
         HandlerKind::Batch => HandlerKindSignature::Batch,
         HandlerKind::Trace => HandlerKindSignature::Trace,
+        HandlerKind::Timer => HandlerKindSignature::Timer,
     }
 }
 

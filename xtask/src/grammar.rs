@@ -609,7 +609,8 @@ mod tests {
         // #5419 (`stub … connects { … }`) added: script_step. Net +1.
         // #5500 (the `sql` string prefix, slice 5) added: sql_string. Net +1.
         // #918 (envelope refinement, S5) added: envelope_field. Net +1.
-        assert_eq!(rules.len(), 224);
+        // #5733 (agent timers) added: timer_handler, fire_stmt. Net +2.
+        assert_eq!(rules.len(), 226);
         assert!(rules.iter().any(|r| r == "http_handler"));
         assert!(rules.iter().any(|r| r == "_type_ref"));
         // The two trivial wrappers the display layer collapses are excluded.

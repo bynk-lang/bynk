@@ -2806,6 +2806,12 @@ impl<'a> Formatter<'a> {
                     self.push(&format!(" {}", m.name));
                 }
             }
+            HandlerKind::Timer => {
+                self.push("on timer");
+                if let Some(m) = &h.method_name {
+                    self.push(&format!(" {}", m.name));
+                }
+            }
             HandlerKind::Http { method, path, .. } => {
                 // Trailing space: the path string is followed by the param list,
                 // which reads better separated (`… "/path" (params)`).
@@ -3028,6 +3034,10 @@ impl<'a> Formatter<'a> {
             Statement::Advance(a) => {
                 self.push(&format!("advance {} by ", a.cap.name));
                 self.format_expr(&a.amount);
+            }
+            Statement::Fire(f) => {
+                self.push("fire ");
+                self.format_expr(&f.call);
             }
             Statement::Seed(s) => {
                 self.push("seed ");
@@ -3937,6 +3947,7 @@ fn statement_trivia(s: &Statement) -> &Trivia {
         Statement::Assign(a) => &a.trivia,
         Statement::Advance(a) => &a.trivia,
         Statement::Seed(s) => &s.trivia,
+        Statement::Fire(f) => &f.trivia,
         Statement::Par(p) => &p.trivia,
     }
 }

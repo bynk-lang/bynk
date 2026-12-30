@@ -1017,6 +1017,8 @@ fn kept_by_analysis(c: &Callee) -> bool {
         | Callee::AgentInit(_)
         | Callee::Agent { .. }
         | Callee::AgentErase
+        | Callee::AgentTimer { .. }
+        | Callee::TimerFire { .. }
         | Callee::TestService { .. }
         | Callee::TestAssetFetch { .. }
         | Callee::Store { .. }
@@ -1079,6 +1081,8 @@ fn kept_by_build(c: &Callee) -> bool {
         | Callee::AgentInit(_)
         | Callee::Agent { .. }
         | Callee::AgentErase
+        | Callee::AgentTimer { .. }
+        | Callee::TimerFire { .. }
         | Callee::TestService { .. }
         | Callee::TestAssetFetch { .. }
         | Callee::Store { .. }

@@ -109,6 +109,8 @@ module.exports = grammar({
     // #5157: `seed (x) raw …` is a `seed_stmt`, and `seed(x)` a call of something named `seed`;
     // the `raw` the statement needs settles which, as the next tokens do for `trace`.
     [$.seed_stmt, $._contextual_identifier],
+    // #5733: `fire (x).expire()` is a `fire_stmt`, and `fire(x)` a call of something named `fire`.
+    [$.fire_stmt, $._contextual_identifier],
     // v0.140: inside `agent_decl`, a `store` field's own trailing
     // `@annotation`s are the same rule as the handler-position annotation
     // prefix that can immediately follow the last store field — one token of
@@ -1246,11 +1248,16 @@ module.exports = grammar({
         repeat(choice($.invariant_decl, $.transition_decl, $.migrate_decl)),
         // v0.140 (ADR 0163): handler-position annotations parse uniformly on
         // agent handlers too; the checker (not the grammar) restricts which
-        // annotations apply to a non-HTTP handler. Only `on call` is a valid
-        // agent handler (`bynk.parse.handler_in_agent` rejects the rest) —
+        // annotations apply to a non-HTTP handler. Only `on call` and `on timer` are
+        // valid agent handlers (`bynk.parse.handler_in_agent` rejects the rest) —
         // protocol handlers (HTTP routes, cron, queue, WebSocket, events)
         // belong on a `service`.
-        repeat(seq(repeat(field("annotation", $.store_annotation)), $.call_handler)),
+        repeat(
+          seq(
+            repeat(field("annotation", $.store_annotation)),
+            choice($.call_handler, $.timer_handler),
+          ),
+        ),
         "}",
       ),
     // v0.80: an agent invariant — `invariant <name>: <predicate>`. Sits between
@@ -1416,6 +1423,23 @@ module.exports = grammar({
         "on",
         "call",
         optional(field("method", $.identifier)),
+        "(",
+        optional(sep1($.param, ",")),
+        optional(","),
+        ")",
+        "->",
+        field("return_type", $._type_ref),
+        optional(field("by", $.by_clause)),
+        optional(field("given", $.given_clause)),
+        field("body", $.block),
+      ),
+    // #5733: `on timer <name>(<payload>) -> Effect[()] { … }`, an agent's own future work. `timer` is
+    // contextual. The grammar admits a `by` clause, which the compiler refuses.
+    timer_handler: ($) =>
+      seq(
+        "on",
+        "timer",
+        field("name", $.identifier),
         "(",
         optional(sep1($.param, ",")),
         optional(","),
@@ -1816,6 +1840,7 @@ module.exports = grammar({
         $.assign_stmt,
         $.advance_stmt,
         $.seed_stmt,
+        $.fire_stmt,
         $.par_stmt,
         prec(1, $.expect_expr),
       ),
@@ -1984,6 +2009,10 @@ module.exports = grammar({
         ),
       ),
 
+    // #5733: `fire <instance>.<timer>(<payload>)` runs one timer's handler now. The compiler admits it
+    // only in a `case` body, on a timer of an instance; `fire` is contextual.
+    fire_stmt: ($) => seq("fire", field("timer", $._expression)),
+
     // #2640 (concurrent effects, slice 0): `par { let a <- e1  let b <- e2 }` —
     // issue every effect, then wait for them all. `par` is contextual: it opens
     // a statement only before `{`. The grammar stays permissive about the
@@ -2002,6 +2031,7 @@ module.exports = grammar({
         $.assign_stmt,
         $.advance_stmt,
         $.seed_stmt,
+        $.fire_stmt,
         $.par_stmt,
         prec(1, $.expect_expr),
       ),
@@ -2391,7 +2421,7 @@ module.exports = grammar({
         $._contextual_identifier,
       ),
 
-    // `trace`, `advance`, `par` and `by` are contextual in the compiler — ordinary
+    // `trace`, `advance`, `fire`, `par` and `by` are contextual in the compiler — ordinary
     // identifiers outside `trace(Cap.op)` / `advance Clock by …` / an actor
     // clause (`by` is a clause word only before the actor it names, #3191). Here, as
     // `word`-shaped literals, they are extracted as keyword tokens, and where an
@@ -2401,7 +2431,7 @@ module.exports = grammar({
     // followed by an identifier can only open an `advance_stmt`, and `trace (`
     // is a declared conflict that `trace_expr`'s dynamic precedence settles.
     _contextual_identifier: ($) =>
-      alias(choice("trace", "advance", "seed", "raw", "par", "by"), $.identifier),
+      alias(choice("trace", "advance", "seed", "raw", "fire", "par", "by"), $.identifier),
 
     // v0.20a: a lambda — `(params) => expr | block`. Conflicts with
     // paren_expr/unit_literal until the `=>` disambiguates (GLR conflict

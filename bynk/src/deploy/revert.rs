@@ -24,6 +24,7 @@ use bynk_driver::emsg;
 
 pub(super) mod forget_split;
 mod split;
+mod timers;
 
 pub use forget_split::{ForgetSplitOptions, forget_split};
 
@@ -672,6 +673,7 @@ pub(crate) fn evaluate(c: &Case<'_>) -> Vec<Finding> {
     let mut out = Vec::new();
 
     out.extend(container_rollback_notes(c.target));
+    out.extend(timers::stranded_timer_notes(c.live, c.target));
 
     // #3562: a group is one script, so the version it goes back to must hold the
     // contexts the live one does. Another membership (a context moved into or out of
@@ -2401,6 +2403,37 @@ mod tests {
 
     fn refusals(findings: &[Finding]) -> Vec<&Finding> {
         findings.iter().filter(|f| f.is_refusal()).collect()
+    }
+
+    /// #5733: a revert past an agent's first timer warns that what is pending waits; one between two
+    /// builds that both have timers says nothing.
+    #[test]
+    fn a_target_without_the_agents_timers_is_warned_about_and_not_refused() {
+        let with = |timers: &[&str]| {
+            facts(|f| {
+                f.agents.insert("shop.Cart".into(), 1);
+                f.agent_timers = timers.iter().map(|c| c.to_string()).collect();
+            })
+        };
+        let timed = with(&["shop.Cart"]);
+        let findings = Fx::new(timed.clone(), with(&[])).run();
+        let notes: Vec<&Finding> = findings.iter().filter(|f| f.check == "timers").collect();
+        assert_eq!(notes.len(), 1, "{findings:?}");
+        assert_eq!(notes[0].subject, "shop.Cart");
+        assert!(
+            notes[0].detail.starts_with("warning: "),
+            "{}",
+            notes[0].detail
+        );
+        assert!(refusals(&findings).is_empty(), "{findings:?}");
+        for (live, target) in [(timed.clone(), timed.clone()), (with(&[]), timed)] {
+            assert!(
+                Fx::new(live, target)
+                    .run()
+                    .iter()
+                    .all(|f| f.check != "timers")
+            );
+        }
     }
 
     /// #3477: reverting a Worker whose target carries a container warns that the

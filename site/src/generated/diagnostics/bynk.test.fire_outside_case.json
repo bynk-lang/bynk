@@ -1,0 +1,12 @@
+{
+  "blurb": "`fire` runs a timer's handler at once, so that a `case` need not wait for it. It exists only in tests: in a program the runtime runs a timer when it is due, and nothing else can, which is what lets the timer's handler trust that its time has come. To have a timer run soon, schedule it with `.after(0.minutes)`. To do its work now, put that work in a function which both handlers call.",
+  "category": "Tests",
+  "categoryAnchor": "tests",
+  "code": "bynk.test.fire_outside_case",
+  "constructs": [
+    "fire_stmt"
+  ],
+  "example": "on call settle(order: String) -> Effect[()] {\n    fire Basket(\"b1\").expire(order)                 // ✗ only a test runs a timer\n    do self.timers.expire(order).after(0.minutes)   // ✓ due at once\n}",
+  "severity": "error",
+  "summary": "A `fire` statement appears outside a test `case` body; in a program only the runtime runs a timer."
+}

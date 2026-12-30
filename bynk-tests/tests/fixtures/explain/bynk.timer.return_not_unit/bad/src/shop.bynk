@@ -1,0 +1,12 @@
+context shop
+
+agent Basket {
+	key id: String
+
+	store unpaid: Map[String, Int]
+
+	on timer expire(order: String) -> Effect[Int] {
+		do unpaid.remove(order)
+		1
+	}
+}

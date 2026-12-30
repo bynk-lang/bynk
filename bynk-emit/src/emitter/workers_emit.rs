@@ -787,6 +787,16 @@ impl WorkersEmit<'_> {
             .into_iter()
             .map(|(agent, hash)| (ctx_name.to_string() + "." + &agent, hash))
             .collect(),
+            agent_timers: {
+                let mut classes: Vec<String> = table
+                    .agents
+                    .iter()
+                    .filter(|(_, a)| a.has_timers())
+                    .map(|(agent, _)| ctx_name.to_string() + "." + agent)
+                    .collect();
+                classes.sort();
+                classes
+            },
         };
         // A group's members share one Worker and so one manifest, merged by
         // `finish_worker` (#3562).

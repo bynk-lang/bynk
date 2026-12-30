@@ -1,0 +1,84 @@
+context shop
+
+consumes bynk { Clock, Events, Logger }
+
+type OrderId = String where Matches("[a-z0-9-]{1,40}")
+
+type Channel = enum { Email, Post }
+
+type Reminder = {
+  order: OrderId,
+  channel: Channel,
+  step: Int,
+}
+
+event OrderExpired = {
+  order: OrderId,
+}
+
+// One customer's unpaid orders. An order that is not paid within half an hour expires.
+agent Basket {
+  key id: String
+
+  store unpaid: Map[OrderId, Int]
+  store expired: Cell[Int] = 0
+  store reminders: Cell[List[String]] = []
+
+  invariant counted: expired >= 0
+
+  on call place(order: OrderId, cents: Int) -> Effect[()] {
+    do unpaid.put(order, cents)
+    do self.timers.expire(order).after(30.minutes)
+  }
+
+  on call pay(order: OrderId) -> Effect[()] {
+    do unpaid.remove(order)
+    do self.timers.expire(order).cancel()
+  }
+
+  // The schedule is stored with the handler's commit, so a refused call schedules nothing.
+  on call placeRefused(order: OrderId) -> Effect[()] {
+    do self.timers.expire(order).after(1.minute)
+    do unpaid.put(order, 1)
+    expired := 0 - 1
+  }
+
+  on call startReminders(order: OrderId, channel: Channel, at: Instant) -> Effect[()] {
+    do self.timers.remind(Reminder { order: order, channel: channel, step: 1 }).at(at)
+  }
+
+  on call close() -> Effect[()] {
+    do self.erase()
+  }
+
+  on call expiredCount() -> Effect[Int] {
+    expired
+  }
+
+  on call sent() -> Effect[List[String]] {
+    reminders
+  }
+
+  on timer expire(order: OrderId) -> Effect[()] given Events, Logger {
+    let open <- unpaid.contains(order)
+    if open {
+      do unpaid.remove(order)
+      do expired.update((n) => n + 1)
+      do Events.emit[OrderExpired](OrderExpired { order: order })
+    } else {
+      do Logger.info("nothing to expire")
+    }
+  }
+
+  on timer remind(what: Reminder) -> Effect[()] {
+    let how = match what.channel {
+      Email => "email"
+      Post => "post"
+    }
+    let sent = reminders
+    reminders := sent.append("\(how) \(what.step)")
+    if what.step < 3 {
+      do self.timers.remind(Reminder { ...what, step: what.step + 1 }).after(1.day)
+    }
+  }
+}

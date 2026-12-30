@@ -11,7 +11,7 @@
 // and the subscriber queues (producer bindings) it has already reached. The row format is versioned
 // and is part of the stored-data promise: a later runtime flushes every earlier row version.
 
-import { deleteAlarmWhenIdle, postponeFlush, wantFlush } from "./alarm.ts";
+import { deleteAlarmWhenIdle, dropSchedule, postponeFlush, wantFlush } from "./alarm.ts";
 import { deliverEvents, routesOf, type SendableEvent, type SendOptions } from "./event_send.ts";
 import { STORAGE_BATCH_LIMIT, type DurableObjectState, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
 
@@ -305,6 +305,8 @@ export async function eraseInstance(storage: DurableObjectStorage, stage: Outbox
     return;
   }
   await storage.transaction(async (txn) => {
+    // The agent's pending timers go with its state, so the alarm is the outbox's alone.
+    await dropSchedule(txn);
     let after: string | undefined;
     for (;;) {
       const page = await txn.list({ limit: STORAGE_BATCH_LIMIT, ...(after === undefined ? {} : { startAfter: after }) });
@@ -417,9 +419,8 @@ async function flushRows(storage: OutboxStorage, env: unknown, events: readonly 
 }
 
 /**
- * An agent's Durable Object `alarm()`, which every emitted one calls. The outbox is the alarm's only
- * user today, so a wake is a flush. The alarm itself is set and deleted only in `alarm.ts`, where
- * agent timers will share it (#5733).
+ * The Durable Object `alarm()` of an agent that emits and has no timers: a wake is a flush. An agent with
+ * timers wakes through `timerAlarm` (`timers.ts`), which flushes when the outbox asked for it.
  */
 export async function agentAlarm(storage: DurableObjectStorage, env: unknown): Promise<void> {
   await flushAgentOutbox(storage, env);

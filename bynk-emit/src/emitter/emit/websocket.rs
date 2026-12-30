@@ -841,7 +841,7 @@ impl WsDepsRebuild {
     }
 
     /// `{ <principal>, ...rebuilt }`, or `{}` when both are empty.
-    fn deps_object(&self, principal: Option<bynk_ts::TsObjectEntry>) -> bynk_ts::TsExpr {
+    pub(super) fn deps_object(&self, principal: Option<bynk_ts::TsObjectEntry>) -> bynk_ts::TsExpr {
         let mut entries: Vec<bynk_ts::TsObjectEntry> = principal.into_iter().collect();
         entries.extend(self.spreads());
         bynk_ts::TsExpr::object_entries(entries)

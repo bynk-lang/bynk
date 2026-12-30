@@ -528,6 +528,12 @@ pub(super) fn emit_agent_load_commit_state(
                     super::agent_dispatch::agent_has_outbox(a, commons, ctx)
                         .then(|| bynk_ts::TsExpr::Ident("__outbox".to_string())),
                 )
+                // #5733: the handler's timer changes follow the outbox's place.
+                .chain(
+                    (a.has_timers() && !super::agent_dispatch::agent_has_outbox(a, commons, ctx))
+                        .then(|| ident("undefined")),
+                )
+                .chain(a.has_timers().then(|| ident("__timers")))
                 .collect(),
             })),
             None,
@@ -535,8 +541,14 @@ pub(super) fn emit_agent_load_commit_state(
         stmts
     };
     let outbox = super::agent_dispatch::agent_has_outbox(a, commons, ctx);
-    let (commit_state_body, commit_state_params) =
-        commit_state_params(commit_state_body, &state_ty, ctx, fields_const, outbox);
+    let (commit_state_body, commit_state_params) = commit_state_params(
+        commit_state_body,
+        &state_ty,
+        ctx,
+        fields_const,
+        outbox,
+        a.has_timers(),
+    );
     let commit_state_method = bynk_ts::TsClassMethod::new(
         "commitState",
         true,
@@ -602,6 +614,7 @@ fn commit_state_params(
     ctx: &EmitProjectCtx,
     fields_const: &str,
     outbox: bool,
+    timers: bool,
 ) -> (Vec<bynk_ts::TsStmt>, Vec<bynk_ts::TsParam>) {
     let mut params = vec![bynk_ts::TsParam::new(
         "s".to_string(),
@@ -613,6 +626,9 @@ fn commit_state_params(
             "__outbox".to_string(),
             Some(bynk_ts::TsType::named("__OutboxStage")),
         ));
+    }
+    if timers {
+        params.push(super::timers_param());
     }
     if !ctx.inspect_agents {
         return (body, params);
