@@ -1,0 +1,14 @@
+context web
+
+consumes tin
+consumes bynk { Cookie }
+
+service api from http {
+	on POST("/keep") () -> Effect[HttpResult[String]] by v: Visitor {
+		let kept <- tin.keep(Cookie { name: "sid", value: "a" })
+		match kept {
+			Some(cookie) => Ok(cookie.value).withCookie(cookie),
+			None => NotFound,
+		}
+	}
+}

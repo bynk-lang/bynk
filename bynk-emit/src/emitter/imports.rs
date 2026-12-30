@@ -531,6 +531,16 @@ pub(super) fn emit_cross_context_namespace_imports(
         info.consumed_contexts.iter().cloned().collect();
     candidates.extend(info.consumed_services.keys().cloned());
     candidates.extend(cross_context_cap_namespaces(commons, ctx));
+    // An adapter whose types a consumed context's signatures name (`bynk`, for a service that
+    // returns a `Cookie`): this context's codecs and casts name them through its module, whether
+    // or not this context consumes it too.
+    let signature_adapters: HashSet<&String> = info
+        .consumed_adapter_types
+        .values()
+        .flat_map(|types| types.values().map(|t| &t.adapter))
+        .filter(|a| !candidates.contains(*a))
+        .collect();
+    candidates.extend(signature_adapters.iter().map(|a| (*a).clone()));
     let needed: std::collections::BTreeSet<String> = candidates
         .into_iter()
         .filter(|q| used.contains(&qualified_to_ns(q)))
@@ -567,7 +577,7 @@ pub(super) fn emit_cross_context_namespace_imports(
                 // source in bundle mode. v0.17: a consumed *adapter* is not a
                 // Worker — its capability types live in its root module
                 // (`<adapter>.ts`) in both targets.
-                if ctx.consumed_adapters.contains(q.as_str()) {
+                if ctx.consumed_adapters.contains(q.as_str()) || signature_adapters.contains(q) {
                     let mut p = EmitProjectCtx::commons_path(q);
                     p.set_extension("bynk");
                     p
@@ -595,8 +605,11 @@ pub(super) fn emit_cross_context_namespace_imports(
         // consumed *adapter* (its binding namespace, e.g. `tokens`, is a real
         // value import used by `compose.ts`) nor on `bundle` (contexts compile
         // together, and the value uses in `compose.ts` are legitimate).
-        let type_only = matches!(ctx.target, BuildTarget::Workers)
-            && !ctx.consumed_adapters.contains(q.as_str());
+        // An adapter imported only for a consumed context's signatures is read in type
+        // position alone, on both targets.
+        let type_only = signature_adapters.contains(q)
+            || (matches!(ctx.target, BuildTarget::Workers)
+                && !ctx.consumed_adapters.contains(q.as_str()));
         // Arc C, slice 30 (#1392): a real `TsDecl::ImportNamespace` —
         // `type_only` (#1392's own new field) covers the `import type * as`
         // form.

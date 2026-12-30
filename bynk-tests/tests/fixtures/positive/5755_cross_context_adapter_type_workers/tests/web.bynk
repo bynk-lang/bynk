@@ -1,0 +1,16 @@
+suite web as system {
+	case "a returned cookie crosses the call" {
+		let r <- api.POST("/login")
+		expect r is Ok("sid=a/")
+	}
+
+	case "a cookie in a returned record crosses the call" {
+		let r <- api.POST("/open")
+		expect r is Ok("b/app")
+	}
+
+	case "a cookie parameter and a list of cookies cross the call" {
+		let r <- api.POST("/swap")
+		expect r is Ok("c")
+	}
+}
