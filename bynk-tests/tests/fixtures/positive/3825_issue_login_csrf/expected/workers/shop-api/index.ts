@@ -4,7 +4,7 @@
 import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, __verifyCall, __faultResponse, __readBodyCapped, __wireRefusal } from "../../__bynk_runtime/boundary.js";
-import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches } from "../../__bynk_runtime/http.js";
+import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, type __CorsPolicy, __applyChallenge, __applyCors, __corsPreflightResponse, __logAnswered, __privateByDefault, __rateLimitAllowsKey, __rateLimitedResponse, type __SecurityPolicy, __applySecurityHeaders, __jsonMediaTypeMatches, __formMediaTypeMatches, __formObject } from "../../__bynk_runtime/http.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
 import { compose, type Env } from "./compose.js";
 import * as handlers from "./handlers.js";
@@ -43,7 +43,7 @@ export default {
             }
           }
 
-          if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/logins", path) !== null || __matchPath("/exchange", path) !== null || __matchPath("/login", path) !== null || __matchPath("/ping", path) !== null)) {
+          if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/logins", path) !== null || __matchPath("/exchange", path) !== null || __matchPath("/login", path) !== null || __matchPath("/login-fn", path) !== null || __matchPath("/login-form", path) !== null || __matchPath("/login-value", path) !== null || __matchPath("/ping", path) !== null)) {
             return __applySecurityHeaders(__corsPreflightResponse(__cors_api, request.headers.get("origin")), __security_api);
           }
           {
@@ -102,6 +102,99 @@ export default {
             }
           }
           {
+            if (method === "POST" && __matchPath("/login-fn", path) !== null) {
+              __route = "POST /login-fn";
+              if (!__jsonMediaTypeMatches(request)) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "UnsupportedMediaType", details: "expected Content-Type application/json" }), { status: 415, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __contentLength = request.headers.get("content-length");
+              if (__contentLength !== null && globalThis.Number(__contentLength) > 1048576) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              let __bytes: globalThis.Uint8Array | undefined;
+              try {
+                __bytes = await __readBodyCapped(request, 1048576);
+              } catch {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              if (__bytes === undefined) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              let __body_json: __JsonValue;
+              try {
+                __body_json = globalThis.JSON.parse(new globalThis.TextDecoder().decode(__bytes)) as __JsonValue;
+              } catch {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __r_body = handlers.__deserialise_Login(__body_json, "$");
+              if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              const body = __r_body.value;
+              const result = await surface.http_POST_login_fn(request, body);
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login-fn" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+            }
+          }
+          {
+            if (method === "POST" && __matchPath("/login-form", path) !== null) {
+              __route = "POST /login-form";
+              if (!__formMediaTypeMatches(request)) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "UnsupportedMediaType", details: "expected Content-Type application/x-www-form-urlencoded (UTF-8)" }), { status: 415, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __contentLength = request.headers.get("content-length");
+              if (__contentLength !== null && globalThis.Number(__contentLength) > 1048576) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              let __bytes: globalThis.Uint8Array | undefined;
+              try {
+                __bytes = await __readBodyCapped(request, 1048576);
+              } catch {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              if (__bytes === undefined) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __raw = new globalThis.TextDecoder().decode(__bytes);
+              const __f = __formObject(__raw, [{ name: "user", kind: "string", list: false, option: false }]);
+              if (!__f.ok) return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__f.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              const __r_body = handlers.__deserialise_Login(__f.value, "body");
+              if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              const body = __r_body.value;
+              const result = await surface.http_POST_login_form(request, body);
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login-form" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+            }
+          }
+          {
+            if (method === "POST" && __matchPath("/login-value", path) !== null) {
+              __route = "POST /login-value";
+              if (!__jsonMediaTypeMatches(request)) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "UnsupportedMediaType", details: "expected Content-Type application/json" }), { status: 415, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __contentLength = request.headers.get("content-length");
+              if (__contentLength !== null && globalThis.Number(__contentLength) > 1048576) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              let __bytes: globalThis.Uint8Array | undefined;
+              try {
+                __bytes = await __readBodyCapped(request, 1048576);
+              } catch {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              if (__bytes === undefined) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify({ kind: "PayloadTooLarge", details: "request body exceeds 1048576 bytes; `@limit(maxBody: …)` raises it" }), { status: 413, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              let __body_json: __JsonValue;
+              try {
+                __body_json = globalThis.JSON.parse(new globalThis.TextDecoder().decode(__bytes)) as __JsonValue;
+              } catch {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedJson", details: "Invalid request body" })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __r_body = handlers.__deserialise_Login(__body_json, "$");
+              if (__r_body.tag === "Err") return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal(__r_body.error)), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              const body = __r_body.value;
+              const result = await surface.http_POST_login_value(request, body);
+              return __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { notGet: "POST /login-value" }), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+            }
+          }
+          {
             if (method === "POST" && __matchPath("/ping", path) !== null) {
               __route = "POST /ping";
               const result = await surface.http_POST_ping();
@@ -114,6 +207,21 @@ export default {
             return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
           }
           if (__matchPath("/login", path) !== null) {
+            const __status = method === "OPTIONS" ? 204 : 405;
+            const __res = new globalThis.Response(null, { status: __status, headers: { allow: "OPTIONS, POST" } });
+            return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+          }
+          if (__matchPath("/login-fn", path) !== null) {
+            const __status = method === "OPTIONS" ? 204 : 405;
+            const __res = new globalThis.Response(null, { status: __status, headers: { allow: "OPTIONS, POST" } });
+            return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+          }
+          if (__matchPath("/login-form", path) !== null) {
+            const __status = method === "OPTIONS" ? 204 : 405;
+            const __res = new globalThis.Response(null, { status: __status, headers: { allow: "OPTIONS, POST" } });
+            return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+          }
+          if (__matchPath("/login-value", path) !== null) {
             const __status = method === "OPTIONS" ? 204 : 405;
             const __res = new globalThis.Response(null, { status: __status, headers: { allow: "OPTIONS, POST" } });
             return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);

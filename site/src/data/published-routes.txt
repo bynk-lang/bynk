@@ -2854,6 +2854,7 @@
 /reference/releases/v1-1-0/
 /reference/releases/v1-2-0/
 /reference/releases/v1-3-0/
+/reference/releases/v1-4-0/
 /reference/spec/
 /reference/spec/appendix-planned/
 /reference/spec/appendix-version-history/

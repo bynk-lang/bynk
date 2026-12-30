@@ -40,7 +40,7 @@ export default {
             }
           }
 
-          if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/refresh", path) !== null || __matchPath("/login/:token", path) !== null || __matchPath("/signin/:token", path) !== null)) {
+          if (method === "OPTIONS" && request.headers.get("access-control-request-method") !== null && (__matchPath("/refresh", path) !== null || __matchPath("/login/:token", path) !== null || __matchPath("/magic/:token", path) !== null || __matchPath("/signin/:token", path) !== null)) {
             return __applySecurityHeaders(__corsPreflightResponse(__cors_api, request.headers.get("origin")), __security_api);
           }
           {
@@ -66,6 +66,20 @@ export default {
             }
           }
           {
+            const __m = __matchPath("/magic/:token", path);
+            if ((method === "GET" || method === "HEAD") && __m) {
+              __route = "GET /magic/:token";
+              if (__m.malformed) {
+                return __applySecurityHeaders(__applyCors(new globalThis.Response(globalThis.JSON.stringify(__wireRefusal({ kind: "MalformedPath", details: __m.malformed })), { status: 400, headers: { "content-type": "application/json" } }), __cors_api, request.headers.get("origin")), __security_api);
+              }
+              const __raw_token = __m.params["token"];
+              const token = __raw_token;
+              const result = await surface.http_GET_magic_Param_token(token);
+              const __response = __logAnswered("shop.api", __route, __applySecurityHeaders(__applyCors(__applyChallenge(__notModifiedIfMatch(__httpResultToResponse(result, (__v: string) => __v as __JsonValue, { weakEtag: true }), request), request, ["Bynk realm=\"shop.api\""]), __cors_api, request.headers.get("origin")), __security_api));
+              return method === "HEAD" ? __headResponse(__response) : __response;
+            }
+          }
+          {
             const __m = __matchPath("/signin/:token", path);
             if (method === "POST" && __m) {
               __route = "POST /signin/:token";
@@ -79,6 +93,11 @@ export default {
             }
           }
           if (__matchPath("/login/:token", path) !== null) {
+            const __status = method === "OPTIONS" ? 204 : 405;
+            const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
+            return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);
+          }
+          if (__matchPath("/magic/:token", path) !== null) {
             const __status = method === "OPTIONS" ? 204 : 405;
             const __res = new globalThis.Response(null, { status: __status, headers: { allow: "GET, HEAD, OPTIONS" } });
             return __applySecurityHeaders(__applyCors(__res, __cors_api, request.headers.get("origin")), __security_api);

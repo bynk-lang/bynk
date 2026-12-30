@@ -2183,3 +2183,6 @@ observability-issues a60958db3737d6cd #5721 adr:1284 level=patch surface=tooling
 postal-mime-4-3 9c5445bb8143d18c #5722 level=patch surface=experimental
 version-commit c96c04472e989552 #5723 adr:1285 level=minor surface=tooling,experimental
 answered-500-route e633e6daafda99f3 #5724 adr:1286 level=patch surface=internal
+migrate-after-rename fad3b5c7a5ee34b8 #5734 level=patch surface=foundations
+agent-alarm-one-owner 48186e83a43f0b50 #5736 level=patch surface=internal
+route-security-checks c0154f2e5970f4a7 #5740 adr:1287 level=patch surface=stable-core

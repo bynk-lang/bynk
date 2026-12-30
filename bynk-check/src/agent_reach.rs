@@ -48,7 +48,7 @@ struct Reach {
 }
 
 /// A body's identity: its tail expression's id, which the parser allots once in a build.
-fn body_id(body: &Block) -> ExprId {
+pub(crate) fn body_id(body: &Block) -> ExprId {
     body.tail.id
 }
 

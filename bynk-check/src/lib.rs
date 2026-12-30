@@ -97,6 +97,7 @@ pub mod http_rest;
 mod http_result_extensible_tests;
 pub mod icu;
 mod implicit_uses;
+pub mod issue_reach;
 pub mod json_schema;
 pub mod tail;
 pub mod tail_wiring;

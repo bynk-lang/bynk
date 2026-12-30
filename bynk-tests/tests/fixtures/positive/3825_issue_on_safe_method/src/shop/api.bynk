@@ -6,22 +6,44 @@ type UserId = String where NonEmpty && MaxLength(64)
 
 actor User { auth = SignedCookie(secret = "SESSION_KEY", ttl = 12.hours), identity = UserId }
 
+fn startSession(id: UserId) -> Effect[Cookie] given Clock {
+	User.issue(id)
+}
+
 service api from http {
-	cors { origins: ["https://app.example.com"], credentials: true }
+	cors {
+		origins: ["https://app.example.com"],
+		credentials: true,
+	}
 
 	// A sign-in done as a link click is a `GET`, which the login-CSRF check does not cover.
-	on GET("/login/:token") (token: String) -> Effect[HttpResult[String]] by v: Visitor given Clock {
-		let Ok(id) = UserId.of(token) else {
-			BadRequest("bad token")
-		}
+	on GET("/login/:token") (token: String)
+		-> Effect[HttpResult[String]]
+		by v: Visitor
+		given Clock
+	{
+		let Ok(id) = UserId.of(token) else { BadRequest("bad token") }
 		let c <- User.issue(id)
 		Ok("welcome").withCookie(c)
 	}
 
-	on POST("/signin/:token") (token: String) -> Effect[HttpResult[String]] by v: Visitor given Clock {
-		let Ok(id) = UserId.of(token) else {
-			BadRequest("bad token")
-		}
+	// The same through a function: the route still issues.
+	on GET("/magic/:token") (token: String)
+		-> Effect[HttpResult[String]]
+		by v: Visitor
+		given Clock
+	{
+		let Ok(id) = UserId.of(token) else { BadRequest("bad token") }
+		let c <- startSession(id)
+		Ok("welcome").withCookie(c)
+	}
+
+	on POST("/signin/:token") (token: String)
+		-> Effect[HttpResult[String]]
+		by v: Visitor
+		given Clock
+	{
+		let Ok(id) = UserId.of(token) else { BadRequest("bad token") }
 		let c <- User.issue(id)
 		Ok("welcome").withCookie(c)
 	}
