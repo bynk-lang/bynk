@@ -8,7 +8,8 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
 /**
  * #5735: a flag group inside a pattern, `(?i:…)`, throws on Node 22 when the
  * pattern is built, so it is a warning in a regex method and in `Matches`. The
- * leading `(?i)` becomes a `RegExp` flag and runs everywhere.
+ * leading `(?i)` becomes a `RegExp` flag and runs everywhere. A group name repeated
+ * across alternatives fails there too, and draws the same warning.
  */
 
 export type Ref = string & { readonly __brand: "Ref" };
@@ -24,6 +25,28 @@ export const Ref = {
     return Ref.__bynkCheck(value);
   },
 };
+
+export type Pick = string & { readonly __brand: "Pick" };
+
+export const Pick = {
+  __bynkCheck(value: string): Result<Pick, ValidationError> {
+    if (!(__bynkRegExp("^(?:" + "(?<y>a)|(?<y>b)" + ")$", "u").test(value))) {
+      return Err({ field: "Pick", message: "must match /(?<y>a)|(?<y>b)/", rule: { tag: "Matches", pattern: "(?<y>a)|(?<y>b)" }, value });
+    }
+    return Ok(value as Pick);
+  },
+  of(value: string): Result<Pick, ValidationError> {
+    return Pick.__bynkCheck(value);
+  },
+};
+
+export function repeated(s: string): boolean {
+  return new globalThis.RegExp("(?<y>a)|(?<y>b)", "u").test(s);
+}
+
+export function distinct(s: string): boolean {
+  return new globalThis.RegExp("(?<x>a)|(?<y>b)", "u").test(s);
+}
 
 export function inline(s: string): boolean {
   return new globalThis.RegExp("(?<![\\s\\S])(?:(?i:issue) \\d+)(?![\\s\\S])", "u").test(s);

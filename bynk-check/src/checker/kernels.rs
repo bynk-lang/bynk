@@ -3079,6 +3079,12 @@ pub(crate) fn check_string_kernel_method(
                         } else if crate::regex_groups::group_names(literal).is_empty() {
                             ctx.errors.push(no_named_groups(pattern.span));
                         }
+                    } else {
+                        ctx.errors
+                            .extend(super::refinements::repeated_group_name_warning(
+                                literal,
+                                pattern.span,
+                            ));
                     }
                 }
             }

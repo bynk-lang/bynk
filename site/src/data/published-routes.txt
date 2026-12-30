@@ -2626,7 +2626,7 @@
 /reference/diagnostics/bynk.types.record_pattern_on_non_record/
 /reference/diagnostics/bynk.types.refined_own_of/
 /reference/diagnostics/bynk.types.regex_duplicate_group_name/
-/reference/diagnostics/bynk.types.regex_inline_flags/
+/reference/diagnostics/bynk.types.regex_needs_newer_node/
 /reference/diagnostics/bynk.types.regex_no_named_groups/
 /reference/diagnostics/bynk.types.regex_not_literal/
 /reference/diagnostics/bynk.types.rejection_at_boundary/

@@ -8249,14 +8249,15 @@ let up <- c.startTls()    // ✓ upgraded before anything is sent",
         example: "fn side(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<side>a)|(?<side>b)\")          // ✗ `side` names two groups\n}\n\nfn side(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<left>a)|(?<right>b)\")         // ✓\n}",
     },
     Explain {
-        code: "bynk.types.regex_inline_flags",
-        blurb: "A flag group inside a pattern, such as `(?i:…)`, is a recent addition to \
-                JavaScript. The Workers runtime and Node 24 accept it, but Node 22, which Bynk \
-                supports, throws when it builds the pattern, so `bynk test` fails there. Put the \
-                flags at the start of the pattern, as in `(?i)…`: Bynk turns those into `RegExp` \
-                flags, which work everywhere and apply to the whole pattern. To ignore case in \
-                one part only, write both cases, as in `[Ii]ssue`. This is a warning, and a later \
-                1.x release will refuse the pattern.",
+        code: "bynk.types.regex_needs_newer_node",
+        blurb: "Two recent additions to JavaScript's patterns work in the Workers runtime and on \
+                Node 24, but Node 22, which Bynk supports, throws when it builds the pattern, so \
+                `bynk test` fails there. One is a flag group inside a pattern, such as `(?i:…)`. \
+                Put the flags at the start, as in `(?i)…`: Bynk turns those into `RegExp` flags, \
+                which work everywhere and apply to the whole pattern. To ignore case in one part \
+                only, write both cases, as in `[Ii]ssue`. The other is a group name used in two \
+                alternatives, as in `(?<y>a)|(?<y>b)`: give each group its own name. This is a \
+                warning, and a later 1.x release will refuse both.",
         example: "fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i:issue) \\d+\")    // ✗ throws on Node 22\n}\n\n\
                   fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i)issue \\d+\")     // ✓\n}",
     },
@@ -14257,8 +14258,8 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         &["method_call"],
     ),
     warn(d(
-        "bynk.types.regex_inline_flags",
-        "A regex pattern has a flag group inside it, such as `(?i:…)`, which Node 22 refuses when the pattern is built (warning).",
+        "bynk.types.regex_needs_newer_node",
+        "A regex pattern has a flag group inside it, such as `(?i:…)`, or repeats a group name, and Node 22 refuses either when the pattern is built (warning).",
     )),
     dg(
         "bynk.types.regex_no_named_groups",

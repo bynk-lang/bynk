@@ -805,6 +805,7 @@ pub(crate) fn check_refinement(
                     .is_none_or(|e| e.category == "bynk.types.polynomial_regex_capped")
                 {
                     errors.extend(inline_flags_warning(literal, pred.span));
+                    errors.extend(repeated_group_name_warning(literal, pred.span));
                 }
                 errors.extend(refused);
             }
@@ -1896,7 +1897,7 @@ pub(crate) fn inline_flags_warning(literal: &str, span: Span) -> Option<CompileE
     let group = crate::regex_groups::inline_flag_group(literal)?;
     Some(
         CompileError::new(
-            "bynk.types.regex_inline_flags",
+            "bynk.types.regex_needs_newer_node",
             span,
             format!("the flag group `{group}…)` inside this pattern fails on Node 22"),
         )
@@ -1907,6 +1908,25 @@ pub(crate) fn inline_flags_warning(literal: &str, span: Span) -> Option<CompileE
              as in `[Ii]ssue`",
         )
         .with_note("a later 1.x release will refuse a flag group inside a pattern"),
+    )
+}
+
+/// #5735: a group name repeated across alternatives (`(?<y>a)|(?<y>b)`) is
+/// ES2025 too, and Node 22 throws on it. `findRegexNamed` refuses one outright,
+/// because its result is keyed by the name.
+pub(crate) fn repeated_group_name_warning(literal: &str, span: Span) -> Option<CompileError> {
+    let name = crate::regex_groups::duplicate_group_name(literal)?;
+    Some(
+        CompileError::new(
+            "bynk.types.regex_needs_newer_node",
+            span,
+            format!("this pattern names the group `{name}` more than once, which fails on Node 22"),
+        )
+        .with_note(
+            "Node 22 throws when it builds the pattern; the Workers runtime and Node 24 accept \
+             it. Give each group its own name, which works everywhere",
+        )
+        .with_note("a later 1.x release will refuse a repeated group name"),
     )
 }
 

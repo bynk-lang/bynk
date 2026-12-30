@@ -263,8 +263,8 @@ const WARNING_ONLY: &[(&str, &str)] = &[
         "a warning; `positive/3972_refined_pattern_is_range` holds it with `expected_warnings.txt`, and `positive/3972_range_pattern_is_exhaustive` holds the good case",
     ),
     (
-        "bynk.types.regex_inline_flags",
-        "a warning; `positive/5735_regex_inline_flags` holds it with `expected_warnings.txt`, and runs the leading `(?i)` beside it",
+        "bynk.types.regex_needs_newer_node",
+        "a warning; `positive/5735_regex_needs_newer_node` holds it with `expected_warnings.txt`, and runs the leading `(?i)` beside it",
     ),
 ];
 

@@ -1,0 +1,15 @@
+---
+#5735: the form the warning recommends runs on every supported Node. The forms
+it warns about are not called here, because Node 22 throws on them.
+---
+suite demo.issues
+
+case "a leading flag group ignores case" {
+  expect leading("ISSUE 12")
+  expect !leading("ISSUE x")
+}
+
+case "a name for each group works" {
+  expect distinct("b")
+  expect !distinct("c")
+}

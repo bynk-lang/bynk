@@ -556,8 +556,9 @@ groups it would splice in).
   and classes work on code points, and `\w`, `\d` and `\b` stay ASCII. A pattern may open with one inline-flag
   group, `(?i)`, `(?m)`, `(?s)` or a combination, which becomes the `RegExp`
   flags; an unknown or repeated flag is `invalid_regex`. A flag group anywhere
-  else, such as `(?i:…)`, in a regex method's pattern or a `Matches`, is a
-  **warning** (`bynk.types.regex_inline_flags`), because Node 22 refuses it. The ambiguity analysis
+  else, such as `(?i:…)`, or a group name repeated across alternatives, in a
+  regex method's pattern or a `Matches`, is a **warning**
+  (`bynk.types.regex_needs_newer_node`), because Node 22 refuses it. The ambiguity analysis
   runs under those flags: under `s`, `.` matches every code unit, and under
   `i`, every character set is case-folded, so `(?i)(a|A)+` is refused.
 - `matchesRegex` anchors with lookarounds, `(?<![\s\S])(?:…)(?![\s\S])`,
