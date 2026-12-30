@@ -12,6 +12,8 @@ import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { type __DurableObjectNamespace, __StateRegistry, __makeAgent, type __AgentWire, __decodeAgentArgs, __encodeAgentResult } from "../../__bynk_runtime/agent.js";
 import { __issueSessionCookie, __sessionKeysOf } from "../../__bynk_runtime/session.js";
 
+import { Cookie } from "../../bynk.js";
+
 import * as bynk from "../../bynk.js";
 import * as bynk_cloudflare from "../../bynk/cloudflare.js";
 
@@ -38,6 +40,18 @@ export interface Login {
 
 export const Login = {
 };
+
+export async function startSession(id: UserId, deps: { Clock: bynk.Clock }): globalThis.Promise<Cookie> {
+  return (async () => __issueSessionCookie(__sessionKeysOf(deps, "Member"), "Member", "__Host-session", "Lax", id, 43200, await deps.Clock.now()))();
+}
+
+export async function welcome(id: UserId, deps: { Clock: bynk.Clock }): globalThis.Promise<Cookie> {
+  return startSession(id, deps);
+}
+
+export async function issueWith(id: UserId, start: (a0: UserId) => globalThis.Promise<Cookie>): globalThis.Promise<Cookie> {
+  return start(id);
+}
 
 export type ExchangeLimit = bynk_cloudflare.RateLimit;
 
@@ -128,10 +142,10 @@ export function __makeLogins(key: string, env?: { LOGINS?: __DurableObjectNamesp
 export const api = {
   async http_POST_login(body: Login, deps: { Clock: bynk.Clock; env: { LOGINS: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<string>> {
     const __r0 = await __makeLogins("all", deps.env).bump(deps);
-    const __letElse1327 = UserId.of(body.user);
-    switch (__letElse1327.tag) {
+    const __letElse1684 = UserId.of(body.user);
+    switch (__letElse1684.tag) {
       case "Ok": {
-        const id = __letElse1327.value;
+        const id = __letElse1684.value;
         const c = await (async () => __issueSessionCookie(__sessionKeysOf(deps, "Member"), "Member", "__Host-session", "Lax", id, 43200, await deps.Clock.now()))();
         return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Created("welcome"));
       }
@@ -145,6 +159,51 @@ export const api = {
     const __r0 = await __makeLogins("all", deps.env).bump(deps);
     const c = await (async () => __issueSessionCookie(__sessionKeysOf(deps, "Member"), "Member", "__Host-session", "Lax", deps.identity, 43200, await deps.Clock.now()))();
     return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Created("exchanged"));
+  },
+  async http_POST_login_fn(body: Login, deps: { Clock: bynk.Clock; env: { LOGINS: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<string>> {
+    const __r0 = await __makeLogins("all", deps.env).bump(deps);
+    const __letElse2566 = UserId.of(body.user);
+    switch (__letElse2566.tag) {
+      case "Ok": {
+        const id = __letElse2566.value;
+        const c = await startSession(id, deps);
+        return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Created("welcome"));
+      }
+      default: {
+        return HttpResult.BadRequest("bad user");
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+  async http_POST_login_form(body: Login, deps: { Clock: bynk.Clock; env: { LOGINS: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<string>> {
+    const __r0 = await __makeLogins("all", deps.env).bump(deps);
+    const __letElse2836 = UserId.of(body.user);
+    switch (__letElse2836.tag) {
+      case "Ok": {
+        const id = __letElse2836.value;
+        const c = await welcome(id, deps);
+        return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Created("welcome"));
+      }
+      default: {
+        return HttpResult.BadRequest("bad user");
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+  async http_POST_login_value(body: Login, deps: { Clock: bynk.Clock; env: { LOGINS: __DurableObjectNamespace } }): globalThis.Promise<HttpResult<string>> {
+    const __r0 = await __makeLogins("all", deps.env).bump(deps);
+    const __letElse3095 = UserId.of(body.user);
+    switch (__letElse3095.tag) {
+      case "Ok": {
+        const id = __letElse3095.value;
+        const c = await issueWith(id, ((__a0: UserId) => startSession(__a0, deps)));
+        return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Created("welcome"));
+      }
+      default: {
+        return HttpResult.BadRequest("bad user");
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
   },
   async http_POST_ping(deps: {}): globalThis.Promise<HttpResult<string>> {
     return HttpResult.Ok("pong");

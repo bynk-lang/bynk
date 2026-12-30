@@ -145,8 +145,10 @@ miss the cookie it set. It can be called in a handler or a `fn` of the context, 
 A route that issues a session cannot be guarded by that actor (the caller has no session yet), so it is
 the route where **login CSRF** happens: a hostile page makes a signed-out visitor's browser post the
 attacker's own credential, and the victim then works signed in as the attacker. `SameSite` does not help,
-because the attacker wants the cookie set. So a non-`GET` route whose body calls `Actor.issue(...)` is
-checked **before the body runs**, exactly as a route guarded by a signed-cookie actor is (above):
+because the attacker wants the cookie set. So a non-`GET` route that calls `Actor.issue(...)` is
+checked **before the body runs**, exactly as a route guarded by a signed-cookie actor is (above). It makes no
+difference where the call is: in the route's own body, in a function it calls or passes on, or in another
+context's service that answers the cookie:
 
 - `Sec-Fetch-Site: same-origin` passes; `cross-site` and `same-site` are refused, as is `none`;
 - with no `Sec-Fetch-Site`, `Origin` must be **exactly** one of the service's `cors` origins, or this

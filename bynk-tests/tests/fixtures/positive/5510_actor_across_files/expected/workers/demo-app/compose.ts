@@ -46,7 +46,8 @@ export function compose(env: Env) {
       if (__id.tag === "Err") return HttpResult.Unauthorized;
       return handlers.profile.http_POST_signout({ ...deps, identity: __id.value });
     },
-    async http_POST_signin(body: handlers.Login) {
+    async http_POST_signin(request: globalThis.Request, body: handlers.Login) {
+      if (!__csrfAllowed(request, [])) return HttpResult.Forbidden;
       return handlers.profile.http_POST_signin(body, deps);
     },
   };

@@ -85,12 +85,29 @@ type Event = {
 
 actor User { auth = Bearer(secret = "AUTH_JWT_SECRET"), identity = UserId }
 actor Hook { auth = Signature(secret = "WH_SECRET", header = "X-Signature") }
+actor Stamped { auth = Signature(secret = "WH_SECRET", header = "X-Signature", timestamp = "X-Timestamp", tolerance = 300) }
 
 service api from http {
   on POST("/ingest") (body: Event) -> Effect[HttpResult[String]] by who: User | Hook {
     match who {
       User(u) => Ok(u)
       Hook => Ok(body.id)
+    }
+  }
+
+  @raw(contentType: "*/*")
+  @limit(maxBody: 1000)
+  on POST("/octets") (body: Bytes) -> Effect[HttpResult[String]] by who: Stamped | User {
+    match who {
+      User(u) => Ok(u)
+      Stamped => Ok("stamped")
+    }
+  }
+
+  on POST("/number") (body: Float) -> Effect[HttpResult[String]] by who: Stamped | User {
+    match who {
+      User(u) => Ok(u)
+      Stamped => Ok("stamped")
     }
   }
 }
@@ -167,6 +184,27 @@ assert(r.tag === "Unauthorized", "tampered body fails closed (401)");
 const badSig = await hmacHex(body, "not-the-secret");
 r = await surface.http_POST_ingest(req({ "X-Signature": badSig }));
 assert(r.tag === "Unauthorized", "wrong-secret signature fails closed (401)");
+
+// 7. A member that declares a timestamp refuses a delivery without one, as a lone `Signature` route
+// does. Else a captured delivery replays for ever: its old timestamp, moved to the front of the body,
+// gives the same signed text `<timestamp>.<body>`. A body that still parses reaches the handler.
+const stamp = (at: number | null, sig: string): Record<string, string> =>
+  at === null ? { "X-Signature": sig } : { "X-Signature": sig, "X-Timestamp": String(at) };
+const old = now - 86400;
+const oldSig = await hmacHex(`${old}.42`, WH);
+for (const [name, route] of [
+  ["@raw", (q: Request) => surface.http_POST_octets(q)],
+  ["JSON number", (q: Request) => surface.http_POST_number(q)],
+] as [string, (q: Request) => Promise<any>][]) {
+  r = await route(req(stamp(now, await hmacHex(`${now}.42`, WH)), "42"));
+  assert(r.tag === "Ok" && r.value === "stamped", `${name}: a fresh delivery is accepted`);
+  r = await route(req(stamp(old, oldSig), "42"));
+  assert(r.tag === "Unauthorized", `${name}: an old delivery is refused`);
+  r = await route(req(stamp(null, oldSig), `${old}.42`));
+  assert(r.tag === "Unauthorized", `${name}: an old delivery with its timestamp moved into the body is refused`);
+  r = await route(req({ Authorization: "Bearer " + jwt }, "42"));
+  assert(r.tag === "Ok" && r.value === "user-1", `${name}: without a timestamp, the next member is still tried`);
+}
 
 console.log("ALL OK");
 "#;

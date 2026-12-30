@@ -67,8 +67,10 @@ export function compose(env: Env) {
         const __secret = (env as unknown as globalThis.Record<string, unknown>)["HOOK_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["HOOK_SECRET"];
         if (typeof __secret === "string") {
           const __ts = request.headers.get("X-Ts");
-          const __sig_ok = await __verifySignatureHmacSha256(__raw, __secret, request.headers.get("X-Sig"), __ts, 300);
-          if (__sig_ok) __who = { tag: "Hook" };
+          if (__ts !== null) {
+            const __sig_ok = await __verifySignatureHmacSha256(__raw, __secret, request.headers.get("X-Sig"), __ts, 300);
+            if (__sig_ok) __who = { tag: "Hook" };
+          }
         }
       }
       if (__who === undefined) return __csrfRefused ? HttpResult.Forbidden : HttpResult.Unauthorized;

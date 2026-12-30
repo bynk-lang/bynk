@@ -137,6 +137,8 @@ mod integration {
     mod inspect_agents;
     #[path = "interpolation.rs"]
     mod interpolation;
+    #[path = "issue_csrf_reach.rs"]
+    mod issue_csrf_reach;
     #[path = "kernel_container_nodes.rs"]
     mod kernel_container_nodes;
     #[path = "kernel_nodes.rs"]

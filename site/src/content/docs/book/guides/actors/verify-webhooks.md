@@ -70,7 +70,7 @@ service api from http {
 ```
 
 Now the signed string is `<timestamp>.<body>`, and the boundary additionally
-rejects (fail-closed) a request whose timestamp is not a finite number within
+rejects (fail-closed) a request whose timestamp is missing, or is not a finite number within
 `tolerance` seconds of now — a five-minute replay window here. A `tolerance`
 without a `timestamp` is a compile error.
 

@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::agent_reach::AgentReach;
+use crate::issue_reach::IssueReach;
 use crate::kernel_op::KernelOp;
 
 use bynk_syntax::ast::{
@@ -63,6 +64,9 @@ pub struct ExecPlan {
     /// #5697: the capabilities each agent handler needs from its caller's `deps`. Kept here because it
     /// is settled at the same point, from the same files, and read off the same snapshot.
     pub agents: AgentReach,
+    /// #3825: the bodies that issue a `SignedCookie` session. Kept here for the same reason; it is
+    /// complete once every unit has been added.
+    pub issues: IssueReach,
 }
 
 impl ExecPlan {
@@ -139,6 +143,7 @@ impl ExecPlan {
             .iter()
             .flat_map(|f| f.callees.iter().map(|(id, c)| (*id, c)))
             .collect();
+        self.issues.extend(files, &callees);
         let mut errors = self.agents.extend(files, &callees);
 
         struct Node<'a> {

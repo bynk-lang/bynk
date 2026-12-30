@@ -17,6 +17,9 @@ export function compose(env: Env) {
     async http_GET_login_Param_token(token: string) {
       return handlers.api.http_GET_login_Param_token(token, deps);
     },
+    async http_GET_magic_Param_token(token: string) {
+      return handlers.api.http_GET_magic_Param_token(token, deps);
+    },
     async http_POST_signin_Param_token(request: globalThis.Request, token: string) {
       if (!__csrfAllowed(request, ["https://app.example.com"])) return HttpResult.Forbidden;
       return handlers.api.http_POST_signin_Param_token(token, deps);

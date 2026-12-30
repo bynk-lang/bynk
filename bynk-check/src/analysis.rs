@@ -1676,6 +1676,7 @@ fn analyse_project_inner(
         let plan_errors = exec_plan.extend(&checked.iter().map(|t| &**t).collect::<Vec<_>>());
         errors.extend_attributed(plan_errors);
     }
+    errors.extend_attributed(exec_plan.issues.safe_method_warnings());
 
     // P5.4 (`design/tracks/semantics-in-the-checker.md` §6): test/
     // integration-suite processing — closes category 7 of this module's own
