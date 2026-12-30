@@ -11,6 +11,7 @@
 // and the subscriber queues (producer bindings) it has already reached. The row format is versioned
 // and is part of the stored-data promise: a later runtime flushes every earlier row version.
 
+import { deleteAlarmWhenIdle, postponeFlush, wantFlush } from "./alarm.ts";
 import { deliverEvents, routesOf, type SendableEvent, type SendOptions } from "./event_send.ts";
 import { STORAGE_BATCH_LIMIT, type DurableObjectState, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
 
@@ -97,7 +98,7 @@ export async function writeOutbox(
     for (const key of keys.slice(i, i + STORAGE_BATCH_LIMIT)) batch[key] = rows[key];
     await txn.put(batch);
   }
-  if ((await txn.getAlarm()) === null) await txn.setAlarm(now() + OUTBOX_ALARM_DELAY_MS);
+  await wantFlush(txn, now() + OUTBOX_ALARM_DELAY_MS);
   return keys.length;
 }
 
@@ -165,7 +166,7 @@ export async function flushOutbox(storage: OutboxStorage, env: unknown, options:
     // A flush that threw (a storage fault) leaves its rows and its alarm: the next alarm tries again.
     report("EventSend outbox flush failed", String(e));
     try {
-      await storage.setAlarm(now() + OUTBOX_ALARM_DELAY_MS);
+      await storage.transaction((txn) => postponeFlush(txn, now() + OUTBOX_ALARM_DELAY_MS));
     } catch {
       // Nothing more to do: the alarm set with the rows is still there unless it already fired.
     }
@@ -240,7 +241,7 @@ async function settleRow(storage: OutboxStorage, key: string, complete: boolean,
 async function deleteAlarmIfEmpty(storage: OutboxStorage): Promise<void> {
   await storage.transaction(async (txn) => {
     if ((await txn.list({ prefix: OUTBOX_PREFIX, limit: 1 })).size > 0) return;
-    await txn.deleteAlarm();
+    await deleteAlarmWhenIdle(txn);
     // The last row of an erased instance is delivered: the erase is complete, and its marker goes with the alarm.
     if ((await txn.get(ERASING_KEY)) !== undefined) await txn.delete(ERASING_KEY);
   });
@@ -252,10 +253,12 @@ async function settleAlarm(storage: OutboxStorage, remaining: number, now: numbe
     await deleteAlarmIfEmpty(storage);
     return;
   }
-  const oldest = [...(await storage.list<OutboxRow>({ prefix: OUTBOX_PREFIX, limit: 1 })).values()][0];
-  const waited = oldest?.envelope?.emittedAt === undefined ? 0 : Math.max(0, now - oldest.envelope.emittedAt);
-  const delay = Math.min(OUTBOX_ALARM_MAX_DELAY_MS, Math.max(OUTBOX_ALARM_DELAY_MS, Math.floor(waited / 2)));
-  await storage.setAlarm(now + delay);
+  await storage.transaction(async (txn) => {
+    const oldest = [...(await txn.list<OutboxRow>({ prefix: OUTBOX_PREFIX, limit: 1 })).values()][0];
+    const waited = oldest?.envelope?.emittedAt === undefined ? 0 : Math.max(0, now - oldest.envelope.emittedAt);
+    const delay = Math.min(OUTBOX_ALARM_MAX_DELAY_MS, Math.max(OUTBOX_ALARM_DELAY_MS, Math.floor(waited / 2)));
+    await postponeFlush(txn, now + delay);
+  });
 }
 
 // ---- The agent's side of the outbox: a handler's emissions for its commit, and the flush after it.
@@ -315,7 +318,7 @@ export async function eraseInstance(storage: DurableObjectStorage, stage: Outbox
     }
     await writeOutbox(txn, stage.env, stage.events);
     await txn.put(ERASING_KEY, { v: 1 });
-    if ((await txn.getAlarm()) === null) await txn.setAlarm(Date.now() + OUTBOX_ALARM_DELAY_MS);
+    await wantFlush(txn, Date.now() + OUTBOX_ALARM_DELAY_MS);
   });
 }
 
@@ -414,11 +417,9 @@ async function flushRows(storage: OutboxStorage, env: unknown, events: readonly 
 }
 
 /**
- * An agent's Durable Object `alarm()`. The outbox owns the object's single alarm: `settleAlarm` deletes
- * it when the outbox is empty and moves it while rows remain. A later feature that schedules an agent's
- * own alarm (the agent alarms track, #3990) must share that one alarm, through a scheduler that
- * dispatches here for the outbox's due time and elsewhere for its own, so one never cancels the other.
- * Every emitted `alarm()` calls this function, the one place such a scheduler hooks in.
+ * An agent's Durable Object `alarm()`, which every emitted one calls. The outbox is the alarm's only
+ * user today, so a wake is a flush. The alarm itself is set and deleted only in `alarm.ts`, where
+ * agent timers will share it (#5733).
  */
 export async function agentAlarm(storage: DurableObjectStorage, env: unknown): Promise<void> {
   await flushAgentOutbox(storage, env);

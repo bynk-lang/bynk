@@ -65,6 +65,7 @@ const MODULES = [
   "queue_signing",
   "queue_admit",
   "event_send",
+  "alarm",
   "outbox",
   "email",
   "tail",
