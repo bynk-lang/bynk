@@ -636,6 +636,7 @@ mod tests {
             carried: Vec::new(),
             known: Vec::new(),
             store_maps: Vec::new(),
+            renames: Vec::new(),
         }
     }
 

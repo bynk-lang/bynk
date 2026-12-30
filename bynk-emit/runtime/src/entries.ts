@@ -607,18 +607,20 @@ const renamesDone = new WeakMap<object, true>();
 /**
  * Move every entry of each renamed collection from under its old name to its new one. Called from a
  * load, which an instance runs one handler at a time, before anything reads the collection. The
- * first load after a deploy does the whole move, and its cost grows with the collection. `stored`
+ * first load after a deploy does the whole move, and its cost grows with the collection. `storedState`
  * and `steps` are what `readStored` takes: a record in the wholesale layout, or one a step covers,
  * keeps its entries where they are.
  */
 export async function moveRenamedEntries(
   self: object,
   storage: DurableObjectStorage,
-  stored: Readonly<Record<string, unknown>>,
+  storedState: object,
   steps: ReadonlyArray<readonly [number, number]>,
   renames: readonly CollectionRename[],
   batch: number = RENAME_BATCH,
 ): Promise<void> {
+  // The emitted state type is an interface, which no index signature accepts, as `readStored` finds.
+  const stored = storedState as Readonly<Record<string, unknown>>;
   if (renamesDone.has(self) || !canReadLazily(stored, steps)) return;
   for (const rename of renames) await moveOneRename(storage, rename, batch);
   renamesDone.set(self, true);

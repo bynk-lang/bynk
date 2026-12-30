@@ -1,0 +1,173 @@
+version = 2
+
+[events]
+
+[agents."shop.Card"]
+version = 4
+floor = 1
+
+[[agents."shop.Card".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Card".shapes.fields]]
+name = "name"
+kind = "Cell"
+type = "String"
+refinement = "String"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "name"
+type = "String"
+
+[[agents."shop.Card".shapes.fields]]
+name = "pounds"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "pounds"
+type = "Int"
+
+[[agents."shop.Card".shapes.fields]]
+name = "visits"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "visits#0"
+type = "String"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "visits#1"
+type = "Int"
+
+[[agents."shop.Card".shapes]]
+version = 2
+additive = true
+
+[[agents."shop.Card".shapes.fields]]
+name = "owner"
+kind = "Cell"
+type = "String"
+refinement = "String"
+renamed_from = ["name"]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "owner"
+type = "String"
+
+[[agents."shop.Card".shapes.fields]]
+name = "trips"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+renamed_from = ["visits"]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "trips#0"
+type = "String"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "trips#1"
+type = "Int"
+
+[[agents."shop.Card".shapes.fields]]
+name = "wallet"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+renamed_from = ["pounds"]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "wallet"
+type = "Int"
+
+[[agents."shop.Card".shapes]]
+version = 3
+additive = true
+
+[[agents."shop.Card".shapes.fields]]
+name = "holder"
+kind = "Cell"
+type = "String"
+refinement = "String"
+renamed_from = [
+    "owner",
+    "name",
+]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "holder"
+type = "String"
+
+[[agents."shop.Card".shapes.fields]]
+name = "trips"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+renamed_from = ["visits"]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "trips#0"
+type = "String"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "trips#1"
+type = "Int"
+
+[[agents."shop.Card".shapes.fields]]
+name = "wallet"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+renamed_from = ["pounds"]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "wallet"
+type = "Int"
+
+[[agents."shop.Card".shapes]]
+version = 4
+additive = false
+
+[[agents."shop.Card".shapes.fields]]
+name = "holder"
+kind = "Cell"
+type = "String"
+refinement = "String"
+renamed_from = [
+    "owner",
+    "name",
+]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "holder"
+type = "String"
+
+[[agents."shop.Card".shapes.fields]]
+name = "pence"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "pence"
+type = "Int"
+
+[[agents."shop.Card".shapes.fields]]
+name = "trips"
+kind = "Map"
+type = "String, Int"
+refinement = "String, Int"
+renamed_from = ["visits"]
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "trips#0"
+type = "String"
+
+[[agents."shop.Card".shapes.fields.paths]]
+path = "trips#1"
+type = "Int"
