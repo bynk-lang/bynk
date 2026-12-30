@@ -10,6 +10,7 @@ import type { ValidationError } from "../__bynk_runtime/errors.js";
  * pattern is built, so it is a warning in a regex method and in `Matches`. The
  * leading `(?i)` becomes a `RegExp` flag and runs everywhere. A group name repeated
  * across alternatives fails there too, and draws the same warning.
+ * The four patterns differ so that `expected_warnings.txt` can pin each check.
  */
 
 export type Ref = string & { readonly __brand: "Ref" };
@@ -30,8 +31,8 @@ export type Pick = string & { readonly __brand: "Pick" };
 
 export const Pick = {
   __bynkCheck(value: string): Result<Pick, ValidationError> {
-    if (!(__bynkRegExp("^(?:" + "(?<y>a)|(?<y>b)" + ")$", "u").test(value))) {
-      return Err({ field: "Pick", message: "must match /(?<y>a)|(?<y>b)/", rule: { tag: "Matches", pattern: "(?<y>a)|(?<y>b)" }, value });
+    if (!(__bynkRegExp("^(?:" + "(?<p>a)|(?<p>b)" + ")$", "u").test(value))) {
+      return Err({ field: "Pick", message: "must match /(?<p>a)|(?<p>b)/", rule: { tag: "Matches", pattern: "(?<p>a)|(?<p>b)" }, value });
     }
     return Ok(value as Pick);
   },
@@ -49,7 +50,7 @@ export function distinct(s: string): boolean {
 }
 
 export function inline(s: string): boolean {
-  return new globalThis.RegExp("(?<![\\s\\S])(?:(?i:issue) \\d+)(?![\\s\\S])", "u").test(s);
+  return new globalThis.RegExp("(?<![\\s\\S])(?:(?s:issue) \\d+)(?![\\s\\S])", "u").test(s);
 }
 
 export function leading(s: string): boolean {

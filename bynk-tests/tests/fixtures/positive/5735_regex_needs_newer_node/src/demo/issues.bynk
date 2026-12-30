@@ -3,12 +3,13 @@
 pattern is built, so it is a warning in a regex method and in `Matches`. The
 leading `(?i)` becomes a `RegExp` flag and runs everywhere. A group name repeated
 across alternatives fails there too, and draws the same warning.
+The four patterns differ so that `expected_warnings.txt` can pin each check.
 ---
 commons demo.issues
 
 type Ref = String where Matches(r"(?i:issue) \d+")
 
-type Pick = String where Matches(r"(?<y>a)|(?<y>b)")
+type Pick = String where Matches(r"(?<p>a)|(?<p>b)")
 
 fn repeated(s: String) -> Bool {
   s.containsRegex(r"(?<y>a)|(?<y>b)")
@@ -19,7 +20,7 @@ fn distinct(s: String) -> Bool {
 }
 
 fn inline(s: String) -> Bool {
-  s.matchesRegex(r"(?i:issue) \d+")
+  s.matchesRegex(r"(?s:issue) \d+")
 }
 
 fn leading(s: String) -> Bool {
