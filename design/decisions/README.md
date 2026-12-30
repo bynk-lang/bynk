@@ -17,6 +17,11 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1292](1292-timer-time-is-clock-time.md) | **A timer is due by the first-party `Clock`, so a test's clock runs it** (#5738) — `advance` runs due timers and `fire` runs one at once. Amends ADR 0523 C | Accepted (#5738) |
+| [1291](1291-a-timer-runs-at-least-once-and-is-abandoned-after-five-attempts.md) | **A timer runs at least once, on a lease, and is abandoned after five attempts** (#5738) — The runtime owns the retries, one timer at a time | Accepted (#5738) |
+| [1290](1290-one-scheduler-owns-an-agents-alarm.md) | **Timers and the event outbox share one alarm through one scheduler** (#5738) — The alarm is the earlier of the next timer and the next flush. Succeeds ADR 1174 C | Accepted (#5738) |
+| [1289](1289-a-timer-is-stored-with-the-commit-that-schedules-it.md) | **A timer is stored with the commit that schedules it, in a versioned format the schema lock guards** (#5738) — Two entries per pending timer, one schedule record, and `bynk.schema.lock` records each payload | Accepted (#5738) |
+| [1288](1288-agent-timers-are-named-typed-and-scheduled-on-self.md) | **An agent declares named, typed timers and schedules them on `self`** (#5738) — A timer is its name and payload, belongs to one instance, and cannot be called | Accepted (#5738) |
 | [1287](1287-a-route-issues-what-it-reaches.md) | **A route issues a session if anything it calls does** (#5740) — The login-CSRF check follows the resolved calls of a route, not the text of its body | Accepted (#5740) |
 | [1286](1286-an-answered-500-names-its-route.md) | **A `500` that a handler answers is logged by its declared route** (#5724) — Which answers a Worker logs, and what the line leaves out | Accepted (#5724) |
 | [1285](1285-a-version-names-its-commit.md) | **A deployed version names its commit, in the version's message** (#5723) — Where `bynk deploy` records the Git commit, what counts as changed, and what a Tail Worker is given | Accepted (#5723) |
