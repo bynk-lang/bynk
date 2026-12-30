@@ -219,13 +219,9 @@ pub(super) fn emit_consumed_context_helpers(
         let owners = info.consumed_type_owners.get(c);
         let adapter_types = info.consumed_adapter_types.get(c);
         for (renamed, original) in &hidden {
-            // An adapter's type (`Cookie`) is named through the adapter's module:
-            // `c`'s own does not export it.
-            if let Some(t) = adapter_types.and_then(|types| types.get(original)) {
-                let adapter_ns = qualified_to_ns(&t.adapter);
-                qual.insert(renamed.clone(), format!("{adapter_ns}.{}", t.declared));
-                continue;
-            }
+            // An adapter's type (`Cookie`) is named through the adapter's module, by the name
+            // declared there: `c`'s own module does not export it.
+            let adapter = adapter_types.and_then(|types| types.get(original));
             let owner = owners.and_then(|o| o.get(original));
             let owner_ns = owner
                 .filter(|owner| info.consumed_contexts.contains(*owner))
@@ -240,6 +236,13 @@ pub(super) fn emit_consumed_context_helpers(
                 .get(c)
                 .and_then(|a| a.get(ts_name))
                 .map_or(ts_name, String::as_str);
+            let (owner_ns, ts_name) = match adapter {
+                Some(t) => (
+                    [&qualified_to_ns(&t.adapter), "."].concat(),
+                    t.declared.as_str(),
+                ),
+                None => (owner_ns, ts_name),
+            };
             qual.insert(renamed.clone(), format!("{owner_ns}{ts_name}"));
         }
         // #2887: a type this context renames from `c` is named in TS by the
