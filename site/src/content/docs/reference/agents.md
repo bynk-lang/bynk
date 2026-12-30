@@ -637,7 +637,7 @@ session. It declares a **timer** with `on timer`, and its handlers schedule it f
 Timers are [experimental](/reference/stability/): they need `[unstable] allow = ["bynk.agent.timers"]`
 in `bynk.toml`.
 
-```bynk
+```bynk,allow=bynk.agent.timers
 context shop
 
 agent Basket {
