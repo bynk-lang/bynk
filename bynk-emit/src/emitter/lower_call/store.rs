@@ -918,12 +918,10 @@ fn lower_store_cell_call(
     // synchronous against the working state (read-your-writes); the single
     // end-of-handler `commitState` flush runs the invariant gate before the
     // durable write, exactly as `:=` does.
-    // Note: unlike the other store kinds, a `Cell` field is deliberately bound
-    // into checker scope (self_scope) as a bare local of its element type, so
-    // the checker always resolves a same-named identifier to the cell — no
-    // `is_local` guard belongs here without also changing that scope
-    // construction, or the emitter would disagree with what the checker typed.
+    // A local or parameter of the cell's name hides it (#5744), as the checker's
+    // `Ctx::reads_cell` types it.
     if let ExprKind::Ident(id_) = &receiver.kind
+        && !cx.is_local(&id_.name)
         && cx
             .agent_store_cells()
             .is_some_and(|(_, cells)| cells.contains(&id_.name))

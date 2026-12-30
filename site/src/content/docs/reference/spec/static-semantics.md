@@ -1019,6 +1019,10 @@ referencing `self`, parameters, or capabilities (`bynk.agents.bad_state_initiali
 `Option[T]` → `None`, a record of zeroable fields). A field with neither is
 rejected (`bynk.agents.non_zeroable_state_field`).
 
+In an agent handler, a parameter, a `let`, a pattern binding or a lambda parameter
+hides a `store` field of the same name wherever it is in scope. The target of a `:=`
+is not a read, and always names the field.
+
 A `:=` store write MUST target a `store Cell` field (`bynk.cell.invalid_target`),
 and its right-hand side MUST NOT read the cell being written
 (`bynk.cell.self_reference`), a shorthand field that names it (`Box { count }`)
