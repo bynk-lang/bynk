@@ -63,8 +63,8 @@ pending timer is stored data: it is still there after an upgrade, whatever the g
 - **E. Limits.** At most 10,000 pending timers per instance, and the platform's 2 KiB for one key.
 
 **Consequences.** Scheduling costs a few rows written. A rollback to a build whose agent has no timers leaves
-them stored with no alarm; each instance's alarm is set again at its next call after rolling forward, and
-`bynk revert` warns. An agent with timers cannot be in a gradual deployment (ADR 1227).
+them stored and not run: each instance's alarm is set again at its next call after rolling forward, or, where
+the older build's agent emits events and so has an alarm, looks again each hour. `bynk revert` warns. An agent with timers cannot be in a gradual deployment (ADR 1227).
 
 ## ADR: one-scheduler-owns-an-agents-alarm
 title: Timers and the event outbox share one alarm through one scheduler

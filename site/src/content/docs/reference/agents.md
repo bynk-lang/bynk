@@ -723,8 +723,9 @@ timer's payload.
 - **A removed timer** warns (`bynk.timer.removed`). One still pending is dropped when it falls due, with
   a line in the log. The lock keeps the name, which can come back only with the same payload.
 - **After a rollback** to a build that has never heard of a timer, a pending one is kept, not dropped. If
-  the older build's agent has no timers at all, nothing wakes it: when you deploy the newer build again,
-  each instance runs what is due after its next call. `bynk revert` warns when it would do that.
+  the older build's agent has no timers at all, nothing runs it: when you deploy the newer build again,
+  each instance runs what is due after its next call, or within an hour if the older build's agent emits
+  events. `bynk revert` warns when it would do that.
 - **An agent with timers can't be in a [gradual deployment](/book/guides/projects-build-and-deployment/gradual-deployments/)**,
   before or after. Deploy it to everyone at once.
 

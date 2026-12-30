@@ -17,7 +17,7 @@
 // one that always fails is abandoned after `TIMER_ATTEMPTS` attempts and reported.
 
 import { decodeAgentKey, agentTimersOf, inInstanceQueue, type AgentTimers } from "./agent.ts";
-import { DUE_PREFIX, dueOf, flushBeforeSchedule, guardWake, readSchedule, SCHEDULE_KEY, SCHEDULE_VERSION, settleSchedule, type ScheduleRecord } from "./alarm.ts";
+import { DUE_PREFIX, dueOf, flushBeforeSchedule, guardWake, readSchedule, SCHEDULE_KEY, SCHEDULE_VERSION, settleSchedule, TIMER_UNKNOWN_MS, type ScheduleRecord } from "./alarm.ts";
 import { boundaryError, type JsonValue } from "./boundary.ts";
 import { decodeKeyPart, encodeKeyPart, MAX_STORAGE_KEY_BYTES, padNumber, type CommitPart } from "./entries.ts";
 import { __bynkKeyEncode } from "./keys.ts";
@@ -47,9 +47,6 @@ export const TIMER_GUARD_MS = 60_000;
 
 /** How long a wake that found the instance busy, or its outbox still unflushed, waits before the next. */
 export const TIMER_BUSY_MS = 5_000;
-
-/** How often a timer this build has never heard of (a newer build scheduled it) is looked at again. */
-export const TIMER_UNKNOWN_MS = 60 * 60 * 1000;
 
 /**
  * The clock timers are stamped and judged by: the first-party `Clock`'s. A test harness supplies its
