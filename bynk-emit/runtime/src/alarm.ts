@@ -20,6 +20,9 @@ export const DUE_PREFIX = "t/d/";
 /** The version of the schedule record, and of each pending timer's entry, this runtime writes. */
 export const SCHEDULE_VERSION = 1;
 
+/** How often a timer the live build cannot run (a newer build scheduled it) is looked at again. */
+export const TIMER_UNKNOWN_MS = 60 * 60 * 1000;
+
 /** What an instance with timers stores about them as a whole. A field a later runtime added is kept. */
 export interface ScheduleRecord {
   readonly v: number;
@@ -44,10 +47,11 @@ export function dueOf(key: string): number {
  * Set the platform's alarm to the earlier of the earliest pending timer and the outbox's next flush, or
  * delete it when there is neither. `notBefore` holds back a wake that has just looked and could not do
  * what is due (a busy instance, a flush already running), so it does not wake again at once.
+ * `timersNotBefore` holds back the timers alone.
  */
-export async function settleSchedule(txn: DurableObjectTransaction, record: ScheduleRecord, notBefore = 0): Promise<void> {
+export async function settleSchedule(txn: DurableObjectTransaction, record: ScheduleRecord, notBefore = 0, timersNotBefore = 0): Promise<void> {
   const first = [...(await txn.list({ prefix: DUE_PREFIX, limit: 1 })).keys()][0];
-  const wants = [first === undefined ? undefined : dueOf(first), record.f].filter((t): t is number => t !== undefined);
+  const wants = [first === undefined ? undefined : Math.max(timersNotBefore, dueOf(first)), record.f].filter((t): t is number => t !== undefined);
   const set = await txn.getAlarm();
   if (wants.length === 0) {
     if (set !== null) await txn.deleteAlarm();
@@ -58,14 +62,26 @@ export async function settleSchedule(txn: DurableObjectTransaction, record: Sche
 }
 
 /**
- * Set an instance's alarm again if it has something waiting and no alarm. A build in which the agent had
- * no `alarm()` may have been live in between (a rollback), and the platform then gives the alarm up.
+ * Set an instance's alarm to what its schedule wants. A build in which the agent had no timers may have
+ * been live in between (a rollback): the platform then gave the alarm up, or `holdTimers` put it off.
  */
 export async function restoreAlarm(storage: DurableObjectStorage): Promise<void> {
   if ((await readSchedule(storage)) === undefined) return;
   await storage.transaction(async (txn) => {
     const record = await readSchedule(txn);
-    if (record !== undefined && (await txn.getAlarm()) === null) await settleSchedule(txn, record);
+    if (record !== undefined) await settleSchedule(txn, record);
+  });
+}
+
+/**
+ * The end of a wake in a build whose agent has no timers. Any the instance has pending are a newer
+ * build's: nothing here will run them, so one that is due must not wake the object again at once (#5749).
+ */
+export async function holdTimers(storage: DurableObjectStorage, now: number): Promise<void> {
+  if ((await readSchedule(storage)) === undefined) return;
+  await storage.transaction(async (txn) => {
+    const record = await readSchedule(txn);
+    if (record !== undefined) await settleSchedule(txn, record, 0, now + TIMER_UNKNOWN_MS);
   });
 }
 

@@ -537,7 +537,8 @@ change are the record; this is the list.
 - **After rolling forward again, an instance's next call sets its alarm** (§8 left
   this open). A build with no timers has no `alarm()`, and the platform drops the
   alarm after its retries. The first call to reach the object under a build that has
-  them sets the alarm from the stored schedule.
+  them sets the alarm from the stored schedule. An agent that emits events has an `alarm()` even
+  without timers: its wake holds a due timer back for an hour, or it would wake again at once (#5749).
 - **The schedule record decides who owns the alarm**, per instance. One that has
   never scheduled a timer keeps the outbox's alarm as it was, without the record.
 - **A handler that changes only its timers** commits them alone, and no invariant or

@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 
 import { agentTimers, inInstanceQueue, serialiseAgentClass, serialiseBundleAgent } from "../src/agent.ts";
-import { readSchedule, SCHEDULE_KEY } from "../src/alarm.ts";
+import { holdTimers, readSchedule, restoreAlarm, SCHEDULE_KEY, TIMER_UNKNOWN_MS } from "../src/alarm.ts";
 import { type JsonValue } from "../src/boundary.ts";
 import { commitStored, commitTimers, eraseStored, markErased, newErasure } from "../src/entries.ts";
 import type { EventRoute, SendableEvent } from "../src/event_send.ts";
-import { ERASING_KEY, OUTBOX_ALARM_DELAY_MS, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
+import { ERASING_KEY, OUTBOX_ALARM_DELAY_MS, agentAlarm, flushAgentOutbox, outboxStage } from "../src/outbox.ts";
 import { Ok } from "../src/result.ts";
 import { InMemoryStorage, makeTestState, type DurableObjectState } from "../src/storage.ts";
 import { advanceTimers, fireTimer, useTimerHarness } from "../src/testing/timers.ts";
@@ -18,7 +18,6 @@ import {
   TIMER_GUARD_MS,
   TIMER_LIMIT,
   TIMER_RETRY_MS,
-  TIMER_UNKNOWN_MS,
   TIMER_WAKE_LIMIT,
   type FiredTimer,
   type TimerStage,
@@ -493,6 +492,29 @@ test("a timer whose handler erases the instance leaves no alarm", async () => {
   await self.place((t) => t.after("expire", ["o1"], 0));
   await wake();
   assert.equal(storage.size, 0);
+  assert.equal(await storage.getAlarm(), null);
+});
+
+test("a due timer does not spin the alarm of a build whose agent only emits, and runs when the newer one is back", async () => {
+  const w = world();
+  const { env } = shop();
+  const { self, storage, wake } = object(w, { env });
+  await self.place((t) => t.after("expire", ["o1"], 1_000));
+  clock += 2_000;
+  await agentAlarm(storage, env);
+  assert.equal(await storage.getAlarm(), clock + TIMER_UNKNOWN_MS);
+  // A flush the outbox wants is not held with the timers.
+  await self.place(() => {}, {}, [placed("e1")]);
+  await storage.transaction((txn) => txn.put(SCHEDULE_KEY, { v: 1, n: 1, k: "b1", f: clock + 7 }));
+  await holdTimers(storage, clock);
+  assert.equal(await storage.getAlarm(), clock + 7);
+  await agentAlarm(storage, env);
+  assert.equal(await storage.getAlarm(), clock + TIMER_UNKNOWN_MS);
+  // The newer build's first call finds the timer due.
+  await restoreAlarm(storage);
+  assert.equal(await storage.getAlarm(), T0 + 1_000);
+  await wake();
+  assert.deepEqual(w.log, ["b1:o1"]);
   assert.equal(await storage.getAlarm(), null);
 });
 

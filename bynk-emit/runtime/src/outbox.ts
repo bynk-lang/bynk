@@ -11,7 +11,7 @@
 // and the subscriber queues (producer bindings) it has already reached. The row format is versioned
 // and is part of the stored-data promise: a later runtime flushes every earlier row version.
 
-import { deleteAlarmWhenIdle, dropSchedule, postponeFlush, wantFlush } from "./alarm.ts";
+import { deleteAlarmWhenIdle, dropSchedule, holdTimers, postponeFlush, wantFlush } from "./alarm.ts";
 import { deliverEvents, routesOf, type SendableEvent, type SendOptions } from "./event_send.ts";
 import { STORAGE_BATCH_LIMIT, type DurableObjectState, type DurableObjectStorage, type DurableObjectTransaction } from "./storage.ts";
 
@@ -424,4 +424,5 @@ async function flushRows(storage: OutboxStorage, env: unknown, events: readonly 
  */
 export async function agentAlarm(storage: DurableObjectStorage, env: unknown): Promise<void> {
   await flushAgentOutbox(storage, env);
+  await holdTimers(storage, Date.now());
 }
