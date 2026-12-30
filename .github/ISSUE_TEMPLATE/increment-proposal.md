@@ -70,6 +70,7 @@ book is untouched; silence is an oversight. See design/proposals/README.md §"Do
 - **Reference / Guide / Spec:** <which book pages the increment adds or changes; a genuinely new *concept* earns an "Understand" on-ramp, a refinement earns a reference/recipe update.>
 - **Changelog:** <the changelog entry in your pending file; the stamp adds its row to the release notes, and the release tooling advances the version banners.>
 - **Roadmap:** <kept honest in both directions.>
+- **Showcase:** <for a feature an author writes: the project in `bynk-lang/showcase` that will show it, new or extended, and its scenario in a few words. Or "none, because …". It follows the release and never holds one up: see design/proposals/README.md §"The showcase example".>
 
 ## Tooling delta (ADR 0156 — silence is an oversight)
 

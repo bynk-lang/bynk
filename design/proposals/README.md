@@ -182,6 +182,27 @@ Removing it is a second increment, with `breaking:`, which also takes the row of
   closes as `removed`. A security fix or a platform change may go sooner, and its `breaking:` note says
   why.
 
+## The showcase example
+
+[`bynk-lang/showcase`](https://github.com/bynk-lang/showcase) is where people see a feature used the
+way it is meant to be used, so each new one gets an example there. It checks its projects against a
+released Bynk, so the example comes after the release that ships the feature, not with the pull
+request that builds it:
+
+1. **The proposal names it.** The docs delta says which project will show the feature, or
+   "none, because …".
+2. **An issue holds it.** When the feature merges, its author opens an issue on the showcase that
+   links the proposal.
+3. **It follows the release.** Once the showcase has moved to that release, the example arrives in a
+   pull request of its own.
+
+The example never holds up a release, or the showcase's move to one. The showcase lists every
+experimental feature in `.github/coverage.toml`, with the project that shows it or the reason it has
+none, and opens an issue when a release brings a feature that isn't there.
+
+A showcase project is an example, so it is not the "real use" that [stabilisation](#stabilisation)
+asks for.
+
 ## Drafting long-form proposals
 
 A short proposal is written issue-native from the start. A large,
