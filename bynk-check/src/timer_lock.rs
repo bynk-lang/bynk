@@ -37,7 +37,7 @@ fn timer_shape(name: &str, handler: &Handler, types: &Types) -> TimerShape {
 }
 
 /// The timers `agent` declares, by name.
-fn declared<'a>(agent: &'a AgentDecl) -> impl Iterator<Item = (&'a str, &'a Handler)> {
+fn declared(agent: &AgentDecl) -> impl Iterator<Item = (&str, &Handler)> {
     agent
         .timers()
         .filter_map(|h| Some((h.method_name.as_ref()?.name.as_str(), h)))

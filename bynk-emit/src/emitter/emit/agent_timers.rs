@@ -92,7 +92,7 @@ pub(super) fn register_timers_stmt(
         ("timers".to_string(), bynk_ts::TsExpr::object(timers)),
         (
             "removed".to_string(),
-            bynk_ts::TsExpr::array(plan.removed.iter().map(|n| str_lit(n)).collect()),
+            bynk_ts::TsExpr::array(plan.removed.iter().map(str_lit).collect()),
         ),
     ]);
     bynk_ts::TsStmt::expr_stmt(

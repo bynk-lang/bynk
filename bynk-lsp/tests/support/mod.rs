@@ -98,6 +98,8 @@ enum Wrap {
     Item,
     /// A handler body, nested in a minimal `service` inside that context.
     Handler,
+    /// A handler only an `agent` may declare (`on timer`, #5733), nested in a minimal one.
+    AgentHandler,
     /// A test clause (`property`/`case`), nested in a minimal `suite`.
     Suite,
     /// A case-body statement (`advance Clock by …`, #2137), nested in a
@@ -115,7 +117,8 @@ fn classify(name: &str) -> Wrap {
     match name {
         "context" | "commons" | "adapter" | "suite" | "suite as" => Wrap::Unit,
         "property" | "case" | "case as" | "stub" => Wrap::Suite,
-        "advance Clock by" => Wrap::Case,
+        "advance Clock by" | "fire" => Wrap::Case,
+        "on timer" => Wrap::AgentHandler,
         "uses" | "consumes" => Wrap::Header,
         "match" => Wrap::Expr,
         // Any `on <kind>(…)` handler — `on call`, `on http`, `on cron`, … —
@@ -133,6 +136,9 @@ pub fn wrap_for_parse(name: &str, stripped_body: &str) -> String {
         Wrap::Unit => stripped_body.to_string(),
         Wrap::Item => format!("context Scaffold\n\n{stripped_body}\n"),
         Wrap::Handler => format!("context Scaffold\n\nservice Scaffold {{\n{stripped_body}\n}}\n"),
+        Wrap::AgentHandler => {
+            format!("context Scaffold\n\nagent Scaffold {{\nkey id: String\n{stripped_body}\n}}\n")
+        }
         Wrap::Suite => format!("suite Scaffold {{\n{stripped_body}\n}}\n"),
         Wrap::Case => format!("suite Scaffold {{\ncase \"t\" {{\n{stripped_body}\n}}\n}}\n"),
         Wrap::Header => format!("context Scaffold\n{stripped_body}\n"),
