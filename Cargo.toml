@@ -164,6 +164,16 @@ schemars = { version = "1.2", default-features = false, features = ["derive", "s
 [profile.release]
 lto = "thin"
 
+# The browser build of the compiler (`scripts/build-wasm.sh --release`), optimised for size.
+# Cloudflare refuses a static asset over 25 MiB, and with `release` alone the module passed that at
+# v1.4.0 (25.4 MiB), so the playground could not deploy it. This profile makes it 16.6 MiB, and it
+# compiles the playground's examples no slower. ci.yml's `web-assets` job holds it to a budget.
+[profile.release-wasm]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
 # NO `[profile.dev]` debuginfo override here — it was tried, measured, and was
 # WORSE. Recorded so the next person to have the idea doesn't pay for it again.
 #

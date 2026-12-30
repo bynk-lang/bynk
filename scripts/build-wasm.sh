@@ -12,8 +12,9 @@ out="${BYNK_WASM_OUT_DIR:-$repo/target/web-assets}"
 
 cd "$repo"
 if [[ "${1:-}" == "--release" ]]; then
-  profile="release"
-  cargo build --target wasm32-unknown-unknown -p bynk-wasm --release
+  # The size-optimised profile in Cargo.toml, not plain `release`.
+  profile="release-wasm"
+  cargo build --target wasm32-unknown-unknown -p bynk-wasm --profile "$profile"
 else
   profile="debug"
   cargo build --target wasm32-unknown-unknown -p bynk-wasm
@@ -24,7 +25,7 @@ wasm-bindgen --target web \
 
 # Release: shrink with wasm-opt when available (the Q3 size budget). Optional —
 # the artefact is correct without it.
-if [[ "$profile" == "release" ]] && command -v wasm-opt >/dev/null 2>&1; then
+if [[ "$profile" == "release-wasm" ]] && command -v wasm-opt >/dev/null 2>&1; then
   wasm-opt -Oz -o "$out/bynk_wasm_bg.wasm" "$out/bynk_wasm_bg.wasm"
   echo "wasm-opt -Oz applied"
 fi
