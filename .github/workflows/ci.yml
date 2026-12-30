@@ -1717,6 +1717,8 @@ jobs:
       # deployed by the playground; bynk-lang/vscode-bynk holds it to the same size. v1.4.0 shipped
       # over it, and nothing here noticed. The budget is below that limit, so growth fails here with
       # room left to deal with it. It was 17.4 MB on 30 December 2026.
+      # For a change to a compiler crate this is a post-merge check: the job's path filter leaves
+      # those out, because the build is slow, so such growth fails on `main` and not in its own PR.
       - name: Size budget of the compiler module
         env:
           BUDGET_BYTES: "20971520" # 20 MiB, after wasm-opt
