@@ -4,8 +4,8 @@
 use super::{
     AgentStoreLayout, MigrateNames, agent_gates_rehydration, declaration_location,
     emit_lazy_field_spec, is_codecable, migrate_dispatcher_decl, migrate_step_dispatch,
-    migration_step_decl, step_ranges_expr, store_deserialise_expr, store_field_key_type,
-    type_base_is_string, unique_store_indexes,
+    migration_step_decl, rename_pairs, step_ranges_expr, store_deserialise_expr,
+    store_field_key_type, type_base_is_string, unique_store_indexes,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::Pre;
@@ -1385,7 +1385,12 @@ pub(super) fn emit_agent_state_persistence(
                 (commons, ctx),
                 &mut cx,
             ));
-            dispatch.push(migrate_step_dispatch(plan.lo, plan.from, &step_fn));
+            dispatch.push(migrate_step_dispatch(
+                plan.lo,
+                plan.from,
+                &step_fn,
+                &plan.renames,
+            ));
         }
         // The nearest step covering the stored version runs; a version no step
         // covers reads by zero-merge (it passed `__checkStoredSchemaVersion`).
@@ -1486,17 +1491,13 @@ fn move_renamed_entries_stmt(
 /// moves a value stored under `old` to `new` unless the record already holds `new`, so a `store`
 /// field renamed with `replaces` is read from the record an older build stored.
 fn rename_stored_stmt(src: &str, renames: &[(String, String)]) -> bynk_ts::TsStmt {
-    let pairs = renames
-        .iter()
-        .map(|(old, new)| bynk_ts::TsExpr::array(vec![str_lit(old.clone()), str_lit(new.clone())]))
-        .collect();
     bynk_ts::TsStmt::const_stmt(
         bynk_ts::TsBindingName::Ident("__renamed".to_string()),
         None,
         bynk_ts::TsExpr::As {
             expr: Box::new(call(
                 ident("__renameStoredFields"),
-                vec![ident(src), bynk_ts::TsExpr::array(pairs)],
+                vec![ident(src), rename_pairs(renames)],
             )),
             ty: bynk_ts::TsType::named(format!("typeof {src}")),
         },

@@ -1140,6 +1140,27 @@ pub struct MigrationStep {
     /// The old type's `Map[K, V]` fields that read a store `Map` (persisted as
     /// a `Record`), rather than a `Cell` holding a map value.
     pub store_maps: Vec<String>,
+    /// #5732: each `(old, new)` pair a `replaces` renamed in a version up to `from`. The step
+    /// reads version `from`'s names, so a record from an older covered version has these applied
+    /// before the step runs.
+    pub renames: Vec<(String, String)>,
+}
+
+/// The renames a record from a version before `shape` needs before it reads as `shape`'s: every
+/// earlier name each field has had, most recent first. A name `shape` itself records is that field,
+/// not an earlier name of another.
+fn renames_into(shape: &AgentShape) -> Vec<(String, String)> {
+    let recorded = |name: &String| shape.fields.iter().any(|f| &f.name == name);
+    shape
+        .fields
+        .iter()
+        .flat_map(|f| {
+            f.renamed_from
+                .iter()
+                .filter(|old| !recorded(old))
+                .map(|old| (old.clone(), f.name.clone()))
+        })
+        .collect()
 }
 
 /// The storage kinds a migration step can neither read nor assign: they have
@@ -1636,12 +1657,18 @@ pub fn reconcile_agents(
                     _ => check_step(agent, step, &entry, &current, &types, errors),
                 };
                 if let Some(parts) = plan {
+                    let lo = entry.oldest_readable_to(step.from);
                     steps.push(MigrationStep {
-                        lo: entry.oldest_readable_to(step.from),
+                        lo,
                         from: step.from,
                         carried: parts.carried,
                         known: parts.known,
                         store_maps: parts.store_maps,
+                        renames: entry
+                            .shape(step.from)
+                            .filter(|_| lo < step.from)
+                            .map(renames_into)
+                            .unwrap_or_default(),
                     });
                 }
             }

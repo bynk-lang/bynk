@@ -17,8 +17,26 @@ use bynk_syntax::ast::{RecordField, TypeBody, TypeRef};
 use std::collections::HashSet;
 
 /// `if (__v >= <lo> && __v <= <from>) return <step_fn>(stored);`: one arm of an agent's
-/// migration dispatcher.
-pub(super) fn migrate_step_dispatch(lo: i64, from: i64, step_fn: &str) -> bynk_ts::TsStmt {
+/// migration dispatcher. #5732: a record older than `from` may hold a field under the name it had
+/// before a `replaces`, and the step reads version `from`'s names, so with `renames` the argument is
+/// `__renameStoredFields(stored, [[old, new], …])`.
+pub(super) fn migrate_step_dispatch(
+    lo: i64,
+    from: i64,
+    step_fn: &str,
+    renames: &[(String, String)],
+) -> bynk_ts::TsStmt {
+    let record = if renames.is_empty() {
+        ident("stored")
+    } else {
+        as_expr(
+            call(
+                ident("__renameStoredFields"),
+                vec![ident("stored"), rename_pairs(renames)],
+            ),
+            wire_record_ty(),
+        )
+    };
     let bound = |op: bynk_ts::TsBinaryOp, n: i64| bynk_ts::TsExpr::Binary {
         op,
         left: Box::new(ident("__v")),
@@ -33,11 +51,21 @@ pub(super) fn migrate_step_dispatch(lo: i64, from: i64, step_fn: &str) -> bynk_t
         bynk_ts::TsStmt::return_stmt(
             Some(bynk_ts::TsExpr::Call {
                 callee: Box::new(ident(step_fn)),
-                args: vec![ident("stored")],
+                args: vec![record],
             }),
             None,
         ),
         None,
+    )
+}
+
+/// `[[old, new], …]`, as `__renameStoredFields` takes them.
+pub(super) fn rename_pairs(renames: &[(String, String)]) -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::array(
+        renames
+            .iter()
+            .map(|(old, new)| bynk_ts::TsExpr::array(vec![str_lit(old), str_lit(new)]))
+            .collect(),
     )
 }
 
@@ -753,8 +781,8 @@ mod migrate_dispatcher_tests {
         let decl = migrate_dispatcher_decl(
             "__migrateCounterState",
             vec![
-                migrate_step_dispatch(1, 1, "__migrateCounterFrom1"),
-                migrate_step_dispatch(2, 3, "__migrateCounterFrom2"),
+                migrate_step_dispatch(1, 1, "__migrateCounterFrom1", &[]),
+                migrate_step_dispatch(2, 3, "__migrateCounterFrom2", &[]),
             ],
         );
         let old = "function __migrateCounterState(stored: globalThis.Record<string, unknown>): globalThis.Record<string, unknown> {\n  const __v = stored[\"__v\"] === undefined ? 1 : stored[\"__v\"] as number;\n  if (__v >= 1 && __v <= 1) return __migrateCounterFrom1(stored);\n  if (__v >= 2 && __v <= 3) return __migrateCounterFrom2(stored);\n  return stored;\n}\n";

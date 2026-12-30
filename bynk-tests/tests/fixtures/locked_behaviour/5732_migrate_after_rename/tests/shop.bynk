@@ -1,0 +1,42 @@
+suite shop
+
+case "a record from before both renames keeps every field" {
+	seed Card("a") at 1 {
+		name: "ada",
+		visits: Map.of([MapEntry { key: "london", value: 2 }]),
+		pounds: 3,
+	}
+	let r <- Card("a").read()
+	expect r == "ada 300 2"
+}
+
+case "so does one from between them" {
+	seed Card("b") at 2 {
+		owner: "ada",
+		trips: Map.of([MapEntry { key: "london", value: 2 }]),
+		wallet: 3,
+	}
+	let r <- Card("b").read()
+	expect r == "ada 300 2"
+}
+
+case "and one from the version the step names" {
+	seed Card("c") at 3 {
+		holder: "ada",
+		trips: Map.of([MapEntry { key: "london", value: 2 }]),
+		wallet: 3,
+	}
+	let r <- Card("c").read()
+	expect r == "ada 300 2"
+}
+
+case "what the step carried is what the next write stores" {
+	seed Card("d") at 1 {
+		name: "ada",
+		visits: Map.of([MapEntry { key: "london", value: 2 }]),
+		pounds: 3,
+	}
+	let _ <- Card("d").spend(5)
+	let r <- Card("d").read()
+	expect r == "ada 305 2"
+}

@@ -741,7 +741,8 @@ values are not carried over, and the build is refused (`bynk.agent.non_additive_
   carries the field's name, so the first load after the deploy moves them to the new name, in batches (a
   collection's cost grows with its size, and a crash part-way resumes on the next load; a rolled-back deploy
   that wrote under the old name is moved on the next roll-forward). A record a
-  [`migrate from` step](#migrations) covers is left for the step, which reads the old name.
+  [`migrate from N` step](#migrations) covers is left for the step, which reads each field under the
+  name version `N` gave it, whichever earlier name the record holds.
 - **Keep the clause while a version needs it.** While any stored version the lock still holds keeps the
   value under the old name, deleting the clause would read those records as the field's zero, so the build is
   refused (`bynk.field.replaces_needed`). Once `bynk migrate` has raised the class's [floor](#the-floor) past

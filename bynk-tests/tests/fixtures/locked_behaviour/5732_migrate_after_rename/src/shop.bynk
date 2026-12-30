@@ -1,0 +1,32 @@
+---
+#5732: a `migrate` step covers the older versions whose changes were additive, a rename with `replaces`
+among them. A record from before the rename holds the old names, and the step reads version 3's: the
+field it carries (`holder`, renamed twice), the collection it carries (`trips`) and the one it reads
+(`old.wallet`) are each found under the name the record has.
+---
+context shop
+
+type CardV3 = {
+	wallet: Int,
+}
+
+agent Card {
+	key id: String
+
+	store holder: Cell[String] replaces owner
+	store trips: Map[String, Int] replaces visits
+	store pence: Cell[Int]
+
+	migrate from 3 (old: CardV3) {
+		pence := old.wallet * 100
+	}
+
+	on call read() -> Effect[String] {
+		let london <- trips.get("london")
+		"\(holder) \(pence) \(london.getOrElse(0))"
+	}
+
+	on call spend(amount: Int) -> Effect[()] {
+		let _ <- pence.update((n) => n + amount)
+	}
+}
