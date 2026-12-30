@@ -16,7 +16,7 @@ import {
   writeOutbox,
   type OutboxStorage,
 } from "../src/outbox.ts";
-import { InMemoryStorage } from "../src/storage.ts";
+import { InMemoryStorage, type DurableObjectTransaction } from "../src/storage.ts";
 
 const NOW = 1_700_000_100_000;
 const ROUTE: EventRoute = { binding: "__BYNK_EVQ_A", queue: "bynk-ev-shop-ledger-onplaced-aaaaaaaa", context: "shop.ledger" };
@@ -66,19 +66,24 @@ test("a wanted flush sets the alarm once; a postponed one moves it either way; a
 });
 
 test("a rolled-back transaction leaves the alarm as it was, whichever change it made", async () => {
-  for (const change of [
-    (txn: never) => postponeFlush(txn, 900),
-    (txn: never) => deleteAlarmWhenIdle(txn),
-  ]) {
+  const changes: { change: (txn: DurableObjectTransaction) => Promise<void>; before: number | null }[] = [
+    // A refused commit sets no alarm, and one refused over a waiting flush leaves that flush alone.
+    { change: (txn) => wantFlush(txn, 900), before: null },
+    { change: (txn) => postponeFlush(txn, 900), before: 100 },
+    { change: (txn) => deleteAlarmWhenIdle(txn), before: 100 },
+  ];
+  for (const { change, before } of changes) {
     const { storage } = world();
-    await storage.setAlarm(100);
+    if (before !== null) await storage.setAlarm(before);
     await assert.rejects(
       storage.transaction(async (txn) => {
-        await change(txn as never);
+        await change(txn);
+        assert.notEqual(await txn.getAlarm(), before, "the change was made before the refusal");
         throw new Error("refused");
       }),
+      /refused/,
     );
-    assert.equal(await storage.getAlarm(), 100);
+    assert.equal(await storage.getAlarm(), before);
   }
 });
 
