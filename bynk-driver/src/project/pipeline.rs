@@ -1210,6 +1210,7 @@ pub(super) fn run_checks(
         }
     }
 
+    errors.extend_attributed(exec_plan.issues.safe_method_warnings());
     // #2719: every unit is checked, so the needs-context set is final. Stamp it
     // on each unit's table, which is what the emission gates for service
     // handlers (the Worker entry, `compose`, the Bundle surface, the test

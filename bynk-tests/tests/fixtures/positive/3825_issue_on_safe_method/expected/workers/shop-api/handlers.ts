@@ -7,6 +7,8 @@ import type { ValidationError } from "../../__bynk_runtime/errors.js";
 import { HttpResult } from "../../__bynk_runtime/httpresult.js";
 import { __issueSessionCookie, __sessionKeysOf } from "../../__bynk_runtime/session.js";
 
+import { Cookie } from "../../bynk.js";
+
 import * as bynk from "../../bynk.js";
 
 export type UserId = string & { readonly __brand: "shop.api.UserId" };
@@ -26,12 +28,16 @@ export const UserId = {
   },
 };
 
+export async function startSession(id: UserId, deps: { Clock: bynk.Clock }): globalThis.Promise<Cookie> {
+  return (async () => __issueSessionCookie(__sessionKeysOf(deps, "User"), "User", "__Host-session", "Lax", id, 43200, await deps.Clock.now()))();
+}
+
 export const api = {
   async http_GET_login_Param_token(token: string, deps: { Clock: bynk.Clock }): globalThis.Promise<HttpResult<string>> {
-    const __letElse482 = UserId.of(token);
-    switch (__letElse482.tag) {
+    const __letElse574 = UserId.of(token);
+    switch (__letElse574.tag) {
       case "Ok": {
-        const id = __letElse482.value;
+        const id = __letElse574.value;
         const c = await (async () => __issueSessionCookie(__sessionKeysOf(deps, "User"), "User", "__Host-session", "Lax", id, 43200, await deps.Clock.now()))();
         return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Ok("welcome"));
       }
@@ -41,11 +47,25 @@ export const api = {
     }
     throw new globalThis.Error("non-exhaustive match");
   },
-  async http_POST_signin_Param_token(token: string, deps: { Clock: bynk.Clock }): globalThis.Promise<HttpResult<string>> {
-    const __letElse713 = UserId.of(token);
-    switch (__letElse713.tag) {
+  async http_GET_magic_Param_token(token: string, deps: { Clock: bynk.Clock }): globalThis.Promise<HttpResult<string>> {
+    const __letElse862 = UserId.of(token);
+    switch (__letElse862.tag) {
       case "Ok": {
-        const id = __letElse713.value;
+        const id = __letElse862.value;
+        const c = await startSession(id, deps);
+        return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Ok("welcome"));
+      }
+      default: {
+        return HttpResult.BadRequest("bad token");
+      }
+    }
+    throw new globalThis.Error("non-exhaustive match");
+  },
+  async http_POST_signin_Param_token(token: string, deps: { Clock: bynk.Clock }): globalThis.Promise<HttpResult<string>> {
+    const __letElse1097 = UserId.of(token);
+    switch (__letElse1097.tag) {
+      case "Ok": {
+        const id = __letElse1097.value;
         const c = await (async () => __issueSessionCookie(__sessionKeysOf(deps, "User"), "User", "__Host-session", "Lax", id, 43200, await deps.Clock.now()))();
         return ((__r: any) => ({ ...__r, cookies: [...(__r.cookies ?? []), (c)] }))(HttpResult.Ok("welcome"));
       }

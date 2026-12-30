@@ -10,27 +10,45 @@ use bynk_ts::{TsBinaryOp, TsExpr, TsObjectEntry, TsParam, TsStmt, TsType, TsType
 /// A list of request-init (or header) object entries.
 pub(super) type Entries = Vec<TsObjectEntry>;
 
-/// #3936, #3825: the `Sec-Fetch-Site: same-origin` a driver sends by default, as a browser's own page would:
-/// where a sum has a cookie member, or the handler issues a session, whose route checks the request for
-/// login CSRF. Otherwise `csrf_default`, the lone cookie route's own.
+/// #3936: the `Sec-Fetch-Site: same-origin` a driver sends by default, as a browser's own page would,
+/// where a sum has a cookie member. Otherwise `csrf_default`, the route's own.
 pub(super) fn default_csrf(
     csrf_default: Entries,
     sum: &Option<super::system_sum::SumAuth>,
-    (h, actors): (
-        &bynk_syntax::ast::Handler,
-        &std::collections::HashMap<String, bynk_syntax::ast::ActorDecl>,
-    ),
 ) -> Entries {
     let cookie_arm = sum.as_ref().is_some_and(|s| {
         s.members
             .iter()
             .any(|(_, c)| matches!(c, super::system_sum::SumCredential::Cookie(_)))
     });
-    if cookie_arm || !bynk_check::actors::issued_cookie_actors(h, actors).is_empty() {
+    if cookie_arm {
         vec![header("sec-fetch-site", str_lit("same-origin"))]
     } else {
         csrf_default
     }
+}
+
+/// #3825: for a route that issues a session, itself or through a function or service it calls: the
+/// names of the signing keys that takes, and the `Sec-Fetch-Site: same-origin` its driver sends by
+/// default, since the route checks the request for login CSRF. Both empty for any other route.
+pub(super) fn issued_session(
+    h: &bynk_syntax::ast::Handler,
+    table: &UnitTable,
+    unit_tables: &std::collections::HashMap<String, UnitTable>,
+) -> (Vec<String>, Entries) {
+    let issued = table.exec_plan.issues.issued_by(h);
+    let secrets = issued
+        .iter()
+        .filter_map(|i| unit_tables.get(&i.unit)?.actors.get(&i.actor))
+        .filter_map(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
+        .map(|seam| seam.secret)
+        .collect();
+    let csrf_default = if issued.is_empty() {
+        Vec::new()
+    } else {
+        vec![header("sec-fetch-site", str_lit("same-origin"))]
+    };
+    (secrets, csrf_default)
 }
 
 /// `"key": value`: a request header, whose key is quoted as the request writes it.

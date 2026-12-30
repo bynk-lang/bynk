@@ -4,7 +4,7 @@
 import { Ok, Err } from "../__bynk_runtime/result.js";
 import { __bynkEq } from "../__bynk_runtime/equality.js";
 import type { __JsonValue, __BoundaryError, __ServiceBinding } from "../__bynk_runtime/boundary.js";
-import { __responseToHttpResult, __responseToHttpOutcome, __responseToUnauthOutcome, __requestHeaders, __requestHeaderPairs } from "../__bynk_runtime/http.js";
+import { __responseToHttpResult, __responseToHttpOutcome, __responseToUnauthOutcome, __requestHeaders, __queryString, __requestHeaderPairs } from "../__bynk_runtime/http.js";
 import { __makeIntegrationDoNamespace, __makeIntegrationRateLimit } from "../__bynk_runtime/testing/bindings.js";
 import * as __ns_shop_api from "../workers/shop-api/handlers.js";
 import worker___ns_shop_api from "../workers/shop-api/index.js";
@@ -76,6 +76,45 @@ async function __sysdrive_forged_api_http_POST_exchange(__extraHeaders: { get(na
   const __res = await __h.env.SHOP_API.fetch(__req);
   return __responseToUnauthOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
 }
+async function __sysdrive_api_http_POST_login_fn(body: any, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(__ns_shop_api.__serialise_Login(body));
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/login-fn`, { method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) }, body: __body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_raw_api_http_POST_login_fn(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/login-fn`, { method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_api_http_POST_login_form(body: any, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = __queryString(__ns_shop_api.__serialise_Login(body)).slice(1);
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/login-form`, { method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) }, body: __body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_raw_api_http_POST_login_form(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/login-form`, { method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_api_http_POST_login_value(body: any, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __body = globalThis.JSON.stringify(__ns_shop_api.__serialise_Login(body));
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/login-value`, { method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) }, body: __body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpResult(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
+async function __sysdrive_raw_api_http_POST_login_value(body: string, __extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
+  const __h = __makeHarness();
+  const __req = new globalThis.Request(`https://test/login-value`, { method: "POST", headers: { "sec-fetch-site": "same-origin", "content-type": "application/json", ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) }, body: body });
+  const __res = await __h.env.SHOP_API.fetch(__req);
+  return __responseToHttpOutcome(__res, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j));
+}
 async function __sysdrive_api_http_POST_ping(__extraHeaders: { get(name: string): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; bearer(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; clientIp(): { readonly tag: "Some"; readonly value: string } | { readonly tag: "None" }; entries(): globalThis.ReadonlyMap<string, string> } | undefined, __sub: string) {
   const __h = __makeHarness();
   const __req = new globalThis.Request(`https://test/ping`, { method: "POST", headers: { ...(__extraHeaders ? __requestHeaderPairs(__extraHeaders, true) : {}) } });
@@ -102,9 +141,9 @@ async function test_a_same_origin_login_is_handled() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_POST_login({ user: "ada" }, undefined, "");
-    if (!(((__c: boolean) => __c)(r.tag === "Created" && r.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:10:10", 437, 460, "expect r is Created(\"welcome\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Created" && r.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:12:10", 440, 463, "expect r is Created(\"welcome\")", "r", () => __bynkShow(r)); }
     const n = await __sysdrive_api_http_GET_logins(undefined, "");
-    if (!(((__c: boolean) => __c)(n.tag === "Ok" && n.value === 1))) { throw __bynkExpectFailure("tests/api.bynk:12:10", 500, 510, "expect n is Ok(1)", "n", () => __bynkShow(n)); }
+    if (!(((__c: boolean) => __c)(n.tag === "Ok" && n.value === 1))) { throw __bynkExpectFailure("tests/api.bynk:14:10", 503, 513, "expect n is Ok(1)", "n", () => __bynkShow(n)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -122,9 +161,9 @@ async function test_a_cross_site_login_from_an_unlisted_origin_is_refused_before
     const deps = __makeHarness();
     const before = await __sysdrive_api_http_GET_logins(undefined, "");
     const r = await __sysdrive_api_http_POST_login({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://evil.example"]), "");
-    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:18:10", 784, 798, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:24:10", 800, 814, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     const after = await __sysdrive_api_http_GET_logins(undefined, "");
-    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:20:10", 842, 857, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
+    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:26:10", 858, 873, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -141,7 +180,7 @@ async function test_a_same_site_login_from_an_unlisted_origin_is_refused() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_POST_login({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: same-site", "Origin: https://evil.example"]), "");
-    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:25:10", 1073, 1087, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:35:10", 1102, 1116, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -158,7 +197,7 @@ async function test_a_login_with_a_null_origin_is_refused() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_POST_login({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: null"]), "");
-    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:30:10", 1273, 1287, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:44:10", 1315, 1329, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -175,7 +214,7 @@ async function test_a_user_initiated_navigation_is_not_a_login() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_POST_login({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: none", "Origin: https://app.example.com"]), "");
-    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:35:10", 1491, 1505, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:53:10", 1546, 1560, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -192,7 +231,7 @@ async function test_a_cross_site_login_from_a_listed_origin_is_handled() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_POST_login({ user: "ada" }, __requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://app.example.com"]), "");
-    if (!(((__c: boolean) => __c)(r.tag === "Created" && r.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:40:10", 1719, 1742, "expect r is Created(\"welcome\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Created" && r.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:62:10", 1787, 1810, "expect r is Created(\"welcome\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -209,7 +248,7 @@ async function test_a_route_that_does_not_issue_is_not_checked() {
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const r = await __sysdrive_api_http_POST_ping(__requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://evil.example"]), "");
-    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "pong"))) { throw __bynkExpectFailure("tests/api.bynk:45:10", 1921, 1936, "expect r is Ok(\"pong\")", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Ok" && r.value === "pong"))) { throw __bynkExpectFailure("tests/api.bynk:70:10", 1999, 2014, "expect r is Ok(\"pong\")", "r", () => __bynkShow(r)); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -226,12 +265,78 @@ async function test_an_identity_limited_route_guarded_by_another_actor_is_checke
     __bynkClockNow = 0;
     const deps = __makeHarness();
     const ok = await __sysdrive_api_http_POST_exchange(undefined, ("ada" as any), {});
-    if (!(((__c: boolean) => __c)(ok.tag === "Created" && ok.value === "exchanged"))) { throw __bynkExpectFailure("tests/api.bynk:50:10", 2090, 2116, "expect ok is Created(\"exchanged\")", "ok", () => __bynkShow(ok)); }
+    if (!(((__c: boolean) => __c)(ok.tag === "Created" && ok.value === "exchanged"))) { throw __bynkExpectFailure("tests/api.bynk:75:10", 2168, 2194, "expect ok is Created(\"exchanged\")", "ok", () => __bynkShow(ok)); }
     const before = await __sysdrive_api_http_GET_logins(undefined, "");
     const r = await __sysdrive_api_http_POST_exchange(__requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://evil.example"]), ("ada" as any), {});
-    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:53:10", 2295, 2309, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:81:10", 2383, 2397, "expect r is Forbidden", "r", () => __bynkShow(r)); }
     const after = await __sysdrive_api_http_GET_logins(undefined, "");
-    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:55:10", 2353, 2368, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
+    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:83:10", 2441, 2456, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_a_route_that_issues_through_a_function_is_checked_before_its_body() {
+  try {
+    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret" };
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const ok = await __sysdrive_api_http_POST_login_fn({ user: "ada" }, undefined, "");
+    if (!(((__c: boolean) => __c)(ok.tag === "Created" && ok.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:88:10", 2603, 2627, "expect ok is Created(\"welcome\")", "ok", () => __bynkShow(ok)); }
+    const before = await __sysdrive_api_http_GET_logins(undefined, "");
+    const r = await __sysdrive_api_http_POST_login_fn({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://evil.example"]), "");
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:95:10", 2828, 2842, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    const after = await __sysdrive_api_http_GET_logins(undefined, "");
+    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:97:10", 2886, 2901, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_a_route_that_issues_from_a_form__through_two_functions_is_checked_before_its_body() {
+  try {
+    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret" };
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const ok = await __sysdrive_api_http_POST_login_form({ user: "ada" }, undefined, "");
+    if (!(((__c: boolean) => __c)(ok.tag === "Created" && ok.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:102:10", 3066, 3090, "expect ok is Created(\"welcome\")", "ok", () => __bynkShow(ok)); }
+    const before = await __sysdrive_api_http_GET_logins(undefined, "");
+    const r = await __sysdrive_api_http_POST_login_form({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://evil.example"]), "");
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:109:10", 3293, 3307, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    const after = await __sysdrive_api_http_GET_logins(undefined, "");
+    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:111:10", 3351, 3366, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
+    return { pass: true };
+  } catch (e) {
+    if (e instanceof ExpectationError) {
+      return { pass: false, error: { message: e.message, location: e.location, ...__bynkFailureDetail(e) } };
+    }
+    return { pass: false, error: { message: String(e), location: "unknown", violation: __bynkViolationOf(e) } };
+  }
+}
+
+async function test_a_route_that_issues_through_a_function_passed_as_a_value_is_checked_before_its_body() {
+  try {
+    __bynkEnv = { API_TOKEN_SECRET: "test-api-secret" };
+    __bynkHarness = undefined;
+    __bynkClockNow = 0;
+    const deps = __makeHarness();
+    const ok = await __sysdrive_api_http_POST_login_value({ user: "ada" }, undefined, "");
+    if (!(((__c: boolean) => __c)(ok.tag === "Created" && ok.value === "welcome"))) { throw __bynkExpectFailure("tests/api.bynk:116:10", 3534, 3558, "expect ok is Created(\"welcome\")", "ok", () => __bynkShow(ok)); }
+    const before = await __sysdrive_api_http_GET_logins(undefined, "");
+    const r = await __sysdrive_api_http_POST_login_value({ user: "mallory" }, __requestHeaders(["Sec-Fetch-Site: cross-site", "Origin: https://evil.example"]), "");
+    if (!(((__c: boolean) => __c)(r.tag === "Forbidden"))) { throw __bynkExpectFailure("tests/api.bynk:123:10", 3762, 3776, "expect r is Forbidden", "r", () => __bynkShow(r)); }
+    const after = await __sysdrive_api_http_GET_logins(undefined, "");
+    if (!(__bynkEq(after, before))) { throw __bynkExpectFailure("tests/api.bynk:125:10", 3820, 3835, "expect after == before\n  expected: after == before\n  actual:   " + __bynkShow((after)) + " == " + __bynkShow((before))); }
     return { pass: true };
   } catch (e) {
     if (e instanceof ExpectationError) {
@@ -243,7 +348,7 @@ async function test_an_identity_limited_route_guarded_by_another_actor_is_checke
 
 <<bynk-shared: testing/case_timing>>
 
-export const __bynkCases: readonly string[] = ["a same-origin login is handled", "a cross-site login from an unlisted origin is refused before its body runs", "a same-site login from an unlisted origin is refused", "a login with a null origin is refused", "a user-initiated navigation is not a login", "a cross-site login from a listed origin is handled", "a route that does not issue is not checked", "an identity-limited route guarded by another actor is checked before its body"];
+export const __bynkCases: readonly string[] = ["a same-origin login is handled", "a cross-site login from an unlisted origin is refused before its body runs", "a same-site login from an unlisted origin is refused", "a login with a null origin is refused", "a user-initiated navigation is not a login", "a cross-site login from a listed origin is handled", "a route that does not issue is not checked", "an identity-limited route guarded by another actor is checked before its body", "a route that issues through a function is checked before its body", "a route that issues from a form, through two functions is checked before its body", "a route that issues through a function passed as a value is checked before its body"];
 
 export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   const results: CaseResult[] = [];
@@ -293,6 +398,24 @@ export async function run(only?: string, onCase?: (a0: CaseResult) => void) {
   if (want("an identity-limited route guarded by another actor is checked before its body")) {
     const started = __bynkCaseNow();
     const r = { name: "an identity-limited route guarded by another actor is checked before its body", ...(await test_an_identity_limited_route_guarded_by_another_actor_is_checked_before_its_body()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a route that issues through a function is checked before its body")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a route that issues through a function is checked before its body", ...(await test_a_route_that_issues_through_a_function_is_checked_before_its_body()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a route that issues from a form, through two functions is checked before its body")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a route that issues from a form, through two functions is checked before its body", ...(await test_a_route_that_issues_from_a_form__through_two_functions_is_checked_before_its_body()), durationMs: __bynkCaseSince(started) };
+    results.push(r);
+    if (onCase) onCase(r);
+  }
+  if (want("a route that issues through a function passed as a value is checked before its body")) {
+    const started = __bynkCaseNow();
+    const r = { name: "a route that issues through a function passed as a value is checked before its body", ...(await test_a_route_that_issues_through_a_function_passed_as_a_value_is_checked_before_its_body()), durationMs: __bynkCaseSince(started) };
     results.push(r);
     if (onCase) onCase(r);
   }

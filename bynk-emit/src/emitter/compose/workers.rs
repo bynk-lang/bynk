@@ -169,7 +169,7 @@ fn http_route_wrappers(
     if bynk_check::actors::route_checks_issue_csrf(
         h,
         matches!(method, bynk_model::IrHttpMethod::Get),
-        &table.actors,
+        table,
     ) {
         add_issue_csrf_check(&mut return_entries, &csrf_origins(service));
     }

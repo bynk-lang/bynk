@@ -1671,7 +1671,7 @@ pub(super) fn collect_http_routes(
                     issues_cookie: bynk_check::actors::route_checks_issue_csrf(
                         h,
                         matches!(method, bynk_model::IrHttpMethod::Get),
-                        &table.actors,
+                        table,
                     ),
                     // v0.140 (ADR 0163): the handler's `@cache` freshness policy, if
                     // any — lowered to a `Cache-Control` on this GET's responses.

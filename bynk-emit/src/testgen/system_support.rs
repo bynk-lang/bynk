@@ -514,14 +514,14 @@ pub(super) fn emit_system_http_support(
             // `Sec-Fetch-Site: same-origin` a browser's own page would (a case's headers win).
             let (session, typed_cookie, raw_cookie, csrf_default) = session_route(
                 (&ns, h),
-                &table.actors,
+                (table, unit_tables),
                 &secret_read_of,
                 &mut session_secrets,
                 (&typed_cookie, &raw_cookie),
             );
             // #3936, #3825: a sum's cookie arm, and a route that issues a session, send the same default
             // `Sec-Fetch-Site`; a case's own header (a cross-site request, say) wins, as on a lone cookie route.
-            let csrf_default = system_request::default_csrf(csrf_default, &sum, (h, &table.actors));
+            let csrf_default = system_request::default_csrf(csrf_default, &sum);
             // #2864: the secret a `by Forged` / `by Expired` Bearer token is
             // signed against — the lone Bearer actor's, or a sum's first
             // Bearer member's.
@@ -1737,26 +1737,20 @@ fn push_two_token_principals(routes: &mut Vec<TsStmt>, sname: &str, key: &str, h
 /// param's), and the default `Sec-Fetch-Site` header.
 fn session_route(
     (ns, h): (&str, &bynk_syntax::ast::Handler),
-    actors: &HashMap<String, bynk_syntax::ast::ActorDecl>,
+    (table, unit_tables): (&UnitTable, &HashMap<String, UnitTable>),
     secret_read_of: &dyn Fn(&str) -> TsExpr,
     session_secrets: &mut std::collections::BTreeSet<String>,
     (typed_cookie, raw_cookie): (&CookieHeader, &CookieHeader),
 ) -> (Option<SessionDriver>, Entries, Entries, Entries) {
-    let Some(seam) = bynk_check::actors::signed_cookie_seam_for(h, actors) else {
+    let Some(seam) = bynk_check::actors::signed_cookie_seam_for(h, &table.actors) else {
         // #3825: a route that issues a session signs with the actor's key, though it does not read one.
-        for name in bynk_check::actors::issued_cookie_actors(h, actors) {
-            if let Some(seam) = actors
-                .get(&name)
-                .and_then(|a| bynk_check::actors::signed_cookie_seam_of(a, None))
-            {
-                session_secrets.insert(seam.secret);
-            }
-        }
+        let (issued, csrf_default) = system_request::issued_session(h, table, unit_tables);
+        session_secrets.extend(issued);
         return (
             None,
             typed_cookie.render(None),
             raw_cookie.render(None),
-            Vec::new(),
+            csrf_default,
         );
     };
     session_secrets.insert(seam.secret.clone());

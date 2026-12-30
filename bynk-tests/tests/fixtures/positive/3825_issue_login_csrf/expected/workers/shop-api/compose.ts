@@ -40,6 +40,18 @@ export function compose(env: Env) {
     async http_POST_exchange(principal: any) {
       return handlers.api.http_POST_exchange({ ...deps, ...principal });
     },
+    async http_POST_login_fn(request: globalThis.Request, body: handlers.Login) {
+      if (!__csrfAllowed(request, ["https://app.example.com"])) return HttpResult.Forbidden;
+      return handlers.api.http_POST_login_fn(body, deps);
+    },
+    async http_POST_login_form(request: globalThis.Request, body: handlers.Login) {
+      if (!__csrfAllowed(request, ["https://app.example.com"])) return HttpResult.Forbidden;
+      return handlers.api.http_POST_login_form(body, deps);
+    },
+    async http_POST_login_value(request: globalThis.Request, body: handlers.Login) {
+      if (!__csrfAllowed(request, ["https://app.example.com"])) return HttpResult.Forbidden;
+      return handlers.api.http_POST_login_value(body, deps);
+    },
     async http_POST_ping() {
       return handlers.api.http_POST_ping(deps);
     },
