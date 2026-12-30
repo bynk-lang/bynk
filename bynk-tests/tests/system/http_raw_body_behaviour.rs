@@ -6,7 +6,8 @@
 //!   - the declared type delivers the octets untouched (not valid UTF-8);
 //!   - a body over the cap with no `Content-Length` (a stream) is cut off at the
 //!     cap with `413`, on a raw route and on a capped JSON route alike;
-//!   - a `*/*` route takes any `Content-Type`, or none.
+//!   - a `*/*` route takes any `Content-Type`, or none;
+//!   - a signed delivery with no timestamp header is a `401`, on a lone and a shared route.
 //!
 //! Like the tsc-verification stage, this skips loudly when no TypeScript
 //! toolchain is available; `BYNK_REQUIRE_TSC=1` turns the skip into a failure.
@@ -167,6 +168,34 @@ async function main(): Promise<void> {
   // --- A `*/*` route takes any Content-Type, or none. ---
   r = await worker.fetch(new Request("https://x.test/blob", { method: "POST", body: new Uint8Array(2) }), env);
   assert(r.status === 200, `a wildcard route needs no Content-Type (got ${r.status})`);
+
+  // --- A captured delivery with its old timestamp moved into the body is a 401, on a route of the
+  // signer's own and on one it shares: the signed text is the same, so only the header can tell. ---
+  const signing = { SENDER_SECRET: "sender-secret" } as never;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode("sender-secret"), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const now = Math.floor(Date.now() / 1000);
+  const old = now - 86400;
+  for (const path of ["/signed", "/either"]) {
+    const send = async (at: number, body: string, headers: Record<string, string>): Promise<number> => {
+      const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(`${at}.hi`)));
+      const sig = [...mac].map((b) => b.toString(16).padStart(2, "0")).join("");
+      const res = await worker.fetch(
+        new Request(`https://x.test${path}`, {
+          method: "POST",
+          body,
+          headers: { "content-type": "application/octet-stream", "X-Sig": sig, ...headers },
+        }),
+        signing,
+      );
+      return res.status;
+    };
+    assert((await send(now, "hi", { "X-Ts": String(now) })) === 200, `${path} takes a fresh delivery`);
+    assert((await send(old, "hi", { "X-Ts": String(old) })) === 401, `${path} refuses an old delivery`);
+    assert((await send(old, `${old}.hi`, {})) === 401, `${path} refuses an old delivery with no timestamp header`);
+  }
 
   console.log("ALL OK");
 }

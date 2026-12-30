@@ -447,31 +447,40 @@ fn sum_signature_arm(
         None => null_lit(),
     };
     let header = crate::emitter::escape_ts_string(&seam.header);
-    secret_body.push(const_(
-        "__sig_ok",
-        await_expr(call(
-            ident("__verifySignatureHmacSha256"),
-            vec![
-                ident(signed),
-                ident("__secret"),
-                method_call(
-                    member(ident("request"), "headers"),
-                    "get",
-                    vec![str_lit(header)],
-                ),
-                ts_expr,
-                tol,
-            ],
-        )),
-    ));
-    secret_body.push(if_(
-        ident("__sig_ok"),
-        TsStmt::assign(
-            ident("__who"),
-            TsExpr::object(vec![("tag".to_string(), str_lit(tag.clone()))]),
-            None,
+    let verify = vec![
+        const_(
+            "__sig_ok",
+            await_expr(call(
+                ident("__verifySignatureHmacSha256"),
+                vec![
+                    ident(signed),
+                    ident("__secret"),
+                    method_call(
+                        member(ident("request"), "headers"),
+                        "get",
+                        vec![str_lit(header)],
+                    ),
+                    ts_expr,
+                    tol,
+                ],
+            )),
         ),
-    ));
+        if_(
+            ident("__sig_ok"),
+            TsStmt::assign(
+                ident("__who"),
+                TsExpr::object(vec![("tag".to_string(), str_lit(tag.clone()))]),
+                None,
+            ),
+        ),
+    ];
+    // A declared timestamp must be there, as on a lone `Signature` route: verified without one, a
+    // captured delivery replays with its old timestamp moved to the front of the body.
+    if seam.timestamp_header.is_some() {
+        secret_body.push(if_(strict_neq(ident("__ts"), null_lit()), block(verify)));
+    } else {
+        secret_body.extend(verify);
+    }
     inner.push(if_(
         strict_eq(typeof_expr(ident("__secret")), str_lit("string")),
         block(secret_body),

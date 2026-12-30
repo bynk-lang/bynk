@@ -34,8 +34,10 @@ export function compose(env: Env) {
         const __secret = (env as unknown as globalThis.Record<string, unknown>)["SENDER_SECRET"] ?? (globalThis as { process?: { env?: globalThis.Record<string, unknown> } }).process?.env?.["SENDER_SECRET"];
         if (typeof __secret === "string") {
           const __ts = request.headers.get("X-Ts");
-          const __sig_ok = await __verifySignatureHmacSha256(__bytes, __secret, request.headers.get("X-Sig"), __ts, 300);
-          if (__sig_ok) __who = { tag: "Sender" };
+          if (__ts !== null) {
+            const __sig_ok = await __verifySignatureHmacSha256(__bytes, __secret, request.headers.get("X-Sig"), __ts, 300);
+            if (__sig_ok) __who = { tag: "Sender" };
+          }
         }
       }
       if (__who === undefined) {
