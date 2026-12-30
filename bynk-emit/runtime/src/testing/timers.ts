@@ -82,8 +82,8 @@ export async function fireTimer(instance: unknown, name: string, args: readonly 
 export type TimerNamespace = DurableObjectNamespace & { readonly __bynkInstance?: (id: string) => TimerInstance };
 
 /** `fire` in a `system` case: the instance lives in the participant's own in-process namespace. */
-export async function fireTimerIn(namespace: unknown, key: unknown, name: string, args: readonly unknown[], jurisdiction?: string): Promise<void> {
-  const ns = namespace as TimerNamespace | null;
+export async function fireTimerIn(binding: unknown, key: unknown, name: string, args: readonly unknown[], jurisdiction?: string): Promise<void> {
+  const ns = binding as TimerNamespace | null;
   if (ns?.__bynkInstance === undefined) {
     throw new Error("`fire` runs a timer of an agent the harness stands up in process, and this namespace is not one");
   }

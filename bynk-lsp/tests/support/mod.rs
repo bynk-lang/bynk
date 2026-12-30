@@ -137,7 +137,9 @@ pub fn wrap_for_parse(name: &str, stripped_body: &str) -> String {
         Wrap::Item => format!("context Scaffold\n\n{stripped_body}\n"),
         Wrap::Handler => format!("context Scaffold\n\nservice Scaffold {{\n{stripped_body}\n}}\n"),
         Wrap::AgentHandler => {
-            format!("context Scaffold\n\nagent Scaffold {{\nkey id: String\n{stripped_body}\n}}\n")
+            format!(
+                "context Scaffold\n\nagent Scaffold {{\nkey id: String\nstore n: Cell[Int]\n{stripped_body}\n}}\n"
+            )
         }
         Wrap::Suite => format!("suite Scaffold {{\n{stripped_body}\n}}\n"),
         Wrap::Case => format!("suite Scaffold {{\ncase \"t\" {{\n{stripped_body}\n}}\n}}\n"),
