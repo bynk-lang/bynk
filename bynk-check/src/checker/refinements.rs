@@ -798,9 +798,15 @@ pub(crate) fn check_refinement(
                         _ => None,
                     })
                     .min();
-                if let Err(e) = check_matches_pattern(literal, pred.span, max_len) {
-                    errors.push(e);
+                let refused = check_matches_pattern(literal, pred.span, max_len).err();
+                // A bounded polynomial pattern is only a warning, so it still runs.
+                if refused
+                    .as_ref()
+                    .is_none_or(|e| e.category == "bynk.types.polynomial_regex_capped")
+                {
+                    errors.extend(inline_flags_warning(literal, pred.span));
                 }
+                errors.extend(refused);
             }
             PredKind::InRange(lo, hi) => {
                 if lo.value > hi.value {
@@ -1879,6 +1885,29 @@ pub(crate) fn check_regex_literal(
         return Err(e);
     }
     Ok((pat, flags))
+}
+
+/// #5735: a flag group inside a pattern (`(?i:…)`) is ES2025. The Workers
+/// runtime and Node 24 build it; Node 22, which Bynk supports, throws. A leading
+/// `(?i)` runs everywhere, because it becomes a `RegExp` flag. The pattern worked
+/// in 1.x before this check, so the stability promise wants a warning for a minor
+/// release before it is refused.
+pub(crate) fn inline_flags_warning(literal: &str, span: Span) -> Option<CompileError> {
+    let group = crate::regex_groups::inline_flag_group(literal)?;
+    Some(
+        CompileError::new(
+            "bynk.types.regex_inline_flags",
+            span,
+            format!("the flag group `{group}…)` inside this pattern fails on Node 22"),
+        )
+        .with_note(
+            "Node 22 throws when it builds the pattern; the Workers runtime and Node 24 accept \
+             it. Put the flags at the start, as in `(?i)issue`, which works everywhere and \
+             applies to the whole pattern; to ignore case in one part only, write both cases, \
+             as in `[Ii]ssue`",
+        )
+        .with_note("a later 1.x release will refuse a flag group inside a pattern"),
+    )
 }
 
 /// A leading `(?flags)` group of letters, split off: the rest of the pattern

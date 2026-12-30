@@ -89,7 +89,8 @@ it runs as a JavaScript `RegExp` in **Unicode mode** (`u`), so `Matches(r"[\p{L}
 internationalised name and `Matches(".")` admits one astral character, not half of one. `\w`, `\d` and `\b`
 stay ASCII (use `\p{L}` and `\p{Nd}`). The pattern may open with one flag group, `(?i)` or `(?s)`, each at most
 once, which becomes the `RegExp` flags (`Matches(r"(?i)[a-z]{3}-\d{4}")`); `(?m)` means nothing when the whole string
-is tested and is `bynk.types.invalid_regex`, as is a pattern invalid under `u`. The `RegExp` is built once, not on every check.
+is tested and is `bynk.types.invalid_regex`, as is a pattern invalid under `u`. A flag group inside the pattern,
+such as `(?i:…)`, fails on Node 22 and draws the warning `bynk.types.regex_inline_flags`. The `RegExp` is built once, not on every check.
 In the published OpenAPI a `(?i)` pattern is written out letter by letter (`[aA]`); one that cannot be
 (a property escape under `i`) is left out and the schema's `description` says so, so a published pattern never disagrees
 with the check.

@@ -61,9 +61,61 @@ pub fn duplicate_group_name(pattern: &str) -> Option<String> {
         .map(|(_, n)| n.clone())
 }
 
+/// #5735: the opening of `pattern`'s first inline flag group, such as `(?i:` or
+/// `(?i-s:`, if it has one. A leading `(?i)` is not one, nor is a `(?:`, an
+/// escaped parenthesis or a parenthesis inside a character class.
+pub fn inline_flag_group(pattern: &str) -> Option<&str> {
+    let mut in_class = false;
+    let mut chars = pattern.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            // An escape consumes the next character, whatever it is.
+            '\\' => {
+                chars.next();
+            }
+            '[' => in_class = true,
+            ']' => in_class = false,
+            '(' if !in_class => {
+                if let Some(rest) = pattern[i..].strip_prefix("(?")
+                    && let Some(flags) = rest.find(':')
+                    && flags > 0
+                    && rest[..flags]
+                        .chars()
+                        .all(|c| c == '-' || c.is_ascii_alphabetic())
+                {
+                    return Some(&pattern[i..i + "(?".len() + flags + 1]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{duplicate_group_name, group_names};
+    use super::{duplicate_group_name, group_names, inline_flag_group};
+
+    #[test]
+    fn an_inline_flag_group_is_found_wherever_it_is() {
+        assert_eq!(inline_flag_group(r"(?i:issue) \d+"), Some("(?i:"));
+        assert_eq!(inline_flag_group(r"(?i)a(b(?-i:c))"), Some("(?-i:"));
+        assert_eq!(inline_flag_group(r"[\]](?s-i:.)"), Some("(?s-i:"));
+    }
+
+    #[test]
+    fn other_groups_are_not_inline_flag_groups() {
+        for p in [
+            "(?i)issue",
+            "(?:a)",
+            "(?=a:)(?!a:)(?<=a:)(?<!a:)(?<n>a:)",
+            r"\(?i:",
+            "[(?i:]",
+            "(?i)a:",
+        ] {
+            assert_eq!(inline_flag_group(p), None, "{p}");
+        }
+    }
 
     #[test]
     fn named_groups_come_out_in_order() {

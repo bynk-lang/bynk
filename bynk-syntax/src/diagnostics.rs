@@ -8249,6 +8249,18 @@ let up <- c.startTls()    // ✓ upgraded before anything is sent",
         example: "fn side(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<side>a)|(?<side>b)\")          // ✗ `side` names two groups\n}\n\nfn side(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<left>a)|(?<right>b)\")         // ✓\n}",
     },
     Explain {
+        code: "bynk.types.regex_inline_flags",
+        blurb: "A flag group inside a pattern, such as `(?i:…)`, is a recent addition to \
+                JavaScript. The Workers runtime and Node 24 accept it, but Node 22, which Bynk \
+                supports, throws when it builds the pattern, so `bynk test` fails there. Put the \
+                flags at the start of the pattern, as in `(?i)…`: Bynk turns those into `RegExp` \
+                flags, which work everywhere and apply to the whole pattern. To ignore case in \
+                one part only, write both cases, as in `[Ii]ssue`. This is a warning, and a later \
+                1.x release will refuse the pattern.",
+        example: "fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i:issue) \\d+\")    // ✗ throws on Node 22\n}\n\n\
+                  fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i)issue \\d+\")     // ✓\n}",
+    },
+    Explain {
         code: "bynk.types.regex_no_named_groups",
         blurb: "`findRegexNamed` returns the first match's capture groups keyed by their names, and the names come from the pattern, which is a literal checked when the program compiles. A pattern with no named group, `(?<name>…)`, has nothing to key the result by, so it is refused. Name the groups you want, or use `findRegex`, which returns the groups by position (the whole match first).",
         example: "fn year(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(\\\\d{4})-(\\\\d{2})\")                 // ✗ no group is named\n}\n\nfn year(s: String) -> Option[Map[String, Option[String]]] {\n    s.findRegexNamed(\"(?<year>\\\\d{4})-(?<month>\\\\d{2})\")  // ✓\n}",
@@ -14244,6 +14256,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`findRegexNamed`'s pattern names a capture group more than once, which the runtimes refuse when the pattern is built.",
         &["method_call"],
     ),
+    warn(d(
+        "bynk.types.regex_inline_flags",
+        "A regex pattern has a flag group inside it, such as `(?i:…)`, which Node 22 refuses when the pattern is built (warning).",
+    )),
     dg(
         "bynk.types.regex_no_named_groups",
         "`findRegexNamed`'s pattern has no named capture group, so there is nothing to key its result by.",
