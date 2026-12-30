@@ -65,7 +65,7 @@ pub struct IssueReach {
 }
 
 impl IssueReach {
-    /// The actors `h` issues a session for, itself or through what it calls. None for a handler of a
+    /// The actors `h` issues a session for, itself or through what it calls. Empty for a handler of a
     /// file that did not check: that build has failed, and what it emits is not kept.
     pub fn issued_by(&self, h: &Handler) -> BTreeSet<IssuedActor> {
         self.issued_from(body_id(&h.body))
