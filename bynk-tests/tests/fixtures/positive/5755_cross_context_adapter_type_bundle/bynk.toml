@@ -3,4 +3,4 @@ name = "5755-cross-context-adapter-type-bundle"
 version = "0.1.0"
 
 [paths]
-include = ["src", "tests"]
+include = ["src"]

@@ -1,6 +1,0 @@
-suite plain as system {
-	case "a caller that does not consume `bynk` takes a cookie" {
-		let r <- api.POST("/login")
-		expect r is Ok("e")
-	}
-}
