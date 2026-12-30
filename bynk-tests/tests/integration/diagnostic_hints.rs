@@ -443,13 +443,10 @@ fn a_refused_timer_says_what_to_write() {
             panic!("{fixture}: expected a compile failure");
         };
         for (code, want) in *notes {
-            let mut found = failure
-                .errors
-                .iter()
-                .filter(|a| a.error.category == *code)
-                .flat_map(|a| &a.error.notes);
+            // An empty `want` asks only that the error is reported: its message says it all.
+            let mut found = failure.errors.iter().filter(|a| a.error.category == *code);
             assert!(
-                found.any(|n| n.contains(want)),
+                found.any(|a| want.is_empty() || a.error.notes.iter().any(|n| n.contains(want))),
                 "{fixture}: a note of `{code}` should say {want}"
             );
         }
