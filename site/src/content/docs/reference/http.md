@@ -235,6 +235,9 @@ service proxy from http {
 - **`ANY`** answers every method the platform delivers, `HEAD` and `OPTIONS` included,
   because the upstream has its own method contract. An `ANY` route must return
   `Effect[PassThrough]`, and no other route may (`bynk.http.pass_through_signature`).
+- **Its actor** refuses a caller as on any other route, `401` or `403`, before the handler runs, and
+  nothing is sent upstream. A [`SignedCookie`](/reference/actors/) actor's cross-site check runs on every
+  method but `GET`, `HEAD` and `OPTIONS`.
 - **`PassThrough`** is `Forward(response)`, an upstream's answer from
   [`Upstream.forward`](/reference/bynk-capabilities/#upstream), or `Respond(result)`, any
   `HttpResult[()]` answered locally. Where a program's own sum also declares `Forward` or

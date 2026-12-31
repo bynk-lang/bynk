@@ -1,0 +1,92 @@
+context demo
+
+// An `ANY` route's method is known only when a request arrives. Its actor refuses with `401` or `403`
+// as on any other route, and a `SignedCookie` actor's cross-site check skips the safe methods, lone or
+// in a sum. `any_route_actors.rs` drives the Worker this builds.
+consumes bynk { Upstream, InboundRequest, PassThrough, UpstreamError, Forwarded, Clock }
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor Token { auth = Bearer(secret = "AUTH_SECRET"), identity = UserId }
+
+actor Member { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour), identity = UserId }
+
+actor Admin {
+	auth = SignedCookie(
+		secret = "ADMIN_KEY",
+		ttl = 1.hour,
+		cookie = "__Host-admin"
+	),
+	identity = UserId
+}
+
+capability Pages = Upstream @origin("https://upstream.example")
+
+capability ProxyLimit = RateLimit @limit(100) @period(60.seconds)
+
+fn answer(got: Result[Forwarded, UpstreamError]) -> PassThrough {
+	match got {
+		Ok(response) => Forward(response),
+		Err(_) => Respond(BadGateway("unreachable")),
+	}
+}
+
+service proxy from http {
+	on ANY("/token/*path") (path: String, request: InboundRequest)
+		-> Effect[PassThrough]
+		by Token
+		given Pages
+	{
+		let got <- Pages.forward(request, path)
+		answer(got)
+	}
+
+	on ANY("/member/*path") (path: String, request: InboundRequest)
+		-> Effect[PassThrough]
+		by Member
+		given Pages
+	{
+		let got <- Pages.forward(request, path)
+		answer(got)
+	}
+
+	@rateLimit(ProxyLimit, key: identity)
+	on ANY("/limited/*path") (path: String, request: InboundRequest)
+		-> Effect[PassThrough]
+		by Member
+		given Pages
+	{
+		let got <- Pages.forward(request, path)
+		answer(got)
+	}
+
+	on ANY("/either/*path") (path: String, request: InboundRequest)
+		-> Effect[PassThrough]
+		by who: Member | Token
+		given Pages
+	{
+		let got <- Pages.forward(request, path)
+		answer(got)
+	}
+
+	// Re-issues its caller's own session: nothing to plant, so a safe method is not checked.
+	on ANY("/slide/*path") (path: String, request: InboundRequest)
+		-> Effect[PassThrough]
+		by m: Member
+		given Clock
+	{
+		let c <- Member.issue(m.identity)
+		Respond(NoContent.withCookie(c))
+	}
+
+	// Issues another actor's session, so every method is checked for login CSRF.
+	on ANY("/elevate/*path") (path: String, request: InboundRequest)
+		-> Effect[PassThrough]
+		by m: Member
+		given Clock
+	{
+		let c <- Admin.issue(m.identity)
+		Respond(NoContent.withCookie(c))
+	}
+}

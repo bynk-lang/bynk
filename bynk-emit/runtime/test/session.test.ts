@@ -273,7 +273,7 @@ test("the default clock is Date.now", async () => {
 });
 
 // -- the router's cookie and CSRF helpers (http.ts) --------------------------------------------
-import { cookieObject, csrfAllowed, requestCookies, requestHeaders, sessionCookieOf } from "../src/http.ts";
+import { cookieObject, csrfAllowed, isSafeMethod, requestCookies, requestHeaders, sessionCookieOf } from "../src/http.ts";
 
 const req = (headers: Record<string, string>, url = "https://api.example.com/x", method = "POST") =>
   new Request(url, { method, headers });
@@ -363,6 +363,12 @@ test("csrf: with no Sec-Fetch-Site, this request's own origin passes, and a fore
   assert.equal(csrfAllowed(req({ origin: "https://evil.example" }), CORS), false);
   // The browser said cross-site: its own-origin claim does not rescue it.
   assert.equal(csrfAllowed(req({ "sec-fetch-site": "cross-site", origin: "https://api.example.com" }), []), false);
+});
+
+test("csrf: the methods an ANY route's check skips are GET, HEAD and OPTIONS, and no other", () => {
+  const safe = (method: string) => isSafeMethod({ method } as Request);
+  for (const m of ["GET", "HEAD", "OPTIONS"]) assert.equal(safe(m), true, m);
+  for (const m of ["POST", "PUT", "PATCH", "DELETE", "TRACE", "PROPFIND", "options", "", "GET "]) assert.equal(safe(m), false, m);
 });
 
 test("csrf: a request revealing neither header is refused", () => {

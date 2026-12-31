@@ -14,7 +14,8 @@
 use std::collections::HashMap;
 
 use bynk_syntax::ast::{
-    BinOp, ByClause, Expr, ExprKind, Handler, HandlerKind, ServiceProtocol, TypeRef, UnaryOp,
+    BinOp, ByClause, Expr, ExprKind, Handler, HandlerKind, HttpMethod, ServiceProtocol, TypeRef,
+    UnaryOp,
 };
 use bynk_syntax::span::Span;
 
@@ -604,16 +605,31 @@ pub fn bearer_claims_of_route(
 /// (`Actor.issue`), itself or through a function or service it calls ([`crate::issue_reach`]), is not a
 /// safe `GET` (which is outside fetch-metadata protection, and draws
 /// `bynk.actor.signed_cookie_issue_on_safe_method`), and is not guarded by a lone `SignedCookie` actor,
-/// whose own seam already runs the check. The wrapper and the entry that calls it both read this, off a
-/// table stamped once every unit is checked.
+/// whose own seam already runs the check. An `ANY` route's seam checks only the methods that are not
+/// safe, so one that issues any session but its caller's own is checked here as well, on every method.
+/// The wrapper and the entry that calls it both read this, off a table stamped once every unit is
+/// checked.
 pub fn route_checks_issue_csrf(
     handler: &Handler,
     is_get: bool,
     table: &crate::symbols::UnitTable,
 ) -> bool {
-    !is_get
-        && signed_cookie_seam_for(handler, &table.actors).is_none()
-        && !table.exec_plan.issues.issued_by(handler).is_empty()
+    if is_get {
+        return false;
+    }
+    let issues = &table.exec_plan.issues;
+    match signed_cookie_seam_for(handler, &table.actors) {
+        None => !issues.issued_by(handler).is_empty(),
+        Some(seam) => {
+            matches!(
+                handler.kind,
+                HandlerKind::Http {
+                    method: HttpMethod::Any,
+                    ..
+                }
+            ) && issues.issues_other_than(handler, &seam.actor)
+        }
+    }
 }
 
 /// The cookie name a `SignedCookie` actor issues and reads when `cookie` is not given.

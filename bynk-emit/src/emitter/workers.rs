@@ -1686,6 +1686,23 @@ pub(crate) fn csrf_origins(service: &ServiceDecl) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// Whether a request to a non-`GET` route passes the cross-site check against `origins`:
+/// `__csrfAllowed(request, [...])`. An `ANY` route also takes safe methods, which skip the check as
+/// a `GET` route's do: `(__isSafeMethod(request) || __csrfAllowed(request, [...]))`.
+pub(super) fn csrf_passes(method: bynk_model::IrHttpMethod, origins: Vec<TsExpr>) -> TsExpr {
+    let allowed = call(
+        ident("__csrfAllowed"),
+        vec![ident("request"), TsExpr::array(origins)],
+    );
+    if !matches!(method, bynk_model::IrHttpMethod::Any) {
+        return allowed;
+    }
+    or_expr(
+        call(ident("__isSafeMethod"), vec![ident("request")]),
+        allowed,
+    )
+}
+
 /// A `SignedCookie` actor's verification: the cross-site check for a state-changing
 /// request, the cookie, its signature and lifetime, the identity mint and, for a
 /// `sessions = true` actor, the session-live check. Every refusal goes through
@@ -1704,10 +1721,7 @@ pub(super) fn signed_cookie_seam_stmts(
             .map(|o| str_lit(crate::emitter::escape_ts_string(o)))
             .collect();
         stmts.push(if_(
-            not_expr(call(
-                ident("__csrfAllowed"),
-                vec![ident("request"), TsExpr::array(origins)],
-            )),
+            not_expr(csrf_passes(method, origins)),
             refused(failure, "Forbidden"),
         ));
     }

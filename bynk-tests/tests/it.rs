@@ -373,6 +373,8 @@ mod system {
     mod analyse_mode_corpus;
     #[path = "analytics_mapping_lock.rs"]
     mod analytics_mapping_lock;
+    #[path = "any_route_actors.rs"]
+    mod any_route_actors;
     #[path = "api_key_seam.rs"]
     mod api_key_seam;
     #[path = "asset_check_behaviour.rs"]

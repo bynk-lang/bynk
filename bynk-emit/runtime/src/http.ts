@@ -1796,6 +1796,13 @@ export function csrfAllowed(request: Request, allowedOrigins: readonly string[])
   return allowedOrigins.some((o) => o === origin && o !== "*" && o !== "null");
 }
 
+/** Whether `request`'s method is one the cross-site check skips. An `ANY` route learns its method
+ *  only here; an ordinary route's is known when it is compiled. The safe methods are listed, so any
+ *  other, known or not, is checked. */
+export function isSafeMethod(request: Request): boolean {
+  return request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS";
+}
+
 /** #3277 (decisions A, B): decode the request's `Cookie` header into the JSON
  *  object a record's codec reads, field by field, by the typed `query` rules (a
  *  name sent twice fills a `List`, and is otherwise refused; an unknown cookie is
@@ -2869,11 +2876,14 @@ const ownAnswers = new WeakSet<Response>();
  *  `ETag`, `304`, `HEAD` body, `Allow` or CORS is synthesised. Hop-by-hop headers,
  *  `proxy-authenticate`, `set-cookie` (slice 4 adds the opt-in) and the upstream's
  *  own `strict-transport-security` (the proxy's policy is stamped after) never
- *  pass. A `Respond` is an ordinary `HttpResult[()]` answer. */
+ *  pass. A `Respond` is an ordinary `HttpResult[()]` answer, and so is a bare
+ *  `HttpResult`: the route's actor refusing the caller (`401`, `403`) before the
+ *  handler runs. */
 export function passThroughResponse(
   result:
     | { readonly tag: "Forward"; readonly response: ForwardedView }
-    | { readonly tag: "Respond"; readonly result: HttpResult<unknown> },
+    | { readonly tag: "Respond"; readonly result: HttpResult<unknown> }
+    | HttpResult<unknown>,
   request: Request,
   opts?: {
     readonly weakEtag?: boolean;
@@ -2884,8 +2894,9 @@ export function passThroughResponse(
     readonly edgeCache?: boolean;
   },
 ): Response {
-  if (result.tag === "Respond") {
-    const answer = httpResultToResponse(result.result, () => null, { problem: opts?.problem });
+  if (result.tag !== "Forward") {
+    const local = result.tag === "Respond" ? result.result : result;
+    const answer = httpResultToResponse(local, () => null, { problem: opts?.problem });
     const own = request.method.toUpperCase() === "HEAD" ? headResponse(answer) : answer;
     ownAnswers.add(own);
     return own;

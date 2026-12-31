@@ -584,7 +584,8 @@ body `match`es. An `Oidc` member verifies `Authorization: Bearer` against the is
 `SignedCookie` member reads its cookie and, on a state-changing method, applies the cross-site check
 before verifying, recording a refusal in `__csrfRefused` instead of resolving. If no member verifies,
 the wrapper returns `HttpResult.Unauthorized` (401) fail-closed, before the body, or
-`HttpResult.Forbidden` (403) when a cookie arm's cross-site check refused the request; otherwise it parses
+`HttpResult.Forbidden` (403) when a cookie arm's cross-site check refused the request (an `ANY` route's method
+is known only at run time, so its check is guarded by `__isSafeMethod(request)`); otherwise it parses
 the `body` param from the same bytes and dispatches. No member re-reads the
 request — composing a header member with a body member never re-reads or
 re-serialises.

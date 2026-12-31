@@ -325,6 +325,16 @@ test("D8: a Respond answers locally, as an ordinary HttpResult", async () => {
   assert.equal(r.headers.get("location"), "/blog/");
 });
 
+test("D9: an actor's refusal, a bare HttpResult, is answered as its own status, never as a fault", async () => {
+  for (const [tag, status] of [["Unauthorized", 401], ["Forbidden", 403]] as const) {
+    const r = passThroughResponse({ tag }, new Request("https://p.example/blog"));
+    assert.equal(r.status, status);
+    const head = passThroughResponse({ tag }, new Request("https://p.example/blog", { method: "HEAD" }));
+    assert.equal(head.status, status);
+    assert.equal(await head.text(), "");
+  }
+});
+
 // D20: the unit tier's `Upstream` double runs the shipped policy, and only the exchange is the
 // suite's.
 
