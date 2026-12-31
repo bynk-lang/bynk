@@ -150,6 +150,9 @@ triage = true
 [files."bynk-project/src/email_deploy.rs"]
 triage = true
 
+[files."bynk-project/src/faults.rs"]
+exempt = "reads `bynk.toml` as text; no separator logic, process, signal or `cfg` on the platform"
+
 [files."bynk-project/src/hyperdrive.rs"]
 triage = true
 
@@ -296,6 +299,9 @@ triage = true
 
 [files."bynk/src/explain.rs"]
 triage = true
+
+[files."bynk/src/faults.rs"]
+exempt = "reads `bynk.toml`, an environment variable and the clock, and makes one HTTPS request; no separator logic, process, signal or `cfg` on the platform"
 
 [files."bynk/src/fetch.rs"]
 triage = true

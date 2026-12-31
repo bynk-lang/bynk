@@ -39,6 +39,7 @@ pub mod email_deploy;
 pub mod env_protocol;
 pub mod envelope_types;
 pub mod environment;
+pub mod faults;
 pub mod graph;
 pub mod hyperdrive;
 pub mod json;

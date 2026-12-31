@@ -1122,6 +1122,19 @@ The experimental items, such as `bynk.cloudflare.RateLimit` and
 `bynk.cloudflare.EdgeCache`, are listed on the
 [first-party capabilities](/reference/bynk-capabilities/#stability) page.
 
+## `[faults]`
+
+Where the project's copy of [Bynk Faults](https://github.com/bynk-lang/faults) is, for
+[`bynk faults`](/reference/tooling/bynk-cli/#bynk-faults) (experimental). Nothing else
+reads it.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `url` | string | unset | `https://` and a host, with no path. `http://` is accepted for `localhost`. |
+
+The key that reads it is never written here. It comes from the `BYNK_FAULTS_KEY`
+environment variable.
+
 ## `[test]`
 
 Deployments that [`bynk test --against <name>`](/reference/tooling/bynk-cli/#bynk-test) may

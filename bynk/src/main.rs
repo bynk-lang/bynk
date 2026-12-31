@@ -193,6 +193,9 @@ fn run() -> ExitCode {
             Some(root) => bynk::openapi::run(&root, service.as_deref(), out.as_deref(), format),
             None => ExitCode::FAILURE,
         },
+        Command::Faults(args) => {
+            bynk::faults::run(find_project_root(&args.project).as_deref(), &args)
+        }
         Command::Forecast(args) => match project_root(&args.input, args.lock.options()) {
             Some(root) => bynk::forecast::run(&root, &args),
             None => ExitCode::FAILURE,

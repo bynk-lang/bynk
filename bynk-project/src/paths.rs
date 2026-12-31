@@ -196,6 +196,8 @@ pub enum ProjectPathsError {
     BadTestTarget { target: String, reason: String },
     /// #3321: a `[test] postgres` value that is not one the key accepts.
     BadTestPostgres { reason: String },
+    /// A `[faults] url` that isn't the address of a copy of Bynk Faults.
+    BadFaults { reason: String },
     /// #2207 (`project_and_package`): both `[project]` and `[package]`, so the
     /// project would have two names.
     ProjectAndPackage,
@@ -309,6 +311,7 @@ pub const MANIFEST_TABLES: &[(&str, &[&str])] = &[
     ("profile", PROFILE_NAMES),
     ("unstable", &["allow"]),
     ("test", &["targets", "mutate", "postgres"]),
+    ("faults", &["url"]),
     ("workspace", &["members", "exclude"]),
     // #3941: the build-time variables of `env(NAME)` constants. Their keys are
     // the user's own names, so the key lists are empty (unchecked here) and
@@ -519,6 +522,7 @@ impl std::fmt::Display for ProjectPathsError {
             ProjectPathsError::BadTestPostgres { reason } => {
                 write!(f, "`[test]` `postgres` {reason}")
             }
+            ProjectPathsError::BadFaults { reason } => write!(f, "`[faults]` `url` {reason}"),
             ProjectPathsError::ProjectAndPackage => write!(
                 f,
                 "`bynk.toml` has both `[project]` and `[package]` — a package is named by `[package] name`, so remove `[project]`"
@@ -698,6 +702,7 @@ pub fn check_manifest_str(content: &str) -> Result<(), ProjectPathsError> {
                 drop(test_targets_from(entries)?);
                 test_postgres_from(entries)?;
             }
+            "faults" => drop(crate::faults::faults_url_from(entries)?),
             "project" => crate::manifest::check_edition("project", entries)?,
             "package" => {
                 drop(crate::manifest::package_config_from(entries)?);

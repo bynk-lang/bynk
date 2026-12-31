@@ -652,6 +652,17 @@ struct EnvEntry {
 #[allow(dead_code)]
 struct EnvTable(std::collections::BTreeMap<String, EnvEntry>);
 
+/// The project's copy of Bynk Faults, which `bynk faults` reads. Experimental.
+#[derive(JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[allow(dead_code)]
+struct FaultsTable {
+    /// Where the copy is served: `https://` and a host, with no path. The key
+    /// that reads it is never written here: it comes from the
+    /// `BYNK_FAULTS_KEY` environment variable.
+    url: Option<String>,
+}
+
 /// Makes this directory a workspace root: a group of projects that `bynk
 /// check`, `fmt` and `test` run across. A workspace root isn't a project:
 /// its `bynk.toml` holds only `[workspace]` and `[registries]`.
@@ -684,6 +695,7 @@ pub fn table_schema(name: &str, generator: &mut SchemaGenerator) -> Option<Schem
         "profile" => generator.subschema_for::<ProfileTable>(),
         "unstable" => generator.subschema_for::<UnstableTable>(),
         "test" => generator.subschema_for::<TestTable>(),
+        "faults" => generator.subschema_for::<FaultsTable>(),
         "package" => generator.subschema_for::<PackageTable>(),
         "workspace" => generator.subschema_for::<WorkspaceTable>(),
         "dependencies" => generator.subschema_for::<DependenciesTable>(),

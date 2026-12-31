@@ -85,7 +85,7 @@ pub const COMMAND_GROUPS: &[(&str, &[&str])] = &[
     (
         "Run and deploy",
         &[
-            "dev", "deploy", "revert", "tail", "forecast", "migrate", "lock",
+            "dev", "deploy", "revert", "tail", "faults", "forecast", "migrate", "lock",
         ],
     ),
     (
@@ -710,6 +710,7 @@ pub enum Command {
         #[command(flatten)]
         lock: LockArgs,
     },
+    Faults(crate::faults::FaultsArgs),
     Forecast(crate::forecast::ForecastArgs),
     /// Mint a credential for the project's own Bearer actor.
     ///

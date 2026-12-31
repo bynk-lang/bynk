@@ -172,6 +172,7 @@ bynk <command> [options]
 | [`bynk compile`](#bynk-compile) | Compile a project to TypeScript in a directory, optionally from unsaved editor buffers. |
 | [`bynk client`](#bynk-client) | Write a typed TypeScript client for the project's `from http` services (experimental). |
 | [`bynk openapi`](#bynk-openapi) | Write an OpenAPI 3.1 document for the project's `from http` services. |
+| [`bynk faults`](#bynk-faults) | List the faults of the project's deployed Workers, from its copy of Bynk Faults (experimental). |
 | [`bynk forecast`](#bynk-forecast) | Forecast what the project will cost on Cloudflare in a month. |
 | [`bynk token`](#bynk-token) | Mint a credential for the project's own `Bearer` actor, to call a guarded route by hand. |
 | [`bynk fmt`](#bynk-fmt) | Format `.bynk` source files in place. |
@@ -1608,6 +1609,51 @@ The project must check clean; otherwise the command lists the errors and writes
 nothing. It exits non-zero when the project has no `from http` service, when
 `--service` names none, and when two selected services answer the same method and
 path.
+
+---
+
+## `bynk faults`
+
+List the faults of the project's deployed Workers, each at its `.bynk` line. They come
+from the project's copy of [Bynk Faults](https://github.com/bynk-lang/faults), a Worker
+that collects them in your own Cloudflare account. The command is **experimental**: it
+and its output may change in any release.
+
+```text
+bynk faults [ID] [--project PATH] [--url URL] [--worker NAME] [--all] [--message] [--format text|json]
+```
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `ID` | the list | The number of one fault, to see its `.bynk` lines and its latest sightings. |
+| `--project` | `.` | A project directory, or any path inside one. |
+| `--url` | [`[faults] url`](/reference/tooling/manifest/#faults) | Read this copy of Bynk Faults instead, such as production's. |
+| `--worker` | every Worker | List only this Worker's faults. |
+| `--all` | off | List faults marked as fixed or ignored too. |
+| `--message` | off | With `ID`, show the fault's message, which can hold your users' data. |
+| `--format` | `text` | `text` or `json`. `json` is Bynk Faults' own answer. |
+
+Set the address once, in `bynk.toml`, and the read key in the environment:
+
+```toml
+[faults]
+url = "https://faults.example.com"
+```
+
+```sh
+export BYNK_FAULTS_KEY=…   # from `./deploy.sh <folder> --new-read-key`
+bynk faults
+bynk faults 12
+```
+
+The copy needs the read-only API, which came after Bynk Faults 0.1.0. The key goes only
+to the address you set, and never through a redirect, so the command can't read a copy
+that is behind a sign-in page such as Cloudflare Access.
+
+The list says which Workers have been heard from, and whether Bynk Faults itself had
+trouble, so that an empty one can be trusted. The command only reads: mark a fault as
+fixed on its page. It exits zero whether or not there are faults, and non-zero when it
+couldn't read them.
 
 ---
 
