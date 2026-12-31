@@ -207,10 +207,7 @@ fn try_rename(
         .snapshots
         .iter()
         .map(|(p, t)| {
-            let t = match plan.edits.get(p) {
-                Some(spans) => index_queries::apply_edits(t, spans, new_name),
-                None => t.clone(),
-            };
+            let t = plan.apply(p, t);
             (p.clone(), t)
         })
         .collect();

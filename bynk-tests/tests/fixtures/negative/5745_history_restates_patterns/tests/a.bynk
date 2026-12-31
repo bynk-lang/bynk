@@ -1,0 +1,19 @@
+suite a
+
+property "alternative" {
+	for all run: History[Order] {
+		expect run.all((s) => s.new.status is Cancelled implies s.old.status is Placed | Cancelled)
+	}
+}
+
+property "payload" {
+	for all run: History[Order] {
+		expect run.all((s) => s.old.note is Some(_) implies s.new.note is Some(_))
+	}
+}
+
+property "simple" {
+	for all run: History[Order] {
+		expect run.all((s) => s.old.status is Cancelled implies s.new.status is Cancelled)
+	}
+}

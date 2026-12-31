@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "provides": {
+    "eat": "b51239e1d37137e0"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "eat": "Svc(\"eat\",P(\"c\",Rec(\"Cookie\",F(\"crumbs\",B(\"Int\")))),Ret(B(\"Int\")))"
+  }
+}

@@ -4734,9 +4734,14 @@ impl<'a> Ctx<'a> {
     ///
     /// [`Self::reads_cell`] is the same question for a `Cell` alone.
     pub fn record_store_use(&mut self, id: &Ident) {
-        let Some(owner) = &self.store_names else {
-            return;
-        };
+        if let Some(key) = self.store_use_key(id) {
+            self.refs.record(id.span, SymbolKind::Field, &key);
+        }
+    }
+
+    /// The `store` field `id` names here (`Agent.field`), when it names one ([`Self::record_store_use`]).
+    fn store_use_key(&self, id: &Ident) -> Option<String> {
+        let owner = self.store_names.as_ref()?;
         let name = id.name.as_str();
         // A `Cell` lives in the outermost scope, so only an inner binding shadows it; a collection is
         // in no scope, so any binding does.
@@ -4745,15 +4750,11 @@ impl<'a> Ctx<'a> {
         } else if owner.collections.contains(name) {
             0
         } else {
-            return;
+            return None;
         };
-        if owner.params.contains(name)
-            || self.scopes.iter().skip(skip).any(|s| s.contains_key(name))
-        {
-            return;
-        }
-        let key = format!("{}.{name}", owner.agent);
-        self.refs.record(id.span, SymbolKind::Field, &key);
+        let hidden = owner.params.contains(name)
+            || self.scopes.iter().skip(skip).any(|s| s.contains_key(name));
+        (!hidden).then(|| format!("{}.{name}", owner.agent))
     }
 
     /// #4980: record `id` as a use of the `store` field it names whatever is in scope, for a place
@@ -4786,7 +4787,13 @@ impl<'a> Ctx<'a> {
     /// #5742: the type of the binding a record's shorthand field `{ name }` reads. Inside a `:=`, a
     /// shorthand that reads the cell being written is noted ([`Self::begin_cell_write`]): it is no
     /// expression, so [`expr_reads_ident`] does not see it.
-    pub fn shorthand_ty(&mut self, name: &str) -> Option<TyId> {
+    ///
+    /// #5748: a read of the agent's cell is recorded as a use of it, beside the record field's own.
+    pub fn shorthand_ty(&mut self, id: &Ident) -> Option<TyId> {
+        let name = id.name.as_str();
+        if let Some(key) = self.store_use_key(id) {
+            self.refs.record_shorthand_read(id.span, &key);
+        }
         if self.reads_cell(name)
             && let Some(w) = self.store_names.as_mut().and_then(|n| n.writing.as_mut())
             && w.cell == name

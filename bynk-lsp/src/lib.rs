@@ -5652,10 +5652,7 @@ impl LanguageServer for Backend {
         // refuse a valid rename.
         let mut overlay = std::collections::HashMap::new();
         for (rel_path, text) in &analysis.snapshots {
-            let edited = match plan.edits.get(rel_path) {
-                Some(spans) => crate::index_queries::apply_edits(text, spans, &plan.new_name),
-                None => text.clone(),
-            };
+            let edited = plan.apply(rel_path, text);
             let abs = analysis.project_root.join(rel_path);
             let abs = abs.canonicalize().unwrap_or(abs);
             overlay.insert(abs, edited);
@@ -5705,13 +5702,7 @@ impl LanguageServer for Backend {
         let edited_texts: std::collections::HashMap<PathBuf, String> = analysis
             .snapshots
             .iter()
-            .map(|(p, t)| {
-                let edited = match plan.edits.get(p) {
-                    Some(spans) => crate::index_queries::apply_edits(t, spans, &plan.new_name),
-                    None => t.clone(),
-                };
-                (p.clone(), edited)
-            })
+            .map(|(p, t)| (p.clone(), plan.apply(p, t)))
             .collect();
         crate::index_queries::doc_links_rebound(
             (&analysis.index, &analysis.doc_scope, &analysis.locals),
@@ -5782,7 +5773,7 @@ impl LanguageServer for Backend {
                 .map(|span| {
                     let text_edit = TextEdit {
                         range: crate::position::span_to_range(text, *span),
-                        new_text: plan.new_name.clone(),
+                        new_text: plan.new_text(rel_path, *span),
                     };
                     match &annotation {
                         Some(_) => OneOf::Right(AnnotatedTextEdit {
@@ -10054,12 +10045,12 @@ mod tests {
         assert!(clash.is_err(), "a clash is refused: {clash:?}");
     }
 
-    /// #5742: a record's shorthand field that reads a cell (`Snap { total }`) names the record's field
-    /// at that span, so a rename of the cell can't rewrite it. The rename is refused, never applied
-    /// around it.
+    /// #5748: a record's shorthand field that reads a cell (`Snap { total }`) is a use of the cell and of
+    /// the record's field at one span. Find references on the cell lists it, and a rename of the cell
+    /// writes the field out, leaving alone a shorthand that reads a local of the same name.
     #[tokio::test]
-    async fn a_store_field_read_by_a_shorthand_is_not_renamed_around_it() {
-        let src = "context demo.a\n\ntype Snap = { total: Int }\n\nagent Counter {\n  key id: String\n  store total: Cell[Int] = 0\n\n  on call view() -> Effect[Snap] {\n    Snap { total }\n  }\n}\n";
+    async fn a_store_field_read_by_a_shorthand_is_found_and_renamed() {
+        let src = "context demo.a\n\ntype Snap = { total: Int }\n\nagent Counter {\n  key id: String\n  store total: Cell[Int] = 0\n\n  on call view() -> Effect[Snap] {\n    Snap { total }\n  }\n\n  on call both() -> Effect[Int] {\n    let a = Snap { total }\n    a.total + total\n  }\n\n  on call other(n: Int) -> Effect[Snap] {\n    if n > 0 {\n      let total = n\n      Snap { total }\n    } else { Snap { total: total } }\n  }\n}\n";
         let s = scratch_project(
             "rename_store_field_shorthand",
             &[
@@ -10070,20 +10061,56 @@ mod tests {
         let backend = backend_at(&s.0).await;
         let uri = file_uri(&s.0, "src/demo/a.bynk");
         backend.run_round().await;
-        let renamed = backend
-            .rename(RenameParams {
-                text_document_position: TextDocumentPositionParams {
-                    text_document: TextDocumentIdentifier { uri },
-                    position: crate::position::offset_to_position(
-                        src,
-                        src.find("total: Cell").unwrap() + 1,
-                    ),
+        let at_cell = |uri: Url| TextDocumentPositionParams {
+            text_document: TextDocumentIdentifier { uri },
+            position: crate::position::offset_to_position(
+                src,
+                src.find("total: Cell").unwrap() + 1,
+            ),
+        };
+        let refs = backend
+            .references(ReferenceParams {
+                text_document_position: at_cell(uri.clone()),
+                work_done_progress_params: Default::default(),
+                partial_result_params: Default::default(),
+                context: ReferenceContext {
+                    include_declaration: false,
                 },
+            })
+            .await
+            .expect("references must not error")
+            .expect("the cell has uses");
+        let lines: Vec<u32> = refs.iter().map(|r| r.range.start.line).collect();
+        assert_eq!(lines, [9, 13, 14, 21], "each read of the cell, in order");
+
+        let edit = backend
+            .rename(RenameParams {
+                text_document_position: at_cell(uri),
                 new_name: "count".into(),
                 work_done_progress_params: Default::default(),
             })
-            .await;
-        assert!(renamed.is_err(), "refused: {renamed:?}");
+            .await
+            .expect("not refused")
+            .expect("an edit");
+        let Some(DocumentChanges::Edits(files)) = edit.document_changes else {
+            panic!("versioned edits");
+        };
+        let mut renamed = src.to_string();
+        for edit in files[0].edits.iter().rev() {
+            let OneOf::Left(edit) = edit else {
+                panic!("a plain edit");
+            };
+            let at = |p| crate::position::position_to_offset(src, p).unwrap();
+            renamed.replace_range(at(edit.range.start)..at(edit.range.end), &edit.new_text);
+        }
+        assert_eq!(files.len(), 1);
+        assert_eq!(
+            renamed,
+            src.replace("store total: Cell", "store count: Cell")
+                .replacen("Snap { total }", "Snap { total: count }", 2)
+                .replace("a.total + total", "a.total + count")
+                .replace("{ total: total }", "{ total: count }")
+        );
     }
 
     const LOST_VALUE_SRC: &str = "context shop.cart\n\nevent Paid = {\n  orderId: String,\n}\n\nagent Cart {\n  key id: String\n  store total: Cell[Int] = 0\n  store note: Cell[String] = \"\"\n\n  on call bump(n: Int) -> Effect[Int] {\n    total := n\n    Effect.pure(total)\n  }\n}\n";

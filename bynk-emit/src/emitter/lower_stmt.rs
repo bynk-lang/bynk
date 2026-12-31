@@ -1750,7 +1750,8 @@ fn match_if_chain(
                 arm_body.extend(guard_lowered.pre_items());
                 let mut guarded = Body::new();
                 match_body(&mut guarded, &arm.body, cx, async_tail);
-                push_if_then(arm_body, guard_lowered.expr, guarded);
+                let guard = super::lower::expect_narrowing::widen_constant(guard_lowered.expr);
+                push_if_then(arm_body, guard, guarded);
             } else {
                 match_body(arm_body, &arm.body, cx, async_tail);
             }

@@ -1,0 +1,5 @@
+context tin
+
+type Cookie = { crumbs: Int }
+
+service eat { on call(c: Cookie) -> Effect[Int] by Caller { c.crumbs } }

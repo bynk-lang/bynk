@@ -1,13 +1,7 @@
 suite demo.fast {
-  // Only the branch the `if` takes is tried, so forcing it `true` is not noticed by the suite.
-  case "narrow takes its branch" {
-    expect narrow(1, true) == "big"
-  }
-
-  // Both outcomes are tried, so the suite notices the forced condition.
-  case "twice takes both" {
-    expect twice(1, true) == "big"
-    expect twice(1, false) == "ok"
-    expect twice(0, false) == "none"
+  // `!=` in place of the first `==` still answers `few`, so the suite does not notice that mutant; it
+  // does notice `&&`.
+  case "band takes its guard's second half" {
+    expect band(2) == "few"
   }
 }

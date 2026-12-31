@@ -36,7 +36,7 @@ export function authorise(card: number): Result<number, Problem> {
  */
 export function label(o: Option<number>): string {
   const n = (() => {
-    if (true) {
+    if (true as boolean) {
       const __letElse2308 = o;
       switch (__letElse2308.tag) {
         case "Some": {

@@ -592,8 +592,8 @@ fn mutate_fast_reports_what_a_default_run_reports_when_tsc_rejects_nothing() {
     );
 }
 
-/// #5302 slice 3: a mutant Bynk's checker accepts and `tsc` refuses (an `if` forced `true` leaves
-/// its `else`'s `match` narrowed to one arm). A default run calls it `invalid`. A fast run runs it:
+/// #5302 slice 3: a mutant Bynk's checker accepts and `tsc` refuses (a `match` guard that compares
+/// a number already known to be 1 with 2). A default run calls it `invalid`. A fast run runs it:
 /// where no case fails it survives and is re-verified, so it is `invalid` too; where a case fails
 /// an assertion it is `killed`, the one difference the report states.
 #[test]
@@ -610,19 +610,20 @@ fn mutate_fast_rechecks_a_survivor_tsc_would_have_rejected() {
         .remove("fast")
         .expect("a fast run says so");
     let (d, f) = (statuses(&default), statuses(&fast));
-    assert!(d.contains(&"narrow big→true invalid".to_string()), "{d:?}");
-    assert!(d.contains(&"twice big→true invalid".to_string()), "{d:?}");
+    assert!(d.contains(&"band ==→!= invalid".to_string()), "{d:?}");
+    assert!(d.contains(&"band ||→&& invalid".to_string()), "{d:?}");
     // The survivor was run, re-verified, and is `invalid` as in a default run.
-    assert!(f.contains(&"narrow big→true invalid".to_string()), "{f:?}");
+    assert!(f.contains(&"band ==→!= invalid".to_string()), "{f:?}");
     // The mutant a case fails by an assertion is `killed` in a fast run: the difference.
-    assert!(f.contains(&"twice big→true killed".to_string()), "{f:?}");
+    assert!(f.contains(&"band ||→&& killed".to_string()), "{f:?}");
     let differing: Vec<_> = d.iter().zip(&f).filter(|(a, b)| a != b).collect();
     assert_eq!(
         differing.len(),
         1,
         "only that mutant differs: {differing:?}"
     );
-    assert_eq!(note, serde_json::json!({ "reverified": 1, "changed": 1 }));
+    // The other survivor re-verified is the guard forced to `true`, which `tsc` accepts.
+    assert_eq!(note, serde_json::json!({ "reverified": 2, "changed": 1 }));
 }
 
 /// `--mutate-fast` is for `--mutate`.

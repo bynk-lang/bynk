@@ -491,6 +491,7 @@ fn index_units(builder: &mut IndexBuilder, parsed: &[ParsedFile]) -> Vec<RefEdge
         namespace: None,
         owner: None,
         provides: false,
+        shorthand: false,
     };
     for pf in parsed {
         if pf.is_synthetic() {

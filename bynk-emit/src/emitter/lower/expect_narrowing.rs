@@ -247,6 +247,21 @@ pub(in crate::emitter) struct Branches {
     in_else: HashSet<String>,
 }
 
+/// #5746: a condition that is a bare `true` or `false`, as `true as boolean`. TypeScript takes the branch
+/// a literal rules out as unreachable and narrows what it reads to `never`, so a branch that reads a
+/// union's fields would not type-check. Any other condition is returned as it is.
+pub(in crate::emitter) fn widen_constant(cond: bynk_ts::TsExpr) -> bynk_ts::TsExpr {
+    let mut bare = &cond;
+    while let bynk_ts::TsExpr::Paren(inner) = bare {
+        bare = inner;
+    }
+    if matches!(bare, bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Bool(_))) {
+        crate::ts_build::as_expr(bare.clone(), bynk_ts::TsType::named("boolean"))
+    } else {
+        cond
+    }
+}
+
 /// #4520: `cond` guards an `if`. Returns it with its own later comparisons widened, and leaves
 /// `cx` as the `then` branch sees it; [`Branches::else_branch`] switches to the `else`, and
 /// [`Branches::leave`] ends the narrowing.
@@ -255,7 +270,7 @@ pub(in crate::emitter) fn enter_branches(
     cx: &mut LowerCtx,
 ) -> (bynk_ts::TsExpr, Branches) {
     let outer = cx.narrowed_reads.clone();
-    let (cond, keys) = walk(cond, cx);
+    let (cond, keys) = walk(widen_constant(cond), cx);
     let mut in_else = outer.clone();
     in_else.extend(keys.when_false);
     cx.narrowed_reads.extend(keys.when_true);

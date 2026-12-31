@@ -1,0 +1,6 @@
+[project]
+name = "5707-stub-calls-decoding-helper"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

@@ -1,0 +1,7 @@
+// #5760: `r.cookies()` is a list of `bynk`'s `Cookie`, not of `tin`'s type of that name.
+suite web as system {
+  case "x" {
+    let r <- api.POST("/web")
+    expect r.cookies().map((c) => c.name) == ["a"]
+  }
+}

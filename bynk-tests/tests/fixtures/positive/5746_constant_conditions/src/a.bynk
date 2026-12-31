@@ -1,0 +1,21 @@
+// #5746: TypeScript narrows what a literal condition rules out to `never`, so it is widened.
+context a
+
+fn f(s: String, x: Option[String]) -> Bool {
+	if x is Some(s) { s == "a" } else { false }
+}
+
+fn g(x: Option[String]) -> Bool {
+	if true { true } else {
+		let Some(s) = x else { false }
+		s == "a"
+	}
+}
+
+fn h(x: Option[String]) -> Int {
+	match x {
+		Some(_) if true => 1
+		Some(s) => s.length()
+		_ => 0
+	}
+}

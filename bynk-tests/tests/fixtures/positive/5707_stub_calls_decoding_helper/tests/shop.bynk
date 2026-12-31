@@ -1,0 +1,27 @@
+// #5707: a stub's value lowers the helpers it calls against the suite's own types, as a case does.
+suite shop {
+	type Flag = { name: String, on: Bool }
+
+	const Wanted: String = "a"
+
+	fn decoded(text: String) -> List[Flag] {
+		match Json.decodeSql[List[Flag]](text) {
+			Ok(rows) => rows,
+			Err(_) => [],
+		}
+	}
+
+	fn flags(text: String) -> String {
+		if decoded(text).any((f) => f.on && f.name == Wanted) { "on" } else { "off" }
+	}
+
+	case "called in a case" {
+		expect flags("[{\"name\":\"a\",\"on\":1}]") == "on"
+	}
+
+	case "called from a stub's value" {
+		stub Rows.read() returns flags("[{\"name\":\"a\",\"on\":1}]")
+		let got <- ping.call()
+		expect got == "on"
+	}
+}

@@ -1,0 +1,7 @@
+suite a {
+	case "constant" {
+		expect g(None)
+		expect h(Some("abc")) == 1
+		expect h(None) == 0
+	}
+}
