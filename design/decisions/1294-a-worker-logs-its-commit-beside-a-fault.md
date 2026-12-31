@@ -1,12 +1,6 @@
----
-level: patch
-surface: tooling, experimental
-changelog: `TraceEvent.commit` is given on Cloudflare (#5767). It was always `None` there, because Cloudflare gives a Tail Worker a version's id and not its message. A Worker now logs `built from commit <hash>` in a run that faults or answers `500`, and the commit is read from that line
----
+# 1294 — A Worker logs the commit it was built from beside a fault
 
-## ADR: a-worker-logs-its-commit-beside-a-fault
-title: A Worker logs the commit it was built from beside a fault
-summary: How a Tail Worker learns the commit, now that the version's message is known not to reach it
+- **Status:** Accepted (#5768)
 
 **Context.** ADR `a-version-names-its-commit` read `TraceEvent.commit` from the version's message. On Cloudflare a Tail Worker's `scriptVersion` has the version's `id` alone: `tag` and `message` were undefined on a real account, though both are stored on the version. So `commit` was always `None`.
 

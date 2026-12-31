@@ -2194,3 +2194,5 @@ smaller-browser-compiler fbcae8c1c16be1d1 #5751 level=patch surface=internal
 cross-context-adapter-types 9352eac6e4719a6a #5756 level=patch surface=foundations
 any-route-actors 37b010188614474b #5758 level=patch surface=experimental
 renamed-adapter-types 7dd038e45c7558e1 #5759 level=patch surface=foundations,stable-core
+checked-programs-build 4ca9ea5158072663 #5763 level=patch surface=foundations,experimental,internal
+commit-beside-a-fault 26672e6be23976f4 #5768 adr:1294 level=patch surface=tooling,experimental

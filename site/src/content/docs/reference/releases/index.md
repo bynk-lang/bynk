@@ -21,6 +21,7 @@ The increments merged since the latest release are under
 
 | Release | Released | Versions | Increments |
 |---|---|---|---|
+| [v1.5.1](/reference/releases/v1-5-1/) | 31 December 2026 | v1.5.1 | 2 |
 | [v1.5.0](/reference/releases/v1-5-0/) | 31 December 2026 | v1.5.0 | 8 |
 | [v1.4.0](/reference/releases/v1-4-0/) | 30 December 2026 | v1.4.0 | 8 |
 | [v1.3.0](/reference/releases/v1-3-0/) | 29 December 2026 | v1.3.0 | 11 |
