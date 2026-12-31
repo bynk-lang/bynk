@@ -1,0 +1,51 @@
+// #5710: `on open` calls an agent whose handler has a `given`. The agent's own Durable Object builds
+// the capability, so the one that hosts the socket has none to hand on.
+context chat
+
+consumes bynk { Clock }
+
+type RoomId = opaque String
+
+type UserId = opaque String
+
+type Frame = {
+	text: String,
+}
+
+actor Participant { auth = Bearer(secret = "AUTH_SECRET"), identity = UserId }
+
+service gateway from websocket(in: Frame, out: Frame) {
+	on open(room: RoomId) -> Effect[()] by user: Participant {
+		let _ <- Audit("open").note()
+		Room(room).join(user.identity, connection)
+	}
+
+	on close(room: RoomId) -> Effect[()] by user: Participant {
+		Room(room).leave(user.identity)
+	}
+}
+
+agent Room {
+	key id: RoomId
+
+	store conns: Map[UserId, Connection[Frame]]
+
+	on call join(u: UserId, conn: Connection[Frame]) -> Effect[()] {
+		let _ <- conns.put(u, conn)
+	}
+
+	on call leave(u: UserId) -> Effect[()] {
+		let _ <- conns.remove(u)
+	}
+}
+
+agent Audit {
+	key id: String
+
+	store at: Cell[Option[Instant]] = None
+
+	on call note() -> Effect[()] given Clock {
+		let now <- Clock.now()
+		at := Some(now)
+	}
+}

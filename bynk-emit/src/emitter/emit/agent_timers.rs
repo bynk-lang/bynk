@@ -30,6 +30,19 @@ pub(crate) fn timer_method_name(timer: &str) -> String {
     ["__bynkTimer_", timer].concat()
 }
 
+/// #5739: the class method operation `op` is emitted as, which the wire table and every caller name it
+/// by too. The operation keeps its own name, unless the generated class has a member of that name, or
+/// the platform calls one.
+pub(crate) fn operation_method_name(op: &str) -> String {
+    match op {
+        "constructor" | "state" | "loadState" | "commitState" | "eraseState" | "fetch"
+        | "alarm" | "webSocketMessage" | "webSocketClose" | "webSocketError" => {
+            ["__bynkOp_", op].concat()
+        }
+        _ => op.to_string(),
+    }
+}
+
 /// `const __timers = __newTimers(this, deps);`: where a handler's schedule changes are held until its
 /// commit. A timer's own handler also passes the entry it was run for, which its commit deletes.
 pub(super) fn timers_decl(is_timer: bool) -> bynk_ts::TsStmt {

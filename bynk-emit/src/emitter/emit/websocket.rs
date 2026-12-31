@@ -3,7 +3,7 @@
 
 use super::{
     actor_sum_ts_union, agent_key_assign, append_deps_field, build_deps_object_ty_with_surface,
-    consumed_type_ns, effective_given, entry_fields_const, step_ranges_expr,
+    cap_ref_ty, consumed_type_ns, effective_given, entry_fields_const, step_ranges_expr,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, HandlerShared, ModuleCtx};
@@ -472,7 +472,7 @@ pub(super) fn emit_ws_do_method(
     method: &str,
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
-) {
+) -> Vec<bynk_ts::TsTypeMember> {
     let mut params = vec![bynk_ts::TsParam::new(
         "connection".to_string(),
         Some(bynk_ts::TsType::named_with_args(
@@ -555,12 +555,17 @@ pub(super) fn emit_ws_do_method(
     } else {
         function_body_stmts(&h.body, &mut cx, async_tail, Some(&h.return_type))
     };
-    let mut deps_members = build_deps_object_ty_with_surface(
-        &effective_given(&bynk_model::lower_handler_given_ir(h), &cx),
-        &cx,
-        &ctx.cross_context,
-        ctx.target,
-    );
+    let given = effective_given(&bynk_model::lower_handler_given_ir(h), &cx);
+    let remote = given
+        .iter()
+        .filter(|c| {
+            let own = |h: &Handler| h.given.iter().any(|g| g.key() == c.name);
+            !own(h) && !agent.handlers.iter().any(own)
+        })
+        .map(|c| bynk_ts::TsTypeMember::prop(c.name.clone(), cap_ref_ty(c, &ctx.cross_context)))
+        .collect();
+    let mut deps_members =
+        build_deps_object_ty_with_surface(&given, &cx, &ctx.cross_context, ctx.target);
     if let Some(seam) = host.seam.as_ref().filter(|s| s.binder.is_some()) {
         append_deps_field(
             &mut deps_members,
@@ -589,6 +594,7 @@ pub(super) fn emit_ws_do_method(
             body,
         )
     });
+    remote
 }
 
 /// The `fetch` branches ahead of the method dispatch that need the agent's schema
@@ -798,6 +804,9 @@ pub(super) struct WsDepsRebuild {
     pub(super) given: Option<GivenDeps>,
     /// #3109: a body reaches `deps.env` (Service Bindings, DO namespaces).
     pub(super) reaches_env: bool,
+    /// #5710: the capabilities that only other agents' handlers use, which the bodies' `deps` types name.
+    /// Each of those agents builds its own in its Durable Object, so there is no value to supply here.
+    pub(super) remote: Vec<bynk_ts::TsTypeMember>,
 }
 
 impl WsDepsRebuild {
@@ -836,6 +845,14 @@ impl WsDepsRebuild {
                     },
                 )]),
             ));
+        }
+        if !self.remote.is_empty() {
+            v.push(bynk_ts::TsObjectEntry::Spread(bynk_ts::TsExpr::Paren(
+                Box::new(bynk_ts::TsExpr::As {
+                    expr: Box::new(bynk_ts::TsExpr::object(Vec::new())),
+                    ty: bynk_ts::TsType::Object(self.remote.clone()),
+                }),
+            )));
         }
         v
     }

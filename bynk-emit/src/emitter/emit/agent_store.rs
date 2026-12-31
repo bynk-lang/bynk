@@ -1,7 +1,7 @@
 //! Agent store layout, keys and wire: how an agent's persisted state is classified (`classify_agent_store`),
 //! the lazy-read specs, and the key and wire codecs the state record and its persistence share.
 
-use super::persist_json_input;
+use super::{operation_method_name, persist_json_input};
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::serialisation;
 use crate::emitter::ts_types::{ts_ty_to_ts_type, ts_type_ref_to_ts_type};
@@ -807,7 +807,7 @@ pub(super) fn agent_wire_table(
             let name = h
                 .method_name
                 .as_ref()
-                .map(|m| m.name.clone())
+                .map(|m| operation_method_name(&m.name))
                 .unwrap_or_else(|| "call".to_string());
             let args =
                 bynk_ts::TsExpr::array(h.params.iter().map(|p| codec(&p.type_ref)).collect());

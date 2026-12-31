@@ -1,0 +1,15 @@
+suite shop {
+	case "events reach the double" {
+		stub stock.level(_) returns 2
+		let r <- greet.call("x")
+		expect r == 3
+		expect Events.emit called once
+	}
+
+	case "direct" {
+		stub stock.level(_) returns 5
+		stub stock.who() returns "me"
+		let r <- api.GET("/b")
+		expect r is Ok("5 me")
+	}
+}

@@ -6559,6 +6559,86 @@ pub fn phase_workers_ws_open_split(
     }
 }
 
+/// What a bodied provider's ops reach outside their own code, besides its `given` capabilities
+/// ([`provider_reach`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProviderReach {
+    /// An agent of its context ([`provider_constructs_agent`]).
+    pub agents: bool,
+    /// #5706: a service of a context its own consumes.
+    pub contexts: bool,
+}
+
+impl ProviderReach {
+    /// Whether the provider's `deps` carry the means to: the Worker's `env`, or on `bundle` the
+    /// consumed contexts' `surface`.
+    pub fn any(self) -> bool {
+        self.agents || self.contexts
+    }
+}
+
+/// #2355, #5706: what a bodied provider's ops reach. Syntactic, so the provider class and every
+/// composer that builds it agree on its `deps`; a local that shadows an agent or a consumed
+/// context only costs an unused entry. `resolve` answers which consumed context a receiver
+/// chain (`stock`, `shop.stock`, an alias) names, as [`resolve_consume_prefix`] does.
+pub fn provider_reach(
+    p: &ProviderDecl,
+    is_agent: impl Fn(&str) -> bool,
+    resolve: impl Fn(&str) -> Option<String>,
+) -> ProviderReach {
+    fn chain(e: &Expr) -> Option<String> {
+        match &e.kind {
+            ExprKind::Ident(id) => Some(id.name.clone()),
+            ExprKind::FieldAccess { receiver, field } => {
+                Some([chain(receiver)?.as_str(), ".", &field.name].concat())
+            }
+            _ => None,
+        }
+    }
+    fn walk(e: &Expr, names_context: &dyn Fn(&Expr) -> bool) -> bool {
+        let called = match &e.kind {
+            ExprKind::MethodCall {
+                receiver, method, ..
+            } => match &receiver.kind {
+                // `stock.level.outcome(…)`
+                ExprKind::FieldAccess {
+                    receiver: prefix, ..
+                } if method.name == "outcome" => names_context(prefix) || names_context(receiver),
+                _ => names_context(receiver),
+            },
+            _ => false,
+        };
+        called || expr_children(e).into_iter().any(|c| walk(c, names_context))
+    }
+    let names_context = |e: &Expr| chain(e).is_some_and(|c| resolve(&c).is_some());
+    ProviderReach {
+        agents: provider_constructs_agent(p, is_agent),
+        contexts: provider_op_exprs(p).any(|e| walk(e, &names_context)),
+    }
+}
+
+/// #5706: whether a provider's `given` names `bynk`'s own `Events`. It has no provider to build:
+/// what an agent the provider calls emits is released through the caller's `deps`.
+pub fn is_events_given(
+    key: &str,
+    declaring_unit: &str,
+    flattened: &HashMap<String, String>,
+) -> bool {
+    firstparty::resolve(key, declaring_unit, flattened) == Some(firstparty::FirstPartyCap::Events)
+}
+
+/// The top-level expressions of a provider's op bodies.
+fn provider_op_exprs(p: &ProviderDecl) -> impl Iterator<Item = &Expr> {
+    p.ops.iter().flat_map(|op| {
+        let mut top = Vec::new();
+        for s in &op.body.statements {
+            statement_exprs(s, &mut top);
+        }
+        top.push(&op.body.tail);
+        top
+    })
+}
+
 /// #2355: whether a bodied provider's ops construct one of its context's own
 /// agents (`is_agent`). Such a provider takes a `deps` even with no `given`:
 /// its agent calls hand `this.deps` to the agent's methods, and on Workers the
@@ -6579,14 +6659,7 @@ pub fn provider_constructs_agent(p: &ProviderDecl, is_agent: impl Fn(&str) -> bo
         }
         expr_children(e).into_iter().any(|c| walk(c, is_agent))
     }
-    p.ops.iter().any(|op| {
-        let mut top = Vec::new();
-        for s in &op.body.statements {
-            statement_exprs(s, &mut top);
-        }
-        top.push(&op.body.tail);
-        top.into_iter().any(|e| walk(e, &is_agent))
-    })
+    provider_op_exprs(p).any(|e| walk(e, &is_agent))
 }
 
 /// #2959: on the Workers target, the edge (`compose.ts`) addresses the Durable
@@ -6673,7 +6746,7 @@ pub fn phase_workers_ws_open_key(
 
 /// #2355 follow-up: on the Workers target, a context may not require a
 /// capability whose provider, in another context, constructs that context's
-/// agents. The consumer's composition root builds the provider in-process and
+/// agents or (#5706) calls a context it consumes. The consumer's composition root builds the provider in-process and
 /// hands it the consumer's own `env`, which binds only the consumer's Durable
 /// Object namespaces: `tsc` rejects the build, and strip-only `bynk dev`
 /// quietly falls back to agent state held in the isolate. The capability can
@@ -6753,19 +6826,40 @@ pub fn phase_workers_provider_agent_cross_context(
                     let Some(provider) = table.providers.get(&key) else {
                         continue;
                     };
+                    let its_consumes = unit_consumes.get(&unit).map_or(&[][..], Vec::as_slice);
+                    let its_aliases = unit_consumes_aliases
+                        .get(&unit)
+                        .cloned()
+                        .unwrap_or_default();
+                    let reach = provider_reach(
+                        provider,
+                        |n| table.reaches_agent(n),
+                        |c| resolve_consume_prefix(c, its_consumes, &its_aliases),
+                    );
                     if provider.external
-                        || !provider_constructs_agent(provider, |n| table.reaches_agent(n))
+                        || !reach.any()
                         || !reported.insert((unit.clone(), key.clone()))
                     {
                         continue;
                     }
+                    let (does, lacks) = if reach.agents {
+                        (
+                            format!("constructs `{unit}`'s agents"),
+                            "those agents' Durable Objects".to_string(),
+                        )
+                    } else {
+                        (
+                            format!("calls a context `{unit}` consumes"),
+                            "that context's Worker".to_string(),
+                        )
+                    };
                     errors.push_for(
                         Some(&parsed[i].identity_path()),
                         CompileError::new(
                             "bynk.capability.provider_agent_cross_context",
                             cap.span,
                             format!(
-                                "capability `{key}` is provided by `{}` in context `{unit}`, which constructs `{unit}`'s agents; on Workers context `{name}` would build that provider with its own `env`, which has no binding for those agents' Durable Objects",
+                                "capability `{key}` is provided by `{}` in context `{unit}`, which {does}; on Workers context `{name}` would build that provider with its own `env`, which has no binding for {lacks}",
                                 provider.provider_name.name
                             ),
                         )

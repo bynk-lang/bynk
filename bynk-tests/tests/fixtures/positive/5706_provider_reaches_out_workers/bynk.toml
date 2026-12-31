@@ -1,0 +1,6 @@
+[project]
+name = "5706-provider-reaches-out-workers"
+version = "0.1.0"
+
+[paths]
+include = ["src", "tests"]

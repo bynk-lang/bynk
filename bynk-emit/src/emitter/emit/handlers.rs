@@ -106,7 +106,10 @@ pub fn collect_handler_labels(commons: &TypedCommons) -> Option<String> {
                             ["timer ", &handler_op_label(&name.name, &h.params)].concat(),
                         ));
                     } else if let Some(name) = &h.method_name {
-                        entries.push((name.name.clone(), handler_op_label(&name.name, &h.params)));
+                        entries.push((
+                            super::operation_method_name(&name.name),
+                            handler_op_label(&name.name, &h.params),
+                        ));
                     }
                 }
             }

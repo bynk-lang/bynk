@@ -309,7 +309,7 @@ pub(super) fn emit_stub_class(
                 continue;
             }
             applies.push(if_(
-                strict_eq(ident("op"), str_lit(method.as_str())),
+                strict_eq(ident("op"), str_lit(stub_method_name(rp, method))),
                 ret(scopes_test(&scopes)),
             ));
         }
@@ -487,7 +487,7 @@ pub(super) fn emit_stub_class(
         ));
 
         methods.push(TsClassMethod::new(
-            method.clone(),
+            stub_method_name(rp, method),
             true,
             params,
             Some(return_ty),

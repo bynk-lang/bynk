@@ -1,0 +1,33 @@
+// #5706: `front` builds `shop`'s provider, which still reaches what `shop` consumes and publishes.
+context shop
+
+consumes bynk { Events }
+consumes stock
+exports capability { Greeter }
+
+event Stamped = {
+	at: Int,
+}
+
+agent Back {
+	key id: String
+
+	store last: Cell[Int] = 0
+
+	on call emits() -> Effect[Int] given Events {
+		let _ <- Events.emit[Stamped](Stamped { at: 1 })
+		1
+	}
+}
+
+capability Greeter {
+	fn greet(id: String) -> Effect[Int]
+}
+
+provides Greeter = LoudGreeter given Events {
+	fn greet(id: String) -> Effect[Int] {
+		let b <- Back(id).emits()
+		let a <- stock.level(id)
+		a + b
+	}
+}

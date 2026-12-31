@@ -1236,8 +1236,9 @@ pub const EXPLANATIONS: &[Explain] = &[
                 Worker. When that provider constructs agents of the context it lives in, it needs \
                 the Durable Object bindings of that context, which the consumer's `env` does not \
                 have, so the build would fail, or `bynk dev` would quietly keep the agent's state \
-                in the isolate. The compiler refuses the requirement instead. Reach the agents \
-                through a service of the providing context, which runs in its own Worker beside \
+                in the isolate. The same goes for a provider that calls a context its own context \
+                consumes: the consumer's `env` need not have the binding for it. The compiler \
+                refuses the requirement instead. Reach the provider through a service of the providing context, which runs in its own Worker beside \
                 its own bindings, or build for `--target bundle`, where every context shares one \
                 process.",
         example: "// registry.bynk\n\
@@ -9818,7 +9819,7 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
     ),
     dg(
         "bynk.capability.provider_agent_cross_context",
-        "On the Workers target, a context requires a capability whose provider, in another context, constructs that context's agents; the consumer's Worker would build the provider without a binding for those agents' Durable Objects.",
+        "On the Workers target, a context requires a capability whose provider, in another context, constructs that context's agents or calls a context it consumes; the consumer's Worker would build the provider without the bindings for them.",
         &["given_clause"],
     ),
     dg(

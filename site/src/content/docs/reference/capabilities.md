@@ -655,6 +655,10 @@ as platform capabilities intend. A consumer's provider may also depend on a
 cross-context capability (`provides X = Impl given B.Cap`); the composition root
 wires the provider across the boundary.
 
+On Workers that instance has the consuming Worker's bindings, so a provider that calls an agent, or
+a service of a context its own context consumes, can't be required from another context
+(`bynk.capability.provider_agent_cross_context`). Call a service of the providing context instead.
+
 Errors:
 
 - `bynk.exports.undeclared_capability` — `exports capability` names something the

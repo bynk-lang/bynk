@@ -1,0 +1,70 @@
+// #5739: operations named as the generated class's own members, or as the methods the platform calls.
+context shop
+
+consumes bynk { CallOutcome }
+
+agent Basket {
+	key id: String
+
+	store total: Cell[Int] = 1
+
+	invariant positive:
+		total > 0
+
+	on call state() -> Effect[Int] {
+		total
+	}
+
+	on call loadState() -> Effect[Int] {
+		total
+	}
+
+	on call commitState(n: Int) -> Effect[()] {
+		total := n
+	}
+
+	on call eraseState() -> Effect[Int] {
+		total
+	}
+
+	on call fetch() -> Effect[Int] {
+		total
+	}
+
+	on call alarm() -> Effect[Int] {
+		total
+	}
+
+	on call constructor() -> Effect[Int] {
+		total
+	}
+
+	on call webSocketMessage() -> Effect[Int] {
+		total
+	}
+
+	on call webSocketClose() -> Effect[Int] {
+		total
+	}
+
+	on call webSocketError() -> Effect[Int] {
+		total
+	}
+}
+
+service api from http {
+	on GET("/sum") () -> Effect[HttpResult[Int]] by Visitor {
+		let b = Basket("a")
+		do b.commitState(2)
+		let r1 <- b.state()
+		let r2 <- b.loadState()
+		let r3 <- b.eraseState()
+		let r4 <- Basket("a").fetch()
+		let r5 <- Basket("a").alarm()
+		let r6 <- Basket("a").constructor()
+		let r7 <- b.webSocketMessage()
+		let r8 <- b.webSocketClose()
+		let r9 <- b.webSocketError()
+		Ok(r1 + r2 + r3 + r4 + r5 + r6 + r7 + r8 + r9)
+	}
+}

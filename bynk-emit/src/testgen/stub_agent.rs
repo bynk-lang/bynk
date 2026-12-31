@@ -54,6 +54,15 @@ pub(super) fn agent_stub_rhs(clause: &StubClause, agent: &str) -> Vec<TsStmt> {
     )]
 }
 
+/// The stub class's method for `op`: an agent's is asked for under the name its class emits (#5739).
+pub(super) fn stub_method_name(rp: &ResolvedStub, op: &str) -> String {
+    if rp.agent {
+        crate::emitter::emit::operation_method_name(op)
+    } else {
+        op.to_string()
+    }
+}
+
 /// What a stub class's method throws when no clause matches the call. A capability's stub is
 /// strict about it. An agent's stands aside, and the real operation runs: the clauses stub the
 /// calls they name, not the agent.

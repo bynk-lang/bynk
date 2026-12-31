@@ -1,0 +1,16 @@
+suite shop as system {
+	case "agent" {
+		let r <- api.GET("/a")
+		expect r is Ok(3)
+	}
+
+	case "direct" {
+		let r <- api.GET("/b")
+		expect r is Ok("2 shop")
+	}
+
+	case "in an agent" {
+		let r <- api.GET("/c")
+		expect r is Ok("2 shop")
+	}
+}

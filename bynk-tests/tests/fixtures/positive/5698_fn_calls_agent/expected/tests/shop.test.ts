@@ -275,15 +275,15 @@ function __bynkTest_Random(): __ns_bynk.Random {
 
 function __makeTestDeps(__case?: string, __suite?: number) {
   __stubAgents([[__ns_shop.Front, new __Stub_Front(__case)]]);
-  const __dep_Clock = __bynkOverlay(__bynkTest_Clock(), new __Stub_Clock(__case, __suite), "Clock") as __ns_bynk.Clock;
   const __svc_stock = __bynkOverlay(undefined as unknown as globalThis.ReturnType<typeof __ns_stock.__makeSurface>, new __Stub_stock(__case, __suite), "stock") as globalThis.ReturnType<typeof __ns_stock.__makeSurface>;
-  return { Greeter: new __ns_shop.LoudGreeter({ Clock: __dep_Clock }), Clock: __dep_Clock, Events: __bynkTest_Events(), Logger: __bynkTest_Logger(), Random: __bynkTest_Random(), stock: __svc_stock, surface: { stock: __svc_stock }, async __eventsDispatch(events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) { for (const ev of events) await this.Events.emit(ev.payload, ...[{ __bynkTypeKey: `[${ev.type}]` }] as unknown as []); } };
+  const __dep_Clock = __bynkOverlay(__bynkTest_Clock(), new __Stub_Clock(__case, __suite), "Clock") as __ns_bynk.Clock;
+  return { Greeter: new __ns_shop.LoudGreeter({ Clock: __dep_Clock, surface: { stock: __svc_stock } }), Clock: __dep_Clock, Events: __bynkTest_Events(), Logger: __bynkTest_Logger(), Random: __bynkTest_Random(), stock: __svc_stock, surface: { stock: __svc_stock }, async __eventsDispatch(events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) { for (const ev of events) await this.Events.emit(ev.payload, ...[{ __bynkTypeKey: `[${ev.type}]` }] as unknown as []); } };
 }
 function __makeIntegrationDeps(__case?: string, __suite?: number) {
   __stubAgents([]);
-  const __dep_Clock = __bynkOverlay(__bynkTest_Clock(), new __Stub_Clock(__case, __suite), "Clock") as __ns_bynk.Clock;
   const __svc_stock = __bynkWireStub(__bynkOverlay(undefined as unknown as globalThis.ReturnType<typeof __ns_stock.__makeSurface>, new __Stub_stock(__case, __suite), "stock") as globalThis.ReturnType<typeof __ns_stock.__makeSurface>, { level: { args: [[(__v: string) => __v as __JsonValue, (__j: __JsonValue) => ((__v) => typeof __v === "string" ? Ok(__v) : Err({ kind: "StructuralMismatch", path: "$", expected: "string", actual: typeof __v } as __BoundaryError))(__j)]], ret: [stock__wire.__serialise_Level, stock__wire.__deserialise_Level] } });
-  return { Greeter: new __ns_shop.LoudGreeter({ Clock: __dep_Clock }), Clock: __dep_Clock, Events: __bynkTest_Events(), Logger: __bynkTest_Logger(), Random: __bynkTest_Random(), stock: __svc_stock, surface: { stock: __svc_stock }, async __eventsDispatch(events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) { for (const ev of events) await this.Events.emit(ev.payload, ...[{ __bynkTypeKey: `[${ev.type}]` }] as unknown as []); } };
+  const __dep_Clock = __bynkOverlay(__bynkTest_Clock(), new __Stub_Clock(__case, __suite), "Clock") as __ns_bynk.Clock;
+  return { Greeter: new __ns_shop.LoudGreeter({ Clock: __dep_Clock, surface: { stock: __svc_stock } }), Clock: __dep_Clock, Events: __bynkTest_Events(), Logger: __bynkTest_Logger(), Random: __bynkTest_Random(), stock: __svc_stock, surface: { stock: __svc_stock }, async __eventsDispatch(events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) { for (const ev of events) await this.Events.emit(ev.payload, ...[{ __bynkTypeKey: `[${ev.type}]` }] as unknown as []); } };
 }
 
 // case tier: unit
