@@ -2186,3 +2186,11 @@ answered-500-route e633e6daafda99f3 #5724 adr:1286 level=patch surface=internal
 migrate-after-rename fad3b5c7a5ee34b8 #5734 level=patch surface=foundations
 agent-alarm-one-owner 48186e83a43f0b50 #5736 level=patch surface=internal
 route-security-checks c0154f2e5970f4a7 #5740 adr:1287 level=patch surface=stable-core
+agent-timers 2324b3b60589a8d6 #5738 adr:1288,1289,1290,1291,1292 level=minor surface=experimental,tooling,internal
+regex-inline-flags 81318263991350ca #5741 level=patch surface=stable-core
+shorthand-cell-let-else 93a6a390e67c1506 #5747 level=patch surface=foundations,tooling
+local-hides-store-cell 8ebbc51ce83b3e1f #5752 adr:1293 level=patch surface=foundations
+smaller-browser-compiler fbcae8c1c16be1d1 #5751 level=patch surface=internal
+cross-context-adapter-types 9352eac6e4719a6a #5756 level=patch surface=foundations
+any-route-actors 37b010188614474b #5758 level=patch surface=experimental
+renamed-adapter-types 7dd038e45c7558e1 #5759 level=patch surface=foundations,stable-core

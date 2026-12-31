@@ -77,8 +77,8 @@ that count may only rise.
 
 ```toml
 [dependencies]
-bynk-model = "1.4"
-bynk-syntax = "1.4"
+bynk-model = "1.5"
+bynk-syntax = "1.5"
 ```
 
 ```rust
