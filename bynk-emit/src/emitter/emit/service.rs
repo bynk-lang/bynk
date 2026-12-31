@@ -999,7 +999,7 @@ pub(crate) fn consumed_type_ns(ctx: &EmitProjectCtx) -> HashMap<String, String> 
 
 /// Turn a qualified context name (e.g. `commerce.payment`) into the JS
 /// namespace ident used in `import * as <ns>` (`commerce_payment`).
-pub(crate) fn qualified_to_ns(q: &str) -> String {
+pub fn qualified_to_ns(q: &str) -> String {
     q.replace('.', "_")
 }
 

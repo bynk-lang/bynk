@@ -1,0 +1,6 @@
+[project]
+name = "5757-renamed-adapter-type-bundle"
+version = "0.1.0"
+
+[paths]
+include = ["src"]

@@ -1823,10 +1823,15 @@ fn infer_op_type_args(
 /// Type-check a kernel-method argument against its expected type, with the
 /// expected type propagated in (so lambdas and literals type contextually).
 pub(crate) fn check_arg(arg: &Expr, expected: TyId, what: &str, ctx: &mut Ctx) {
-    let tys = ctx.tys;
     let Some(actual) = type_of(arg, Some(expected), ctx) else {
         return;
     };
+    check_arg_type(arg, actual, expected, what, ctx);
+}
+
+/// [`check_arg`] for an argument already typed, as `actual`.
+pub(super) fn check_arg_type(arg: &Expr, actual: TyId, expected: TyId, what: &str, ctx: &mut Ctx) {
+    let tys = ctx.tys;
     if !compatible(actual, expected, tys) {
         ctx.errors.push(CompileError::new(
             "bynk.types.type_mismatch",
@@ -7548,7 +7553,14 @@ fn type_cross_context_arg(
             None => leaves.push((lit, pos)),
         }
     }
-    let arg_ty = type_of(arg, Some(param_ty), ctx);
+    // #5757: the hint names a first-party type as this context does (`Cookie`, where the callee
+    // renamed it), so a nested literal's elements are held to the type they have here.
+    let renames = first_party_renames(&ctx.input.types, consumed_types);
+    let hint = match renames.is_empty() {
+        true => param_ty,
+        false => rebrand_return_type(param_ty, &renames, tys),
+    };
+    let arg_ty = type_of(arg, Some(hint), ctx);
     let Some(ty) = arg_ty else {
         return (None, false);
     };

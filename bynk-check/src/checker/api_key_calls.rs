@@ -307,13 +307,7 @@ fn give_up(args: &[Expr], ctx: &mut Ctx) -> Option<Option<TyId>> {
 
 /// A `bynk` type by name: the project's, when it is the first-party one, else the embedded one.
 fn std_named(ctx: &Ctx, name: &str) -> Option<TyId> {
-    let found = ctx
-        .input
-        .types
-        .get(name)
-        .filter(|d| crate::context_checks::is_std_bynk_type(name, &ctx.input.types, d))
-        .cloned()
-        .or_else(|| super::kernels::std_decl(name))?;
+    let found = super::kernels::std_decl_in(name, &ctx.input.types)?;
     Some(crate::checker::named_ty(&found, ctx.tys))
 }
 

@@ -10,7 +10,7 @@ import * as bynk from "../../bynk.js";
 
 export const api = {
   async http_POST_keep(deps: { env: { TIN: __ServiceBinding } }): globalThis.Promise<HttpResult<string>> {
-    const kept = await __callService(deps.env.TIN, "keep", __serialise_tin__bynk__Cookie(({ name: "sid", value: "a", maxAge: { tag: "None" as const }, expires: { tag: "None" as const }, domain: { tag: "None" as const }, path: "/", secure: true, httpOnly: true, sameSite: { tag: "Lax" as const }, partitioned: false } as unknown as bynk.Cookie)), __deserialise_Option_tin__bynk__Cookie, "web", "2181bc6a975017de", deps.env, "tin");
+    const kept = await __callService(deps.env.TIN, "keep", __serialise_tin__Cookie(({ name: "sid", value: "a", maxAge: { tag: "None" as const }, expires: { tag: "None" as const }, domain: { tag: "None" as const }, path: "/", secure: true, httpOnly: true, sameSite: { tag: "Lax" as const }, partitioned: false } as unknown as bynk.Cookie)), __deserialise_Option_tin__Cookie, "web", "2181bc6a975017de", deps.env, "tin");
     switch (kept.tag) {
       case "Some": {
         const cookie = kept.value;
@@ -24,48 +24,7 @@ export const api = {
   },
 };
 
-export function __serialise_tin__SameSite(value: bynk.SameSite): __JsonValue {
-  switch (value.tag) {
-    case "Strict":
-      return { kind: "Strict" };
-    case "Lax":
-      return { kind: "Lax" };
-    case "Unrestricted":
-      return { kind: "Unrestricted" };
-  }
-}
-
-export function __deserialise_tin__SameSite(json: __JsonValue, path: string = "$"): Result<bynk.SameSite, __BoundaryError> {
-  if (typeof json === "string") {
-    switch (json) {
-      case "Strict":
-        return Ok({ tag: "Strict" } as bynk.SameSite);
-      case "Lax":
-        return Ok({ tag: "Lax" } as bynk.SameSite);
-      case "Unrestricted":
-        return Ok({ tag: "Unrestricted" } as bynk.SameSite);
-      default:
-        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
-    }
-  }
-  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
-    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
-  }
-  const obj = json as { [k: string]: __JsonValue };
-  const kind = obj["kind"];
-  switch (kind) {
-    case "Strict":
-      return Ok({ tag: "Strict" } as bynk.SameSite);
-    case "Lax":
-      return Ok({ tag: "Lax" } as bynk.SameSite);
-    case "Unrestricted":
-      return Ok({ tag: "Unrestricted" } as bynk.SameSite);
-    default:
-      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
-  }
-}
-
-export function __serialise_tin__bynk__Cookie(value: bynk.Cookie): __JsonValue {
+export function __serialise_tin__Cookie(value: bynk.Cookie): __JsonValue {
   return {
     name: value.name as __JsonValue,
     value: value.value as __JsonValue,
@@ -80,7 +39,7 @@ export function __serialise_tin__bynk__Cookie(value: bynk.Cookie): __JsonValue {
   };
 }
 
-export function __deserialise_tin__bynk__Cookie(json: __JsonValue, path: string = "$"): Result<bynk.Cookie, __BoundaryError> {
+export function __deserialise_tin__Cookie(json: __JsonValue, path: string = "$"): Result<bynk.Cookie, __BoundaryError> {
   if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
     return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
   }
@@ -132,20 +91,61 @@ export function __deserialise_tin__bynk__Cookie(json: __JsonValue, path: string 
   return Ok({ name: __name, value: __value, maxAge: __maxAge, expires: __expires, domain: __domain, path: __path, secure: __secure, httpOnly: __httpOnly, sameSite: __sameSite, partitioned: __partitioned } as bynk.Cookie);
 }
 
+export function __serialise_tin__SameSite(value: bynk.SameSite): __JsonValue {
+  switch (value.tag) {
+    case "Strict":
+      return { kind: "Strict" };
+    case "Lax":
+      return { kind: "Lax" };
+    case "Unrestricted":
+      return { kind: "Unrestricted" };
+  }
+}
 
-export function __serialise_Option_tin__bynk__Cookie(value: Option<bynk.Cookie>): __JsonValue {
-  if (value.tag === "Some") return { kind: "Some", value: __serialise_tin__bynk__Cookie(value.value) };
+export function __deserialise_tin__SameSite(json: __JsonValue, path: string = "$"): Result<bynk.SameSite, __BoundaryError> {
+  if (typeof json === "string") {
+    switch (json) {
+      case "Strict":
+        return Ok({ tag: "Strict" } as bynk.SameSite);
+      case "Lax":
+        return Ok({ tag: "Lax" } as bynk.SameSite);
+      case "Unrestricted":
+        return Ok({ tag: "Unrestricted" } as bynk.SameSite);
+      default:
+        return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof json === "string" ? "unrecognised variant" : typeof json });
+    }
+  }
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  const kind = obj["kind"];
+  switch (kind) {
+    case "Strict":
+      return Ok({ tag: "Strict" } as bynk.SameSite);
+    case "Lax":
+      return Ok({ tag: "Lax" } as bynk.SameSite);
+    case "Unrestricted":
+      return Ok({ tag: "Unrestricted" } as bynk.SameSite);
+    default:
+      return Err({ kind: "StructuralMismatch", path, expected: "sum variant kind", actual: typeof kind === "string" ? "unrecognised variant" : typeof kind });
+  }
+}
+
+
+export function __serialise_Option_tin__Cookie(value: Option<bynk.Cookie>): __JsonValue {
+  if (value.tag === "Some") return { kind: "Some", value: __serialise_tin__Cookie(value.value) };
   return { kind: "None" };
 }
 
-function __option_value_tin__bynk__Cookie(raw: __JsonValue, at: string): Result<unknown, __BoundaryError> {
-  const __r_v = __deserialise_tin__bynk__Cookie(raw, at);
+function __option_value_tin__Cookie(raw: __JsonValue, at: string): Result<unknown, __BoundaryError> {
+  const __r_v = __deserialise_tin__Cookie(raw, at);
   if (__r_v.tag === "Err") return __r_v;
   const __v = __r_v.value;
   return Ok(__v);
 }
 
-export function __deserialise_Option_tin__bynk__Cookie(json: __JsonValue, path: string = "$"): Result<Option<bynk.Cookie>, __BoundaryError> {
+export function __deserialise_Option_tin__Cookie(json: __JsonValue, path: string = "$"): Result<Option<bynk.Cookie>, __BoundaryError> {
   if (json === undefined || json === null) {
     return Ok(None as Option<bynk.Cookie>);
   }
@@ -156,14 +156,14 @@ export function __deserialise_Option_tin__bynk__Cookie(json: __JsonValue, path: 
       return Ok(None as Option<bynk.Cookie>);
     }
     if (obj["kind"] === "Some" && __keys.length === 2 && "value" in obj) {
-      const __t = __option_value_tin__bynk__Cookie(obj["value"], `${path}.value`);
+      const __t = __option_value_tin__Cookie(obj["value"], `${path}.value`);
       if (__t.tag === "Err") {
         return __t;
       }
       return Ok(Some(__t.value as bynk.Cookie) as Option<bynk.Cookie>);
     }
   }
-  const __b = __option_value_tin__bynk__Cookie(json, path);
+  const __b = __option_value_tin__Cookie(json, path);
   if (__b.tag === "Ok") {
     return Ok(Some(__b.value as bynk.Cookie) as Option<bynk.Cookie>);
   }

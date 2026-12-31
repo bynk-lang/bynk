@@ -1,0 +1,27 @@
+context shop
+
+// Has a name of its own for it too, and a `Cookie` of its own.
+consumes tin
+consumes bynk { Cookie as Treat, SameSite }
+
+type Cookie = {
+	crumbs: Int,
+}
+
+fn wrap(value: String) -> Treat {
+	Treat {
+		name: "treat",
+		value: value,
+		sameSite: SameSite.Strict,
+	}
+}
+
+service api from http {
+	on POST("/shop") () -> Effect[HttpResult[String]] by v: Visitor {
+		let baked <- tin.bake("a")
+		let box <- tin.pack(baked, [wrap("b"), baked])
+		let weight <- tin.weigh(Map.empty(), Cookie { crumbs: 3 })
+		let first = box.rest.first().getOrElse(baked)
+		Ok("\(first.value) \(weight)").withCookie(first)
+	}
+}

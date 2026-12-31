@@ -1,0 +1,6 @@
+suite shop as system {
+	case "so does one with a name of its own for it" {
+		let r <- api.POST("/shop")
+		expect r is Ok("b 3")
+	}
+}

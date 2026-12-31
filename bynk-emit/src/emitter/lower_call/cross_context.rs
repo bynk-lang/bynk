@@ -537,8 +537,12 @@ fn param_cast_type(
     let (_, ptype_ref) = service.params.get(idx)?;
     // #2890: the owner table is keyed by the names as `consumed` spells them.
     let spelled = type_ref_named_root(ptype_ref).map(str::to_string);
+    let ptype_ref = &qualify_adapter_types(info, consumed, ptype_ref, in_test_scaffold);
     let ptype_ref = &unalias_type_ref(info, consumed, ptype_ref);
     if let Some(name) = type_ref_named_root(ptype_ref) {
+        if is_qualified(name) {
+            return Some(TsType::named(name));
+        }
         // #2073: a type the consumed context itself consumes is named through
         // its declaring context's namespace. This relies on the checker
         // refusing a caller that does not consume that context
@@ -581,6 +585,7 @@ fn param_cast_type(
         if !names.is_empty() {
             let type_ns: HashMap<String, String> = names
                 .into_iter()
+                .filter(|n| !is_qualified(n))
                 .map(|n| {
                     let owner = adapter_of(info, consumed, &n).unwrap_or(consumed);
                     let ns = if in_test_scaffold {
@@ -621,6 +626,42 @@ fn adapter_of<'a>(
             renamed.find(|t| t.declared == name)
         })
         .map(|t| t.adapter.as_str())
+}
+
+/// #5757: `tr` with each adapter type `consumed`'s view files under a key of its own
+/// (`bynk__Cookie`, where `consumed` has a `Cookie` too) spelled whole, `bynk.Cookie`. Its declared
+/// name alone is `consumed`'s other type, so [`unalias_type_ref`] must not reach it first.
+fn qualify_adapter_types(
+    info: &bynk_check::resolver::CrossContextInfo,
+    consumed: &str,
+    tr: &TypeRef,
+    in_test_scaffold: bool,
+) -> TypeRef {
+    let mut tr = tr.clone();
+    let types = info.consumed_types.get(consumed);
+    let whole: HashMap<String, String> = info
+        .consumed_adapter_types
+        .get(consumed)
+        .into_iter()
+        .flatten()
+        .filter(|(key, t)| {
+            **key != t.declared && types.is_some_and(|ts| ts.contains_key(&t.declared))
+        })
+        .map(|(key, t)| {
+            let ns = match in_test_scaffold {
+                true => test_scaffold_ns(&t.adapter),
+                false => qualified_to_ns(&t.adapter),
+            };
+            (key.clone(), [ns.as_str(), t.declared.as_str()].join("."))
+        })
+        .collect();
+    bynk_check::symbols::rename_type_ref(&mut tr, &whole);
+    tr
+}
+
+/// Whether [`qualify_adapter_types`] spelled `name` whole. No Bynk type name holds a `.`.
+fn is_qualified(name: &str) -> bool {
+    name.contains('.')
 }
 
 /// #2887: `tr` with the types this context renames from `consumed` spelled as
@@ -711,7 +752,8 @@ pub(crate) fn return_cast(
     else {
         return call;
     };
-    let return_type = unalias_type_ref(info, consumed, &service.return_type);
+    let return_type = qualify_adapter_types(info, consumed, &service.return_type, in_test_scaffold);
+    let return_type = unalias_type_ref(info, consumed, &return_type);
     let consumed_type_ns = &consumed_type_ns_unaliased(info, consumed, consumed_type_ns);
     let mut names = HashSet::new();
     type_ref_names(&return_type, &mut names);
@@ -727,6 +769,7 @@ pub(crate) fn return_cast(
     };
     let type_ns: HashMap<String, String> = names
         .iter()
+        .filter(|n| !is_qualified(n))
         .filter(|n| consumed_type_ns.contains_key(*n) || !caller.types.contains_key(*n))
         .map(|n| {
             if let Some(ns) = consumed_type_ns.get(n) {

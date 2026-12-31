@@ -10,6 +10,7 @@
 use bynk_syntax::ast::{BaseType, Expr, ExprKind, FieldInit, RecordField, TypeBody, TypeRef};
 use bynk_syntax::error::{Applicability, CompileError};
 
+use super::kernels::names_std_cookie;
 use super::{Callee, Ctx};
 
 /// A cookie expression with a compile-time name.
@@ -37,7 +38,7 @@ impl<'a> CookieShape<'a> {
         match &arg.kind {
             ExprKind::RecordConstruction {
                 type_name, fields, ..
-            } if type_name.name == "Cookie" => {
+            } if names_std_cookie(&type_name.name, ctx) => {
                 let name = fields
                     .iter()
                     .find(|f| f.name.name == "name")
@@ -58,7 +59,10 @@ impl<'a> CookieShape<'a> {
                 base,
                 overrides,
                 ..
-            } if type_name.as_ref().is_none_or(|t| t.name == "Cookie") => {
+            } if type_name
+                .as_ref()
+                .is_none_or(|t| names_std_cookie(&t.name, ctx)) =>
+            {
                 let (name, typed) = typed_of(base)?;
                 Some(CookieShape {
                     name: Some(name),

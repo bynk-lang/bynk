@@ -5746,7 +5746,7 @@ fn validate_service_cors(service: &ServiceDecl, table: &UnitTable, errors: &mut 
         validate_cors_policy(service, policy, errors);
     }
     check_ws_cookie_origins(service, table, errors);
-    warn_cross_site_cookie_without_credentials(service, errors);
+    warn_cross_site_cookie_without_credentials(service, table, errors);
 }
 
 /// #3904 (`bynk.ws.cookie_needs_origins`): a `from websocket` service whose `on open` authenticates a
@@ -5840,6 +5840,7 @@ fn check_ws_cookie_origins(
 /// the cookie from credential-less cross-site requests, so it can never return.
 fn warn_cross_site_cookie_without_credentials(
     service: &ServiceDecl,
+    table: &UnitTable,
     errors: &mut Vec<CompileError>,
 ) {
     if !matches!(service.protocol, ServiceProtocol::Http) {
@@ -5848,6 +5849,12 @@ fn warn_cross_site_cookie_without_credentials(
     if service.cors.as_ref().is_some_and(|c| c.credentials()) {
         return;
     }
+    // #5757: the unit may have its own name for `bynk`'s `Cookie` (`Cookie as Biscuit`).
+    let cookie = table
+        .consumed_type_aliases
+        .iter()
+        .find(|(_, a)| a.target == bynk_std::BYNK_UNIT && a.original == "Cookie")
+        .map_or("Cookie", |(alias, _)| alias.as_str());
     let mut hit: Option<Span> = None;
     for handler in &service.handlers {
         let mut exprs: Vec<&Expr> = Vec::new();
@@ -5872,7 +5879,7 @@ fn warn_cross_site_cookie_without_credentials(
             else {
                 return;
             };
-            let unrestricted = type_name.name == "Cookie" && fields.iter().any(|f| {
+            let unrestricted = type_name.name == cookie && fields.iter().any(|f| {
                 f.name.name == "sameSite"
                     && matches!(
                         f.value.as_ref().map(|v| &v.kind),

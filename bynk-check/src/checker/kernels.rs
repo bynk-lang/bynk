@@ -1985,19 +1985,49 @@ fn lint_cookie_literal(arg: &Expr, ctx: &mut Ctx) {
     super::cookie_lints::check(&shape, arg, ctx);
 }
 
-/// #3277: the `Cookie` record of the `bynk` adapter, parsed once from the
-/// embedded source. A system suite sees only the types of the context it
-/// tests, so this is how `HttpResult.cookies()` still names `Cookie` there.
-fn std_cookie_decl() -> Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>> {
-    std_decl("Cookie")
-}
-
 /// A type of the `bynk` adapter by name, from its embedded source (parsed once).
 pub(crate) fn std_decl(name: &str) -> Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>> {
     std_type_decls()
         .iter()
         .find(|t| t.name.name == name)
         .cloned()
+}
+
+/// The type the `bynk` adapter declares as `name`, as this unit names it: under its own name, or
+/// the one the unit gave it (#5757, `consumes bynk { Cookie as Biscuit }`). A unit that names it
+/// neither way gets the embedded declaration: a system suite sees only the types of the context
+/// it tests (#3277).
+pub(crate) fn std_decl_in(
+    name: &str,
+    types: &HashMap<String, std::sync::Arc<bynk_syntax::ast::TypeDecl>>,
+) -> Option<std::sync::Arc<bynk_syntax::ast::TypeDecl>> {
+    let embedded = std_decl(name)?;
+    let is_it = |d: &&std::sync::Arc<bynk_syntax::ast::TypeDecl>| d.span == embedded.span;
+    if let Some(own) = types.get(name).filter(is_it) {
+        return Some(own.clone());
+    }
+    let renamed = types
+        .iter()
+        .filter(|(_, d)| is_it(d))
+        .min_by_key(|(k, _)| *k);
+    Some(renamed.map_or_else(|| embedded.clone(), |(_, d)| d.clone()))
+}
+
+/// Whether `name` is how this unit names the `bynk` adapter's `Cookie` (#5757).
+pub(super) fn names_std_cookie(name: &str, ctx: &Ctx) -> bool {
+    std_decl("Cookie")
+        .zip(ctx.input.types.get(name))
+        .is_some_and(|(std, own)| std.span == own.span)
+}
+
+/// Whether `ty` is the `bynk` adapter's `Cookie`, whatever name it is held under (#5757).
+fn is_std_cookie(ty: TyId, ctx: &Ctx) -> bool {
+    let Ty::Named { name, .. } = &*ctx.tys.get(ty) else {
+        return false;
+    };
+    std_decl("Cookie")
+        .zip(crate::checker::lookup_type_decl(name, ctx))
+        .is_some_and(|(std, held)| std.span == held.span)
 }
 
 /// Every type the `bynk` adapter declares, from its embedded source (parsed once).
@@ -2132,13 +2162,7 @@ fn signed_cookie_binding_fix(recv_ty: TyId, method: &Ident, ctx: &Ctx) -> Option
 /// The `bynk` `Cookie` type: the caller's own, or, in a system suite that sees only the
 /// context it tests, the embedded one.
 fn bynk_cookie_ty(ctx: &Ctx) -> Option<TyId> {
-    let found = ctx
-        .input
-        .types
-        .get("Cookie")
-        .filter(|d| crate::context_checks::is_std_bynk_type("Cookie", &ctx.input.types, d))
-        .cloned()
-        .or_else(std_cookie_decl)?;
+    let found = std_decl_in("Cookie", &ctx.input.types)?;
     Some(crate::checker::named_ty(&found, ctx.tys))
 }
 
@@ -2509,24 +2533,14 @@ pub(crate) fn check_http_result_method(
         }
         return None;
     };
-    // The `Cookie` the `bynk` adapter exports: the caller's own, or, in a system
-    // suite that sees only the context it tests, one that context consumes.
-    let found = ctx
-        .input
-        .types
-        .get("Cookie")
-        .filter(|d| crate::context_checks::is_std_bynk_type("Cookie", &ctx.input.types, d))
-        .cloned()
-        .or_else(std_cookie_decl);
-    // The embedded declaration always parses, so `found` is `Some`; a miss
+    // The embedded declaration always parses, so there is one; a miss
     // would be a toolchain fault, answered by typing nothing.
-    let Some(decl) = found else {
+    let Some(cookie) = bynk_cookie_ty(ctx) else {
         for a in args {
             let _ = type_of(a, None, ctx);
         }
         return None;
     };
-    let cookie = crate::checker::named_ty(&decl, tys);
     let expected_args = usize::from(!matches!(op, HttpResultOp::Cookies));
     if args.len() != expected_args {
         ctx.errors.push(CompileError::new(
@@ -2546,12 +2560,14 @@ pub(crate) fn check_http_result_method(
         return None;
     }
     if let Some(a) = args.first() {
-        check_arg(
-            a,
-            cookie,
-            &format!("the `HttpResult.{}` cookie", method.name),
-            ctx,
-        );
+        // #5757: a cookie from a context that renamed `Cookie` is held under that context's key
+        // for it where this unit names the type otherwise, or not at all. It is `bynk`'s either way.
+        let what = format!("the `HttpResult.{}` cookie", method.name);
+        if let Some(actual) = type_of(a, Some(cookie), ctx)
+            && !is_std_cookie(actual, ctx)
+        {
+            check_arg_type(a, actual, cookie, &what, ctx);
+        }
 
         lint_cookie_literal(a, ctx);
     }
