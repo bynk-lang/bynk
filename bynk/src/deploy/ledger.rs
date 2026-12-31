@@ -3679,11 +3679,16 @@ deployed = true
         let built = crate::deploy::facts::Built {
             build: Some("0123456789abcdef".into()),
             trace_sample: Some(10_000),
+            commit: Some("0f1e2d3c".into()),
         };
         lock.record_built("default", "shop", &built);
         let text = toml::to_string_pretty(&lock).unwrap();
         assert!(text.contains(r#"build = "0123456789abcdef""#), "{text}");
         assert!(text.contains("trace_sample = 10000"), "{text}");
+        assert!(
+            !text.contains("commit"),
+            "the lock can't name its own commit: {text}"
+        );
         let read = toml::from_str::<DeployLock>(&text).unwrap();
         assert_eq!(read, lock);
         assert_eq!(read.version, 1, "no version bump: the fields are optional");
@@ -3694,7 +3699,7 @@ deployed = true
             "shop",
             &crate::deploy::facts::Built {
                 build: Some("fedcba9876543210".into()),
-                trace_sample: None,
+                ..Default::default()
             },
         );
         let text = toml::to_string_pretty(&lock).unwrap();

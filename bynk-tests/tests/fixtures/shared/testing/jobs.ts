@@ -132,9 +132,7 @@ const __bynkTailLevels: Readonly<Record<string, string>> = { LevelLog: "log", Le
 function __bynkTailItem(e: any): unknown {
   const some = (o: any): boolean => o.tag === "Some";
   const item: Record<string, unknown> = { outcome: __bynkTailOutcomes[e.outcome.tag] ?? "unknown", scriptName: some(e.scriptName) ? e.scriptName.value : null, eventTimestamp: some(e.at) ? e.at.value : null };
-  if (some(e.version) || some(e.commit)) {
-    item.scriptVersion = { id: some(e.version) ? e.version.value : undefined, message: some(e.commit) ? `bynk deploy commit ${e.commit.value}` : undefined };
-  }
+  if (some(e.version)) item.scriptVersion = { id: e.version.value };
   if (some(e.request) || some(e.status)) {
     const event: Record<string, unknown> = {};
     if (some(e.request)) event.request = { method: e.request.value.method, url: `https://worker.example${e.request.value.path}` };
@@ -142,6 +140,8 @@ function __bynkTailItem(e: any): unknown {
     item.event = event;
   }
   item.logs = (e.logs as ReadonlyArray<any>).map((l) => ({ level: __bynkTailLevels[l.level.tag] ?? "other", timestamp: some(l.at) ? l.at.value : null, message: [l.message] }));
+  // As a Worker names its commit: in a line it logs (`logCommit`).
+  if (some(e.commit)) (item.logs as unknown[]).push({ level: "info", timestamp: null, message: [`built from commit ${e.commit.value}`] });
   item.exceptions = (e.exceptions as ReadonlyArray<any>).map((x) => ({ name: x.name, message: x.message, timestamp: some(x.at) ? x.at.value : null, ...(some(x.stack) ? { stack: x.stack.value } : {}) }));
   return item;
 }

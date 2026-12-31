@@ -35,20 +35,22 @@ test("an unknown outcome reads OutcomeUnknown and nulls read None", () => {
   assert.deepEqual(e.logs, []);
 });
 
-test("the commit is read from a message bynk deploy wrote, and from no other", () => {
+test("the commit is read from the line a Worker logs beside a fault, and from no other", () => {
   const hash = "0123456789abcdef0123456789abcdef01234567";
-  const commitIn = (message: unknown) => decodeTraceEvent({ scriptVersion: { id: "v", message } }).commit;
-  for (const [message, commit] of [
-    [`bynk deploy commit ${hash}`, hash],
-    [`bynk split commit ${hash}-dirty`, `${hash}-dirty`],
-    [`bynk deploy commit ${hash.slice(0, 24)}${hash}`, `${hash.slice(0, 24)}${hash}`],
-  ]) {
-    assert.deepEqual(commitIn(message), { tag: "Some", value: commit });
+  const read = (level: string, ...message: unknown[]) => decodeTraceEvent({ logs: [{ level, message }] });
+  for (const commit of [hash, `${hash}-dirty`, `${hash.slice(0, 24)}${hash}`]) {
+    const e = read("info", `built from commit ${commit}`);
+    assert.deepEqual(e.commit, { tag: "Some", value: commit });
+    assert.deepEqual(e.logs, [], "it is not one of the logs as well");
   }
-  for (const message of [undefined, 7, "", "bynk split", "commit abc123", `commit ${hash} for <b>x</b>`, `uncommit ${hash}`, `commit ${hash}-other`]) {
-    assert.deepEqual(commitIn(message), none, String(message));
+  for (const message of ["", "built from commit abc123", `built from commit ${hash} for <b>x</b>`, `rebuilt from commit ${hash}`, `built from commit ${hash}-other`]) {
+    const e = read("info", message);
+    assert.deepEqual(e.commit, none, message);
+    assert.equal(e.logs.length, 1, message);
   }
-  assert.deepEqual(decodeTraceEvent({ scriptVersion: "v" }).commit, none);
+  assert.deepEqual(read("error", `built from commit ${hash}`).commit, none);
+  assert.deepEqual(read("info", { message: `built from commit ${hash}` }).commit, none);
+  assert.deepEqual(decodeTraceEvent({ scriptVersion: { id: "v", message: `bynk deploy commit ${hash}` } }).commit, none);
 });
 
 test("a non-fetch event has no request and an unknown log level is LevelOther", () => {

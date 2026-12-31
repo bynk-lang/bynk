@@ -51,9 +51,11 @@ pub(crate) fn fault_detail(e: &str) -> TsExpr {
 /// `ok`, and a queue message's `ack()`/`retry()` still decides its delivery.
 /// It is handled first, so a host that never awaits `waitUntil` (or awaits it
 /// late, as the test doubles do) sees no unhandled rejection. `ctx` is absent
-/// when the entry is called in-process, e.g. by the test runner.
+/// when the entry is called in-process, e.g. by the test runner. The commit is logged beside it,
+/// since a Tail Worker isn't told what the version was built from.
 pub(super) const REPORT_FAULT_HELPER: &str = "function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
+  __logCommit();
   const fault = globalThis.Promise.reject(e);
   fault.catch(() => {});
   ctx.waitUntil(fault);

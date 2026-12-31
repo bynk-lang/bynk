@@ -447,7 +447,7 @@ pub const PROTOCOL: &[Entry] = &[
         Carrier::WorkerVar,
         Shape::Exact,
         "bynk::deploy::facts",
-        &[runtime("build_check.ts")],
+        &[runtime("traceparent.ts")],
     ),
     Entry {
         name: MIGRATE_KEY,

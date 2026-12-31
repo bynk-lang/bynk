@@ -2,7 +2,7 @@
 // Worker entry point for context `shop.orders`.
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
-import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
+import { __logCommit, __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __bynkDecimalParseWire } from "../../__bynk_runtime/decimal.js";
 import { __bynkInstantFromWire } from "../../__bynk_runtime/time.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
@@ -13,6 +13,7 @@ import * as handlers from "./handlers.js";
 
 function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
+  __logCommit();
   const fault = globalThis.Promise.reject(e);
   fault.catch(() => {});
   ctx.waitUntil(fault);

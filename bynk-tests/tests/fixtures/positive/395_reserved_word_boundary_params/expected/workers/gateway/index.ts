@@ -2,7 +2,7 @@
 // Worker entry point for context `gateway`.
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
-import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
+import { __logCommit, __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __matchPath, __httpResultToResponse, __headResponse, __notModifiedIfMatch, __applyChallenge, __logAnswered, __privateByDefault, type __SecurityPolicy, __applySecurityHeaders } from "../../__bynk_runtime/http.js";
@@ -15,6 +15,7 @@ export const Room = __serialiseAgentClass(handlers.Room);
 
 function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
+  __logCommit();
   const fault = globalThis.Promise.reject(e);
   fault.catch(() => {});
   ctx.waitUntil(fault);

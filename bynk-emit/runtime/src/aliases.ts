@@ -30,7 +30,7 @@ import { scanAll, scanAny, scanFilter, scanFirst, scanFirstOrElse, scanFlatMap, 
 import { fault, invariantViolation } from "./errors.ts";
 import { allowUnion, logAnswered, applyCache, applyChallenge, applyCors, applyEdgeCache, applyPassThroughSecurity, applySecurityHeaders, cfObject, cookieObject, cookieString, contentDisposition, cookieValue, corsPreflightResponse, csrfAllowed, edgeCacheGuard, formDecode, formMediaTypeMatches, formObject, formString, forwarded, forwardedOf, headResponse, headerPairs, headersObject, httpResultToResponse, inboundRequest, isSafeMethod, jsonMediaTypeMatches, matchPath, mediaTypeMatches, multipartForm, multipartMediaTypeMatches, multipartObject, noStore, notModifiedIfMatch, passThroughOwns, passThroughPlace, passThroughRefuses, passThroughResponse, passThroughYields, pathLeaf, privateByDefault, problemRejection, queryObject, queryString, rateLimitAllows, rateLimitAllowsKey, rateLimitedResponse, renderRejection, requestHeaderPairs, requestCookies, requestCookiesHeader, requestBodyStream, requestHeaders, requestQuery, requestQuerySearch, resultHeaders, responseToHttpOutcome, responseToHttpResult, responseToUnauthOutcome, sessionCookieOf, untilBodyTooLarge, testInboundRequest, upstreamForward, upstreamDouble, varyAcceptLanguage, withDownload, withETag, withHeartbeat, withLastModified, withLocation, withPlainJson, withResponseHeader, withRetryAfter, type CorsPolicy, type ForwardedView, type InboundRequestView, type SecurityPolicy } from "./http.ts";
 import { confirmBuild } from "./build_check.ts";
-import { currentTraceId, enterTrace, withTrace } from "./traceparent.ts";
+import { currentTraceId, enterTrace, logCommit, withTrace } from "./traceparent.ts";
 import { traceBinding, traceFault, traceFetch, traceStep, traceVerified, type TraceSpan } from "./trace.ts";
 import { historyBefore, historyRecord, inspectAgent, inspectRoute, noteAgentInstance } from "./inspect.ts";
 import { formatIcuDate, formatIcuNumber, selectPluralArm } from "./messages.ts";
@@ -81,6 +81,7 @@ export {
   applyEdgeCache as __applyEdgeCache,
   applySecurityHeaders as __applySecurityHeaders,
   logAnswered as __logAnswered,
+  logCommit as __logCommit,
   boundaryError as __boundaryError,
   jsonParseMessage as __bynkJsonParseMessage,
   callOutcome as __callOutcome,
