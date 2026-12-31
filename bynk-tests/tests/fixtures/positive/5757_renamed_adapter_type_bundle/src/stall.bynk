@@ -1,0 +1,16 @@
+context stall
+
+// Does not consume `bynk`, so has no name for it.
+consumes tin
+
+type Crumbs = {
+	crumbs: Int,
+}
+
+service api from http {
+	on POST("/stall") () -> Effect[HttpResult[String]] by v: Visitor {
+		let baked <- tin.bake("a")
+		let weight <- tin.weigh(Map.empty(), Crumbs { crumbs: 4 })
+		Ok("\(baked.value) \(weight)").withCookie(baked)
+	}
+}

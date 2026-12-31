@@ -1,0 +1,6 @@
+suite web as system {
+	case "a caller that keeps the name exchanges cookies with a context that renames it" {
+		let r <- api.POST("/web")
+		expect r is Ok("b 2 3")
+	}
+}

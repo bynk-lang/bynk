@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {
+    "tin": {
+      "bake": "93d4c6a52b33d897",
+      "weigh": "a7118c4e47428c1b"
+    }
+  },
+  "expects_shapes": {
+    "tin": {
+      "bake": "Svc(\"bake\",P(\"value\",B(\"String\")),Ret(Rec(\"Biscuit\",F(\"domain\",O(B(\"String\")),D()),F(\"expires\",O(B(\"Instant\")),D()),F(\"httpOnly\",B(\"Bool\"),D()),F(\"maxAge\",O(B(\"Duration\")),D()),F(\"name\",B(\"String\")),F(\"partitioned\",B(\"Bool\"),D()),F(\"path\",B(\"String\"),D()),F(\"sameSite\",Sum(\"SameSite\",V(\"Lax\"),V(\"Strict\"),V(\"Unrestricted\")),D()),F(\"secure\",B(\"Bool\"),D()),F(\"value\",B(\"String\")))))",
+      "weigh": "Svc(\"weigh\",P(\"shelf\",M(B(\"String\"),Rec(\"Biscuit\",F(\"domain\",O(B(\"String\")),D()),F(\"expires\",O(B(\"Instant\")),D()),F(\"httpOnly\",B(\"Bool\"),D()),F(\"maxAge\",O(B(\"Duration\")),D()),F(\"name\",B(\"String\")),F(\"partitioned\",B(\"Bool\"),D()),F(\"path\",B(\"String\"),D()),F(\"sameSite\",Sum(\"SameSite\",V(\"Lax\"),V(\"Strict\"),V(\"Unrestricted\")),D()),F(\"secure\",B(\"Bool\"),D()),F(\"value\",B(\"String\"))))),P(\"loose\",Rec(\"Cookie\",F(\"crumbs\",B(\"Int\")))),Ret(B(\"Int\")))"
+    }
+  }
+}

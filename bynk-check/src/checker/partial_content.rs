@@ -16,13 +16,7 @@ use bynk_syntax::span::Span;
 /// The `bynk` `ContentRange` record: the caller's own, or, in a system suite that sees only the
 /// context it tests, the embedded one.
 fn content_range_ty(ctx: &Ctx) -> Option<TyId> {
-    let found = ctx
-        .input
-        .types
-        .get("ContentRange")
-        .filter(|d| crate::context_checks::is_std_bynk_type("ContentRange", &ctx.input.types, d))
-        .cloned()
-        .or_else(|| kernels::std_decl("ContentRange"))?;
+    let found = kernels::std_decl_in("ContentRange", &ctx.input.types)?;
     Some(named_ty(&found, ctx.tys))
 }
 

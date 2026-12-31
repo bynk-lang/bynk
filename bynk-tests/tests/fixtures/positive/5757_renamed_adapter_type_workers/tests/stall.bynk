@@ -1,0 +1,6 @@
+suite stall as system {
+	case "and one that has none" {
+		let r <- api.POST("/stall")
+		expect r is Ok("a 4")
+	}
+}

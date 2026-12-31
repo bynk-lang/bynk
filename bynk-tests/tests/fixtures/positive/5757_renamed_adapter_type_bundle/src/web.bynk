@@ -1,0 +1,23 @@
+context web
+
+// Keeps the name `Cookie`.
+consumes tin
+consumes bynk { Cookie }
+
+type Crumbs = {
+	crumbs: Int,
+}
+
+service api from http {
+	on POST("/web") () -> Effect[HttpResult[String]] by v: Visitor {
+		let baked <- tin.bake("a")
+		let mine = Cookie {
+			name: "mine",
+			value: "b",
+		}
+		let box <- tin.pack(mine, [baked, Cookie { name: "sid", value: "c" }])
+		let shelf: Map[String, Cookie] = Map.empty()
+		let weight <- tin.weigh(shelf.insert("one", box.best), Crumbs { crumbs: 2 })
+		Ok("\(box.best.value) \(box.rest.length()) \(weight)").withCookie(box.best)
+	}
+}

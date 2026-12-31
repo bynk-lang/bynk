@@ -7664,6 +7664,10 @@ pub(crate) fn rebrand_return_type(
 /// files the borrowed one under a qualified key; a caller holding that same
 /// declaration under the bare name takes the value as its own type, as it
 /// would a provider's `Code` by name.
+///
+/// #5757: likewise a first-party adapter's type (`bynk`'s `Cookie`) that the
+/// caller names otherwise than the provider's view does
+/// ([`first_party_renames`]), whatever the caller holds under that key.
 pub(crate) fn rebrand_table(
     caller_types: &HashMap<String, Arc<TypeDecl>>,
     provider_types: &HashMap<String, Arc<TypeDecl>>,
@@ -7681,7 +7685,38 @@ pub(crate) fn rebrand_table(
             out.insert(key.clone(), own.clone());
         }
     }
+    out.extend(first_party_renames(caller_types, provider_types));
     out
+}
+
+/// #5757: each type of a first-party adapter that `provider_types` files under
+/// a key which is not the caller's name for it, with the caller's declaration.
+/// Either side can rename one as it consumes the adapter (`consumes bynk {
+/// Cookie as Biscuit }`), and it is one type whatever each calls it. A
+/// first-party span carries its unit's own file (`firstparty_file_id`), so the
+/// span alone identifies the declaration.
+pub(crate) fn first_party_renames(
+    caller_types: &HashMap<String, Arc<TypeDecl>>,
+    provider_types: &HashMap<String, Arc<TypeDecl>>,
+) -> HashMap<String, Arc<TypeDecl>> {
+    let held_as = |decl: &TypeDecl| {
+        caller_types
+            .iter()
+            .filter(|(key, own)| **key == own.name.name && own.span == decl.span)
+            // The least name, so the answer does not depend on the map's order.
+            .min_by_key(|(key, _)| *key)
+            .map(|(_, own)| own.clone())
+    };
+    provider_types
+        .iter()
+        .filter(|(_, decl)| crate::project_model::firstparty_unit_for(decl.span.file).is_some())
+        .filter(|(key, decl)| {
+            caller_types
+                .get(*key)
+                .is_none_or(|own| own.span != decl.span)
+        })
+        .filter_map(|(key, decl)| Some((key.clone(), held_as(decl)?)))
+        .collect()
 }
 
 /// #1941: the first type name [`rebrand_return_type`] would swap for the

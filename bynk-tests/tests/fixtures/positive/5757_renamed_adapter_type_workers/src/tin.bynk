@@ -1,0 +1,38 @@
+context tin
+
+// #5757: `bynk`'s `Cookie` under this context's own name for it, beside a `Cookie` of its own.
+consumes bynk { Cookie as Biscuit }
+exports transparent { Box }
+
+type Cookie = {
+	crumbs: Int,
+}
+
+type Box = {
+	best: Biscuit,
+	rest: List[Biscuit],
+}
+
+service bake {
+	on call(value: String) -> Effect[Biscuit] by Caller {
+		Biscuit {
+			name: "sid",
+			value: value,
+		}
+	}
+}
+
+service pack {
+	on call(best: Biscuit, rest: List[Biscuit]) -> Effect[Box] by Caller {
+		Box {
+			best: best,
+			rest: rest,
+		}
+	}
+}
+
+service weigh {
+	on call(shelf: Map[String, Biscuit], loose: Cookie) -> Effect[Int] by Caller {
+		shelf.length() + loose.crumbs
+	}
+}

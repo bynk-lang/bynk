@@ -7053,6 +7053,7 @@ pub fn merge_consumed_exports(
             .filter(|(_, a)| a.target == *t)
             .map(|(alias, a)| (a.original.clone(), alias.clone()))
             .collect();
+        let renamed_there = adapter_types_renamed_by(t, name, unit_info);
         for (type_name, vis) in used_exports {
             let Some(decl) = used.types.get(type_name) else {
                 continue;
@@ -7061,6 +7062,7 @@ pub fn merge_consumed_exports(
             let aliased = renames.contains_key(original);
             let type_name = renames.get(original).unwrap_or(original);
             let decl = &crate::symbols::rename_consumed_decl(decl, type_name, &renames);
+            let decl = &crate::symbols::rename_consumed_decl(decl, type_name, &renamed_there);
             // #1927: a local value of the export's name (a function, asset,
             // service, agent or provider) takes the emitted module's binding
             // as a type of that name would, so it conflicts the same way.
@@ -7717,6 +7719,40 @@ fn close_imported<S: ScopeTables + ?Sized>(
     hidden
 }
 
+/// #5757: the types of an adapter that context `t` renames (`consumes bynk { Cookie as Biscuit }`)
+/// and unit `name` takes from it too, by `t`'s name, with this unit's name for each. A field of
+/// `t`'s exported record is written with `t`'s name, which means nothing here.
+fn adapter_types_renamed_by(
+    t: &str,
+    name: &str,
+    unit_info: &BTreeMap<String, UnitInfo>,
+) -> HashMap<String, String> {
+    let (there, here) = (&unit_info[t].table, &unit_info[name]);
+    there
+        .consumed_type_aliases
+        .iter()
+        .filter(|(_, a)| {
+            here.consumes.contains(&a.target)
+                && unit_info
+                    .get(&a.target)
+                    .is_some_and(|u| u.table.kind == Some(UnitKind::Adapter))
+        })
+        .filter_map(|(alias, a)| {
+            let own = here
+                .table
+                .consumed_type_aliases
+                .iter()
+                .find(|(_, b)| b.target == a.target && b.original == a.original)
+                .map(|(own, _)| own);
+            match own {
+                Some(own) => Some((alias.clone(), own.clone())),
+                None => (!here.table.types.contains_key(&a.original))
+                    .then(|| (alias.clone(), a.original.clone())),
+            }
+        })
+        .collect()
+}
+
 /// #4626: the scopes the defaults of this unit's imported and consumed records are read in.
 ///
 /// A record's field default names its type in the declaring unit's scope (`Cookie`'s
@@ -7759,6 +7795,20 @@ pub fn default_scopes(
                 ))
             })
             .clone();
+        // #5757: a type this unit renamed (`Cookie as Biscuit`) is filed in its owner's scope
+        // under the owner's name for it, and read here by this unit's.
+        let renamed = unit_info
+            .get(name)
+            .and_then(|i| i.table.consumed_type_aliases.get(type_name))
+            .and_then(|a| scope.get(&a.original).cloned());
+        let scope = match renamed {
+            Some(declared) => {
+                let mut own = (*scope).clone();
+                own.insert(type_name.clone(), declared);
+                Arc::new(own)
+            }
+            None => scope,
+        };
         out.insert(type_name.clone(), scope);
     }
     out

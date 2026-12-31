@@ -282,6 +282,33 @@ fn hidden_type_spellings(
         .collect()
 }
 
+/// #5757: the adapter types (`bynk`'s `Cookie`) this unit holds only through a consumed context,
+/// by the name it holds each under (`bynk__Cookie` where that context has a `Cookie` too), spelled
+/// through the adapter's module, `bynk.Cookie`. A name `types` binds, or that another consumed
+/// context uses for a type of its own, is left as it is.
+fn adapter_type_spellings(
+    info: &bynk_check::resolver::CrossContextInfo,
+    types: &HashMap<String, Arc<TypeDecl>>,
+) -> HashMap<String, String> {
+    let is_adapters = |context: &String, key: &String| {
+        let held = info.consumed_adapter_types.get(context);
+        held.is_some_and(|t| t.contains_key(key))
+    };
+    info.consumed_adapter_types
+        .values()
+        .flatten()
+        .filter(|(key, _)| !types.contains_key(*key))
+        .filter(|(key, _)| {
+            let mut views = info.consumed_types.iter();
+            views.all(|(c, view)| !view.contains_key(*key) || is_adapters(c, key))
+        })
+        .map(|(key, t)| {
+            let ns = emitter::qualified_to_ns(&t.adapter);
+            (key.clone(), [ns.as_str(), t.declared.as_str()].join("."))
+        })
+        .collect()
+}
+
 /// 1A.34: emit the unit's module. A checker fact the emitter needed and did not find is a
 /// compiler fault, reported as a `bynk.internal.missing_checker_fact` diagnostic at the `.bynk`
 /// span of each (see [`report_internal_faults`]), and the unit's output is dropped (`None`).
@@ -591,6 +618,8 @@ pub(super) fn emit_unit(
     // `Verbatim`-wrapping a pre-rendered string.
     emit_ctx.type_spellings =
         hidden_type_spellings(name, unit_info, unit_ctx, &emit_ctx.source_path, import_ext);
+    let held = adapter_type_spellings(&emit_ctx.cross_context, &program.program().types);
+    emit_ctx.type_spellings.extend(held);
     let Some((program, source_map)) =
         emit_unit_program(program, &emit_ctx, pf, &source_name, errors)
     else {
