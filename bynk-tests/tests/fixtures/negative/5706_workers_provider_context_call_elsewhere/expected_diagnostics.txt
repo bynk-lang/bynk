@@ -1,0 +1,2 @@
+# exact
+bynk.capability.provider_agent_cross_context	front.bynk:6:43

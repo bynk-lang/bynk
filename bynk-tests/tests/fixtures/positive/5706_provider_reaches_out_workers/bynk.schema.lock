@@ -1,0 +1,63 @@
+version = 2
+
+[events."shop.Stamped"]
+schema = 1
+
+[[events."shop.Stamped".fields]]
+name = "at"
+type = "Int"
+default = false
+
+[agents."desk.Clerk"]
+version = 1
+floor = 1
+
+[[agents."desk.Clerk".shapes]]
+version = 1
+additive = false
+
+[[agents."desk.Clerk".shapes.fields]]
+name = "asked"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."desk.Clerk".shapes.fields.paths]]
+path = "asked"
+type = "Int"
+
+[agents."shop.Back"]
+version = 1
+floor = 1
+
+[[agents."shop.Back".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Back".shapes.fields]]
+name = "last"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Back".shapes.fields.paths]]
+path = "last"
+type = "Int"
+
+[agents."shop.Heard"]
+version = 1
+floor = 1
+
+[[agents."shop.Heard".shapes]]
+version = 1
+additive = false
+
+[[agents."shop.Heard".shapes.fields]]
+name = "n"
+kind = "Cell"
+type = "Int"
+refinement = "Int"
+
+[[agents."shop.Heard".shapes.fields.paths]]
+path = "n"
+type = "Int"

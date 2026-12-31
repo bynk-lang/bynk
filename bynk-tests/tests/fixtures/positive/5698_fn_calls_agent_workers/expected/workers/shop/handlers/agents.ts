@@ -239,8 +239,8 @@ export interface Greeter {
 export const __GreeterToken: symbol = globalThis.Symbol("Greeter");
 
 export class LoudGreeter implements Greeter {
-  private deps: { Clock: bynk.Clock; env: { BACK: __DurableObjectNamespace; FRONT: __DurableObjectNamespace; WATCH: __DurableObjectNamespace } };
-  constructor(deps: { Clock: bynk.Clock; env: { BACK: __DurableObjectNamespace; FRONT: __DurableObjectNamespace; WATCH: __DurableObjectNamespace } }) {
+  private deps: { Clock: bynk.Clock; env: { STOCK: __ServiceBinding; BACK: __DurableObjectNamespace; FRONT: __DurableObjectNamespace; WATCH: __DurableObjectNamespace } };
+  constructor(deps: { Clock: bynk.Clock; env: { STOCK: __ServiceBinding; BACK: __DurableObjectNamespace; FRONT: __DurableObjectNamespace; WATCH: __DurableObjectNamespace } }) {
     this.deps = deps;
   }
 
@@ -249,7 +249,7 @@ export class LoudGreeter implements Greeter {
   }
 }
 
-export const __LoudGreeterProvider = { token: __GreeterToken, factory: (deps: { Clock: bynk.Clock; env: { BACK: __DurableObjectNamespace; FRONT: __DurableObjectNamespace; WATCH: __DurableObjectNamespace } }) => new LoudGreeter(deps) };
+export const __LoudGreeterProvider = { token: __GreeterToken, factory: (deps: { Clock: bynk.Clock; env: { STOCK: __ServiceBinding; BACK: __DurableObjectNamespace; FRONT: __DurableObjectNamespace; WATCH: __DurableObjectNamespace } }) => new LoudGreeter(deps) };
 
 export const greet = {
   async call(id: string, deps: { Greeter: Greeter }): globalThis.Promise<number> {

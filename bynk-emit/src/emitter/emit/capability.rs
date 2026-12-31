@@ -1,7 +1,10 @@
 //! Capabilities, derived capabilities and providers: the interface, the provider classes and
 //! their dependency order (`emit_capability`, `emit_provider`, `topo_order_providers`).
 
-use super::{cap_ref_ty, consumed_type_ns, qualified_to_ns, workers_env_ty};
+use super::{
+    cap_ref_ty, consumed_type_ns, events_dispatch_ty, has_consumed_service, qualified_to_ns,
+    surface_ty, workers_env_ty,
+};
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{BodyMode, HandlerShared, ModuleCtx};
 use crate::emitter::lower_ctx::LowerCtx;
@@ -356,34 +359,66 @@ pub(crate) fn emit_provider(
     // the agent's methods, so it takes a `deps` even with no `given`; on
     // `workers` that `deps` also carries the Worker's `env`, which the agent
     // factory reads its Durable Object namespace from.
-    let constructs_agent =
-        bynk_check::project_model::provider_constructs_agent(p, |n| ctx.agent_callers.contains(n));
-    let takes_deps = !p.given.is_empty() || constructs_agent;
+    // #5706: one that calls a consumed context's service takes what that call reads too: the
+    // Worker's `env`, or on `bundle` the consumed contexts' `surface`, which an agent it calls may
+    // read as well.
+    let reach = bynk_check::project_model::provider_reach(
+        p,
+        |n| ctx.agent_callers.contains(n),
+        |chain| ctx.cross_context.resolve_prefix(chain),
+    );
+    let takes_deps = !p.given.is_empty() || reach.any();
+    let is_events = |c: &bynk_model::CapRefIr| {
+        bynk_check::project_model::is_events_given(
+            &c.name,
+            &ctx.commons_name,
+            &ctx.cross_context.flattened_caps,
+        )
+    };
+    let mut called = std::collections::BTreeSet::new();
+    let ops = p
+        .ops
+        .iter()
+        .map(|op| provider_op_method(p, op, &given_ir, takes_deps, commons, ctx, &mut called))
+        .collect();
     let mut deps_members: Vec<bynk_ts::TsTypeMember> = given_ir
         .iter()
+        // `Events` has no provider: an agent the ops call releases its emissions through
+        // `__eventsDispatch` on `bundle`, and through its outbox on Workers.
+        .filter(|c| !is_events(c))
         .map(|c| bynk_ts::TsTypeMember::prop(c.name.clone(), cap_ref_ty(c, &ctx.cross_context)))
         .collect();
-    if constructs_agent && matches!(ctx.target, BuildTarget::Workers) {
-        let mut agents: Vec<String> = ctx.local_agents.iter().cloned().collect();
-        agents.sort();
-        deps_members.push(bynk_ts::TsTypeMember::prop(
-            "env",
-            workers_env_ty(&[], &agents),
-        ));
+    match ctx.target {
+        BuildTarget::Workers if reach.any() => {
+            let mut agents: Vec<String> = Vec::new();
+            if reach.agents {
+                agents.extend(ctx.local_agents.iter().cloned());
+                agents.sort();
+            }
+            let called: Vec<String> = called.into_iter().collect();
+            deps_members.push(bynk_ts::TsTypeMember::prop(
+                "env",
+                workers_env_ty(&called, &agents),
+            ));
+        }
+        BuildTarget::Workers => {}
+        BuildTarget::Bundle => {
+            if reach.any() && has_consumed_service(&ctx.cross_context) {
+                deps_members.push(bynk_ts::TsTypeMember::prop(
+                    "surface",
+                    surface_ty(&ctx.cross_context),
+                ));
+            }
+            if given_ir.iter().any(is_events) {
+                append_deps_field(&mut deps_members, "__eventsDispatch", events_dispatch_ty());
+            }
+        }
     }
     let deps_ty = bynk_ts::TsType::Object(deps_members);
     let prov = p.provider_name.name.as_str();
-    let mut class = bynk_ts::TsDecl::class(
-        prov,
-        Vec::new(),
-        None,
-        p.ops
-            .iter()
-            .map(|op| provider_op_method(p, op, &given_ir, takes_deps, commons, ctx))
-            .collect(),
-    )
-    .implementing(vec![bynk_ts::TsType::named(p.capability.name.as_str())])
-    .ending_at(p.span);
+    let mut class = bynk_ts::TsDecl::class(prov, Vec::new(), None, ops)
+        .implementing(vec![bynk_ts::TsType::named(p.capability.name.as_str())])
+        .ending_at(p.span);
     if takes_deps
         && let bynk_ts::TsDecl::Class {
             fields,
@@ -483,6 +518,8 @@ fn provider_op_method(
     takes_deps: bool,
     commons: &TypedCommons,
     ctx: &EmitProjectCtx,
+    // The consumed contexts the op calls, or hands its `deps` to an agent that does, added to.
+    called: &mut std::collections::BTreeSet<String>,
 ) -> bynk_ts::TsClassMethod {
     let params: Vec<bynk_ts::TsParam> = op
         .params
@@ -532,6 +569,7 @@ fn provider_op_method(
         cx.declare_binder(&p.name.name);
     }
     let body = function_body_stmts(&op.body, &mut cx, effectful, Some(&op.return_type));
+    called.extend(cx.cross_contexts_called());
     bynk_ts::TsClassMethod {
         span: Some(op.span),
         ..bynk_ts::TsClassMethod::new(

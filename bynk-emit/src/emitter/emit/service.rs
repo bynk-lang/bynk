@@ -924,7 +924,7 @@ pub(super) fn workers_env_ty(called: &[String], agents: &[String]) -> bynk_ts::T
 /// v0.15: true when at least one consumed context exposes services (and thus
 /// a `__makeSurface`). A context may now consume another purely for its
 /// capabilities, in which case there is no surface to thread.
-fn has_consumed_service(cross_context: &bynk_check::resolver::CrossContextInfo) -> bool {
+pub(super) fn has_consumed_service(cross_context: &bynk_check::resolver::CrossContextInfo) -> bool {
     cross_context
         .consumed_services
         .values()
@@ -942,7 +942,9 @@ fn has_consumed_service(cross_context: &bynk_check::resolver::CrossContextInfo) 
 /// isn't an ordinary type at all and has no algebra member of its own.
 /// `Named` carries only that opaque operand text now, one level narrower
 /// than the whole expression this used to wrap as one string.
-fn surface_ty(cross_context: &bynk_check::resolver::CrossContextInfo) -> bynk_ts::TsType {
+pub(super) fn surface_ty(
+    cross_context: &bynk_check::resolver::CrossContextInfo,
+) -> bynk_ts::TsType {
     let mut entries: Vec<(String, String)> = Vec::new();
     // Use alias if present, else the last segment of the qualified name.
     // Order: stable (sorted) so the diff is deterministic.

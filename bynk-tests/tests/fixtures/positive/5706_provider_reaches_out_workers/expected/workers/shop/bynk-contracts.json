@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "provides": {
+    "greet": "f828ca8f30fdb5e7"
+  },
+  "expects": {
+    "stock": {
+      "level": "df292edd710c921a",
+      "who": "e6cf8fc499fcfc28"
+    }
+  },
+  "provides_shapes": {
+    "greet": "Svc(\"greet\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))"
+  },
+  "expects_shapes": {
+    "stock": {
+      "level": "Svc(\"level\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))",
+      "who": "Svc(\"who\",Ret(B(\"String\")))"
+    }
+  },
+  "agent_shapes": {
+    "shop.Back": "e41abff3c881990c",
+    "shop.Heard": "e4400e19e182e6ce"
+  }
+}

@@ -1,0 +1,14 @@
+context shop
+
+consumes stock
+exports capability { Direct }
+
+capability Direct {
+	fn ask() -> Effect[Int]
+}
+
+provides Direct = StockDirect {
+	fn ask() -> Effect[Int] {
+		stock.level("x")
+	}
+}

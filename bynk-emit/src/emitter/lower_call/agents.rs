@@ -82,7 +82,10 @@ pub(in crate::emitter) fn lower_inline_agent_call(
             children.push(ident("deps"));
             return Some({
                 let nodes = children;
-                call(member(ident("this"), &method.name), nodes)
+                call(
+                    member(ident("this"), operation_method_name(&method.name)),
+                    nodes,
+                )
             });
         }
         cx.record_agent_call(&name.name, &method.name);
@@ -99,7 +102,7 @@ pub(in crate::emitter) fn lower_inline_agent_call(
         let built = {
             let mut nodes = children;
             let instance = nodes.remove(0);
-            call(member(instance, &method.name), nodes)
+            call(member(instance, operation_method_name(&method.name)), nodes)
         };
         let target = format!("{}.{}", name.name, method.name);
         return Some(trace_built(cx, &target, e.span.start, built));
@@ -144,7 +147,10 @@ pub(in crate::emitter) fn lower_let_bound_agent_call(
             .unwrap_or_else(|| id_.name.clone());
         let built = {
             let nodes = children;
-            call(member(ident(&recv), &method.name), nodes)
+            call(
+                member(ident(&recv), operation_method_name(&method.name)),
+                nodes,
+            )
         };
         let target = format!("{agent}.{}", method.name);
         return Some(trace_built(cx, &target, e.span.start, built));

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "provides": {
+    "level": "df292edd710c921a",
+    "who": "e6cf8fc499fcfc28"
+  },
+  "expects": {},
+  "provides_shapes": {
+    "level": "Svc(\"level\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))",
+    "who": "Svc(\"who\",Ret(B(\"String\")))"
+  }
+}

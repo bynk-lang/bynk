@@ -8,7 +8,7 @@ import * as bynk__binding from "./bynk-cloudflare.js";
 export function composeApp() {
   const stockDeps = {};
   const stockSurface = stock.__makeSurface(stockDeps);
-  const shopDeps = { Clock: new bynk__binding.ClockProvider(), Greeter: new shop.LoudGreeter({ Clock: new bynk__binding.ClockProvider() }), Logger: new bynk__binding.LoggerProvider(), Random: new bynk__binding.RandomProvider(), __eventsDispatch: async (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => {
+  const shopDeps = { Clock: new bynk__binding.ClockProvider(), Greeter: new shop.LoudGreeter({ Clock: new bynk__binding.ClockProvider(), surface: { stock: stockSurface } }), Logger: new bynk__binding.LoggerProvider(), Random: new bynk__binding.RandomProvider(), __eventsDispatch: async (events: globalThis.Array<{ type: string; payload: unknown; envelope: { eventId: string; publisherId: string; emittedAt: number; schemaVersion: number; trace?: string } }>) => {
     for (const ev of events) {
       switch (ev.type) {
       }
