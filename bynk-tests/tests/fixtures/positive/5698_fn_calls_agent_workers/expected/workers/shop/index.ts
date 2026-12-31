@@ -2,7 +2,7 @@
 // Worker entry point for context `shop`.
 
 import { Ok, Err } from "../../__bynk_runtime/result.js";
-import { __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
+import { __logCommit, __enterTrace, __withTrace } from "../../__bynk_runtime/traceparent.js";
 import { __confirmBuild } from "../../__bynk_runtime/build_check.js";
 import { type __JsonValue, type __BoundaryError, __verifyCall, __faultResponse, __wireRefusal } from "../../__bynk_runtime/boundary.js";
 import { __serialiseAgentClass, __agentBusyResponse } from "../../__bynk_runtime/agent.js";
@@ -17,6 +17,7 @@ export const Watch = __serialiseAgentClass(handlers.Watch);
 
 function __bynkReportFault(ctx: { waitUntil(promise: globalThis.Promise<unknown>): void } | undefined, e: unknown): void {
   if (ctx === undefined) return;
+  __logCommit();
   const fault = globalThis.Promise.reject(e);
   fault.catch(() => {});
   ctx.waitUntil(fault);

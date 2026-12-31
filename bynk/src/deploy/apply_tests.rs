@@ -769,6 +769,7 @@ fn a_pushed_worker_is_recorded_with_how_it_was_built() {
     let built = facts::Built {
         build: Some("0123456789abcdef".into()),
         trace_sample: Some(10_000),
+        commit: None,
     };
     {
         let mut writer = LedgerWriter::new(&mut lock, &path);

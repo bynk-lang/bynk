@@ -17,6 +17,8 @@
 // without `nodejs_als` or `nodejs_compat`) the scope is empty and nothing is
 // carried.
 
+import { runningCommit } from "./build_check.ts";
+
 /** The header a caller sends a trace in, and a callee reads it from. */
 export const W3C_TRACEPARENT_HEADER = "traceparent";
 
@@ -30,6 +32,8 @@ export type TraceId = string;
 // admission of a signed call can then replace it with the caller's.
 interface TraceBox {
   trace: TraceId;
+  /** Whether this run has logged its commit (`logCommit`). */
+  commitLogged?: boolean;
 }
 
 interface TraceScope {
@@ -114,10 +118,20 @@ export function currentTraceId(): TraceId | undefined {
 // a sampling decision, so it is never copied into a `traceparent`.
 let platformModule: Promise<unknown> | undefined;
 
+// The commit this Worker's version was built from. An isolate runs one version, so it is read once,
+// from the `env` of the same module.
+let commit: string | undefined;
+
 async function platformTraceId(): Promise<TraceId | undefined> {
   try {
     const specifier = "cloudflare:workers";
-    platformModule ??= import(specifier).catch(() => undefined);
+    platformModule ??= import(specifier).then(
+      (mod: { readonly env?: unknown }) => {
+        commit = runningCommit(mod.env);
+        return mod;
+      },
+      () => undefined,
+    );
     const mod = (await platformModule) as
       | { tracing?: { getActiveSpan?(): { spanContext?(): { traceId?: unknown } } | undefined } }
       | undefined;
@@ -150,6 +164,19 @@ export async function enterTrace<R>(fn: () => Promise<R>): Promise<R> {
 export function withTrace(message: string): string {
   const trace = currentTraceId();
   return trace === undefined ? message : `${message} trace=${trace}`;
+}
+
+/**
+ * Log the commit this Worker was built from, once in a run: `built from commit <hash>`. The entry
+ * points call it when a run goes wrong, because a Tail Worker is given a version's id and nothing
+ * else about it. `TraceEvent.commit` is read from this line (`tail.ts`).
+ */
+export function logCommit(): void {
+  if (commit === undefined) return;
+  const box = traceScope()?.getStore();
+  if (box?.commitLogged === true) return;
+  if (box !== undefined) box.commitLogged = true;
+  globalThis.console.info(`built from commit ${commit}`);
 }
 
 /** `fields` with the current trace under `trace`, or as they are outside a trace. The trace wins over a field of the same name. */

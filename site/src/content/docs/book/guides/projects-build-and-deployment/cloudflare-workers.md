@@ -112,6 +112,9 @@ shop.api GET /orders/:id answered 500
 It leaves out the error's text, which can hold a user's data. Log the reason in the handler,
 through `Logger`. Another status, such as a `503`, logs nothing.
 
+Beside a fault or an answered `500`, a Worker deployed from a Git checkout also logs the commit it
+was built from, once in a run: `built from commit 1f0c…`.
+
 To step through a fault rather than read its stack, reproduce it under
 [`bynk dev --inspect`](/book/guides/projects-build-and-deployment/run-locally/#debugging-the-workers---inspect):
 attach a debugger, turn on pausing on caught exceptions, and send the request

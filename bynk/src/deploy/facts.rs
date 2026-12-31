@@ -103,6 +103,10 @@ pub(crate) struct Facts {
     /// [`bynk_project::trace_sample::sample_for`] returns it. Absent when it records no requests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trace_sample: Option<u32>,
+    /// The Git commit the version was built from ([`super::commit::of`]), which the Worker logs beside
+    /// a fault. Absent outside Git, and from a version pushed before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) commit: Option<String>,
 }
 
 /// #5049, #5052: what a push records about how its Worker was built, besides the facts of
@@ -111,6 +115,8 @@ pub(crate) struct Facts {
 pub(crate) struct Built {
     pub(crate) build: Option<String>,
     pub(crate) trace_sample: Option<u32>,
+    /// Only the facts carry it: the lock is itself committed, so it can't name its own commit.
+    pub(crate) commit: Option<String>,
 }
 
 impl Built {
@@ -120,6 +126,7 @@ impl Built {
         Built {
             build: crate::build_id::of_worker(worker_dir, project_root),
             trace_sample,
+            commit: super::commit::of(project_root),
         }
     }
 
@@ -128,6 +135,7 @@ impl Built {
         Built {
             build: facts.build.clone(),
             trace_sample: facts.trace_sample,
+            commit: facts.commit.clone(),
         }
     }
 }
@@ -153,6 +161,7 @@ impl Facts {
     pub(crate) fn built(mut self, built: &Built) -> Facts {
         self.build.clone_from(&built.build);
         self.trace_sample = built.trace_sample;
+        self.commit.clone_from(&built.commit);
         self
     }
 
@@ -281,25 +290,30 @@ pub(crate) fn build_facts(
         transfer: None,
         build: None,
         trace_sample: None,
+        commit: None,
     }
 }
 
 /// The `--var` argument pair that sets the record on a push. One that would not fit is replaced by
-/// the build's id alone (#5700), so the Worker still answers a request that names it. Its `v` of `0`
-/// is no version a revert reads, so [`Facts::decode`] says "no facts recorded", as with no variable.
+/// what the Worker itself reads: the build's id (#5700), so it still answers a request that names it,
+/// and the commit, so it can still log it. Its `v` of `0` is no version a revert reads, so
+/// [`Facts::decode`] says "no facts recorded", as with no variable.
 pub(crate) fn var_args(facts: &Facts) -> Vec<String> {
-    match facts.encode() {
+    let text = facts.encode().or_else(|| {
+        let mut own = serde_json::Map::new();
+        for (name, value) in [("build", &facts.build), ("commit", &facts.commit)] {
+            if let Some(value) = value {
+                own.insert(name.to_string(), value.as_str().into());
+            }
+        }
+        (!own.is_empty()).then(|| {
+            own.insert("v".to_string(), 0.into());
+            serde_json::Value::from(own).to_string()
+        })
+    });
+    match text {
         Some(text) => vec!["--var".to_string(), format!("{FACTS_VAR}:{text}")],
-        None => match &facts.build {
-            Some(build) => vec![
-                "--var".to_string(),
-                format!(
-                    "{FACTS_VAR}:{}",
-                    serde_json::json!({ "v": 0, "build": build })
-                ),
-            ],
-            None => Vec::new(),
-        },
+        None => Vec::new(),
     }
 }
 
@@ -365,10 +379,12 @@ mod tests {
         let built = sample().built(&Built {
             build: Some("0123456789abcdef".into()),
             trace_sample: Some(10_000),
+            commit: Some("0f1e2d3c-dirty".into()),
         });
         let text = built.encode().expect("it still fits the variable");
         assert!(text.contains(r#""build":"0123456789abcdef""#), "{text}");
         assert!(text.contains(r#""trace_sample":10000"#), "{text}");
+        assert!(text.contains(r#""commit":"0f1e2d3c-dirty""#), "{text}");
         assert_eq!(Facts::decode(&text), Some(built.clone()));
         assert_eq!(Facts::decode(&plain.encode().unwrap()), Some(plain));
         assert_eq!(Built::of_facts(&built).trace_sample, Some(10_000));
@@ -796,6 +812,9 @@ mod tests {
         let text = args[1].strip_prefix("BYNK_DEPLOY_FACTS:").unwrap();
         assert_eq!(text, r#"{"build":"w0123456789abcde","v":0}"#);
         assert_eq!(Facts::decode(text), None);
+        // The commit is kept too, since the Worker logs it.
+        f.commit = Some("0f1e2d3c".into());
+        assert!(var_args(&f)[1].contains(r#""commit":"0f1e2d3c""#));
     }
 
     #[test]

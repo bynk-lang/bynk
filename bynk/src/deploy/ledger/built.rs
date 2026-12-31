@@ -56,6 +56,7 @@ impl DeployLock {
         Some(super::facts::Built {
             build: record.build.clone(),
             trace_sample: record.trace_sample,
+            commit: None,
         })
     }
 }
@@ -84,7 +85,7 @@ mod tests {
                 worker,
                 &Built {
                     build,
-                    trace_sample: None,
+                    ..Default::default()
                 },
             );
         }

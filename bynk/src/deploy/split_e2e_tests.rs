@@ -471,6 +471,14 @@ fn a_plain_and_a_split_deploy_name_the_commit_they_were_built_from() {
     assert_eq!(plain.len(), 2, "{plain:?}");
     let named = format!("--message bynk deploy commit {head}");
     assert!(plain.iter().all(|call| call.ends_with(&named)), "{plain:?}");
+    let facts = |kind: &str, commit: &str| {
+        let fact = format!("\"commit\":\"{commit}\"");
+        let log = fx.log();
+        log.iter()
+            .filter(|line| line.contains(kind) && line.contains(&fact))
+            .count()
+    };
+    assert_eq!(facts(": deploy", &head), 2, "{:?}", fx.log());
 
     fx.sources("n + 1", "r + 1");
     assert_eq!(fx.split(10), ExitCode::SUCCESS, "{:?}", fx.log());
@@ -481,6 +489,8 @@ fn a_plain_and_a_split_deploy_name_the_commit_they_were_built_from() {
         uploads.iter().all(|call| call.ends_with(&named)),
         "{uploads:?}"
     );
+    let dirty = format!("{head}-dirty");
+    assert_eq!(facts(": versions upload", &dirty), 2, "{:?}", fx.log());
     let routes = fx.calls("versions deploy");
     assert!(
         routes

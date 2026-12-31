@@ -12,19 +12,29 @@
 export const BUILD_HEADER = "X-Bynk-Build";
 /** The header marking the `412` of a build that is not the one named. */
 export const BUILD_REFUSED_HEADER = "X-Bynk-Build-Refused";
-/** The variable `bynk deploy` records a version's facts in, as JSON; `build` is its build's id. */
+/** The variable `bynk deploy` records a version's facts in, as JSON: among them its `build`'s id and its `commit`. */
 const FACTS_VAR = "BYNK_DEPLOY_FACTS";
 
-/** The id of the build this version was deployed from, or `undefined` when it records none. */
-export function runningBuild(env: unknown): string | undefined {
+/** The fact of that name this version records, or `undefined` when it records none. */
+function recordedFact(env: unknown, name: "build" | "commit"): string | undefined {
   const text = (env as { readonly [name: string]: unknown } | null | undefined)?.[FACTS_VAR];
   if (typeof text !== "string") return undefined;
   try {
-    const build = (JSON.parse(text) as { build?: unknown } | null)?.build;
-    return typeof build === "string" && build !== "" ? build : undefined;
+    const fact = (JSON.parse(text) as { readonly [name: string]: unknown } | null)?.[name];
+    return typeof fact === "string" && fact !== "" ? fact : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** The id of the build this version was deployed from, or `undefined` when it records none. */
+export function runningBuild(env: unknown): string | undefined {
+  return recordedFact(env, "build");
+}
+
+/** The Git commit this version was built from (`<hash>`, or `<hash>-dirty`), or `undefined` when it records none. */
+export function runningCommit(env: unknown): string | undefined {
+  return recordedFact(env, "commit");
 }
 
 /** Serve `request` with `serve`, unless it names a build other than this one. */
