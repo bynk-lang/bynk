@@ -269,7 +269,7 @@ fn keyed_cookie_import(stmts: &[TsStmt]) -> Option<TsStmt> {
             TsStmt::decl(
                 TsDecl::Import {
                     type_only: true,
-                    names: vec![format!("Cookie as {key}")],
+                    names: vec![test_suites::STD_COOKIE_IMPORT.to_string()],
                     from: "../bynk.js".to_string(),
                 },
                 None,

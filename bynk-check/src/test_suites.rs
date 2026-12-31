@@ -7106,6 +7106,9 @@ fn unalias_own_declarations(
 /// name.
 pub const STD_COOKIE_KEY: &str = "bynk__Cookie";
 
+/// How a system module imports `Cookie` under [`STD_COOKIE_KEY`].
+pub const STD_COOKIE_IMPORT: &str = "Cookie as bynk__Cookie";
+
 /// #1814: a `system` case's harness view: types, fns and methods from the
 /// suite's `uses` commons (for constructing arguments), plus each
 /// participant's types and methods (so return types rebrand and variant
