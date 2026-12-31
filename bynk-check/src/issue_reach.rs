@@ -49,6 +49,8 @@ enum Target {
 
 #[derive(Debug, Clone, Default)]
 struct Body {
+    /// The unit that declares it.
+    unit: String,
     issues: BTreeSet<IssuedActor>,
     calls: Vec<Target>,
 }
@@ -69,6 +71,14 @@ impl IssueReach {
     /// file that did not check: that build has failed, and what it emits is not kept.
     pub fn issued_by(&self, h: &Handler) -> BTreeSet<IssuedActor> {
         self.issued_from(body_id(&h.body))
+    }
+
+    /// Whether `h` issues a session for any actor but `actor`, one of its own context.
+    pub fn issues_other_than(&self, h: &Handler, actor: &str) -> bool {
+        let unit = self.bodies.get(&body_id(&h.body)).map(|b| b.unit.as_str());
+        self.issued_by(h)
+            .iter()
+            .any(|i| i.actor != actor || Some(i.unit.as_str()) != unit)
     }
 
     fn issued_from(&self, body: ExprId) -> BTreeSet<IssuedActor> {
@@ -190,7 +200,10 @@ impl IssueReach {
     }
 
     fn record(&mut self, unit: &str, block: &Block, callees: &HashMap<ExprId, &Callee>) {
-        let mut body = Body::default();
+        let mut body = Body {
+            unit: unit.to_string(),
+            ..Body::default()
+        };
         visit_block(block, &mut |e| match callees.get(&e.id) {
             Some(Callee::SignedCookie {
                 actor, issue: true, ..

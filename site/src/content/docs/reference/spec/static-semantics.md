@@ -2969,7 +2969,7 @@ A sum is well-formed when:
 An `Oidc` or a `SignedCookie` actor MAY be a member. Each member runs its own scheme's check,
 in declared order, the first verifying member winning. A `SignedCookie` member reads the session cookie
 first: with none (or a repeated one) it does not resolve and refuses nothing. With one, on a
-state-changing method it applies its cross-site check (`Sec-Fetch-Site: same-origin`, or an `Origin` among
+state-changing method (on an `ANY` route, every method but `GET`, `HEAD` and `OPTIONS`) it applies its cross-site check (`Sec-Fetch-Site: same-origin`, or an `Origin` among
 the service's credentialed `cors` origins) before verifying the cookie; a request it refuses that no
 other member resolves is `403`, not `401`. A request carrying a token and a cookie is the first
 listed member's. A sum arm binds its identity, `User(u)`. A `Bearer` or `Oidc` arm of an `http` handler's sum MAY also bind

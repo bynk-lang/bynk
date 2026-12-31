@@ -266,6 +266,7 @@ const WORKER_ORDER: &[&str] = &[
     "__InboundMessage",
     "__bynkBytesToBase64",
     "__csrfAllowed",
+    "__isSafeMethod",
     "__httpResultToResponse",
     "__tokenClaims",
     "__boundaryError",

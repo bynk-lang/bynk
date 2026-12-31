@@ -192,11 +192,9 @@ pub(super) fn emit_http_sum_wrapper(
             )),
             SumMemberSeam::Oidc(seam) => inner.extend(sum_oidc_arm(&tag, seam, &key_prefixes)),
             SumMemberSeam::ApiKey(seam) => inner.push(sum_api_key_arm(&tag, seam)),
-            SumMemberSeam::SignedCookie(seam) => inner.extend(sum_cookie_arm(
-                &tag,
-                seam,
-                (!matches!(method, bynk_model::IrHttpMethod::Get)).then_some(csrf_origins),
-            )),
+            SumMemberSeam::SignedCookie(seam) => {
+                inner.extend(sum_cookie_arm(&tag, seam, method, csrf_origins))
+            }
             SumMemberSeam::Signature(seam) => inner.extend(sum_signature_arm(&tag, seam, signed)),
         }
         stmts.push(if_(
@@ -489,7 +487,8 @@ fn sum_signature_arm(
     inner
 }
 
-/// #3936: whether a sum's cookie arm applies the CSRF check on this method (every method but `GET`).
+/// #3936: whether a sum's cookie arm applies the CSRF check on this method (every method but `GET`; an
+/// `ANY` route's safe methods skip it at run time).
 fn sum_has_csrf_check(
     members: &[bynk_check::actors::SumMember],
     method: bynk_model::IrHttpMethod,
@@ -633,8 +632,8 @@ fn session_live_guard(seam: &bynk_check::actors::SignedCookieSeam, ok: TsExpr) -
 /// #3936: the statements of a `SignedCookie` sum member. The arm reads the session cookie first:
 /// with none (or a repeated one) it does not resolve, and it raises no refusal, so a token client
 /// that sends no cookie never meets the browser's CSRF rule. With one, a state-changing request
-/// (`csrf_origins` is `Some`) must pass the CSRF check (fetch metadata, then `Origin`), else the
-/// arm sets `__csrfRefused` and does not resolve; then the cookie is verified and its `sub`
+/// (any on a non-`GET` route but an `ANY` route's safe ones) must pass the CSRF check (fetch
+/// metadata, then `Origin`), else the arm sets `__csrfRefused` and does not resolve; then the cookie is verified and its `sub`
 /// constructs the identity.
 /// The statement that resolves a verified cookie member: `__who = { tag, identity }`, and, for a
 /// `sessions = true` actor, `__sess = { sid, sub }` (#3938).
@@ -685,7 +684,8 @@ fn session_deps_with_who() -> TsExpr {
 fn sum_cookie_arm(
     tag: &str,
     seam: &bynk_check::actors::SignedCookieSeam,
-    csrf_origins: Option<&[String]>,
+    method: bynk_model::IrHttpMethod,
+    csrf_origins: &[String],
 ) -> Vec<TsStmt> {
     let previous = match &seam.previous {
         Some(var) => secret_probe_expr(&crate::emitter::escape_ts_string(var)),
@@ -731,27 +731,23 @@ fn sum_cookie_arm(
             ]),
         ),
     ];
-    let present: Vec<TsStmt> = match csrf_origins {
-        None => verified,
-        Some(origins) => {
-            let origins: Vec<TsExpr> = origins
-                .iter()
-                .map(|o| str_lit(crate::emitter::escape_ts_string(o)))
-                .collect();
-            vec![TsStmt::if_else_stmt(
-                call(
-                    ident("__csrfAllowed"),
-                    vec![ident("request"), TsExpr::array(origins)],
-                ),
-                block(verified),
-                block(vec![TsStmt::assign(
-                    ident("__csrfRefused"),
-                    TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
-                    None,
-                )]),
+    let present: Vec<TsStmt> = if matches!(method, bynk_model::IrHttpMethod::Get) {
+        verified
+    } else {
+        let origins: Vec<TsExpr> = csrf_origins
+            .iter()
+            .map(|o| str_lit(crate::emitter::escape_ts_string(o)))
+            .collect();
+        vec![TsStmt::if_else_stmt(
+            csrf_passes(method, origins),
+            block(verified),
+            block(vec![TsStmt::assign(
+                ident("__csrfRefused"),
+                TsExpr::Lit(bynk_ts::TsLit::Bool(true)),
                 None,
-            )]
-        }
+            )]),
+            None,
+        )]
     };
     vec![
         const_(

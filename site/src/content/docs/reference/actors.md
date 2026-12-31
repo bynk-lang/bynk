@@ -90,7 +90,8 @@ context owns, as for `Bearer`. A `SignedCookie` secret may not be any other acto
 
 **What the seam does.** A route guarded by a `SignedCookie` actor runs, before the body:
 
-1. **A CSRF check**, on `POST`, `PUT`, `PATCH` and `DELETE` (a `GET` is safe and skips it). Only a request
+1. **A CSRF check**, on `POST`, `PUT`, `PATCH` and `DELETE` (a `GET` is safe and skips it, as
+   do `GET`, `HEAD` and `OPTIONS` on an [`ANY`](/reference/http/#pass-through-routes) route). Only a request
    whose `Sec-Fetch-Site` is `same-origin` passes on its own. Any other (`same-site`, `cross-site`, `none`, a
    user-initiated navigation that a state-changing request is not, or an unknown value) must carry an
    `Origin` that is **exactly** one of the service's [`cors`](/reference/http/#cors) origins (scheme,
@@ -161,6 +162,8 @@ A non-browser client (a native app or a server) posting to a sign-in route must 
 `cors` or `Sec-Fetch-Site: same-origin`, or use a `Bearer` actor instead. A `GET` that issues is outside the
 check and warns (`bynk.actor.signed_cookie_issue_on_safe_method`); sign in with a `POST`. A `GET` guarded by the
 same actor that re-issues its caller's own session (a sliding expiry) has nothing to plant and does not warn.
+An [`ANY`](/reference/http/#pass-through-routes) route that issues any other session is checked on every method,
+`GET` included.
 
 A stateless cookie (the default) **cannot be revoked** before it expires: a copy a user already took keeps
 working until then. `expire` removes it from this browser; it does not invalidate the cookie. Keep the `ttl`

@@ -1,0 +1,6 @@
+[project]
+name = "3752-any-route-actors"
+version = "0.1.0"
+
+[unstable]
+allow = ["bynk.http.rest", "bynk.http.ANY", "bynk.Upstream", "bynk.InboundRequest", "bynk.Forwarded", "bynk.PassThrough", "bynk.UpstreamError", "bynk.cloudflare.RateLimit"]

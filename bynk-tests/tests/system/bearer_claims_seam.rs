@@ -230,14 +230,20 @@ pub(super) fn drive(fixture_name: &str, driver: &str) {
         return;
     }
 
-    // Compile the Bearer claims Workers fixture in-process.
+    // Compile the Bearer claims Workers fixture in-process, under its manifest when it has one (its
+    // `[unstable] allow`).
     let fixture: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/positive")
-        .join(fixture_name)
-        .join("src");
+        .join(fixture_name);
+    let options = if fixture.join("bynk.toml").exists() {
+        let paths = bynk_driver::project::try_read_project_paths(&fixture)
+            .expect("well-formed fixture manifest");
+        bynk_testkit::compile_options_split(fixture, paths)
+    } else {
+        bynk_testkit::compile_options_single(fixture.join("src"))
+    };
     let out = bynk_driver::project::compile_project(
-        &bynk_testkit::compile_options_single(fixture)
-            .target(bynk_check::project_model::BuildTarget::Workers),
+        &options.target(bynk_check::project_model::BuildTarget::Workers),
     )
     .map_err(bynk_driver::project::ProjectFailure::flatten)
     .expect("the Bearer claims Workers fixture must compile");

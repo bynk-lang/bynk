@@ -1796,6 +1796,13 @@ export function csrfAllowed(request: Request, allowedOrigins: readonly string[])
   return allowedOrigins.some((o) => o === origin && o !== "*" && o !== "null");
 }
 
+/** Whether `request`'s method is one the cross-site check skips. An `ANY` route learns its method
+ *  only here; an ordinary route's is known when it is compiled. The safe methods are listed, so any
+ *  other, known or not, is checked. */
+export function isSafeMethod(request: Request): boolean {
+  return request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS";
+}
+
 /** #3277 (decisions A, B): decode the request's `Cookie` header into the JSON
  *  object a record's codec reads, field by field, by the typed `query` rules (a
  *  name sent twice fills a `List`, and is otherwise refused; an unknown cookie is
@@ -2869,11 +2876,14 @@ const ownAnswers = new WeakSet<Response>();
  *  `ETag`, `304`, `HEAD` body, `Allow` or CORS is synthesised. Hop-by-hop headers,
  *  `proxy-authenticate`, `set-cookie` (slice 4 adds the opt-in) and the upstream's
  *  own `strict-transport-security` (the proxy's policy is stamped after) never
- *  pass. A `Respond` is an ordinary `HttpResult[()]` answer. */
+ *  pass. A `Respond` is an ordinary `HttpResult[()]` answer, and so is a bare
+ *  `HttpResult`: the route's actor refusing the caller (`401`, `403`) before the
+ *  handler runs. */
 export function passThroughResponse(
   result:
     | { readonly tag: "Forward"; readonly response: ForwardedView }
-    | { readonly tag: "Respond"; readonly result: HttpResult<unknown> },
+    | { readonly tag: "Respond"; readonly result: HttpResult<unknown> }
+    | HttpResult<unknown>,
   request: Request,
   opts?: {
     readonly weakEtag?: boolean;
@@ -2884,8 +2894,9 @@ export function passThroughResponse(
     readonly edgeCache?: boolean;
   },
 ): Response {
-  if (result.tag === "Respond") {
-    const answer = httpResultToResponse(result.result, () => null, { problem: opts?.problem });
+  if (result.tag !== "Forward") {
+    const local = result.tag === "Respond" ? result.result : result;
+    const answer = httpResultToResponse(local, () => null, { problem: opts?.problem });
     const own = request.method.toUpperCase() === "HEAD" ? headResponse(answer) : answer;
     ownAnswers.add(own);
     return own;
@@ -3412,5 +3423,5 @@ export function upstreamDouble(config: UpstreamConfig, name: string): {
 }
 
 // #1653: the `__` aliases emitted code imports.
-export { allowUnion as __allowUnion, applyCache as __applyCache, applyChallenge as __applyChallenge, applyCors as __applyCors, applyEdgeCache as __applyEdgeCache, applySecurityHeaders as __applySecurityHeaders, logAnswered as __logAnswered, corsPreflightResponse as __corsPreflightResponse, edgeCacheGuard as __edgeCacheGuard, headResponse as __headResponse, inboundRequest as __inboundRequest, forwarded as __forwarded, forwardedOf as __forwardedOf, applyPassThroughSecurity as __applyPassThroughSecurity, passThroughOwns as __passThroughOwns, passThroughPlace as __passThroughPlace, passThroughRefuses as __passThroughRefuses, passThroughResponse as __passThroughResponse, passThroughYields as __passThroughYields, upstreamForward as __upstreamForward, upstreamDouble as __upstreamDouble, testInboundRequest as __testInboundRequest, headerPairs as __headerPairs, headersObject as __headersObject, withPlainJson as __withPlainJson, withResponseHeader as __withResponseHeader, withRetryAfter as __withRetryAfter, withHeartbeat as __withHeartbeat, withLocation as __withLocation, withDownload as __withDownload, withETag as __withETag, withLastModified as __withLastModified, resultHeaders as __resultHeaders, httpResultToResponse as __httpResultToResponse, untilBodyTooLarge as __untilBodyTooLarge, matchPath as __matchPath, jsonMediaTypeMatches as __jsonMediaTypeMatches, mediaTypeMatches as __mediaTypeMatches, multipartForm as __multipartForm, multipartMediaTypeMatches as __multipartMediaTypeMatches, multipartObject as __multipartObject, requestHeaders as __requestHeaders, formMediaTypeMatches as __formMediaTypeMatches, formDecode as __formDecode, formObject as __formObject, formString as __formString, cfObject as __cfObject, cookieObject as __cookieObject, cookieValue as __cookieValue, csrfAllowed as __csrfAllowed, sessionCookieOf as __sessionCookieOf, cookieString as __cookieString, queryObject as __queryObject, queryString as __queryString, requestCookies as __requestCookies, requestCookiesHeader as __requestCookiesHeader, requestQuery as __requestQuery, requestQuerySearch as __requestQuerySearch, renderRejection as __renderRejection, requestBodyStream as __requestBodyStream, requestHeaderPairs as __requestHeaderPairs, noStore as __noStore, privateByDefault as __privateByDefault, problemRejection as __problemRejection, rateLimitAllows as __rateLimitAllows, rateLimitAllowsKey as __rateLimitAllowsKey, rateLimitedResponse as __rateLimitedResponse, pathLeaf as __pathLeaf, notModifiedIfMatch as __notModifiedIfMatch, responseToHttpOutcome as __responseToHttpOutcome, responseToHttpResult as __responseToHttpResult, responseToUnauthOutcome as __responseToUnauthOutcome, varyAcceptLanguage as __varyAcceptLanguage };
+export { allowUnion as __allowUnion, applyCache as __applyCache, applyChallenge as __applyChallenge, applyCors as __applyCors, applyEdgeCache as __applyEdgeCache, applySecurityHeaders as __applySecurityHeaders, logAnswered as __logAnswered, corsPreflightResponse as __corsPreflightResponse, edgeCacheGuard as __edgeCacheGuard, headResponse as __headResponse, inboundRequest as __inboundRequest, forwarded as __forwarded, forwardedOf as __forwardedOf, applyPassThroughSecurity as __applyPassThroughSecurity, passThroughOwns as __passThroughOwns, passThroughPlace as __passThroughPlace, passThroughRefuses as __passThroughRefuses, passThroughResponse as __passThroughResponse, passThroughYields as __passThroughYields, upstreamForward as __upstreamForward, upstreamDouble as __upstreamDouble, testInboundRequest as __testInboundRequest, headerPairs as __headerPairs, headersObject as __headersObject, withPlainJson as __withPlainJson, withResponseHeader as __withResponseHeader, withRetryAfter as __withRetryAfter, withHeartbeat as __withHeartbeat, withLocation as __withLocation, withDownload as __withDownload, withETag as __withETag, withLastModified as __withLastModified, resultHeaders as __resultHeaders, httpResultToResponse as __httpResultToResponse, untilBodyTooLarge as __untilBodyTooLarge, matchPath as __matchPath, isSafeMethod as __isSafeMethod, jsonMediaTypeMatches as __jsonMediaTypeMatches, mediaTypeMatches as __mediaTypeMatches, multipartForm as __multipartForm, multipartMediaTypeMatches as __multipartMediaTypeMatches, multipartObject as __multipartObject, requestHeaders as __requestHeaders, formMediaTypeMatches as __formMediaTypeMatches, formDecode as __formDecode, formObject as __formObject, formString as __formString, cfObject as __cfObject, cookieObject as __cookieObject, cookieValue as __cookieValue, csrfAllowed as __csrfAllowed, sessionCookieOf as __sessionCookieOf, cookieString as __cookieString, queryObject as __queryObject, queryString as __queryString, requestCookies as __requestCookies, requestCookiesHeader as __requestCookiesHeader, requestQuery as __requestQuery, requestQuerySearch as __requestQuerySearch, renderRejection as __renderRejection, requestBodyStream as __requestBodyStream, requestHeaderPairs as __requestHeaderPairs, noStore as __noStore, privateByDefault as __privateByDefault, problemRejection as __problemRejection, rateLimitAllows as __rateLimitAllows, rateLimitAllowsKey as __rateLimitAllowsKey, rateLimitedResponse as __rateLimitedResponse, pathLeaf as __pathLeaf, notModifiedIfMatch as __notModifiedIfMatch, responseToHttpOutcome as __responseToHttpOutcome, responseToHttpResult as __responseToHttpResult, responseToUnauthOutcome as __responseToUnauthOutcome, varyAcceptLanguage as __varyAcceptLanguage };
 export type { CorsPolicy as __CorsPolicy, SecurityPolicy as __SecurityPolicy, ForwardedView as __ForwardedView, InboundRequestView as __InboundRequestView };

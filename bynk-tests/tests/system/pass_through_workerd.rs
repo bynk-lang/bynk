@@ -454,6 +454,12 @@ fn answers(f: &mut Vec<String>, port: u16, up: u16) {
         send(port, "GET", "/blog/cached", none, ""),
         &|a| a.status == 200 && a.header("cache-control").as_deref() == Some("public, max-age=60"),
     );
+    check(
+        f,
+        "D9: an actor's refusal is the route's own 401, with its challenge",
+        send(port, "GET", "/account/cached", none, ""),
+        &|a| a.status == 401 && a.header("www-authenticate").is_some(),
+    );
     match bearer("ada") {
         Ok(token) => check(
             f,
