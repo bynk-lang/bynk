@@ -203,6 +203,8 @@ mod integration {
     mod runtime_import_pipeline;
     #[path = "secret_of_let.rs"]
     mod secret_of_let;
+    #[path = "security_refusals.rs"]
+    mod security_refusals;
     #[path = "seed_structural_no_lock.rs"]
     mod seed_structural_no_lock;
     #[path = "seed_typed_lock.rs"]
@@ -677,6 +679,8 @@ mod system {
     mod schema_lock_paths_note_behaviour;
     #[path = "secret_decode_behaviour.rs"]
     mod secret_decode_behaviour;
+    #[path = "security_attacks.rs"]
+    mod security_attacks;
     #[path = "set_native_form_behaviour.rs"]
     mod set_native_form_behaviour;
     #[path = "signature_auth.rs"]

@@ -1,0 +1,120 @@
+context shop.web
+
+consumes bynk { Cookie, SameSite, Logger }
+uses bynk.html
+uses shop.pages
+
+type UserId = String where NonEmpty && MaxLength(20)
+type Code = String where Matches("[A-Z]{3}")
+type Text = { text: String }
+type Pair = { name: String, value: String }
+type Typed = { code: Code }
+type CodeHeader = { @name("x-code") code: Code }
+
+actor User { auth = SignedCookie(secret = "SESSION_KEY", ttl = 1.hour), identity = UserId }
+
+fn page(name: String) -> Html {
+	html"<p title=\"\(name)\">\(name)</p><script>function_();</script>"
+}
+
+fn chained(name: String) -> Html { page(name) }
+
+fn link(to: String) -> Html {
+	match Href.of(to) {
+		Some(href) => html"<a href=\"\(href)\">go</a>",
+		None => html"<p>no link</p>",
+	}
+}
+
+fn header(name: String, value: String) -> HttpResult[String] {
+	Ok("sent").withHeader(name, value)
+}
+
+fn insecure() -> Cookie { Cookie { name: "a", value: "v", secure: false, sameSite: SameSite.Unrestricted } }
+fn hosted() -> Cookie { Cookie { name: "__Host-a", value: "v", domain: Some("shop.example") } }
+fn seen(headers: RequestHeaders, cookies: RequestCookies) -> String {
+	"\(headers.get("cookie").getOrElse("")) \(cookies.names().join(","))"
+}
+
+service pages from http {
+	security { csp: computed }
+
+	on GET("/page/handler") (query: Text) -> Effect[HttpResult[()]] by Visitor {
+		Page(html"<p title=\"\(query.text)\">\(query.text)</p><script>handler();</script>")
+	}
+
+	on GET("/page/let") (query: Text) -> Effect[HttpResult[()]] by Visitor {
+		let made = html"<p title=\"\(query.text)\">\(query.text)</p><script>let_();</script>"
+		Page(made)
+	}
+
+	on GET("/page/function") (query: Text) -> Effect[HttpResult[()]] by Visitor { Page(page(query.text)) }
+
+	on GET("/page/chain") (query: Text) -> Effect[HttpResult[()]] by Visitor { Page(chained(query.text)) }
+
+	on GET("/page/file") (query: Text) -> Effect[HttpResult[()]] by Visitor { Page(filePage(query.text)) }
+
+	on GET("/page/library") (query: Text) -> Effect[HttpResult[()]] by Visitor { Page(libraryPage(query.text)) }
+
+	on GET("/link") (query: Text) -> Effect[HttpResult[()]] by Visitor { Page(link(query.text)) }
+}
+
+service answers from http {
+	on GET("/header/handler") (query: Pair) -> Effect[HttpResult[String]] by Visitor {
+		Ok("sent").withHeader(query.name, query.value)
+	}
+
+	on GET("/header/function") (query: Pair) -> Effect[HttpResult[String]] by Visitor { header(query.name, query.value) }
+
+	on GET("/header/file") (query: Pair) -> Effect[HttpResult[String]] by Visitor { fileHeader(query.name, query.value) }
+
+	on GET("/redirect") (query: Text) -> Effect[HttpResult[String]] by Visitor { Found(query.text) }
+
+	on GET("/cookie/handler") (query: Text) -> Effect[HttpResult[String]] by Visitor {
+		Ok("sent").withCookie(Cookie { name: "theme", value: query.text })
+	}
+
+	on GET("/cookie/file") (query: Text) -> Effect[HttpResult[String]] by Visitor { Ok("sent").withCookie(fileCookie(query.text)) }
+
+	on GET("/cookie/insecure") () -> Effect[HttpResult[String]] by Visitor { Ok("sent").withCookie(insecure()) }
+
+	on GET("/cookie/hosted") () -> Effect[HttpResult[String]] by Visitor { Ok("sent").withCookie(hosted()) }
+
+	@cache(maxAge: 1.hour, scope: public)
+	on GET("/cookie/cached") () -> Effect[HttpResult[String]] by Visitor { Ok("sent").withCookie(fileCookie("dark")) }
+}
+
+service inputs from http {
+	on GET("/in/query") (query: Typed) -> Effect[HttpResult[String]] by Visitor { Ok("reached") }
+
+	on GET("/in/path/:code") (code: Code) -> Effect[HttpResult[String]] by Visitor { Ok("reached") }
+
+	on GET("/in/header") (headers: CodeHeader) -> Effect[HttpResult[String]] by Visitor { Ok("reached") }
+
+	on GET("/in/cookie") (cookies: Typed) -> Effect[HttpResult[String]] by Visitor { Ok("reached") }
+
+	on POST("/in/body") (body: Typed) -> Effect[HttpResult[String]] by Visitor { Ok("reached") }
+
+	@form
+	on POST("/in/form") (body: Typed) -> Effect[HttpResult[String]] by Visitor { Ok("reached") }
+
+	on GET("/fault") (query: Text) -> Effect[HttpResult[Int]] by Visitor {
+		Ok(10 / (query.text.length() - 7))
+	}
+}
+
+service mine from http {
+	cors { origins: ["https://app.example"], credentials: true }
+
+	on GET("/mine") () -> Effect[HttpResult[String]] by u: User { Ok(u.identity) }
+
+	on PUT("/mine") () -> Effect[HttpResult[String]] by u: User { Ok(u.identity) }
+
+	on GET("/mine/seen") (headers: RequestHeaders, cookies: RequestCookies) -> Effect[HttpResult[String]] by User {
+		Ok(seen(headers, cookies))
+	}
+}
+
+service inner {
+	on call(name: String) -> Effect[String] by Caller { name }
+}
