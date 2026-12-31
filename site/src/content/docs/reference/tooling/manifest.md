@@ -120,6 +120,9 @@ exclude = []                # paths, `unit.decl` names and `unit.decl.clause` na
 
 [test]
 postgres = "stub"           # "pglite" runs a `Postgres` instance on a real in-memory Postgres in tests
+
+[faults]
+url = "https://faults.example.com"   # no default: the project's copy of Bynk Faults, for `bynk faults`
 ```
 
 Delete any line you are happy to leave at its default — the file above is

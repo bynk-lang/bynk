@@ -193,13 +193,8 @@ fn run() -> ExitCode {
             Some(root) => bynk::openapi::run(&root, service.as_deref(), out.as_deref(), format),
             None => ExitCode::FAILURE,
         },
-        Command::Faults(args) => {
-            bynk::faults::run(find_project_root(&args.project).as_deref(), &args)
-        }
-        Command::Forecast(args) => match project_root(&args.input, args.lock.options()) {
-            Some(root) => bynk::forecast::run(&root, &args),
-            None => ExitCode::FAILURE,
-        },
+        Command::Faults(args) => run_faults(&args),
+        Command::Forecast(args) => run_forecast(&args),
         Command::Token {
             actor,
             sub,
@@ -632,6 +627,19 @@ fn project_root(input: &Path, lock: bynk::fetch::FetchOptions) -> Option<PathBuf
         );
     }
     root
+}
+
+/// `bynk faults`: it compiles nothing, so the dependencies are left alone, and `--url` works
+/// outside a project.
+fn run_faults(args: &bynk::faults::FaultsArgs) -> ExitCode {
+    bynk::faults::run(find_project_root(&args.project).as_deref(), args)
+}
+
+fn run_forecast(args: &bynk::forecast::ForecastArgs) -> ExitCode {
+    match project_root(&args.input, args.lock.options()) {
+        Some(root) => bynk::forecast::run(&root, args),
+        None => ExitCode::FAILURE,
+    }
 }
 
 /// `bynk update`: re-resolve the named dependencies (all when none are named).
