@@ -2961,11 +2961,21 @@ fn callee_alias_keys(
     let Some(table) = unit_tables.get(t) else {
         return HashMap::new();
     };
-    // The names `t`'s adapters declare for the types it renames, where `t` has no other of the name.
+    // #5757: an adapter's type (`bynk`'s `Cookie`) is one type to every context, so where `t` has
+    // nothing else under its declared name, a caller reads it by that name, as it would had `t`
+    // not renamed it. The types it names are read by theirs, so both are decided here.
     let declared_names: HashMap<String, String> = table
         .consumed_type_aliases
         .iter()
-        .filter(|(_, a)| !view.contains_key(&a.original))
+        .filter(|(_, a)| {
+            let from_adapter = unit_tables
+                .get(&a.target)
+                .is_some_and(|u| u.kind == Some(UnitKind::Adapter));
+            let mut others = table.consumed_type_aliases.values();
+            from_adapter
+                && !view.contains_key(&a.original)
+                && !others.any(|b| b.original == a.original && b.target != a.target)
+        })
         .map(|(alias, a)| (alias.clone(), a.original.clone()))
         .collect();
     let mut out = HashMap::new();
@@ -2974,24 +2984,11 @@ fn callee_alias_keys(
             continue;
         };
         let same = |d: &Arc<TypeDecl>| Arc::ptr_eq(d, decl) || d.span == decl.span;
-        // #5757: an adapter's type (`bynk`'s `Cookie`) is one type to every context, so where `t`
-        // has nothing else under its declared name, a caller reads it by that name, as it would
-        // had `t` not renamed it. The types it names are read by theirs.
-        let adapters = |target: &str| {
-            unit_tables
-                .get(target)
-                .is_some_and(|u| u.kind == Some(UnitKind::Adapter))
-        };
-        let only_one = || {
-            let mut aliases = table.consumed_type_aliases.values();
-            !aliases.any(|b| b.original == a.original && b.target != a.target)
-        };
         let (key, decl) = if view.get(&a.original).is_some_and(same) {
             (a.original.clone(), decl.clone())
-        } else if adapters(&a.target) && !view.contains_key(&a.original) && only_one() {
-            let mut declared = rename_decl_refs(decl, &declared_names);
-            declared.name.name = a.original.clone();
-            (a.original.clone(), Arc::new(declared))
+        } else if let Some(name) = declared_names.get(alias) {
+            let declared = rename_consumed_decl(decl, name, &declared_names);
+            (name.clone(), declared)
         } else {
             let key = format!("{}__{}", a.target.replace('.', "_"), a.original);
             let mut renamed = (**decl).clone();
