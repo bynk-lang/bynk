@@ -1,12 +1,6 @@
----
-level: patch
-surface: tooling, experimental
-changelog: `bynk faults` lists the faults of a project's deployed Workers, each at its `.bynk` line, from its copy of Bynk Faults; `[faults] url` in `bynk.toml` says where that is (experimental)
----
+# 1295 — `bynk faults` reads a project's own copy of Bynk Faults
 
-## ADR: faults-command-reads-bynk-faults
-title: `bynk faults` reads a project's own copy of Bynk Faults
-summary: Where the command gets faults from, where its address and key are kept, and why it only reads
+- **Status:** Accepted (#5772)
 
 **Context.** Bynk Faults collects the faults of a project's Workers and has a read-only
 API with a key of its own. To see a fault, a developer had to leave the editor and the
