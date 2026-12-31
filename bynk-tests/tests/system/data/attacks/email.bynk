@@ -1,0 +1,46 @@
+context shop.post
+
+consumes bynk.cloudflare { InboundEmail, EmailVerdict, DmarcVerdict }
+
+actor Authenticated = Sender where Dmarc(DmarcPass)
+actor NotFailed = Sender where !Dmarc(DmarcFail)
+
+service bound from email("bound@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by s: Sender {
+		if s.identity.dmarc == DmarcPass { Accept } else { Reject("sender not authenticated") }
+	}
+}
+
+service refined from email("refined@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by Authenticated { Accept }
+}
+
+service both from email("both@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by s: Authenticated {
+		if s.identity.dmarc == DmarcPass { Accept } else { Reject("the binding and the refinement differ") }
+	}
+}
+
+service header from email("header@shop.example") by Authenticated {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] { Accept }
+}
+
+service fallback_ from email("fallback@shop.example") {
+	fallback { forward: "ops@elsewhere.example" }
+
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by Authenticated { Accept }
+}
+
+service rest from email("*@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by Authenticated { Accept }
+}
+
+service lenient from email("lenient@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by NotFailed { Accept }
+}
+
+service faulty from email("faulty@shop.example") {
+	on message(mail: InboundEmail) -> Effect[EmailVerdict] by Sender {
+		Reject((10 / (mail.size - mail.size)).toString())
+	}
+}

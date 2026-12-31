@@ -13,6 +13,8 @@
 //! * [`a_response_keeps_its_promises_wherever_it_is_written`]: escaping, the computed policy, the
 //!   headers the router owns, cookie attributes, refused input, CORS and the hidden session cookie,
 //!   with the code in the handler, a function, another file and a commons.
+//! * [`mail_that_is_not_authenticated_is_refused`]: forged DMARC verdicts, delivered through the Worker's
+//!   `email()` entry to a handler that reads the verdict and to each way of refining `Sender`.
 //!
 //! **Adding a scheme or a route shape?** Give it a row here. A new way to write a route belongs in
 //! `credential_routes` and in the driver's `SHAPES`, which then sends it every attack there is.
@@ -30,6 +32,7 @@ mod tools;
 use tools::{base_command, skip, tool_exists, tsc_command};
 
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_TSC";
+const REQUIRE_NETWORK_ENV: &str = "BYNK_REQUIRE_WORKERD";
 
 const TSCONFIG_JSON: &str = r#"{
   "compilerOptions": {
@@ -90,7 +93,28 @@ fn attack(name: &str, allow: &[&str], sources: &[(&str, &str)], driver: &str) {
     }
     fs::write(emitted.join("driver.ts"), driver).unwrap();
     fs::write(emitted.join("tsconfig.json"), TSCONFIG_JSON).unwrap();
-    fs::write(emitted.join("package.json"), "{ \"type\": \"module\" }").unwrap();
+    // A project with an email service has a `package.json` of its own: its Worker imports `postal-mime`.
+    let manifest = emitted.join("package.json");
+    if manifest.exists() {
+        let npm = base_command("npm")
+            .args([
+                "install",
+                "--ignore-scripts",
+                "--no-audit",
+                "--no-fund",
+                "--silent",
+            ])
+            .current_dir(&emitted)
+            .output();
+        if !npm.is_ok_and(|o| o.status.success()) {
+            // The Linux job that may use the network requires it, as for the workerd smokes.
+            let required = require::is_required(REQUIRE_NETWORK_ENV);
+            skip(name, required, REQUIRE_NETWORK_ENV, "npm install failed");
+            return;
+        }
+    } else {
+        fs::write(manifest, "{ \"type\": \"module\" }").unwrap();
+    }
 
     let typed = tsc
         .args(["--project", "tsconfig.json"])
@@ -309,5 +333,15 @@ fn a_response_keeps_its_promises_wherever_it_is_written() {
             ),
         ],
         include_str!("data/attacks/responses.ts"),
+    );
+}
+
+#[test]
+fn mail_that_is_not_authenticated_is_refused() {
+    attack(
+        "email",
+        &["bynk.email"],
+        &[("shop/post.bynk", include_str!("data/attacks/email.bynk"))],
+        include_str!("data/attacks/email.ts"),
     );
 }
