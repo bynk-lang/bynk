@@ -229,6 +229,54 @@ fn add_issue_csrf_check(entries: &mut [TsObjectEntry], origins: &[String]) {
     }
 }
 
+/// The arguments of a provider's construction in its Worker's root: its `deps`, when it takes one.
+fn provider_deps_args(
+    provider: &bynk_syntax::ast::ProviderDecl,
+    context: &str,
+    table: &UnitTable,
+    unit_consumes: &HashMap<String, Vec<String>>,
+    unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
+    unit_flattened: &HashMap<String, HashMap<String, String>>,
+) -> Vec<TsExpr> {
+    let no_aliases = HashMap::new();
+    // #2355: a provider whose ops construct a local agent takes `env` in
+    // its deps, for the agent factory (`emit::emit_provider`). #5706: so
+    // does one that calls a consumed context.
+    let takes_env = bynk_check::project_model::provider_reach(
+        provider,
+        |n| table.reaches_agent(n),
+        |chain| {
+            bynk_check::project_model::resolve_consume_prefix(
+                chain,
+                unit_consumes.get(context).map_or(&[][..], Vec::as_slice),
+                unit_consumes_aliases.get(context).unwrap_or(&no_aliases),
+            )
+        },
+    )
+    .any();
+    if provider.given.is_empty() && !takes_env {
+        vec![]
+    } else {
+        let mut entries: Vec<TsObjectEntry> = provider
+            .given
+            .iter()
+            // #5706: an agent's emissions go to its outbox, so its callers hand it nothing.
+            .filter(|c| {
+                !bynk_check::project_model::is_events_given(
+                    c.key(),
+                    context,
+                    unit_flattened.get(context).unwrap_or(&no_aliases),
+                )
+            })
+            .map(|c| TsObjectEntry::Shorthand(c.key().to_string()))
+            .collect();
+        if takes_env {
+            entries.push(TsObjectEntry::Shorthand("env".to_string()));
+        }
+        vec![TsExpr::object_entries(entries)]
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn emit_worker_compose(
     context: &str,
@@ -397,46 +445,17 @@ pub fn emit_worker_compose(
     // Divergence 2 of #3928, provider spelling: one `const` per provider, in the
     // plan's dependency order (the Bundle root builds each inline).
     let order = &unit.providers;
-    let no_aliases = HashMap::new();
     for cap in order {
         let provider = table.providers.get(cap).unwrap();
         let provider_ts = provider.provider_name.name.clone();
-        // #2355: a provider whose ops construct a local agent takes `env` in
-        // its deps, for the agent factory (`emit::emit_provider`). #5706: so
-        // does one that calls a consumed context.
-        let takes_env = bynk_check::project_model::provider_reach(
+        let args = provider_deps_args(
             provider,
-            |n| table.reaches_agent(n),
-            |chain| {
-                bynk_check::project_model::resolve_consume_prefix(
-                    chain,
-                    unit_consumes.get(context).map_or(&[][..], Vec::as_slice),
-                    unit_consumes_aliases.get(context).unwrap_or(&no_aliases),
-                )
-            },
-        )
-        .any();
-        let args = if provider.given.is_empty() && !takes_env {
-            vec![]
-        } else {
-            let mut entries: Vec<TsObjectEntry> = provider
-                .given
-                .iter()
-                // #5706: an agent's emissions go to its outbox, so its callers hand it nothing.
-                .filter(|c| {
-                    !bynk_check::project_model::is_events_given(
-                        c.key(),
-                        context,
-                        unit_flattened.get(context).unwrap_or(&no_aliases),
-                    )
-                })
-                .map(|c| TsObjectEntry::Shorthand(c.key().to_string()))
-                .collect();
-            if takes_env {
-                entries.push(TsObjectEntry::Shorthand("env".to_string()));
-            }
-            vec![TsExpr::object_entries(entries)]
-        };
+            context,
+            table,
+            unit_consumes,
+            unit_consumes_aliases,
+            unit_flattened,
+        );
         let init = TsExpr::New {
             callee: Box::new(member(ident("handlers"), provider_ts)),
             args,

@@ -833,25 +833,21 @@ pub fn instantiate_provider_ts_expr(
         // The binding never imports the package, so a project that does not
         // declare an instance does not carry it. Anywhere else (the bundle)
         // there is no driver, and the binding faults on use.
-        if inst.is_postgres()
-            && let (ProviderNamespaces::Workers { .. }, bynk_ts::TsExpr::New { args, .. }) =
-                (namespaces, &mut expr)
-        {
-            args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
-                inst.binding.clone(),
-            )));
-            args.push(bynk_ts::TsExpr::Ident("__pgExecute".to_string()));
-            return expr;
-        }
         // Hyperdrive H5 (#3322): a `MySql` instance the same, with mysql2's.
-        if inst.is_mysql()
-            && let (ProviderNamespaces::Workers { .. }, bynk_ts::TsExpr::New { args, .. }) =
-                (namespaces, &mut expr)
+        let driver = match (inst.is_postgres(), inst.is_mysql()) {
+            (true, _) => Some("__pgExecute"),
+            (_, true) => Some("__mysqlExecute"),
+            (false, false) => None,
+        };
+        if let (
+            Some(driver),
+            ProviderNamespaces::Workers { .. },
+            bynk_ts::TsExpr::New { args, .. },
+        ) = (driver, namespaces, &mut expr)
         {
-            args.push(bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(
-                inst.binding.clone(),
-            )));
-            args.push(bynk_ts::TsExpr::Ident("__mysqlExecute".to_string()));
+            let binding = bynk_ts::TsLit::Str(inst.binding.clone());
+            args.push(bynk_ts::TsExpr::Lit(binding));
+            args.push(bynk_ts::TsExpr::Ident(driver.to_string()));
             return expr;
         }
         // Review of #1968: anything but a construction to append the binding
@@ -909,13 +905,7 @@ pub fn instantiate_provider_ts_expr(
         if let Some(d) = double(provider_ctx, cap) {
             return d;
         }
-        return bynk_ts::TsExpr::As {
-            expr: Box::new(bynk_ts::TsExpr::As {
-                expr: Box::new(bynk_ts::TsExpr::Ident("undefined".to_string())),
-                ty: bynk_ts::TsType::named("unknown"),
-            }),
-            ty: bynk_ts::TsType::named("never"),
-        };
+        return no_provider_placeholder();
     }
     // #3300: the bare-resources walk records a one-per-Worker capability by
     // itself ([`bare_singleton_marker`]), not by its unit, so reaching
@@ -1011,29 +1001,12 @@ pub fn instantiate_provider_ts_expr(
             Some(other) => unreachable!("a provider's deps is an object literal: {other:?}"),
             None => Vec::new(),
         };
-        match namespaces {
-            ProviderNamespaces::Workers { env_is_record, .. } if reach.any() => {
-                // Every Workers composer has the Worker's `env` in scope; leaving it
-                // out would fault at `this.deps.env` at runtime instead.
-                let env = env_ident.expect("a Workers composer passes its `env`");
-                entries.push(provider_env_entry(env, env_is_record));
-            }
-            ProviderNamespaces::Bundle { reach: outside }
-            | ProviderNamespaces::Test { reach: outside, .. } => {
-                if reach.any()
-                    && let Some(surface) = (outside.surface)(provider_ctx)
-                {
-                    entries.push(bynk_ts::TsObjectEntry::prop("surface", surface));
-                }
-                if releases_events {
-                    entries.push(bynk_ts::TsObjectEntry::prop(
-                        "__eventsDispatch",
-                        (outside.events)(provider_ctx),
-                    ));
-                }
-            }
-            ProviderNamespaces::Workers { .. } | ProviderNamespaces::BareResources => {}
-        }
+        entries.extend(provider_reach_entries(
+            provider_ctx,
+            namespaces,
+            env_ident,
+            (reach.any(), releases_events),
+        ));
         Some(bynk_ts::TsExpr::object_entries(entries))
     } else {
         deps_obj
@@ -1085,6 +1058,45 @@ pub fn instantiate_provider_ts_expr(
         built
     } else {
         new_call_ts_expr(&bodied_ns, class, args)
+    }
+}
+
+/// `undefined as unknown as never`: what a test module puts where it can build no provider.
+fn no_provider_placeholder() -> bynk_ts::TsExpr {
+    bynk_ts::TsExpr::As {
+        expr: Box::new(bynk_ts::TsExpr::As {
+            expr: Box::new(bynk_ts::TsExpr::Ident("undefined".to_string())),
+            ty: bynk_ts::TsType::named("unknown"),
+        }),
+        ty: bynk_ts::TsType::named("never"),
+    }
+}
+
+/// #5706: the `deps` entries that let a provider of `provider_ctx` reach out of itself: a Worker's `env`,
+/// or off Workers its context's `surface` and `__eventsDispatch`. `(reaches, releases)` says whether its
+/// ops construct an agent or call a consumed context, and whether its `given` names `Events`.
+fn provider_reach_entries(
+    provider_ctx: &str,
+    namespaces: ProviderNamespaces<'_>,
+    env_ident: Option<&str>,
+    (reaches, releases): (bool, bool),
+) -> Vec<bynk_ts::TsObjectEntry> {
+    let prop = bynk_ts::TsObjectEntry::prop;
+    match namespaces {
+        ProviderNamespaces::Workers { env_is_record, .. } if reaches => {
+            // Every Workers composer has the Worker's `env` in scope; leaving it
+            // out would fault at `this.deps.env` at runtime instead.
+            let env = env_ident.expect("a Workers composer passes its `env`");
+            vec![provider_env_entry(env, env_is_record)]
+        }
+        ProviderNamespaces::Bundle { reach } | ProviderNamespaces::Test { reach, .. } => {
+            let surface = reaches.then(|| (reach.surface)(provider_ctx)).flatten();
+            let events = releases.then(|| (reach.events)(provider_ctx));
+            let surface = surface.map(|s| prop("surface", s));
+            let events = events.map(|e| prop("__eventsDispatch", e));
+            surface.into_iter().chain(events).collect()
+        }
+        ProviderNamespaces::Workers { .. } | ProviderNamespaces::BareResources => Vec::new(),
     }
 }
 

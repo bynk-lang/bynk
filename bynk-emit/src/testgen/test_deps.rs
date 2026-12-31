@@ -256,16 +256,11 @@ pub(super) fn emit_test_deps(
         if context == target_name {
             return (!surface_entries.is_empty()).then(|| TsExpr::object(surface_entries.clone()));
         }
-        let entries: Vec<(String, TsExpr)> =
-            consumed_surfaces(context, unit_tables, unit_consumes, unit_consumes_aliases)
-                .into_iter()
-                .map(|(key, unit)| {
-                    let placeholder = undefined_as_unknown_as(surface_type(&unit));
-                    far_units.borrow_mut().insert(unit);
-                    (key, placeholder)
-                })
-                .collect();
-        (!entries.is_empty()).then(|| TsExpr::object(entries))
+        let far = consumed_surfaces(context, unit_tables, unit_consumes, unit_consumes_aliases);
+        far_units
+            .borrow_mut()
+            .extend(far.iter().map(|(_, unit)| unit.clone()));
+        placeholder_surface(far)
     };
     let flush_by_name = std::cell::Cell::new(false);
     let provider_events = |context: &str| {
@@ -325,31 +320,6 @@ pub(super) fn emit_test_deps(
         built.iter().flat_map(|b| b.used.iter().cloned()).collect();
     let mut body = agent_stub_body(stubs, name, target_name);
     let mut declared: BTreeSet<(String, String)> = BTreeSet::new();
-    // Dependencies first: no provider chain is cyclic (the checker rejects
-    // one), so this terminates.
-    fn declare(
-        id: &(String, String),
-        built: &[BuiltDep],
-        declared: &mut BTreeSet<(String, String)>,
-        body: &mut Vec<TsStmt>,
-    ) {
-        if declared.contains(id) {
-            return;
-        }
-        let Some(dep) = built.iter().find(|b| b.id == *id) else {
-            return;
-        };
-        for used in &dep.used {
-            declare(used, built, declared, body);
-        }
-        declared.insert(id.clone());
-        body.push(TsStmt::const_stmt(
-            TsBindingName::Ident(dep.local.clone()),
-            None,
-            dep.value.clone(),
-            None,
-        ));
-    }
     // Ahead of the providers, one of which may call through a double.
     body.extend(service_double_consts(&service_doubles));
     for dep in &built {
@@ -484,6 +454,32 @@ pub(super) fn emit_test_deps(
     }
 }
 
+/// Declares a shared dependency, those it uses first: no provider chain is cyclic (the checker rejects
+/// one), so this terminates.
+fn declare(
+    id: &(String, String),
+    built: &[BuiltDep],
+    declared: &mut BTreeSet<(String, String)>,
+    body: &mut Vec<TsStmt>,
+) {
+    if declared.contains(id) {
+        return;
+    }
+    let Some(dep) = built.iter().find(|b| b.id == *id) else {
+        return;
+    };
+    for used in &dep.used {
+        declare(used, built, declared, body);
+    }
+    declared.insert(id.clone());
+    body.push(TsStmt::const_stmt(
+        TsBindingName::Ident(dep.local.clone()),
+        None,
+        dep.value.clone(),
+        None,
+    ));
+}
+
 /// The `(surface key, unit)` of each context `context` consumes that has services.
 fn consumed_surfaces(
     context: &str,
@@ -514,6 +510,16 @@ fn consumed_surfaces(
             (key, q.clone())
         })
         .collect()
+}
+
+/// The surface of another context's provider: each context it consumes, as the placeholder. `None` when it
+/// consumes none.
+fn placeholder_surface(surfaces: Vec<(String, String)>) -> Option<TsExpr> {
+    let entries: Vec<(String, TsExpr)> = surfaces
+        .into_iter()
+        .map(|(key, unit)| (key, undefined_as_unknown_as(surface_type(&unit))))
+        .collect();
+    (!entries.is_empty()).then(|| TsExpr::object(entries))
 }
 
 fn surface_type(unit: &str) -> String {
