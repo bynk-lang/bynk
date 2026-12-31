@@ -42,7 +42,7 @@ function repaid(token: string, claims: Json): string {
   const [h, , s] = token.split(".");
   return `${h}.${part(claims)}.${s}`;
 }
-/** The same token with its last signature byte changed. */
+/** The same token with the first character of its signature changed (the last may hold only padding bits). */
 function flipped(token: string): string {
   const at = token.lastIndexOf(".") + 1;
   return token.slice(0, at) + (token[at] === "A" ? "B" : "A") + token.slice(at + 1);
@@ -327,11 +327,20 @@ await attackEveryShape({
     ["a shortened key", authz(minted.key.slice(0, -1))],
     ["an oversized key", authz(minted.key + "x".repeat(60))],
     ["the key twice", { headers: { authorization: `Bearer ${minted.key}, Bearer ${minted.key}` } }],
-    ["the key in the other actor's header", { headers: { "x-partner": minted.key } }],
     ["the key under `Basic`", { headers: { authorization: `Basic ${minted.key}` } }],
     ["a `Bearer` token", authz(good)],
   ],
 });
+
+// In a sum with another `ApiKey` actor, a key of the one is no key of the other.
+for (const scheme of ["token", "workload"]) {
+  for (const shape of ["first", "second", "headersum", "anysum/x"]) {
+    for (const method of ["GET", "POST"]) {
+      await expect(401, method, `/${scheme}/${shape}`, ["a key of another actor in `Partner`'s header", { headers: { "x-partner": minted.key } }]);
+      await expect(401, method, `/${scheme}/${shape}`, ["the same under `Partner`'s prefix", { headers: { "x-partner": minted.key.replace(/^acme_/, "other_") } }]);
+    }
+  }
+}
 
 // `Signature`. The signed text is `<timestamp>.<body>`, so a captured delivery can move its old
 // timestamp into the body: only the missing header tells.

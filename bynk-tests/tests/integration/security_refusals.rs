@@ -236,11 +236,11 @@ fn a_secret_leaves_by_no_route() {
         ),
         ("in text", TEXT, secret("", r#"Ok("\(s)")"#)),
         (
-            "in text, inside a record",
+            "in text, read from a record",
             TEXT,
             secret(
                 "",
-                "let login = Login { token: s, attempts: 1 }\n\t\tOk(\"\\(login)\")",
+                "let login = Login { token: s, attempts: 1 }\n\t\tOk(\"\\(login.token)\")",
             ),
         ),
         (
