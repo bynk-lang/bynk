@@ -17,8 +17,6 @@
 // without `nodejs_als` or `nodejs_compat`) the scope is empty and nothing is
 // carried.
 
-import { runningCommit } from "./build_check.ts";
-
 /** The header a caller sends a trace in, and a callee reads it from. */
 export const W3C_TRACEPARENT_HEADER = "traceparent";
 
@@ -110,6 +108,21 @@ export function currentTraceId(): TraceId | undefined {
   }
 }
 
+/** The variable `bynk deploy` records a version's facts in, as JSON: among them its `build`'s id and its `commit`. */
+const FACTS_VAR = "BYNK_DEPLOY_FACTS";
+
+/** The fact of that name this version records, or `undefined` when it records none. */
+export function recordedFact(env: unknown, name: "build" | "commit"): string | undefined {
+  const text = (env as { readonly [name: string]: unknown } | null | undefined)?.[FACTS_VAR];
+  if (typeof text !== "string") return undefined;
+  try {
+    const fact = (JSON.parse(text) as { readonly [name: string]: unknown } | null)?.[name];
+    return typeof fact === "string" && fact !== "" ? fact : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 // The trace id Cloudflare gives the current invocation, when it gives one
 // (`tracing.getActiveSpan()?.spanContext().traceId`, which matches the one on
 // the invocation's logs). It is read through a dynamic import of a computed
@@ -127,7 +140,7 @@ async function platformTraceId(): Promise<TraceId | undefined> {
     const specifier = "cloudflare:workers";
     platformModule ??= import(specifier).then(
       (mod: { readonly env?: unknown }) => {
-        commit = runningCommit(mod.env);
+        commit = recordedFact(mod.env, "commit");
         return mod;
       },
       () => undefined,
