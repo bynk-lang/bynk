@@ -8698,3 +8698,156 @@ mod history_pattern_tests {
         assert!(restates("n >= 0", "s.new.n >= 0"));
     }
 }
+
+/// #2052: the `svc.event(e)` address's checks that the fixtures don't pin
+/// (a note's text) or that need a project shape of their own.
+#[cfg(test)]
+mod event_address_tests {
+    use crate::testkit::analyse;
+
+    const ORDER: &str =
+        "context shop.order\n\nexports transparent { Placed }\n\nevent Placed = { id: String }\n";
+
+    fn ledger(consumes: &str, extra: &str) -> String {
+        format!(
+            "context shop.ledger\n\n{consumes}\n{extra}\nservice OnPlaced from Events(Placed) {{\n  on event(e: Placed) -> Effect[()] {{\n    ()\n  }}\n}}\n"
+        )
+    }
+
+    fn suite(body: &str) -> String {
+        format!("suite shop.ledger {{\n  case \"c\" {{\n{body}\n  }}\n}}\n")
+    }
+
+    #[test]
+    fn an_envelope_the_suite_cannot_name_notes_consumes_bynk() {
+        let a = analyse(&[
+            ("shop/order.bynk", ORDER),
+            ("shop/ledger.bynk", &ledger("consumes shop.order", "")),
+            (
+                "shop/tests/ledger.test.bynk",
+                &suite("    let _ <- OnPlaced.event(Placed { id: \"o1\" }, \"evt-1\")"),
+            ),
+        ]);
+        let e = a
+            .analysis
+            .errors
+            .iter()
+            .find(|e| e.error.category == "bynk.types.argument_mismatch")
+            .expect("an argument mismatch on the envelope");
+        assert!(
+            e.error
+                .notes
+                .iter()
+                .any(|n| n.contains("must `consumes bynk`")),
+            "expected the `consumes bynk` note, got {:?}",
+            e.error.notes
+        );
+    }
+
+    #[test]
+    fn a_same_named_event_outside_the_targets_scope_is_a_plain_mismatch() {
+        // `shop.archive` declares an event `Note`, but the target doesn't
+        // consume it; the target's own `Note` is a record, not an event.
+        let a = analyse(&[
+            ("shop/order.bynk", ORDER),
+            (
+                "shop/archive.bynk",
+                "context shop.archive\n\nevent Note = { text: String }\n",
+            ),
+            (
+                "shop/ledger.bynk",
+                &ledger("consumes shop.order", "\ntype Note = { text: String }\n"),
+            ),
+            (
+                "shop/tests/ledger.test.bynk",
+                &suite("    let _ <- OnPlaced.event(Note { text: \"n\" })"),
+            ),
+        ]);
+        a.assert_reports("bynk.types.argument_mismatch");
+        assert!(
+            !a.categories().contains(&"bynk.test.event_not_subscribed"),
+            "a record named like an unconsumed context's event is not an event: {:?}",
+            a.categories()
+        );
+    }
+
+    #[test]
+    fn a_same_named_event_in_an_unconsumed_context_leaves_the_publisher_unique() {
+        let a = analyse(&[
+            ("shop/order.bynk", ORDER),
+            (
+                "shop/archive.bynk",
+                "context shop.archive\n\nexports transparent { Placed }\n\nevent Placed = { id: String }\n",
+            ),
+            ("shop/ledger.bynk", &ledger("consumes shop.order", "")),
+            (
+                "shop/tests/ledger.test.bynk",
+                // #3536: a suite consumes what it names.
+                &suite("    let _ <- OnPlaced.event(Placed { id: \"o1\" })")
+                    .replace("{\n  case", "{\n  consumes shop.order\n  case"),
+            ),
+        ]);
+        a.assert_clean();
+    }
+
+    #[test]
+    fn two_consumed_publishers_refuse_a_default_envelope() {
+        let a = analyse(&[
+            ("shop/order.bynk", ORDER),
+            (
+                "shop/archive.bynk",
+                "context shop.archive\n\nexports transparent { Placed }\n\nevent Placed = { id: String }\n",
+            ),
+            (
+                "shop/ledger.bynk",
+                &ledger("consumes shop.order\nconsumes shop.archive", ""),
+            ),
+            (
+                "shop/tests/ledger.test.bynk",
+                &suite("    let _ <- OnPlaced.event(Placed { id: \"o1\" })"),
+            ),
+        ]);
+        a.assert_reports("bynk.test.event_publisher_ambiguous");
+    }
+}
+
+/// #5157: a case that holds a `seed` is refused in a run against a real runtime
+/// (`bynk.test.remote_unsupported_seed`): a deployment's storage is out of the runner's reach. The
+/// code has no compiled explain example (a remote run needs a live deployment), so it is held here.
+#[cfg(test)]
+mod remote_seed_tests {
+    use super::*;
+
+    fn suite_case(body: &str) -> Case {
+        let source = format!("suite app.cart {{\n  case \"c\" as system {{\n{body}\n  }}\n}}\n");
+        let tokens = bynk_syntax::lexer::tokenize(&source).expect("lexes");
+        let unit = bynk_syntax::parser::parse_unit(&tokens, &source).expect("parses");
+        let bynk_syntax::ast::SourceUnit::Suite(suite) = unit else {
+            panic!("a suite")
+        };
+        suite.cases.into_iter().next().expect("one case")
+    }
+
+    #[test]
+    fn a_seed_is_refused_under_against() {
+        let case = suite_case("    seed Cart(\"a\") raw \"{}\"\n    expect true");
+        let refusal = remote_unsupported(&case, &HashMap::new()).expect("refused");
+        assert_eq!(refusal.category, "bynk.test.remote_unsupported_seed");
+    }
+
+    #[test]
+    fn a_seed_nested_in_a_branch_is_refused_too() {
+        let case = suite_case(
+            "    let _ = if true {\n      seed Cart(\"a\") raw \"{}\"\n      1\n    } else {\n      2\n    }\n    expect true",
+        );
+        assert!(block_has_seed(&case.body));
+        assert!(remote_unsupported(&case, &HashMap::new()).is_some());
+    }
+
+    #[test]
+    fn a_case_with_no_seed_is_not_refused_for_one() {
+        let case = suite_case("    expect true");
+        assert!(!block_has_seed(&case.body));
+        assert!(remote_unsupported(&case, &HashMap::new()).is_none());
+    }
+}

@@ -12,6 +12,7 @@ use bynk_syntax::ast::{
     BinOp, Block, CommonsItem, Expr, ExprKind, FieldInit, MatchBody, Statement, expr_children,
     statement_exprs,
 };
+use bynk_syntax::span::Span;
 use std::collections::HashMap;
 
 /// One read of a bound name: where it is, and whether another binding of the name is in scope there too.
@@ -31,32 +32,34 @@ pub struct IsBindings<'a> {
     conditions: Vec<&'a Expr>,
     /// The bindings in scope, innermost last.
     scope: Vec<(&'a str, usize)>,
+    /// The spans of the item's bodies and rules.
+    bodies: Vec<Span>,
 }
 
 impl<'a> IsBindings<'a> {
-    /// Read `item`. `outer` answers whether the item declares a name outside its bodies (a parameter, a key,
-    /// a store).
-    pub fn of(item: &'a CommonsItem, outer: &dyn Fn(&str) -> bool) -> Self {
+    /// Read `item`. `outer` answers whether the item declares a name (a parameter, a key, a store) outside
+    /// its bodies, whose spans it is given.
+    pub fn of(item: &'a CommonsItem, outer: &dyn Fn(&str, &[Span]) -> bool) -> Self {
         let mut b = Self::default();
         match item {
             CommonsItem::Fn(f) => {
                 for c in f.requires.iter().chain(&f.ensures) {
-                    b.expr(&c.predicate);
+                    b.rule(&c.predicate);
                 }
-                b.block(&f.body);
+                b.body(&f.body);
             }
-            CommonsItem::Service(s) => s.handlers.iter().for_each(|h| b.block(&h.body)),
+            CommonsItem::Service(s) => s.handlers.iter().for_each(|h| b.body(&h.body)),
             CommonsItem::Agent(a) => {
                 for c in &a.invariants {
-                    b.expr(&c.predicate);
+                    b.rule(&c.predicate);
                 }
                 for c in &a.transitions {
-                    b.expr(&c.predicate);
+                    b.rule(&c.predicate);
                 }
-                a.handlers.iter().for_each(|h| b.block(&h.body));
+                a.handlers.iter().for_each(|h| b.body(&h.body));
             }
-            CommonsItem::Provider(p) => p.ops.iter().for_each(|o| b.block(&o.body)),
-            CommonsItem::Const(c) => b.expr(&c.init),
+            CommonsItem::Provider(p) => p.ops.iter().for_each(|o| b.body(&o.body)),
+            CommonsItem::Const(c) => b.rule(&c.init),
             CommonsItem::Type(_)
             | CommonsItem::Capability(_)
             | CommonsItem::Actor(_)
@@ -67,11 +70,22 @@ impl<'a> IsBindings<'a> {
         }
         // A name the item declares outside its bodies is in scope at every use.
         for test in b.is_binders() {
-            if outer(test.0) {
+            if outer(test.0, &b.bodies) {
                 b.uses.remove(&test.1);
             }
         }
         b
+    }
+
+    fn body(&mut self, block: &'a Block) {
+        self.bodies.push(block.span);
+        self.block(block);
+    }
+
+    /// A clause's predicate or a constant's value.
+    fn rule(&mut self, e: &'a Expr) {
+        self.bodies.push(e.span);
+        self.expr(e);
     }
 
     /// Whether replacing `start..end` leaves a name unbound: the text is an `&&` or `||` that is swapped for

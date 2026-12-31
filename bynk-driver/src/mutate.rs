@@ -711,11 +711,14 @@ pub fn build_model(
             .map(|item| {
                 let own = item.span();
                 // Every name an item declares outside its bodies is written `name: Type`.
-                let outer = |name: &str| {
+                let outer = |name: &str, bodies: &[bynk_syntax::span::Span]| {
                     sig.windows(2).any(|w| {
                         w[1].kind == TokenKind::Colon
                             && own.start <= w[0].span.start
                             && w[0].span.end <= own.end
+                            && !bodies
+                                .iter()
+                                .any(|b| b.start <= w[0].span.start && w[0].span.end <= b.end)
                             && text.get(w[0].span.start..w[0].span.end) == Some(name)
                     })
                 };
@@ -2066,6 +2069,9 @@ mod tests {
         assert!(has(param, "&&", "||"));
         let local = "fn f(x: Option[Int]) -> Bool {\n  let n = 1\n  x is Some(n) && n > 1\n}";
         assert!(has(local, "&&", "||"));
+        // A binding of the name in another branch does not reach the use.
+        let elsewhere = "fn f(x: Option[Int]) -> Bool {\n  if x is Some(n) && n > 1 { true } else {\n    let n: Int = 1\n    n > 2\n  }\n}";
+        assert!(!has(elsewhere, "&&", "||"));
     }
 
     #[test]
