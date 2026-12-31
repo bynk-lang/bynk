@@ -1987,8 +1987,8 @@ In fast mode, mutants that fail the type check can show as `killed` (or `timeout
 
 `tsc` is the largest part of a mutant's cost and, for a mutant Bynk's own checker accepts, the
 arbiter of whether it is `invalid`: some mutants type-check in Bynk and not in the TypeScript it
-emits (an `if` condition forced to `true` leaves the `else` branch's `match` narrowed to one arm, and
-`tsc` refuses the other). With `--mutate-fast` each mutant is compiled, its TypeScript has its types
+emits (a `match` guard `n == 1 || n == 2` with its `||` made `&&` compares a number already known to
+be 1 with 2, and `tsc` refuses it). With `--mutate-fast` each mutant is compiled, its TypeScript has its types
 stripped in process (the emitter's output is strip-only), and it is run with `node`, with no `tsc`.
 A default run is unchanged.
 

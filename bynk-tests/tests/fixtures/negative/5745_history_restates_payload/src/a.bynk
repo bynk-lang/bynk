@@ -1,0 +1,26 @@
+context a
+
+type Status = enum { Pending, Placed, Cancelled }
+
+agent Order {
+	key id: String
+
+	store status: Cell[Status] = Pending
+	store note: Cell[Option[String]] = None
+
+	transition cancelled_only_once_placed:
+		new.status is Cancelled implies old.status is Placed | Cancelled
+
+	transition note_is_kept:
+		old.note is Some(_) implies new.note is Some(_)
+
+	transition cancelled_is_final:
+		old.status is Cancelled implies new.status is Cancelled
+
+	on call place() -> Effect[()] {
+		if status is Pending {
+			status := Placed
+			note := Some("placed")
+		}
+	}
+}

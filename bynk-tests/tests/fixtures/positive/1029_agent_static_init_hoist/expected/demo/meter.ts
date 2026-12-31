@@ -74,7 +74,7 @@ const __MeterRegistry = new __StateRegistry();
 function __zeroOfMeterState(): MeterState {
   return { totals: { hits: 0, bytes: 0 }, active: (() => {
     let __r1: boolean;
-    if (true) {
+    if (true as boolean) {
       const __r0 = 5;
       __r1 = (globalThis.Number.isSafeInteger(__r0) && __r0 > 0);
     } else {

@@ -1,0 +1,16 @@
+context shop
+
+capability Rows {
+	fn read() -> Effect[String]
+}
+
+provides Rows = Table {
+	fn read() -> Effect[String] { "" }
+}
+
+service ping {
+	on call() -> Effect[String] by Caller given Rows {
+		let r <- Rows.read()
+		r
+	}
+}

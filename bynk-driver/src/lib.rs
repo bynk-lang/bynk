@@ -30,6 +30,7 @@ mod fast_strip;
 pub mod fix;
 pub mod int_overflow_cmd;
 pub mod mutate;
+mod mutate_scope;
 pub mod npm_install;
 pub mod output;
 pub mod phase_timing;

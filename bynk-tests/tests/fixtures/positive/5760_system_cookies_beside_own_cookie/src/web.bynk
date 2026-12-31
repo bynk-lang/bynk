@@ -1,0 +1,13 @@
+context web
+
+consumes tin
+consumes bynk { Cookie }
+
+type Crumbs = { crumbs: Int }
+
+service api from http {
+  on POST("/web") () -> Effect[HttpResult[String]] by v: Visitor {
+    let n <- tin.eat(Crumbs { crumbs: 2 })
+    Ok("\(n)").withCookie(Cookie { name: "a", value: "b" })
+  }
+}

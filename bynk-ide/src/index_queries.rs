@@ -83,16 +83,19 @@ pub fn workspace_symbols<'a>(
 
 /// v0.33 (ADR 0066): `codeLens` — one reference-count lens per top-level
 /// definition in `path`, as `(def site, reference sites)`. The count is
-/// `refs.len()`; the reference sites feed the `showReferences` action. Sorted
+/// `uses().len()`; the reference sites feed the `showReferences` action. Sorted
 /// by definition position (a stable, top-to-bottom lens order).
-pub fn code_lenses<'a>(index: &'a ProjectIndex, path: &Path) -> Vec<(&'a SiteRef, &'a [SiteRef])> {
-    let mut out: Vec<(&SiteRef, &[SiteRef])> = index
+pub fn code_lenses<'a>(
+    index: &'a ProjectIndex,
+    path: &Path,
+) -> Vec<(&'a SiteRef, Vec<&'a SiteRef>)> {
+    let mut out: Vec<(&SiteRef, Vec<&SiteRef>)> = index
         .symbols
         .values()
         .filter(|e| !e.call_only)
         .filter_map(|e| {
             let def = e.def.as_ref()?;
-            (def.path == path).then_some((def, e.refs.as_slice()))
+            (def.path == path).then(|| (def, e.uses()))
         })
         .collect();
     out.sort_by_key(|(def, _)| (def.span.start, def.span.end));
@@ -1035,6 +1038,42 @@ pub struct RenamePlan {
     pub key: SymbolKey,
     pub new_name: String,
     pub edits: BTreeMap<PathBuf, Vec<Span>>,
+    /// #5748: the edits, among `edits`, where a record field's shorthand (`Snap { owner }`) reads the
+    /// renamed cell. The field keeps its name, so the edit writes it out: `owner: newName`.
+    pub shorthands: BTreeMap<PathBuf, Vec<Span>>,
+}
+
+impl RenamePlan {
+    /// What the edit at `span` of `path` writes before the new name: the record field's label where the
+    /// span is a shorthand, nothing anywhere else.
+    fn label_at(&self, path: &Path, span: Span) -> String {
+        let shorthand = self
+            .shorthands
+            .get(path)
+            .is_some_and(|spans| spans.contains(&span));
+        match shorthand {
+            true => format!("{}: ", key_segment(&self.key.name)),
+            false => String::new(),
+        }
+    }
+
+    /// The text the edit at `span` of `path` writes.
+    pub fn new_text(&self, path: &Path, span: Span) -> String {
+        self.label_at(path, span) + &self.new_name
+    }
+
+    /// `text`, the snapshot of `path`, with the plan's edits applied.
+    pub fn apply(&self, path: &Path, text: &str) -> String {
+        let mut out = String::with_capacity(text.len());
+        let mut last = 0;
+        for s in self.edits.get(path).into_iter().flatten() {
+            out.push_str(&text[last..s.start]);
+            out.push_str(&self.new_text(path, *s));
+            last = s.end;
+        }
+        out.push_str(&text[last..]);
+        out
+    }
 }
 
 /// Build the rename plan for the symbol at the cursor. Errors are
@@ -1079,7 +1118,18 @@ pub fn plan_rename(
         spans.sort();
         spans.dedup();
     }
+    let mut shorthands: BTreeMap<PathBuf, Vec<Span>> = BTreeMap::new();
+    for site in index
+        .symbols
+        .get(key)
+        .into_iter()
+        .flat_map(|e| &e.shorthand_refs)
+    {
+        let spans = shorthands.entry(site.path.clone()).or_default();
+        spans.push(site.span);
+    }
     Ok(RenamePlan {
+        shorthands,
         key: key.clone(),
         new_name: new_name.to_string(),
         edits,
@@ -1352,46 +1402,47 @@ pub fn narrow_qualified_span(text: &str, span: Span, name: &str) -> Span {
     }
 }
 
-/// Apply one file's edits (spans ascending) to its snapshot text.
-pub fn apply_edits(text: &str, spans: &[Span], new_name: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut last = 0;
-    for s in spans {
-        out.push_str(&text[last..s.start]);
-        out.push_str(new_name);
-        last = s.end;
-    }
-    out.push_str(&text[last..]);
-    out
-}
-
 /// The post-edit position of a pre-edit site — rename edits shift spans
 /// within edited files. An edited span maps to the new name's span.
 pub fn remap_site(site: &SiteRef, plan: &RenamePlan) -> SiteRef {
     let Some(spans) = plan.edits.get(&site.path) else {
         return site.clone();
     };
-    // The edit replaces the member segment only (`"m"` of `"Type.m"`), so the
-    // length delta is against that segment, not the whole compound key name.
-    // A unit's edit replaces its whole dotted name (#4183).
-    let replaced = if plan.key.kind == SymbolKind::Unit {
-        plan.key.name.len()
-    } else {
-        key_segment(&plan.key.name).len()
+    // Each edit replaces its span: the member segment only (`"m"` of `"Type.m"`), a unit's whole
+    // dotted name (#4183), or a shorthand with its label and the new name (#5748).
+    let shift_to = |end: usize| -> isize {
+        spans
+            .iter()
+            .filter(|s| s.end <= end)
+            .map(|s| plan.new_text(&site.path, *s).len() as isize - (s.end - s.start) as isize)
+            .sum()
     };
-    let delta = plan.new_name.len() as isize - replaced as isize;
-    let shift: isize = spans.iter().filter(|s| s.end <= site.span.start).count() as isize * delta;
+    let shift = shift_to(site.span.start);
     let start = (site.span.start as isize + shift) as usize;
     // An edited span inside the site (the name after a qualifier, #4352) moves its end too.
-    let end_shift: isize = spans.iter().filter(|s| s.end <= site.span.end).count() as isize * delta;
+    let end_shift = shift_to(site.span.end);
     let end = if spans.binary_search(&site.span).is_ok() {
-        start + plan.new_name.len()
+        // At a shorthand, what stays is the record field's label, as it was written.
+        match plan.label_at(&site.path, site.span).is_empty() {
+            true => start + plan.new_name.len(),
+            false => start + (site.span.end - site.span.start),
+        }
     } else {
         (site.span.end as isize + end_shift) as usize
     };
     SiteRef {
         path: site.path.clone(),
         span: Span::new_in(site.span.file, start, end),
+    }
+}
+
+/// #5748: where the new name lands when the rename writes the shorthand at `site` out, after its label.
+fn written_out(site: &SiteRef, plan: &RenamePlan) -> SiteRef {
+    let label = remap_site(site, plan).span;
+    let start = label.start + plan.label_at(&site.path, site.span).len();
+    SiteRef {
+        path: site.path.clone(),
+        span: Span::new_in(site.span.file, start, start + plan.new_name.len()),
     }
 }
 
@@ -1414,7 +1465,13 @@ pub fn index_unchanged_modulo_rename(
             .map(|(k, e)| (rekeyed_in_unit(k, plan), e.clone()))
             .collect();
         // Every key already carries its post-rename name: nothing further is renamed.
-        return rekeyed.equals_modulo_rename(post, &plan.key, "", |s| remap_site(s, plan));
+        return rekeyed.equals_modulo_rename(
+            post,
+            &plan.key,
+            "",
+            |s| remap_site(s, plan),
+            |s| written_out(s, plan),
+        );
     }
     // v0.36 (ADR 0069): a member key carries a compound name (`"Type.method"`),
     // but the edit replaces only the member segment — so the post-rename key is
@@ -1423,7 +1480,13 @@ pub fn index_unchanged_modulo_rename(
     // #2456: renaming a type-like symbol also re-keys its members
     // (`Type.member` -> `New.member`), which the post-index carries.
     if plan.key.name.contains('.') {
-        return pre.equals_modulo_rename(post, &plan.key, &target, |s| remap_site(s, plan));
+        return pre.equals_modulo_rename(
+            post,
+            &plan.key,
+            &target,
+            |s| remap_site(s, plan),
+            |s| written_out(s, plan),
+        );
     }
     let prefix = format!("{}.", plan.key.name);
     let mut rekeyed = pre.clone();
@@ -1438,7 +1501,13 @@ pub fn index_unchanged_modulo_rename(
             (k, e.clone())
         })
         .collect();
-    rekeyed.equals_modulo_rename(post, &plan.key, &target, |s| remap_site(s, plan))
+    rekeyed.equals_modulo_rename(
+        post,
+        &plan.key,
+        &target,
+        |s| remap_site(s, plan),
+        |s| written_out(s, plan),
+    )
 }
 
 /// #4183: `key` as it reads once the unit `plan` renames has its new name: a symbol declared in
@@ -1684,7 +1753,7 @@ mod tests {
             vec![site("a.bynk", 27, 33)],
         )]);
         let plan = plan_rename(&index, Path::new("a.bynk"), 4, "do_it").unwrap();
-        let edited = apply_edits(text, &plan.edits[Path::new("a.bynk")], "do_it");
+        let edited = plan.apply(Path::new("a.bynk"), text);
         assert_eq!(edited, "fn do_it(x: Int) -> Int { do_it(x) }");
 
         // Remap maps both old sites onto the new spellings.

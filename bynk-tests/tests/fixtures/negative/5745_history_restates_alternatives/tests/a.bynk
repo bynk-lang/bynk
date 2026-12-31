@@ -1,0 +1,7 @@
+suite a
+
+property "alternative" {
+	for all run: History[Order] {
+		expect run.all((s) => s.new.status is Cancelled implies s.old.status is Placed | Cancelled)
+	}
+}

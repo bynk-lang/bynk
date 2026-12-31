@@ -257,6 +257,33 @@ fn tree_names_cookie(stmts: &[TsStmt]) -> bool {
         .any(|n| n == "Cookie")
 }
 
+/// #5760: `import type { Cookie as bynk__Cookie } from "../bynk.js"`, for a case whose cookies are held under
+/// a key of their own because a participant's type is also named `Cookie`
+/// ([`test_suites::STD_COOKIE_KEY`]).
+fn keyed_cookie_import(stmts: &[TsStmt]) -> Option<TsStmt> {
+    let key = test_suites::STD_COOKIE_KEY;
+    bynk_ts::unbound_names_in(stmts, |_| true)
+        .iter()
+        .any(|n| n == key)
+        .then(|| {
+            TsStmt::decl(
+                TsDecl::Import {
+                    type_only: true,
+                    names: vec![test_suites::STD_COOKIE_IMPORT.to_string()],
+                    from: "../bynk.js".to_string(),
+                },
+                None,
+            )
+        })
+}
+
+/// The `Cookie` type imports a module needs: `Cookie` itself where a case `holds` cookies and names it,
+/// and [`keyed_cookie_import`].
+fn cookie_imports(holds: bool, stmts: &[TsStmt]) -> impl Iterator<Item = TsStmt> {
+    let plain = (holds && tree_names_cookie(stmts)).then(cookie_type_import);
+    plain.into_iter().chain(keyed_cookie_import(stmts))
+}
+
 /// Emit a single integration-test module plus its [`RunnableTest`] pointer.
 /// The module imports each participant's workers-mode handler namespace (for
 /// serialise/deserialise) and Worker entry (for dispatch), builds an in-process
@@ -1010,9 +1037,7 @@ pub(super) fn emit_integration_module(
     let mut head =
         emitter::runtime_files::runtime_import_stmts(false, &runtime_names, &runtime_import);
     // #3277: a case that reads a result's cookies names the `Cookie` type.
-    if runtime_use.http_result_cookie() && tree_names_cookie(&stmts) {
-        head.push(cookie_type_import());
-    }
+    head.extend(cookie_imports(runtime_use.http_result_cookie(), &stmts));
     stmts.splice(import_idx..import_idx, head);
 
     let module_file = module_path

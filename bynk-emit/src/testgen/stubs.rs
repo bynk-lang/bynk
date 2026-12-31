@@ -765,6 +765,14 @@ pub(super) fn lower_stub_value_block(
                 consts: items.consts,
             },
         );
+        // #5707: the suite's own types and constants, which its helpers' lowering looks up
+        // (`Json.decodeSql` reads a row's `Bool` fields from its declaration).
+        for t in items.types {
+            typed.types.insert(t.name.name.clone(), Arc::new(t.clone()));
+        }
+        for c in items.consts {
+            typed.consts.insert(c.name.name.clone(), c.clone());
+        }
         // #2907: and its helpers, declared ahead of the value like the fixtures.
         let mut errs: Vec<CompileError> = Vec::new();
         if !items.fns.is_empty() {
@@ -807,12 +815,6 @@ pub(super) fn lower_stub_value_block(
             );
             typed.expr_types.extend(decl_types);
             typed.callees.extend(decl_callees);
-            for t in items.types {
-                typed.types.insert(t.name.name.clone(), Arc::new(t.clone()));
-            }
-            for c in items.consts {
-                typed.consts.insert(c.name.name.clone(), c.clone());
-            }
             suite_decls = emitter::emit_suite_decls(
                 items.types,
                 items.consts,

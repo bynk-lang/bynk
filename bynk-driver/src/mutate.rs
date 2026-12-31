@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use crate::mutate_scope::IsBindings;
 use bynk_syntax::ast::{BinOp, CommonsItem, Expr, ExprKind, SourceUnit, UnaryOp};
 use bynk_syntax::lexer::{TokenKind, tokenize_in};
 use bynk_syntax::parser::parse_unit;
@@ -704,7 +705,30 @@ pub fn build_model(
                     .push((name.clone(), decl.name.clone(), kind, clause.to_string()));
             }
         }
+        // #5746: what each item's `is` tests bind, for the mutants that would leave a use unbound.
+        let bindings: Vec<IsBindings> = items
+            .iter()
+            .map(|item| {
+                let own = item.span();
+                // Every name an item declares outside its bodies is written `name: Type`.
+                let outer = |name: &str, bodies: &[bynk_syntax::span::Span]| {
+                    sig.windows(2).any(|w| {
+                        w[1].kind == TokenKind::Colon
+                            && own.start <= w[0].span.start
+                            && w[0].span.end <= own.end
+                            && !bodies
+                                .iter()
+                                .any(|b| b.start <= w[0].span.start && w[0].span.end <= b.end)
+                            && text.get(w[0].span.start..w[0].span.end) == Some(name)
+                    })
+                };
+                IsBindings::of(item, &outer)
+            })
+            .collect();
         for (start, end, from, to) in found {
+            if bindings.iter().any(|b| b.loses_a_name(start, end)) {
+                continue;
+            }
             let Some(item) = items
                 .iter()
                 .find(|i| i.span().start <= start && end <= i.span().end)
@@ -2006,6 +2030,48 @@ mod tests {
             apply(text, cond).lines().nth(3).unwrap(),
             "  if true { a + b } else { -b - 1 }"
         );
+    }
+
+    #[test]
+    fn a_mutant_that_leaves_a_name_unbound_is_not_made() {
+        let ops = |f: &str| -> Vec<(String, String)> {
+            let text = format!("commons c\n\n{f}\n");
+            build_model(
+                Path::new("/proj"),
+                &sources(&[("src/c.bynk", text.as_str())]),
+                &[],
+            )
+            .sites
+            .into_iter()
+            .map(|s| (s.from, s.to))
+            .collect()
+        };
+        let has = |f: &str, from: &str, to: &str| ops(f).iter().any(|(a, b)| a == from && b == to);
+        // The right of the `&&` uses the name, so `||` leaves it unbound; the condition's constants do not.
+        let right =
+            "fn f(x: Option[Int]) -> Bool { if x is Some(n) && n > 1 { true } else { false } }";
+        assert!(!has(right, "&&", "||"));
+        assert!(has(right, "x is Some(n) && n > 1", "true"));
+        // Only the branch uses it.
+        let branch =
+            "fn f(x: Option[Int], b: Bool) -> Int { if x is Some(n) && b { n } else { 0 } }";
+        assert!(!has(branch, "&&", "||"));
+        assert!(!has(branch, "x is Some(n) && b", "true"));
+        assert!(!has(branch, "x is Some(n) && b", "false"));
+        // The `else` of a negated test, where `||` is what proves it.
+        let negated =
+            "fn f(x: Option[Int], b: Bool) -> Int { if !(x is Some(n)) || b { 0 } else { n } }";
+        assert!(!has(negated, "||", "&&"));
+        // Nothing uses the name, or a parameter or an earlier `let` still binds it.
+        let unused = "fn f(x: Option[Int], b: Bool) -> Bool { if x is Some(n) && b { true } else { false } }";
+        assert!(has(unused, "&&", "||"));
+        let param = "fn f(n: Int, x: Option[Int]) -> Bool { x is Some(n) && n > 1 }";
+        assert!(has(param, "&&", "||"));
+        let local = "fn f(x: Option[Int]) -> Bool {\n  let n = 1\n  x is Some(n) && n > 1\n}";
+        assert!(has(local, "&&", "||"));
+        // A binding of the name in another branch does not reach the use.
+        let elsewhere = "fn f(x: Option[Int]) -> Bool {\n  if x is Some(n) && n > 1 { true } else {\n    let n: Int = 1\n    n > 2\n  }\n}";
+        assert!(!has(elsewhere, "&&", "||"));
     }
 
     #[test]

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "provides": {},
+  "expects": {
+    "tin": {
+      "eat": "b51239e1d37137e0"
+    }
+  },
+  "expects_shapes": {
+    "tin": {
+      "eat": "Svc(\"eat\",P(\"c\",Rec(\"Cookie\",F(\"crumbs\",B(\"Int\")))),Ret(B(\"Int\")))"
+    }
+  }
+}

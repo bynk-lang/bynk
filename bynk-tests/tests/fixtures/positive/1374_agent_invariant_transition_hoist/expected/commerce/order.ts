@@ -89,7 +89,7 @@ export class Order {
 
   private async commitState(s: OrderState): globalThis.Promise<void> {
     let __r1: boolean;
-    if (true) {
+    if (true as boolean) {
       const __r0 = 5;
       __r1 = (globalThis.Number.isSafeInteger(__r0) && __r0 > 0);
     } else {

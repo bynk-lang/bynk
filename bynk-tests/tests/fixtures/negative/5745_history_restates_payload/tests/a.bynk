@@ -1,0 +1,7 @@
+suite a
+
+property "payload" {
+	for all run: History[Order] {
+		expect run.all((s) => s.old.note is Some(_) implies s.new.note is Some(_))
+	}
+}

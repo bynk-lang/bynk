@@ -144,6 +144,9 @@ pub struct RefEdge {
     /// the provided capability from the provider's own `given` deps, which are
     /// also capability refs owned by the same provider.
     pub provides: bool,
+    /// #5748: the name is a record field's shorthand (`Snap { owner }`) and this edge is the agent `store`
+    /// cell it reads. The span is the record field's own site too ([`SymbolEntry::shorthand_refs`]).
+    pub shorthand: bool,
 }
 
 /// Collection-point sink for use→def edges (the `ErrorSink` analogue).
@@ -258,6 +261,15 @@ impl RefSink {
         );
     }
 
+    /// #5748: record the agent `store` cell `name` (`Agent.cell`) read by a record field's shorthand.
+    pub fn record_shorthand_read(&mut self, span: Span, name: &str) {
+        let before = self.edges.len();
+        self.record(span, SymbolKind::Field, name);
+        for edge in &mut self.edges[before..] {
+            edge.shorthand = true;
+        }
+    }
+
     fn push(
         &mut self,
         span: Span,
@@ -281,6 +293,7 @@ impl RefSink {
             namespace: self.namespace.clone(),
             owner: self.owner.clone(),
             provides,
+            shorthand: false,
         });
     }
 }
@@ -314,6 +327,11 @@ pub struct SymbolEntry {
     pub def: Option<SiteRef>,
     /// Sorted, deduplicated. Does not include the definition site.
     pub refs: Vec<SiteRef>,
+    /// #5748: where a record field's shorthand (`Snap { owner }`) reads this agent `store` cell. The span is
+    /// the record field's reference, which is what the site resolves to under the cursor and is coloured as,
+    /// so these are apart from `refs`. Find references lists them, and a rename of the cell writes the
+    /// field out (`owner: newName`). Sorted, deduplicated.
+    pub shorthand_refs: Vec<SiteRef>,
     /// v0.28 (ADR 0057): semantic-token modifiers, set from the declaration.
     pub modifiers: SymbolModifiers,
     /// #3582: a service handler (`on call` / `on http`) — a symbol that exists
@@ -322,6 +340,15 @@ pub struct SymbolEntry {
     /// skips it (its call-site refs share a span with the `Service` ref), and
     /// tokens, lenses and workspace symbols skip the symbol altogether.
     pub call_only: bool,
+}
+
+impl SymbolEntry {
+    /// Every site that uses the symbol, a shorthand's read included, in order.
+    pub fn uses(&self) -> Vec<&SiteRef> {
+        let mut uses: Vec<&SiteRef> = self.refs.iter().chain(&self.shorthand_refs).collect();
+        uses.sort();
+        uses
+    }
 }
 
 /// v0.34 (ADR 0067): one resolved caller→callee call edge — a reference
@@ -500,7 +527,7 @@ impl ProjectIndex {
         let Some(entry) = self.symbols.get(key) else {
             return Vec::new();
         };
-        entry.def.iter().chain(entry.refs.iter()).collect()
+        entry.def.iter().chain(entry.uses()).collect()
     }
 
     /// v0.34 (ADR 0067): call edges whose callee is `key` — its callers.
@@ -539,13 +566,16 @@ impl ProjectIndex {
     /// Structural equality after mapping `self`'s sites through `remap`
     /// and renaming `from` to `to_name` — the rename capture/escape
     /// validator. `remap` converts a pre-edit site to its post-edit
-    /// position (rename edits shift spans within edited files).
+    /// position (rename edits shift spans within edited files). `written_out`
+    /// converts a shorthand read of the renamed cell to the new name's site,
+    /// after the label the edit writes (#5748).
     pub fn equals_modulo_rename(
         &self,
         post: &ProjectIndex,
         from: &SymbolKey,
         to_name: &str,
         mut remap: impl FnMut(&SiteRef) -> SiteRef,
+        mut written_out: impl FnMut(&SiteRef) -> SiteRef,
     ) -> bool {
         if self.symbols.len() != post.symbols.len() {
             return false;
@@ -568,6 +598,19 @@ impl ProjectIndex {
                 return false;
             }
             let mut expect_refs: Vec<SiteRef> = entry.refs.iter().map(&mut remap).collect();
+            let shorthands = entry.shorthand_refs.iter();
+            if key == from {
+                // #5748: the rename wrote these out, so each is now an ordinary reference after its label.
+                expect_refs.extend(shorthands.map(&mut written_out));
+                if !post_entry.shorthand_refs.is_empty() {
+                    return false;
+                }
+            } else if !shorthands
+                .map(&mut remap)
+                .eq(post_entry.shorthand_refs.iter().cloned())
+            {
+                return false;
+            }
             expect_refs.sort();
             let mut post_refs = post_entry.refs.clone();
             post_refs.sort();
@@ -777,6 +820,7 @@ impl IndexBuilder {
                 SymbolEntry {
                     def: Some(def.clone()),
                     refs: Vec::new(),
+                    shorthand_refs: Vec::new(),
                     modifiers: *modifiers,
                     call_only: self.call_only.contains(key),
                 },
@@ -891,11 +935,16 @@ impl IndexBuilder {
                         site: site.clone(),
                     });
                 }
-                entry.refs.push(site);
+                if edge.shorthand {
+                    entry.shorthand_refs.push(site);
+                } else {
+                    entry.refs.push(site);
+                }
             }
         }
         for entry in index.symbols.values_mut() {
             entry.refs.sort();
+            entry.shorthand_refs.sort();
         }
         index.symbols.retain(|_, e| e.def.is_some());
         index.foreign_refs.sort_by(|a, b| a.site.cmp(&b.site));

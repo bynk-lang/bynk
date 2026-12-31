@@ -84,10 +84,7 @@ fn try_rename(
     let mut overlay = HashMap::new();
     let mut edited_texts = HashMap::new();
     for (rel, text) in &pre.snapshots {
-        let edited = match plan.edits.get(rel) {
-            Some(spans) => index_queries::apply_edits(text, spans, new_name),
-            None => text.clone(),
-        };
+        let edited = plan.apply(rel, text);
         overlay.insert(root.join(rel), edited.clone());
         edited_texts.insert(rel.clone(), edited);
     }

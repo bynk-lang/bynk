@@ -5800,12 +5800,21 @@ fn as_step_root<'a>(e: &'a Expr, s: &str) -> Option<&'a str> {
 /// predicate `body` (over the step binding `s`) restate the declared predicate
 /// `decl`, modulo the `mode` state-projection rewrite? Under-flags by design — any
 /// construct not modelled here compares unequal, so a valid test is never blocked.
-fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate) -> bool {
+///
+/// `bound` holds the names `decl`'s own patterns bind (#5745). A bare name in `decl` that is one of
+/// them may not be the state field, so the invariant rewrite leaves it alone.
+fn history_pred_matches(
+    body: &Expr,
+    s: &str,
+    decl: &Expr,
+    mode: HistoryRestate,
+    bound: &HashSet<String>,
+) -> bool {
     // Leaf equivalences the rewrite establishes.
     match mode {
         HistoryRestate::Invariant => {
             if let (Some(f), ExprKind::Ident(id)) = (as_new_field(body, s), &decl.kind) {
-                return f == id.name;
+                return f == id.name && !bound.contains(f);
             }
         }
         HistoryRestate::Transition => {
@@ -5815,16 +5824,16 @@ fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate)
         }
     }
     match (&body.kind, &decl.kind) {
-        (ExprKind::Paren(x), _) => history_pred_matches(x, s, decl, mode),
-        (_, ExprKind::Paren(y)) => history_pred_matches(body, s, y, mode),
+        (ExprKind::Paren(x), _) => history_pred_matches(x, s, decl, mode, bound),
+        (_, ExprKind::Paren(y)) => history_pred_matches(body, s, y, mode, bound),
         (ExprKind::IntLit { value: x, .. }, ExprKind::IntLit { value: y, .. }) => x == y,
         (ExprKind::BoolLit(x), ExprKind::BoolLit(y)) => x == y,
         (ExprKind::StrLit(x, ..), ExprKind::StrLit(y, ..)) => x == y,
         (ExprKind::Ident(x), ExprKind::Ident(y)) => x.name == y.name,
         (ExprKind::None, ExprKind::None) => true,
-        (ExprKind::Some(x), ExprKind::Some(y)) => history_pred_matches(x, s, y, mode),
+        (ExprKind::Some(x), ExprKind::Some(y)) => history_pred_matches(x, s, y, mode, bound),
         (ExprKind::UnaryOp(o1, x), ExprKind::UnaryOp(o2, y)) => {
-            o1 == o2 && history_pred_matches(x, s, y, mode)
+            o1 == o2 && history_pred_matches(x, s, y, mode, bound)
         }
         // #2018: `x is Variant` — a transition over an enum state (`old.status is
         // Closed implies new.status is Closed`) is written with `is`.
@@ -5837,11 +5846,11 @@ fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate)
                 value: v2,
                 pattern: p2,
             },
-        ) => history_pattern_matches(p1, p2) && history_pred_matches(v1, s, v2, mode),
+        ) => history_pattern_matches(p1, p2) && history_pred_matches(v1, s, v2, mode, bound),
         (ExprKind::BinOp(o1, l1, r1), ExprKind::BinOp(o2, l2, r2)) => {
             o1 == o2
-                && history_pred_matches(l1, s, l2, mode)
-                && history_pred_matches(r1, s, r2, mode)
+                && history_pred_matches(l1, s, l2, mode, bound)
+                && history_pred_matches(r1, s, r2, mode, bound)
         }
         (
             ExprKind::FieldAccess {
@@ -5852,7 +5861,7 @@ fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate)
                 receiver: r2,
                 field: f2,
             },
-        ) => f1.name == f2.name && history_pred_matches(r1, s, r2, mode),
+        ) => f1.name == f2.name && history_pred_matches(r1, s, r2, mode, bound),
         (
             ExprKind::MethodCall {
                 receiver: r1,
@@ -5869,11 +5878,11 @@ fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate)
         ) => {
             m1.name == m2.name
                 && a1.len() == a2.len()
-                && history_pred_matches(r1, s, r2, mode)
+                && history_pred_matches(r1, s, r2, mode, bound)
                 && a1
                     .iter()
                     .zip(a2)
-                    .all(|(x, y)| history_pred_matches(x, s, y, mode))
+                    .all(|(x, y)| history_pred_matches(x, s, y, mode, bound))
         }
         (
             ExprKind::Call {
@@ -5888,19 +5897,84 @@ fn history_pred_matches(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate)
                 && a1
                     .iter()
                     .zip(a2)
-                    .all(|(x, y)| history_pred_matches(x, s, y, mode))
+                    .all(|(x, y)| history_pred_matches(x, s, y, mode, bound))
         }
         _ => false,
     }
 }
 
 /// #2018: span-insensitive equality of the pattern in an `is` test, for
-/// [`history_pred_matches`]. Conservative like the rest of the restate check: only
-/// a literal or a payload-free variant (same name, same optional `Type.`
-/// qualifier) is compared; any other pattern shape compares unequal.
+/// [`history_pred_matches`]. Conservative like the rest of the restate check: two
+/// patterns are equal when they are written alike, with the same alternatives in
+/// the same order, the same payload form and the same bound names (#5745). A
+/// `where` refinement always compares unequal.
 fn history_pattern_matches(a: &Pattern, b: &Pattern) -> bool {
+    let all = |xs: &[Pattern], ys: &[Pattern]| {
+        xs.len() == ys.len()
+            && xs
+                .iter()
+                .zip(ys)
+                .all(|(x, y)| history_pattern_matches(x, y))
+    };
     match (a, b) {
+        (Pattern::Wildcard(_), Pattern::Wildcard(_)) => true,
+        (Pattern::Binding(x), Pattern::Binding(y)) => x.name == y.name,
         (Pattern::Literal { value: x, .. }, Pattern::Literal { value: y, .. }) => x == y,
+        (Pattern::Range(x), Pattern::Range(y)) => x.lo == y.lo && x.hi == y.hi,
+        (Pattern::Or(xs, _), Pattern::Or(ys, _)) => all(xs, ys),
+        (
+            Pattern::As {
+                inner: i1,
+                name: n1,
+                ..
+            },
+            Pattern::As {
+                inner: i2,
+                name: n2,
+                ..
+            },
+        ) => n1.name == n2.name && history_pattern_matches(i1, i2),
+        (
+            Pattern::List {
+                elems: e1,
+                rest: r1,
+                ..
+            },
+            Pattern::List {
+                elems: e2,
+                rest: r2,
+                ..
+            },
+        ) => {
+            let rest = |r: &Option<ListRest>| {
+                r.as_ref()
+                    .map(|r| r.binder.as_ref().map(|b| b.name.clone()))
+            };
+            rest(r1) == rest(r2) && all(e1, e2)
+        }
+        (
+            Pattern::Record {
+                type_name: t1,
+                fields: f1,
+                ..
+            },
+            Pattern::Record {
+                type_name: t2,
+                fields: f2,
+                ..
+            },
+        ) => {
+            t1.name == t2.name
+                && f1.len() == f2.len()
+                && f1.iter().zip(f2).all(|((n1, p1), (n2, p2))| {
+                    n1.name == n2.name
+                        && match (p1, p2) {
+                            (None, None) => true,
+                            (Some(p1), Some(p2)) => history_pattern_matches(p1, p2),
+                            _ => false,
+                        }
+                })
+        }
         (
             Pattern::Variant {
                 type_name: t1,
@@ -5915,13 +5989,33 @@ fn history_pattern_matches(a: &Pattern, b: &Pattern) -> bool {
                 ..
             },
         ) => {
-            b1.is_empty()
-                && b2.is_empty()
-                && v1.name == v2.name
+            v1.name == v2.name
                 && t1.as_ref().map(|t| &t.name) == t2.as_ref().map(|t| &t.name)
+                && b1.len() == b2.len()
+                && b1.iter().zip(b2).all(|(x, y)| {
+                    let field = |b: &PatternBinding| match &b.kind {
+                        PatternBindingKind::Positional { .. } => None,
+                        PatternBindingKind::Named { field, .. } => Some(field.name.clone()),
+                    };
+                    field(x) == field(y) && history_pattern_matches(x.pattern(), y.pattern())
+                })
         }
         _ => false,
     }
+}
+
+/// Whether the history predicate `body` restates the declared predicate `decl`
+/// ([`history_pred_matches`]). A declaration whose own pattern binds `s`, `old` or
+/// `new` compares unequal: the rewrite reads those names as the step's.
+fn history_restates(body: &Expr, s: &str, decl: &Expr, mode: HistoryRestate) -> bool {
+    let mut bound = HashSet::new();
+    walk_expr_tree(decl, &mut |e| {
+        if let ExprKind::Is { pattern, .. } = &e.kind {
+            bound.extend(pattern.bound_names().iter().map(|n| n.name.clone()));
+        }
+    });
+    ![s, "old", "new"].iter().any(|n| bound.contains(*n))
+        && history_pred_matches(body, s, decl, mode, &bound)
 }
 
 /// v0.119 (DECISION D): a history property that merely restates a snapshot/step
@@ -5969,11 +6063,11 @@ fn history_restates_invariant(prop: &PropertyDecl, run_var: &str, agent: &AgentD
     agent
         .invariants
         .iter()
-        .any(|inv| history_pred_matches(&lam.body, s, &inv.predicate, HistoryRestate::Invariant))
+        .any(|inv| history_restates(&lam.body, s, &inv.predicate, HistoryRestate::Invariant))
         || agent
             .transitions
             .iter()
-            .any(|tr| history_pred_matches(&lam.body, s, &tr.predicate, HistoryRestate::Transition))
+            .any(|tr| history_restates(&lam.body, s, &tr.predicate, HistoryRestate::Transition))
 }
 
 /// v0.119 (ADR 0155): the synthetic type names a `History[Agent]` binding
@@ -7008,6 +7102,13 @@ fn unalias_own_declarations(
     }
 }
 
+/// #5760: the key [`integration_view`] files `bynk`'s `Cookie` under where a participant's own type has the
+/// name.
+pub const STD_COOKIE_KEY: &str = "bynk__Cookie";
+
+/// How a system module imports `Cookie` under [`STD_COOKIE_KEY`].
+pub const STD_COOKIE_IMPORT: &str = "Cookie as bynk__Cookie";
+
 /// #1814: a `system` case's harness view: types, fns and methods from the
 /// suite's `uses` commons (for constructing arguments), plus each
 /// participant's types and methods (so return types rebrand and variant
@@ -7135,6 +7236,23 @@ pub fn integration_view(
                 }
             }
         }
+    }
+    // #5760: `r.cookies()` answers `bynk`'s `Cookie` whatever the case has in scope. Where a
+    // participant's own type has that name, `bynk`'s is filed under a key of its own, as
+    // `unalias_own_declarations` files a clashing one, so the result is not read as the other. Before the walk below, which adds the types it
+    // names (`SameSite`).
+    if let Some(cookie) = unit_tables
+        .get(crate::firstparty::BYNK_UNIT)
+        .and_then(|t| t.types.get("Cookie"))
+        && view
+            .types
+            .get("Cookie")
+            .is_some_and(|own| own.span != cookie.span)
+    {
+        let key = STD_COOKIE_KEY.to_string();
+        let mut renamed = (**cookie).clone();
+        renamed.name.name = key.clone();
+        view.types.insert(key, Arc::new(renamed));
     }
     view.reach_first_party_types(participants, unit_tables);
     view
@@ -8439,8 +8557,7 @@ mod participant_tests {
 }
 
 /// #2018: the `is`-pattern comparison the history restate check uses. It is
-/// conservative: only literals and payload-free variants (same name, same
-/// optional qualifier) are equal; anything else compares unequal.
+/// conservative: two patterns are equal only when they are written alike.
 #[cfg(test)]
 mod history_pattern_tests {
     use super::*;
@@ -8527,8 +8644,8 @@ mod history_pattern_tests {
     }
 
     #[test]
-    fn payload_variant_never_matches() {
-        assert!(!history_pattern_matches(
+    fn payload_variants_match_by_their_payload_patterns() {
+        assert!(history_pattern_matches(
             &payload_variant("Some"),
             &payload_variant("Some")
         ));
@@ -8536,6 +8653,52 @@ mod history_pattern_tests {
             &payload_variant("Some"),
             &variant(None, "Some")
         ));
+    }
+
+    #[test]
+    fn alternatives_match_in_the_order_written() {
+        let or = |names: &[&str]| {
+            Pattern::Or(
+                names.iter().map(|n| variant(None, n)).collect(),
+                Span::default(),
+            )
+        };
+        assert!(history_pattern_matches(&or(&["A", "B"]), &or(&["A", "B"])));
+        assert!(!history_pattern_matches(&or(&["A", "B"]), &or(&["B", "A"])));
+        assert!(!history_pattern_matches(&or(&["A", "B"]), &or(&["A"])));
+        assert!(!history_pattern_matches(
+            &or(&["A", "B"]),
+            &variant(None, "A")
+        ));
+    }
+
+    #[test]
+    fn a_name_the_invariant_binds_is_not_the_state_field() {
+        let parse = |text: &str| {
+            let tokens = bynk_syntax::lexer::tokenize(text).expect("lexes");
+            bynk_syntax::parser::parse_unit(&tokens, text).expect("parses")
+        };
+        // Whether `body` over the step restates the invariant `declared`.
+        let restates = |declared: &str, body: &str| {
+            let context = parse(&format!(
+                "context a\n\nagent A {{\n\tkey id: String\n\n\tstore x: Cell[Option[Int]] = None\n\tstore n: Cell[Int] = 0\n\n\tinvariant i: {declared}\n\n\ton call go() -> Effect[()] {{ () }}\n}}\n"
+            ));
+            let suite = parse(&format!(
+                "suite a\n\nproperty \"p\" {{\n\tfor all run: History[A] {{\n\t\texpect run.all((s) => {body})\n\t}}\n}}\n"
+            ));
+            let (SourceUnit::Context(c), SourceUnit::Suite(t)) = (&context, &suite) else {
+                panic!("a context and a suite");
+            };
+            let Some(CommonsItem::Agent(agent)) = c.items.first() else {
+                panic!("an agent");
+            };
+            history_restates_invariant(&t.properties[0], "run", agent)
+        };
+        let declared = "!(x is Some(n) && n < 0)";
+        assert!(restates(declared, "!(s.new.x is Some(n) && n < 0)"));
+        assert!(!restates(declared, "!(s.new.x is Some(n) && s.new.n < 0)"));
+        assert!(!restates(declared, "!(s.new.x is Some(m) && m < 0)"));
+        assert!(restates("n >= 0", "s.new.n >= 0"));
     }
 }
 
