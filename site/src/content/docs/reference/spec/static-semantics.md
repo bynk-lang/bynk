@@ -1733,7 +1733,11 @@ function is supplied the target's capabilities as it is for a handler. A provide
 MUST also list in its `given` every capability that handler is `given`, and,
 transitively, every capability `given` to the agent handlers it calls
 (`bynk.provider.agent_call_undeclared_capability`). A service or agent handler
-is exempt: its deps are widened to cover the agent handlers it calls.
+is exempt: its deps are widened to cover the agent handlers it calls. A provider MAY call a
+service of a context its own context consumes. On `--target workers` a context MUST NOT require a
+capability of another context whose provider calls an agent or a consumed context
+(`bynk.capability.provider_agent_cross_context`): it would build that provider in its own Worker,
+which has no binding for either.
 
 A free function in a context MAY also name in its `given` an **agent** of that context
 (experimental: `[unstable] allow = ["bynk.given.agents"]`, else `bynk.stability.experimental`).

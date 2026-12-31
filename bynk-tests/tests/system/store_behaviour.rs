@@ -205,22 +205,22 @@ const c = new Cart(fakeState() as never);
 
 // put + get
 await c.add("a", 5, {});
-let r = await c.fetch("a", {});
+let r = await c.__bynkOp_fetch("a", {});
 assert(r.tag === "Some" && r.value === 5, "put then get");
 
 // upsert on existing, then default-if-absent
 await c.inc("a", {});
-r = await c.fetch("a", {});
+r = await c.__bynkOp_fetch("a", {});
 assert(r.tag === "Some" && r.value === 6, "upsert on an existing key");
 await c.inc("b", {});
-r = await c.fetch("b", {});
+r = await c.__bynkOp_fetch("b", {});
 assert(r.tag === "Some" && r.value === 1, "upsert default-if-absent");
 
 assert((await c.count({})) === 2, "size counts entries");
 
 // remove
 await c.drop("a", {});
-r = await c.fetch("a", {});
+r = await c.__bynkOp_fetch("a", {});
 assert(r.tag === "None", "remove deletes the entry");
 assert((await c.count({})) === 1, "size after remove");
 
@@ -307,7 +307,7 @@ assert(order().join(",") === "10,b,a", "an overwrite keeps its place");
 await c.drop("b", {});
 await c.add("b", 5, {});
 assert(order().join(",") === "10,a,b", "a key removed and inserted again goes to the end");
-const r = await c.fetch("b", {});
+const r = await c.__bynkOp_fetch("b", {});
 assert(r.tag === "Some" && r.value === 5, "and reads back");
 
 // A handler touches one entry of a large map: it writes a bounded number of keys.
@@ -321,7 +321,7 @@ assert(written <= 3, `one entry updated writes at most the entry, the count and 
 for (let i = 50; i < 1000; i++) await c.add(`k${i}`, i, {});
 read = 0;
 lists = 0;
-const hit = await c.fetch("k777", {});
+const hit = await c.__bynkOp_fetch("k777", {});
 assert(hit.tag === "Some" && hit.value === 777, "a read of one entry of a large map");
 assert(lists === 0 && read <= 3, `a keyed read of a 1000-entry map reads at most the record and the entry: read ${read} in ${lists} listings`);
 read = 0;
@@ -605,21 +605,21 @@ const c = new Sessions(fakeState() as never);
 
 // put + get within the TTL window
 await c.put("a", 5, deps);
-let r = await c.fetch("a", deps);
+let r = await c.__bynkOp_fetch("a", deps);
 assert(r.tag === "Some" && r.value === 5, "live entry reads back");
 assert((await c.has("a", deps)) === true, "contains is true while live");
 assert((await c.count(deps)) === 1, "size counts the live entry");
 
 // advance past the 1-minute TTL — the entry expires (lazy, check-on-read)
 nowMs += 60_001;
-r = await c.fetch("a", deps);
+r = await c.__bynkOp_fetch("a", deps);
 assert(r.tag === "None", "an entry past its TTL reads as None");
 assert((await c.has("a", deps)) === false, "contains is false once expired");
 assert((await c.count(deps)) === 0, "size drops the expired entry");
 
 // a fresh put resets the lifetime
 await c.put("a", 9, deps);
-r = await c.fetch("a", deps);
+r = await c.__bynkOp_fetch("a", deps);
 assert(r.tag === "Some" && r.value === 9, "put resets the entry's TTL");
 
 console.log("ALL OK");
@@ -702,9 +702,9 @@ assert(expiryKeys().length === 4, "and keeps their expiry entries");
 await c.put("e", 5, deps);
 assert(entryKeys().join() === "m/live/e", `expired entries are deleted: ${entryKeys().join()}`);
 assert(expiryKeys().length === 1, "and their expiry entries with them");
-const r = await c.fetch("e", deps);
+const r = await c.__bynkOp_fetch("e", deps);
 assert(r.tag === "Some" && r.value === 5, "the live entry still reads");
-const gone = await c.fetch("a", deps);
+const gone = await c.__bynkOp_fetch("a", deps);
 assert(gone.tag === "None", "a reaped entry reads as absent, as it did before");
 
 console.log("ALL OK");
@@ -1477,7 +1477,7 @@ const bad = {
   "c/items": { size: 2, seq: 2, skew: 0 },
 };
 const lazy = new Cart(fakeState(bad) as never);
-const one = await lazy.fetch("a" as never, {});
+const one = await lazy.__bynkOp_fetch("a" as never, {});
 assert(one.tag === "Some" && one.value === 2, "a keyed read that never touches the bad key does not fault");
 assert(await faults(() => lazy.countKeys({})), "a scan that reaches a stored key failing the refinement faults on the lazy path");
 
@@ -1611,7 +1611,7 @@ assert((got.item as { tag: string }).tag === "Green", "the enum survives a round
 assert(got.tags instanceof globalThis.Set, "the Set is a Set again");
 assert(got.tags.size === 2 && got.tags.has("x") && got.tags.has("y"), "the Set members survive");
 
-const m = (await b.fetch("k", {})) as unknown as { tag: string; value: { item: number; tags: Set<string> } };
+const m = (await b.__bynkOp_fetch("k", {})) as unknown as { tag: string; value: { item: number; tags: Set<string> } };
 assert(m.value.item === 7, "the map value's item survives");
 assert(m.value.tags instanceof globalThis.Set && m.value.tags.has("z"), "the map value's Set survives");
 

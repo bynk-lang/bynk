@@ -218,27 +218,19 @@ pub(super) fn emit_test_deps(
         // `__makeSurface` at all — so it must not get a surface entry either
         // (Locale capability track, slice 1, #844), nor does a context with
         // no services, consumed only for a capability (#1863).
-        let mut alias_for_target: HashMap<String, String> = HashMap::new();
-        for (alias, q) in &aliases {
-            alias_for_target.insert(q.clone(), alias.clone());
-        }
-        for q in consumed_all.iter().filter(|q| {
-            unit_tables
-                .get(*q)
-                .is_some_and(|t| t.kind != Some(UnitKind::Adapter) && !t.services.is_empty())
-        }) {
-            let key = alias_for_target
-                .get(q)
-                .cloned()
-                .unwrap_or_else(|| q.rsplit('.').next().unwrap_or(q.as_str()).to_string());
-            let other_ns = test_ns(q);
-            let surface_ty = format!("globalThis.ReturnType<typeof {other_ns}.__makeSurface>");
+        for (key, q) in consumed_surfaces(
+            target_name,
+            unit_tables,
+            unit_consumes,
+            unit_consumes_aliases,
+        ) {
+            let surface_ty = surface_type(&q);
             // #3892: a consumed context whose services the suite stubs answers
             // from its `__Stub_<…>` double, which is also a top-level entry so
             // the recording wrapper sees its calls. The services it does not
             // stub throw a named error when called.
             if let Some(local) =
-                stub_service_double(stubs, q, &key, &surface_ty, wire, &mut service_doubles)
+                stub_service_double(stubs, &q, &key, &surface_ty, wire, &mut service_doubles)
             {
                 surface_entries.push((key, ident(local)));
                 continue;
@@ -256,6 +248,35 @@ pub(super) fn emit_test_deps(
         .iter()
         .map(|(key, id, _)| (id.clone(), format!("__dep_{key}")))
         .collect();
+    // #5706: a provider that calls a consumed context, or an agent that does or that emits, takes
+    // the target's own surface and flush. Another context's provider has no doubles here: its
+    // consumed contexts are the placeholder, and what its agents emit is not the suite's to observe.
+    let far_units: std::cell::RefCell<BTreeSet<String>> = std::cell::RefCell::default();
+    let provider_surface = |context: &str| -> Option<TsExpr> {
+        if context == target_name {
+            return (!surface_entries.is_empty()).then(|| TsExpr::object(surface_entries.clone()));
+        }
+        let entries: Vec<(String, TsExpr)> =
+            consumed_surfaces(context, unit_tables, unit_consumes, unit_consumes_aliases)
+                .into_iter()
+                .map(|(key, unit)| {
+                    let placeholder = undefined_as_unknown_as(surface_type(&unit));
+                    far_units.borrow_mut().insert(unit);
+                    (key, placeholder)
+                })
+                .collect();
+        (!entries.is_empty()).then(|| TsExpr::object(entries))
+    };
+    let flush_by_name = std::cell::Cell::new(false);
+    let provider_events = |context: &str| {
+        let own = context == target_name && uses_emit;
+        flush_by_name.set(flush_by_name.get() || own);
+        provider_flush(own)
+    };
+    let reach = ProviderReachDeps {
+        surface: &provider_surface,
+        events: &provider_events,
+    };
     let mut built: Vec<BuiltDep> = Vec::new();
     let unstubbed = std::cell::Cell::new(false);
     for (key, (unit, cap), how) in &tops {
@@ -270,6 +291,7 @@ pub(super) fn emit_test_deps(
                 unit_consumes_aliases,
                 unit_flattened,
                 ProviderNamespaces::Test {
+                    reach: &reach,
                     prebuilt: &prebuilt,
                     used: &used,
                     bindings,
@@ -328,12 +350,14 @@ pub(super) fn emit_test_deps(
             None,
         ));
     }
+    // Ahead of the providers, one of which may call through a double.
+    body.extend(service_double_consts(&service_doubles));
     for dep in &built {
         if shared.contains(&dep.id) {
             declare(&dep.id, &built, &mut declared, &mut body);
         }
     }
-    body.extend(service_double_consts(&service_doubles));
+    units.extend(far_units.take());
     let mut entries: Vec<(String, TsExpr)> = built
         .into_iter()
         .map(|dep| {
@@ -410,7 +434,7 @@ pub(super) fn emit_test_deps(
     // No entries (a non-`Context` target, or a `Context` with no capabilities, flattened caps
     // or consumed surface) is the empty object, printed `{}` (1B.5e; the ruled 1A.40 class).
     let return_value = TsExpr::object_entries(entries);
-    if virtual_time {
+    if virtual_time || flush_by_name.get() {
         // #2683: each case builds its `deps` afresh, so this is where the
         // virtual clock, its timers and the in-flight count start over, and
         // where each capability call comes to be counted.
@@ -420,10 +444,12 @@ pub(super) fn emit_test_deps(
             return_value,
             None,
         ));
-        body.push(TsStmt::expr_stmt(
-            call(ident("__bynkTrackDeps"), vec![ident("__deps")]),
-            None,
-        ));
+        if virtual_time {
+            body.push(TsStmt::expr_stmt(
+                call(ident("__bynkTrackDeps"), vec![ident("__deps")]),
+                None,
+            ));
+        }
         body.push(TsStmt::return_stmt(Some(ident("__deps")), None));
     } else {
         body.push(TsStmt::return_stmt(Some(return_value), None));
@@ -455,6 +481,75 @@ pub(super) fn emit_test_deps(
         units,
         doubles,
         unstubbed: unstubbed.get(),
+    }
+}
+
+/// The `(surface key, unit)` of each context `context` consumes that has services.
+fn consumed_surfaces(
+    context: &str,
+    unit_tables: &HashMap<String, UnitTable>,
+    unit_consumes: &HashMap<String, Vec<String>>,
+    unit_consumes_aliases: &HashMap<String, HashMap<String, String>>,
+) -> Vec<(String, String)> {
+    let alias_of: HashMap<&String, &String> = unit_consumes_aliases
+        .get(context)
+        .into_iter()
+        .flatten()
+        .map(|(alias, unit)| (unit, alias))
+        .collect();
+    unit_consumes
+        .get(context)
+        .into_iter()
+        .flatten()
+        .filter(|q| {
+            unit_tables
+                .get(*q)
+                .is_some_and(|t| t.kind != Some(UnitKind::Adapter) && !t.services.is_empty())
+        })
+        .map(|q| {
+            let key = alias_of.get(q).map_or_else(
+                || q.rsplit('.').next().unwrap_or(q.as_str()).to_string(),
+                |alias| (*alias).clone(),
+            );
+            (key, q.clone())
+        })
+        .collect()
+}
+
+fn surface_type(unit: &str) -> String {
+    format!(
+        "globalThis.ReturnType<typeof {}.__makeSurface>",
+        test_ns(unit)
+    )
+}
+
+/// The `__eventsDispatch` a provider takes in a test (#5706): the deps' own, reached by name
+/// because the provider is built before them, or one that delivers nothing.
+fn provider_flush(own: bool) -> TsExpr {
+    let body = if own {
+        bynk_ts::TsArrowBody::Expr(Box::new(call(
+            crate::ts_build::member(ident("__deps"), "__eventsDispatch"),
+            vec![ident("events")],
+        )))
+    } else {
+        bynk_ts::TsArrowBody::Multiline(Vec::new())
+    };
+    TsExpr::Arrow {
+        params: vec![TsParam::new(
+            if own { "events" } else { "_events" },
+            Some(TsType::named_with_args(
+                "globalThis.Array",
+                vec![TsType::named(crate::emitter::EVENTS_WIRE_EVENT_TS_TYPE)],
+            )),
+        )],
+        is_async: true,
+        generics: Vec::new(),
+        // Written out, so that the deps' type does not depend on itself.
+        return_type: Some(TsType::named_with_args(
+            "globalThis.Promise",
+            vec![TsType::named("void")],
+        )),
+        body: Box::new(body),
     }
 }
 

@@ -1,0 +1,9 @@
+context front
+
+consumes shop { Greeter }
+
+service go {
+	on call(id: String) -> Effect[Int] by Caller given Greeter {
+		Greeter.greet(id)
+	}
+}

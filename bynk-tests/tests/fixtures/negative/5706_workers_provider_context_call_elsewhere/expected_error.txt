@@ -1,0 +1,1 @@
+bynk.capability.provider_agent_cross_context capability `Direct` is provided by `StockDirect` in context `shop`, which calls a context `shop` consumes

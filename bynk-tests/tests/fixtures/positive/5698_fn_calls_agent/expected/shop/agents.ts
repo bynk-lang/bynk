@@ -186,8 +186,8 @@ export interface Greeter {
 export const __GreeterToken: symbol = globalThis.Symbol("Greeter");
 
 export class LoudGreeter implements Greeter {
-  private deps: { Clock: bynk.Clock };
-  constructor(deps: { Clock: bynk.Clock }) {
+  private deps: { Clock: bynk.Clock; surface: { stock: globalThis.ReturnType<typeof stock.__makeSurface> } };
+  constructor(deps: { Clock: bynk.Clock; surface: { stock: globalThis.ReturnType<typeof stock.__makeSurface> } }) {
     this.deps = deps;
   }
 
@@ -196,7 +196,7 @@ export class LoudGreeter implements Greeter {
   }
 }
 
-export const __LoudGreeterProvider = { token: __GreeterToken, factory: (deps: { Clock: bynk.Clock }) => new LoudGreeter(deps) };
+export const __LoudGreeterProvider = { token: __GreeterToken, factory: (deps: { Clock: bynk.Clock; surface: { stock: globalThis.ReturnType<typeof stock.__makeSurface> } }) => new LoudGreeter(deps) };
 
 export const greet = {
   async call(id: string, deps: { Greeter: Greeter }): globalThis.Promise<number> {

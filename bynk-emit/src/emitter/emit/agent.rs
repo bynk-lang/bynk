@@ -782,10 +782,11 @@ pub(crate) fn emit_agent(
         host.rebuild = WsDepsRebuild {
             given: given_deps_expr.clone(),
             reaches_env: host.reaches_env(commons),
+            remote: Vec::new(),
         };
     }
-    for host in &ws_open_hosts {
-        emit_ws_do_method(
+    for host in &mut ws_open_hosts {
+        let mut remote = emit_ws_do_method(
             &mut methods,
             a,
             host,
@@ -795,7 +796,7 @@ pub(crate) fn emit_agent(
             ctx,
         );
         if let Some(m) = host.message {
-            emit_ws_do_method(
+            remote.extend(emit_ws_do_method(
                 &mut methods,
                 a,
                 host,
@@ -803,10 +804,10 @@ pub(crate) fn emit_agent(
                 &ws_message_do_method_name(host.service),
                 commons,
                 ctx,
-            );
+            ));
         }
         if let Some(c) = host.close {
-            emit_ws_do_method(
+            remote.extend(emit_ws_do_method(
                 &mut methods,
                 a,
                 host,
@@ -814,7 +815,12 @@ pub(crate) fn emit_agent(
                 &ws_close_do_method_name(host.service),
                 commons,
                 ctx,
-            );
+            ));
+        }
+        for m in remote {
+            if !host.rebuild.remote.contains(&m) {
+                host.rebuild.remote.push(m);
+            }
         }
     }
     emit_agent_dispatch(
@@ -835,6 +841,7 @@ pub(crate) fn emit_agent(
         let rebuild = WsDepsRebuild {
             given: given_deps_expr.clone(),
             reaches_env: agent_reaches_env,
+            remote: Vec::new(),
         };
         methods.extend(timer_wake_methods(a, &rebuild, ctx));
     }

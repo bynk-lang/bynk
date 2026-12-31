@@ -473,8 +473,8 @@ pub struct LocaleNegotiationArgs {
 /// different namespace.
 #[derive(Clone, Copy)]
 pub enum ProviderNamespaces<'a> {
-    /// The bundle's `compose.ts`: `{ns}`.
-    Bundle,
+    /// The bundle's `compose.ts`: `{ns}`. `reach` is what [`ProviderReachDeps`] says.
+    Bundle { reach: &'a ProviderReachDeps<'a> },
     /// No module: `native_platforms_of_context`'s walk for the *bare*
     /// platform resources a context reaches (whether its Worker declares the
     /// `KV` namespace). As `Bundle`, except that a derived capability's
@@ -512,12 +512,24 @@ pub enum ProviderNamespaces<'a> {
     /// capability that has a deterministic test double (`__bynkTest_<Cap>()`)
     /// with that double, recording it, so a real binding's own `given` takes
     /// the tier's double rather than the platform's real provider.
+    ///
+    /// `reach` is what [`ProviderReachDeps`] says.
     Test {
+        reach: &'a ProviderReachDeps<'a>,
         prebuilt: &'a HashMap<(String, String), String>,
         used: &'a std::cell::RefCell<BTreeSet<(String, String)>>,
         bindings: Option<&'a HashMap<String, String>>,
         double: &'a dyn Fn(&str, &str) -> Option<bynk_ts::TsExpr>,
     },
+}
+
+/// #5706: what a provider of the named context is handed off Workers, beside its `given`, so that it
+/// can call a consumed context or an agent that does: its `surface`, absent when the context
+/// consumes no services, and its `__eventsDispatch`, for an agent it calls that emits. A Worker's
+/// provider takes both through `env`.
+pub struct ProviderReachDeps<'a> {
+    pub surface: &'a dyn Fn(&str) -> Option<bynk_ts::TsExpr>,
+    pub events: &'a dyn Fn(&str) -> bynk_ts::TsExpr,
 }
 
 impl ProviderNamespaces<'_> {
@@ -878,7 +890,7 @@ pub fn instantiate_provider_ts_expr(
     }
     let ns = provider_ctx.replace('.', "_");
     let bodied_ns = match namespaces {
-        ProviderNamespaces::Bundle | ProviderNamespaces::BareResources => ns.clone(),
+        ProviderNamespaces::Bundle { .. } | ProviderNamespaces::BareResources => ns.clone(),
         ProviderNamespaces::Workers { .. } => format!("handlers_{ns}"),
         ProviderNamespaces::Test { .. } => crate::emitter::emit::test_scaffold_ns(provider_ctx),
     };
@@ -925,20 +937,26 @@ pub fn instantiate_provider_ts_expr(
     // never a full provider IR; see that function's own doc comment) instead
     // of walking the raw AST CapRef directly.
     let given: Vec<CapRefIr> = lower_provider_given_ir(provider);
+    let consumed = unit_consumes.get(provider_ctx).cloned().unwrap_or_default();
+    let aliases = unit_consumes_aliases
+        .get(provider_ctx)
+        .cloned()
+        .unwrap_or_default();
+    let flattened = unit_flattened
+        .get(provider_ctx)
+        .cloned()
+        .unwrap_or_default();
+    // #5706: `Events` has no provider, so it is never a `deps` entry of its own.
+    let is_events = |g: &CapRefIr| {
+        !provider.external
+            && bynk_check::project_model::is_events_given(&g.name, provider_ctx, &flattened)
+    };
     let deps_obj: Option<bynk_ts::TsExpr> = if given.is_empty() {
         None
     } else {
-        let consumed = unit_consumes.get(provider_ctx).cloned().unwrap_or_default();
-        let aliases = unit_consumes_aliases
-            .get(provider_ctx)
-            .cloned()
-            .unwrap_or_default();
-        let flattened = unit_flattened
-            .get(provider_ctx)
-            .cloned()
-            .unwrap_or_default();
         let deps: Vec<(String, bynk_ts::TsExpr)> = given
             .iter()
+            .filter(|g| !is_events(g))
             .map(|g| {
                 let target_ctx = match &g.context {
                     Some(p) => resolve_consume_prefix(p, &consumed, &aliases)
@@ -974,23 +992,47 @@ pub fn instantiate_provider_ts_expr(
     };
     // #2355: a bodied provider whose ops construct a local agent takes a
     // `deps` even with no `given`, and on `workers` that `deps` carries the
-    // Worker's `env` for the agent factory (`emit::emit_provider`).
-    let deps_obj = if !provider.external
-        && bynk_check::project_model::provider_constructs_agent(provider, |n| {
+    // Worker's `env` for the agent factory (`emit::emit_provider`). #5706: so
+    // does one that calls a consumed context, and off Workers each takes its
+    // context's `surface`.
+    let reach = bynk_check::project_model::provider_reach(
+        provider,
+        |n| {
             unit_tables
                 .get(provider_ctx)
                 .is_some_and(|t| t.reaches_agent(n))
-        }) {
+        },
+        |chain| resolve_consume_prefix(chain, &consumed, &aliases),
+    );
+    let releases_events = given.iter().any(is_events);
+    let deps_obj = if !provider.external && (reach.any() || releases_events) {
         let mut entries = match deps_obj {
             Some(bynk_ts::TsExpr::Object { entries, .. }) => entries,
             Some(other) => unreachable!("a provider's deps is an object literal: {other:?}"),
             None => Vec::new(),
         };
-        if let ProviderNamespaces::Workers { env_is_record, .. } = namespaces {
-            // Every Workers composer has the Worker's `env` in scope; leaving it
-            // out would fault at `this.deps.env` at runtime instead.
-            let env = env_ident.expect("a Workers composer passes its `env`");
-            entries.push(provider_env_entry(env, env_is_record));
+        match namespaces {
+            ProviderNamespaces::Workers { env_is_record, .. } if reach.any() => {
+                // Every Workers composer has the Worker's `env` in scope; leaving it
+                // out would fault at `this.deps.env` at runtime instead.
+                let env = env_ident.expect("a Workers composer passes its `env`");
+                entries.push(provider_env_entry(env, env_is_record));
+            }
+            ProviderNamespaces::Bundle { reach: outside }
+            | ProviderNamespaces::Test { reach: outside, .. } => {
+                if reach.any()
+                    && let Some(surface) = (outside.surface)(provider_ctx)
+                {
+                    entries.push(bynk_ts::TsObjectEntry::prop("surface", surface));
+                }
+                if releases_events {
+                    entries.push(bynk_ts::TsObjectEntry::prop(
+                        "__eventsDispatch",
+                        (outside.events)(provider_ctx),
+                    ));
+                }
+            }
+            ProviderNamespaces::Workers { .. } | ProviderNamespaces::BareResources => {}
         }
         Some(bynk_ts::TsExpr::object_entries(entries))
     } else {

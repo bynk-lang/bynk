@@ -1,0 +1,13 @@
+context stock
+
+service level {
+	on call(id: String) -> Effect[Int] by Caller {
+		2
+	}
+}
+
+service who {
+	on call() -> Effect[String] by c: Caller {
+		"\(c.identity)"
+	}
+}

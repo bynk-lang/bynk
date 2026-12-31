@@ -545,12 +545,24 @@ pub fn agent_cross_context_targets(
     for agent in table.agents.values() {
         for h in &agent.handlers {
             walk_block_exprs(&h.body, &mut |e| {
-                if let ExprKind::MethodCall { receiver, .. } = &e.kind
-                    && let Some(chain) = emit::flatten_emit_ident_chain(receiver)
-                    && let Some(consumed) = resolve(&chain)
-                {
-                    out.insert(consumed);
-                }
+                let ExprKind::MethodCall {
+                    receiver, method, ..
+                } = &e.kind
+                else {
+                    return;
+                };
+                let named = |e| resolve(&emit::flatten_emit_ident_chain(e)?);
+                // `B.svc.outcome(…)` names the context one level further in.
+                let consumed = named(receiver).or_else(|| {
+                    if method.name == "outcome"
+                        && let ExprKind::FieldAccess { receiver, .. } = &receiver.kind
+                    {
+                        named(receiver)
+                    } else {
+                        None
+                    }
+                });
+                out.extend(consumed);
             });
         }
     }

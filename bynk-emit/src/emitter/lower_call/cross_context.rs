@@ -61,7 +61,7 @@ pub(in crate::emitter) fn lower_cross_context_service_call(
                     )
                 })
                 .collect();
-            let surface = member(member(ident("deps"), "surface"), &key);
+            let surface = member(member(cx.cap_deps_node(), "surface"), &key);
             let service = call(member(surface, &method.name), args_lowered);
             // #2825: the result takes the caller's declaration of a
             // same-named refined or opaque type, whose brand differs.
@@ -414,7 +414,7 @@ pub(crate) fn lower_workers_cross_context_call(
         args: vec![
             cx.trace_binding(bynk_ts::TsExpr::Member {
                 object: Box::new(bynk_ts::TsExpr::Member {
-                    object: Box::new(bynk_ts::TsExpr::Ident("deps".to_string())),
+                    object: Box::new(cx.cap_deps_node()),
                     property: "env".to_string(),
                 }),
                 property: binding,
@@ -442,7 +442,7 @@ pub(crate) fn lower_workers_cross_context_call(
             // the signature binds the request to; the runtime signs with them,
             // and refuses to send without the key.
             bynk_ts::TsExpr::Member {
-                object: Box::new(bynk_ts::TsExpr::Ident("deps".to_string())),
+                object: Box::new(cx.cap_deps_node()),
                 property: "env".to_string(),
             },
             bynk_ts::TsExpr::Lit(bynk_ts::TsLit::Str(consumed.to_string())),

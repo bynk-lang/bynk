@@ -1,0 +1,9 @@
+context front
+
+consumes shop { Direct }
+
+service go {
+	on call() -> Effect[Int] by Caller given Direct {
+		Direct.ask()
+	}
+}

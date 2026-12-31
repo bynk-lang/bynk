@@ -1,0 +1,22 @@
+suite shop {
+	consumes bynk { CallOutcome }
+
+	case "unit" {
+		let r <- api.GET("/sum")
+		expect r is Ok(18)
+	}
+
+	case "stubbed" {
+		stub Basket.fetch() faulted
+		let r <- Basket("a").fetch.outcome()
+		expect r is Faulted
+		let s <- Basket("a").state.outcome()
+		expect s is Handled(1)
+	}
+
+	property "history" {
+		for all run: History[Basket] {
+			expect run.all((s) => s.call is CommitState(_) || s.new.total == s.old.total)
+		}
+	}
+}

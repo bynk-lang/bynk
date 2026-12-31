@@ -229,9 +229,25 @@ const HOST_SUPPLIED: &[&str] = &[
     "88_service_with_result_propagation",
 ];
 
-/// Compiles a project fixture for `target`. `None` for a [`HOST_SUPPLIED`]
-/// fixture's Workers build, refused only because a capability is left to the
-/// host.
+/// The bundle programs where a provider that reaches an agent or a consumed
+/// context is required from another context (#5706): a Workers build refuses
+/// them with `bynk.capability.provider_agent_cross_context`. Named, like
+/// [`HOST_SUPPLIED`].
+const PROVIDER_REACHES_ELSEWHERE: &[&str] = &["5706_provider_reaches_out_elsewhere"];
+
+/// The one code `name`'s Workers build is refused with by design, if any.
+fn refused_on_workers(name: &str) -> Option<&'static str> {
+    if HOST_SUPPLIED.contains(&name) {
+        Some("bynk.capability.not_provided")
+    } else if PROVIDER_REACHES_ELSEWHERE.contains(&name) {
+        Some("bynk.capability.provider_agent_cross_context")
+    } else {
+        None
+    }
+}
+
+/// Compiles a project fixture for `target`. `None` for the Workers build of a
+/// bundle-only fixture, refused only with the code [`refused_on_workers`] names.
 fn compile_project_fixture(
     dir: &Path,
     target: BuildTarget,
@@ -249,10 +265,8 @@ fn compile_project_fixture(
             let errors = f.flatten();
             let name = dir.file_name().unwrap_or_default().to_string_lossy();
             if target == BuildTarget::Workers
-                && HOST_SUPPLIED.contains(&name.as_ref())
-                && errors
-                    .iter()
-                    .all(|e| e.category == "bynk.capability.not_provided")
+                && let Some(code) = refused_on_workers(&name)
+                && errors.iter().all(|e| e.category == code)
             {
                 return None;
             }

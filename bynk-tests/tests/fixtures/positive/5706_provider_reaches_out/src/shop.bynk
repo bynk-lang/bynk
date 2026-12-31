@@ -1,0 +1,94 @@
+// #5706: a provider that calls an agent which emits, or which calls another context, and one that
+// calls another context itself. Each needs more than its `given` to do it.
+context shop
+
+consumes bynk { Events }
+consumes stock as Stock
+exports capability { Greeter }
+
+event Stamped = {
+	at: Int,
+}
+
+agent Back {
+	key id: String
+
+	store last: Cell[Int] = 0
+
+	on call stock() -> Effect[Int] {
+		Stock.level(self.id)
+	}
+
+	on call emits() -> Effect[Int] given Events {
+		let _ <- Events.emit[Stamped](Stamped { at: 1 })
+		last := 1
+		1
+	}
+
+	on call direct() -> Effect[String] given Direct {
+		Direct.ask()
+	}
+}
+
+capability Greeter {
+	fn greet(id: String) -> Effect[Int]
+}
+
+provides Greeter = LoudGreeter given Events {
+	fn greet(id: String) -> Effect[Int] {
+		let b <- Back(id).emits()
+		let a <- Back(id).stock()
+		a + b
+	}
+}
+
+capability Direct {
+	fn ask() -> Effect[String]
+}
+
+provides Direct = StockDirect {
+	fn ask() -> Effect[String] {
+		let n <- Stock.level("x")
+		let w <- Stock.who()
+		"\(n) \(w)"
+	}
+}
+
+service greet {
+	on call(id: String) -> Effect[Int] by Caller given Greeter {
+		Greeter.greet(id)
+	}
+}
+
+service api from http {
+	on GET("/a") () -> Effect[HttpResult[Int]] by Visitor given Greeter {
+		let n <- Greeter.greet("x")
+		Ok(n)
+	}
+
+	on GET("/b") () -> Effect[HttpResult[String]] by Visitor given Direct {
+		let n <- Direct.ask()
+		Ok(n)
+	}
+
+	on GET("/c") () -> Effect[HttpResult[String]] by Visitor {
+		let n <- Back("x").direct()
+		Ok(n)
+	}
+}
+
+agent Heard {
+	key id: String
+
+	store n: Cell[Int] = 0
+
+	on call bump() -> Effect[()] {
+		let _ <- n.update((x) => x + 1)
+	}
+}
+
+service heard from Events(Stamped) {
+	on event(e: Stamped) -> Effect[()] {
+		Heard("all").bump()
+	}
+}

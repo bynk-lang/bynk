@@ -6,9 +6,9 @@ use super::{
     agent_key_codec, agent_key_codec_name, agent_timer_plan, agent_wire_name, agent_wire_table,
     append_deps_field, build_deps_object_ty_with_surface, consumed_type_ns, effective_given,
     emit_ws_dispatch_handlers, events_decl_item, events_dispatch_ty, events_flush_item,
-    fired_param, given_deps_const_stmt, hands_agent_events_on, object_assign_key, record_cast,
-    result_closure_item, return_result_item, timer_method_name, timers_decl,
-    wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
+    fired_param, given_deps_const_stmt, hands_agent_events_on, object_assign_key,
+    operation_method_name, record_cast, result_closure_item, return_result_item, timer_method_name,
+    timers_decl, wake_and_inspect_branches, ws_open_fetch_branch_stmt, ws_open_hosts_for,
 };
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::ctx::{AgentStoreState, BodyMode, HandlerShared, ModuleCtx};
@@ -260,7 +260,7 @@ pub(super) fn emit_agent_handlers(
             | IrHandlerKind::Close
             | IrHandlerKind::Event
             | IrHandlerKind::Trace
-            | IrHandlerKind::Rejected => name,
+            | IrHandlerKind::Rejected => operation_method_name(&name),
         };
         // Load state at entry. A handler binds a mutable working record `__state`; reads/writes go through it, and (if it writes)
         // the body is wrapped so `commitState` runs once at handler end — the

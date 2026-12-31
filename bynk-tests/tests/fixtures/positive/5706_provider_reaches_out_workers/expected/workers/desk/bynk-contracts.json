@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "provides": {
+    "ask": "65c15887ee2a6062"
+  },
+  "expects": {
+    "stock": {
+      "level": "df292edd710c921a"
+    }
+  },
+  "provides_shapes": {
+    "ask": "Svc(\"ask\",P(\"id\",B(\"String\")),Ret(B(\"Bool\")))"
+  },
+  "expects_shapes": {
+    "stock": {
+      "level": "Svc(\"level\",P(\"id\",B(\"String\")),Ret(B(\"Int\")))"
+    }
+  },
+  "agent_shapes": {
+    "desk.Clerk": "4cc88087d83f9713"
+  }
+}

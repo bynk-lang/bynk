@@ -1,7 +1,9 @@
 //! Agent history driver: the history-property driver an agent class gets (`emit_agent_history_driver`) and
 //! the `history_*` builders it assembles.
 
-use super::{AgentLoadFns, history_variant_tag, step_ranges_expr, type_base_is_int};
+use super::{
+    AgentLoadFns, history_variant_tag, operation_method_name, step_ranges_expr, type_base_is_int,
+};
 use crate::emit_model::EmitProjectCtx;
 use crate::emitter::zero_value::zero_expr as zero_value_expr;
 use crate::emitter::{agent_factory_name, ts_ident};
@@ -432,7 +434,7 @@ fn history_drive_loop(
     commons: &TypedCommons,
 ) -> bynk_ts::TsStmt {
     let run = history_switch(hs, |h| {
-        let m = &h.method_name.as_ref().unwrap().name;
+        let m = operation_method_name(&h.method_name.as_ref().unwrap().name);
         let mut args: Vec<bynk_ts::TsExpr> = h
             .params
             .iter()
@@ -441,7 +443,7 @@ fn history_drive_loop(
             .collect();
         args.push(ident("deps"));
         vec![bynk_ts::TsStmt::expr_stmt(
-            await_expr(call(member(ident("__inst"), m), args)),
+            await_expr(call(member(ident("__inst"), &m), args)),
             None,
         )]
     });

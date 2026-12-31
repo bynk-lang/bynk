@@ -13,7 +13,8 @@ use bynk_check::project_model::handler_cross_caps;
 use bynk_check::symbols::UnitTable;
 
 use crate::emit_model::{
-    ProviderNamespaces, instantiate_provider_ts_expr, parse_bare_singleton_marker,
+    ProviderNamespaces, ProviderReachDeps, instantiate_provider_ts_expr,
+    parse_bare_singleton_marker,
 };
 
 /// v0.19 (decision 0017): the native platforms a context's **in-process
@@ -96,8 +97,12 @@ fn referenced_units_of_context(
     // `referenced` side effect matters here, the returned `TsExpr` is
     // discarded.
     let mut referenced: BTreeSet<String> = BTreeSet::new();
+    let reach = ProviderReachDeps {
+        surface: &|_| None,
+        events: &|_| bynk_ts::TsExpr::Ident("undefined".to_string()),
+    };
     let namespaces = if with_derived {
-        ProviderNamespaces::Bundle
+        ProviderNamespaces::Bundle { reach: &reach }
     } else {
         ProviderNamespaces::BareResources
     };

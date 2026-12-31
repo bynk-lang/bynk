@@ -1,0 +1,6 @@
+[project]
+name = "5710-ws-agent-given-workers"
+version = "0.1.0"
+
+[paths]
+include = ["src"]

@@ -168,6 +168,42 @@ fn events_dispatch(plan: &ComposePlan, publisher: &str) -> TsExpr {
     }
 }
 
+/// The consumed contexts' surfaces a body of `context` calls through, `{ stock: stockSurface }`;
+/// `None` when it consumes no services.
+fn surfaces_of(plan: &ComposePlan, context: &str) -> Option<TsExpr> {
+    let unit = plan.units.get(context)?;
+    let entries: Vec<(String, TsExpr)> = unit
+        .surfaces
+        .iter()
+        .map(|surface| {
+            let t_ns = surface.target.replace('.', "_");
+            // v0.54 (#655): a consumed context with an `on call … by c: Caller`
+            // handler needs the *caller's* qualified name (this context) threaded
+            // into that handler's deps as its `CallerId` identity (ADR 0092). The
+            // shared `{t_ns}Surface` (built for the top-level entry with the
+            // provider's own name) would carry the wrong caller, so build a
+            // per-consumer surface instead. A caller-free provider keeps the
+            // shared instance — byte-unchanged.
+            let entry = if surface.per_caller {
+                method_call(
+                    ident(t_ns.clone()),
+                    "__makeSurface",
+                    vec![ident(format!("{t_ns}Deps")), str_lit(context)],
+                )
+            } else {
+                ident(format!("{t_ns}Surface"))
+            };
+            (surface.key.clone(), entry)
+        })
+        .collect();
+    (!entries.is_empty()).then(|| TsExpr::object(entries))
+}
+
+/// The local that holds `context`'s `__eventsDispatch` when a provider of it takes one.
+fn events_const(context: &str) -> String {
+    ["__", &context.replace('.', "_"), "Events"].concat()
+}
+
 fn as_any(expr: TsExpr) -> TsExpr {
     TsExpr::As {
         expr: Box::new(expr),
@@ -211,6 +247,16 @@ pub fn emit_composition_root(
     let env_ident = if thread_env { Some("env") } else { None };
 
     let mut body: Vec<TsStmt> = Vec::new();
+    // #5706: the contexts one of whose providers takes `__eventsDispatch`, which is then a local of
+    // its own, declared first.
+    let releasing: std::cell::RefCell<BTreeSet<String>> = std::cell::RefCell::default();
+    let reach = ProviderReachDeps {
+        surface: &|context| surfaces_of(plan, context),
+        events: &|context| {
+            releasing.borrow_mut().insert(context.to_string());
+            ident(events_const(context))
+        },
+    };
 
     // The plan's order puts a consumed context before its consumer, and holds
     // only the contexts the root composes: a context's deps object exists only
@@ -235,7 +281,7 @@ pub fn emit_composition_root(
                     unit_consumes,
                     unit_consumes_aliases,
                     unit_flattened,
-                    ProviderNamespaces::Bundle,
+                    ProviderNamespaces::Bundle { reach: &reach },
                     env_ident,
                     None, // Bundle mode has no inbound request (Decision A)
                     &mut referenced_units,
@@ -257,7 +303,7 @@ pub fn emit_composition_root(
                 unit_consumes,
                 unit_consumes_aliases,
                 unit_flattened,
-                ProviderNamespaces::Bundle,
+                ProviderNamespaces::Bundle { reach: &reach },
                 env_ident,
                 None, // Bundle mode has no inbound request (Decision A)
                 &mut referenced_units,
@@ -273,7 +319,7 @@ pub fn emit_composition_root(
                 unit_consumes,
                 unit_consumes_aliases,
                 unit_flattened,
-                ProviderNamespaces::Bundle,
+                ProviderNamespaces::Bundle { reach: &reach },
                 env_ident,
                 None,
                 &mut referenced_units,
@@ -281,10 +327,12 @@ pub fn emit_composition_root(
             deps_entries.push((cap.clone(), expr));
         }
         if unit.publishes {
-            deps_entries.push((
-                "__eventsDispatch".to_string(),
-                events_dispatch(plan, ctx_name),
-            ));
+            let dispatch = if releasing.borrow().contains(ctx_name) {
+                ident(events_const(ctx_name))
+            } else {
+                events_dispatch(plan, ctx_name)
+            };
+            deps_entries.push(("__eventsDispatch".to_string(), dispatch));
         }
         if let Some(entry) = bundle_process_exec_entry(unit.exec.call_handler) {
             deps_entries.push(entry);
@@ -294,29 +342,8 @@ pub fn emit_composition_root(
         // Divergence 6 of #3928, the consumed surfaces: only the Bundle's
         // `deps` carries a consumed context's surface (the Workers reach it
         // through a Service Binding).
-        let mut surface_entries: Vec<(String, TsExpr)> = Vec::new();
-        for surface in &unit.surfaces {
-            let t_ns = surface.target.replace('.', "_");
-            // v0.54 (#655): a consumed context with an `on call … by c: Caller`
-            // handler needs the *caller's* qualified name (this context) threaded
-            // into that handler's deps as its `CallerId` identity (ADR 0092). The
-            // shared `{t_ns}Surface` (built for the top-level entry with the
-            // provider's own name) would carry the wrong caller, so build a
-            // per-consumer surface instead. A caller-free provider keeps the
-            // shared instance — byte-unchanged.
-            let entry = if surface.per_caller {
-                method_call(
-                    ident(t_ns.clone()),
-                    "__makeSurface",
-                    vec![ident(format!("{t_ns}Deps")), str_lit(ctx_name.as_str())],
-                )
-            } else {
-                ident(format!("{t_ns}Surface"))
-            };
-            surface_entries.push((surface.key.clone(), entry));
-        }
-        if !surface_entries.is_empty() {
-            deps_entries.push(("surface".to_string(), TsExpr::object(surface_entries)));
+        if let Some(surface) = surfaces_of(plan, ctx_name) {
+            deps_entries.push(("surface".to_string(), surface));
         }
         // `{  }` for no entries: see `compose::empty_deps`.
         let deps_init = if deps_entries.is_empty() {
@@ -340,6 +367,14 @@ pub fn emit_composition_root(
             ));
         }
     }
+
+    body.splice(
+        0..0,
+        releasing
+            .borrow()
+            .iter()
+            .map(|context| const_(events_const(context), events_dispatch(plan, context))),
+    );
 
     // #1327: the pre-conversion code unconditionally wrote one blank line
     // between the last `const ...Deps`/`const ...Surface` and the `return`

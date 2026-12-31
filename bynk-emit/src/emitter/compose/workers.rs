@@ -397,24 +397,42 @@ pub fn emit_worker_compose(
     // Divergence 2 of #3928, provider spelling: one `const` per provider, in the
     // plan's dependency order (the Bundle root builds each inline).
     let order = &unit.providers;
+    let no_aliases = HashMap::new();
     for cap in order {
         let provider = table.providers.get(cap).unwrap();
         let provider_ts = provider.provider_name.name.clone();
         // #2355: a provider whose ops construct a local agent takes `env` in
-        // its deps, for the agent factory (`emit::emit_provider`).
-        let constructs_agent =
-            bynk_check::project_model::provider_constructs_agent(provider, |n| {
-                table.reaches_agent(n)
-            });
-        let args = if provider.given.is_empty() && !constructs_agent {
+        // its deps, for the agent factory (`emit::emit_provider`). #5706: so
+        // does one that calls a consumed context.
+        let takes_env = bynk_check::project_model::provider_reach(
+            provider,
+            |n| table.reaches_agent(n),
+            |chain| {
+                bynk_check::project_model::resolve_consume_prefix(
+                    chain,
+                    unit_consumes.get(context).map_or(&[][..], Vec::as_slice),
+                    unit_consumes_aliases.get(context).unwrap_or(&no_aliases),
+                )
+            },
+        )
+        .any();
+        let args = if provider.given.is_empty() && !takes_env {
             vec![]
         } else {
             let mut entries: Vec<TsObjectEntry> = provider
                 .given
                 .iter()
+                // #5706: an agent's emissions go to its outbox, so its callers hand it nothing.
+                .filter(|c| {
+                    !bynk_check::project_model::is_events_given(
+                        c.key(),
+                        context,
+                        unit_flattened.get(context).unwrap_or(&no_aliases),
+                    )
+                })
                 .map(|c| TsObjectEntry::Shorthand(c.key().to_string()))
                 .collect();
-            if constructs_agent {
+            if takes_env {
                 entries.push(TsObjectEntry::Shorthand("env".to_string()));
             }
             vec![TsExpr::object_entries(entries)]

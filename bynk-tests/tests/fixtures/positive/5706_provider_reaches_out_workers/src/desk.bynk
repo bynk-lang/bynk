@@ -1,0 +1,24 @@
+// An agent whose only call to another context asks for its outcome: its caller's `env` names that
+// context too.
+context desk
+
+consumes bynk { CallOutcome }
+consumes stock
+
+agent Clerk {
+	key id: String
+
+	store asked: Cell[Int] = 0
+
+	on call ask() -> Effect[Bool] {
+		let _ <- asked.update((n) => n + 1)
+		let answer <- stock.level.outcome(self.id)
+		answer is Handled(_)
+	}
+}
+
+service ask {
+	on call(id: String) -> Effect[Bool] by Caller {
+		Clerk(id).ask()
+	}
+}
