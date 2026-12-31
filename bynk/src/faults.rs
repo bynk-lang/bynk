@@ -46,7 +46,7 @@ pub struct FaultsArgs {
     /// Show the fault's message too. It can hold your users' data.
     #[arg(long, requires = "id")]
     pub message: bool,
-    /// Output format. `json` is Bynk Faults' own answer.
+    /// Output format. `json` is Bynk Faults' own answer, with nothing taken out of its text.
     #[arg(long, value_enum, default_value_t = FormatArg::Text)]
     pub format: FormatArg,
 }
@@ -385,11 +385,17 @@ fn times(n: u64) -> String {
     }
 }
 
-/// `text` with each control character as a space, so nothing in it can drive the terminal.
+/// `text` with each control character, and each that changes the direction of text, as a space:
+/// nothing in it can drive the terminal or reorder a line.
 fn clean(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if drives_terminal(c) { ' ' } else { c })
         .collect()
+}
+
+fn drives_terminal(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
 fn millis(at: SystemTime) -> i128 {

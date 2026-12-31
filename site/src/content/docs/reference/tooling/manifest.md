@@ -1133,7 +1133,7 @@ reads it.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `url` | string | unset | `https://` and a host, with no path. `http://` is accepted for `localhost`. |
+| `url` | string | unset | `https://` and a host, with no path. `http://` is accepted for `localhost` and `127.0.0.1`. |
 
 The key that reads it is never written here. It comes from the `BYNK_FAULTS_KEY`
 environment variable.

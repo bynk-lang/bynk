@@ -8,8 +8,14 @@ use crate::paths::ProjectPathsError;
 /// `[faults] url` of the project at `project_root`: `None` when it isn't set, or there is no
 /// manifest.
 pub fn try_read_faults_url(project_root: &Path) -> Result<Option<String>, ProjectPathsError> {
-    let Ok(content) = fs::read_to_string(project_root.join("bynk.toml")) else {
-        return Ok(None);
+    let content = match fs::read_to_string(project_root.join("bynk.toml")) {
+        Ok(content) => content,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            return Err(ProjectPathsError::BadFaults {
+                reason: format!("can't be read, because `bynk.toml` can't be: {e}"),
+            });
+        }
     };
     let doc = content
         .parse::<toml::Table>()
@@ -44,7 +50,7 @@ pub fn faults_origin(url: &str) -> Result<String, String> {
         }
         _ => {
             return Err(format!(
-                "must start with `https://` (`{url}` doesn't); `http://` is only for `localhost`"
+                "must start with `https://` (`{url}` doesn't); `http://` is only for `localhost` or `127.0.0.1`"
             ));
         }
     };

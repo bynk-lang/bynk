@@ -7,7 +7,7 @@ use std::process::Command;
 
 const LIST: &str = r#"{"site":"Shop staging","faults":[
 {"id":12,"url":"https://faults.example.com/faults/12","state":"Open","worker":"shop-api","context":"shop.api","handler":"GET /orders/:id","kind":"BynkIntOverflow","place":{"file":"src/shop/api.bynk","line":19,"fn":"total","url":null},"sightings":14,"firstSeen":"2026-12-30T10:00:00.000Z","lastSeen":"2026-12-31T10:00:00.000Z","firstVersion":null,"version":"v1","builtFrom":"abc1234"},
-{"id":9,"url":"https://faults.example.com/faults/9","state":"Ignored","worker":"blog","context":"","handler":"","kind":"Bad\u001b[31mName","place":null,"sightings":1,"firstSeen":"2026-12-30T10:00:00.000Z","lastSeen":"2026-12-30T10:00:00.000Z","firstVersion":null,"version":null,"builtFrom":null}
+{"id":9,"url":"https://faults.example.com/faults/9","state":"Ignored","worker":"blog","context":"","handler":"","kind":"Bad\u001b[31m\u202eName","place":null,"sightings":1,"firstSeen":"2026-12-30T10:00:00.000Z","lastSeen":"2026-12-30T10:00:00.000Z","firstVersion":null,"version":null,"builtFrom":null}
 ],"more":false,"workers":[{"name":"shop-api","lastHeard":"2026-12-31T10:00:00.000Z"}],"troubles":[]}"#;
 
 const ONE: &str = r#"{"fault":{"id":12,"url":"https://faults.example.com/faults/12","state":"Open","worker":"shop-api","context":"shop.api","handler":"GET /orders/:id","kind":"BynkIntOverflow","place":null,"sightings":14,"firstSeen":"2026-12-30T10:00:00.000Z","lastSeen":"2026-12-31T10:00:00.000Z","firstVersion":null,"version":"v1","builtFrom":"abc1234"},
@@ -90,10 +90,11 @@ fn the_list_comes_from_the_address_in_the_manifest() {
         "{out}"
     );
     assert!(
-        out.contains("  9  Bad [31mName (ignored)\n     blog, once"),
+        out.contains("  9  Bad [31m Name (ignored)\n     blog, once"),
         "{out}"
     );
     assert!(!out.contains('\u{1b}'), "a fault's text drove the terminal");
+    assert!(!out.contains('\u{202e}'), "a fault's text reordered a line");
     assert!(out.contains("\nHeard from: shop-api "), "{out}");
 }
 

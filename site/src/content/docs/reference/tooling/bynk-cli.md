@@ -1631,7 +1631,7 @@ bynk faults [ID] [--project PATH] [--url URL] [--worker NAME] [--all] [--message
 | `--worker` | every Worker | List only this Worker's faults. |
 | `--all` | off | List faults marked as fixed or ignored too. |
 | `--message` | off | With `ID`, show the fault's message, which can hold your users' data. |
-| `--format` | `text` | `text` or `json`. `json` is Bynk Faults' own answer. |
+| `--format` | `text` | `text` or `json`. `json` is Bynk Faults' own answer, with nothing taken out of its text. |
 
 Set the address once, in `bynk.toml`, and the read key in the environment:
 
