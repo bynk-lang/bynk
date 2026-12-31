@@ -141,14 +141,12 @@ function versionOf(v: unknown): Option<string> {
 }
 
 /**
- * The commit `bynk deploy` wrote into the version's message (`commit <hash>`, #5718), or `None`:
- * anyone may deploy with a message of their own, so nothing else in it is passed on.
+ * The commit a Worker's own line names (`logCommit` in `traceparent.ts`), or `undefined`: the platform
+ * gives a Tail Worker the version's id alone, without the message `bynk deploy` wrote the commit in.
  */
-function commitOf(v: unknown): Option<string> {
-  const message = record(v)?.message;
-  if (typeof message !== "string") return None;
-  const found = /(?:^| )commit ((?:[0-9a-f]{40}|[0-9a-f]{64})(?:-dirty)?)$/.exec(message);
-  return found === null ? None : Some(found[1]!);
+function commitIn(log: TraceLog): string | undefined {
+  if (log.level.tag !== "LevelInfo") return undefined;
+  return /^built from commit ((?:[0-9a-f]{40}|[0-9a-f]{64})(?:-dirty)?)$/.exec(log.message)?.[1];
 }
 
 /**
@@ -161,7 +159,7 @@ export function decodeTraceEvent(item: unknown): TraceEvent {
   const event = record(it.event);
   const req = record(event?.request);
   const res = record(event?.response);
-  const logs: TraceLog[] = (Array.isArray(it.logs) ? it.logs : []).map((l) => {
+  const lines: TraceLog[] = (Array.isArray(it.logs) ? it.logs : []).map((l) => {
     const r = record(l) ?? {};
     const level = typeof r.level === "string" ? LEVELS[r.level] : undefined;
     return {
@@ -170,6 +168,9 @@ export function decodeTraceEvent(item: unknown): TraceEvent {
       message: messageText(r.message),
     };
   });
+  // The line is the event's `commit`, so it isn't one of its `logs` too.
+  const logs = lines.filter((l) => commitIn(l) === undefined);
+  const commit = lines.map(commitIn).find((c) => c !== undefined);
   const exceptions: TraceException[] = (Array.isArray(it.exceptions) ? it.exceptions : []).map((x) => {
     const r = record(x) ?? {};
     return {
@@ -184,7 +185,7 @@ export function decodeTraceEvent(item: unknown): TraceEvent {
     outcome: { tag: (typeof it.outcome === "string" ? OUTCOMES[it.outcome] : undefined) ?? "OutcomeUnknown" },
     scriptName: text(it.scriptName),
     version: versionOf(it.scriptVersion),
-    commit: commitOf(it.scriptVersion),
+    commit: text(commit),
     at: instant(it.eventTimestamp),
     request:
       req === undefined

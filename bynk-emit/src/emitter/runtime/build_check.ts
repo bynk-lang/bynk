@@ -8,23 +8,16 @@
 // running. A request without the header, or to a Worker whose version records no build, is served
 // as if this were not here.
 
+import { recordedFact } from "./traceparent.ts";
+
 /** The header naming the build a request is for, repeated on that build's answer. */
 export const BUILD_HEADER = "X-Bynk-Build";
 /** The header marking the `412` of a build that is not the one named. */
 export const BUILD_REFUSED_HEADER = "X-Bynk-Build-Refused";
-/** The variable `bynk deploy` records a version's facts in, as JSON; `build` is its build's id. */
-const FACTS_VAR = "BYNK_DEPLOY_FACTS";
 
 /** The id of the build this version was deployed from, or `undefined` when it records none. */
 export function runningBuild(env: unknown): string | undefined {
-  const text = (env as { readonly [name: string]: unknown } | null | undefined)?.[FACTS_VAR];
-  if (typeof text !== "string") return undefined;
-  try {
-    const build = (JSON.parse(text) as { build?: unknown } | null)?.build;
-    return typeof build === "string" && build !== "" ? build : undefined;
-  } catch {
-    return undefined;
-  }
+  return recordedFact(env, "build");
 }
 
 /** Serve `request` with `serve`, unless it names a build other than this one. */

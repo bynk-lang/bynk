@@ -42,7 +42,7 @@ part of an event is logged, since an event can carry user data.
 | `outcome` | `TraceOutcome` | `OutcomeOk`, `OutcomeException`, `OutcomeExceededCpu`, `OutcomeExceededMemory`, `OutcomeCanceled`, `OutcomeStreamDisconnected`, `OutcomeScriptNotFound`, and `OutcomeUnknown` for an outcome this compiler does not know |
 | `scriptName` | `Option[String]` | `None` where the platform omits it (a local run) |
 | `version` | `Option[String]` | the producer's version id; `None` where the platform omits it |
-| `commit` | `Option[String]` | the Git commit `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not committed; `None` for a version deployed another way, or from outside Git |
+| `commit` | `Option[String]` | the Git commit `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not committed; `None` when the run logged no fault and answered no `500` itself, for a version deployed another way, and from outside Git |
 | `at` | `Option[Instant]` | the event timestamp |
 | `request` | `Option[TraceRequest]` | `method` and `path` (no query) of a `fetch` event; `None` for any other |
 | `status` | `Option[Int]` | the response status of a `fetch` event |

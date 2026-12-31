@@ -2,7 +2,7 @@ import type { JsonValue, BoundaryError } from "./boundary.ts";
 import type { DecodeError, DecodeErrorKind } from "./errors.ts";
 import type { Result, Option } from "./result.ts";
 import type { ContentRange, HttpResult, SseEvent } from "./httpresult.ts";
-import { outgoingTraceparent, withTrace } from "./traceparent.ts";
+import { logCommit, outgoingTraceparent, withTrace } from "./traceparent.ts";
 
 // #3908: the path's segments, percent-decoded once (empty segments dropped, so
 // `/items`, `/items/` and `//items` agree). `null` when a segment is not valid
@@ -932,7 +932,10 @@ function baseHttpResultToResponse<T>(
  * and never comes here.
  */
 export function logAnswered(context: string, route: string, response: Response): Response {
-  if (response.status === 500) globalThis.console.error(withTrace(`${context} ${route} answered 500`));
+  if (response.status === 500) {
+    globalThis.console.error(withTrace(`${context} ${route} answered 500`));
+    logCommit();
+  }
   return response;
 }
 

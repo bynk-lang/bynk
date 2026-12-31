@@ -995,7 +995,8 @@ export const TraceException = {
  * and `version` are the producer's name and deployed version where the platform reports them, and
  * `None` where it does not (a local `wrangler dev` reports no name). `commit` is the Git commit
  * `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not
- * committed; it is `None` for a version deployed another way, or from outside Git. `at` is the invocation's start;
+ * committed. A Worker names it only in a run that faulted or answered `500`; it is `None` in any
+ * other, for a version deployed another way, and from outside Git. `at` is the invocation's start;
  * it is an `Option` because the platform types it as nullable. A test builds a `TraceEvent` directly:
  * every field after `outcome` has a default.
  */

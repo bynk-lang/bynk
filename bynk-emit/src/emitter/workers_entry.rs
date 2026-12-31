@@ -681,7 +681,7 @@ pub fn emit_worker_entry(
     // 1A.38: fixed authored snippet, no interpolation
     program.push(TsStmt::raw_using(
         fault_helpers(!cron_routes.is_empty(), &queue_routes),
-        &[],
+        &["__logCommit"],
     ));
     program.push(TsStmt::decl(
         TsDecl::ExportDefault(trace_scope::export_default(default_entries, member_mode)),

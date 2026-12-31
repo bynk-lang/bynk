@@ -1,6 +1,7 @@
 //! #5718: the Git commit a deploy was built from, which each version it uploads carries in its
-//! message (`bynk deploy commit <hash>`). Cloudflare shows the message beside the version, and hands it
-//! to a Tail Worker, where `TraceEvent.commit` reads it (`bynk-emit/runtime/src/tail.ts`).
+//! message (`bynk deploy commit <hash>`) and in its facts. Cloudflare shows the message beside the
+//! version, but gives a Tail Worker only the version's id. So the Worker logs the commit in its facts
+//! beside a fault, and `TraceEvent.commit` reads it there (`bynk-emit/runtime/src/tail.ts`).
 //!
 //! It only describes the version, so nothing here can stop a deploy: outside Git, or when `git`
 //! can't answer, there is no commit.

@@ -3,7 +3,7 @@
 //! Slice 0's probe (`scripts/probes/tail-workers-local`) showed that a Tail Worker receives a
 //! producer's trace events across two `wrangler dev` processes joined through the dev registry.
 //! This runs the same topology with the Workers Bynk compiles: a producer context `tail.app`
-//! (two `GET` routes, one answering `200` and one `500`) and a consumer context `tail.logs`
+//! (three `GET` routes: one answers `200`, one answers `500`, one faults) and a consumer context `tail.logs`
 //! whose `from tail` handler logs one line per event. `bynk.toml` names the consumer in
 //! `[deploy] tail_consumers`, so the build writes `[[tail_consumers]]` into the producer's
 //! `wrangler.toml`, and the test asserts it did.
@@ -11,7 +11,7 @@
 //! The producer's link to the consumer is made through the dev registry after the producer is
 //! `Ready`, and an event for a request served before it is `[connected]` is dropped (#5478), so the
 //! requests whose events are asserted on are made after wrangler reports the link; the readiness
-//! probe is a third route (`204`) whose own event nothing asserts on.
+//! probe is another route (`204`) whose own event nothing asserts on.
 //!
 //! What it pins, on the platform and not on a double:
 //!
@@ -19,6 +19,8 @@
 //!   sends (`outcome`, a `fetch` event's `request` and `response.status`, `logs`);
 //! - a returned `500` reads as outcome `ok` with status `500` (the consumer logs both), the
 //!   reading `status` is kept beside `outcome` for;
+//! - the producer logs the commit in its facts beside that `500` and beside a fault, and the event carries it, though the
+//!   platform gives a Tail Worker nothing about the version but its id;
 //! - the consumer never receives its own events (the project's list names it, so it is an
 //!   observer and gets no `[[tail_consumers]]` itself): every event it logs has a `fetch`
 //!   status, which a self-tailed invocation would not.
@@ -44,6 +46,9 @@ mod wrangler;
 const REQUIRE_ENV: &str = "BYNK_REQUIRE_WORKERD";
 const WRANGLER: &str = wrangler::SPEC;
 
+/// What `bynk deploy` would record in the producer's facts. It logs it beside a `500`.
+const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
 const SOURCE_APP: &str = r#"context tail.app
 
 service api from http {
@@ -53,6 +58,10 @@ service api from http {
 
   on GET("/boom") () -> Effect[HttpResult[String]] by v: Visitor {
     ServerError("boom")
+  }
+
+  on GET("/broken/:n") (n: Int) -> Effect[HttpResult[Int]] by v: Visitor {
+    Ok(n * n)
   }
 
   on GET("/ready") () -> Effect[HttpResult[String]] by v: Visitor {
@@ -76,7 +85,7 @@ fn outcomeOf(e: TraceEvent) -> String {
 
 service ship from tail {
   on trace(events: List[TraceEvent]) -> Effect[()] given Logger {
-    let summary = events.map((e) => "tail event \(outcomeOf(e)) status \(e.status.getOrElse(0)) script \(e.scriptName.getOrElse("none"))").join(" ; ")
+    let summary = events.map((e) => "tail event \(outcomeOf(e)) status \(e.status.getOrElse(0)) script \(e.scriptName.getOrElse("none")) commit \(e.commit.getOrElse("none")) path \(e.request.map((r) => r.path).getOrElse("none"))").join(" ; ")
     let _ <- Logger.info("tail batch of \(events.length()): \(summary)")
     Effect.pure(())
   }
@@ -201,12 +210,14 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
         .iter()
         .map(|n| tmp.join(format!("{n}-wrangler.log")))
         .collect();
+    let facts = format!("BYNK_DEPLOY_FACTS:{{\"v\":1,\"commit\":\"{COMMIT}\"}}");
     let spawn = |i: usize| -> std::io::Result<wrangler::Wrangler> {
         let out_log = fs::File::create(&logs_paths[i])?;
         let err_log = out_log.try_clone()?;
         wrangler::Wrangler::spawn(
             wrangler::npx()
                 .args(["dev"])
+                .args(["--var", &facts])
                 .args([
                     "--port",
                     &ports[i].to_string(),
@@ -280,13 +291,19 @@ fn a_tail_consumer_receives_a_producers_events_on_workerd() {
         Ok(500),
         "the producer answers its error route with a 500"
     );
+    assert_eq!(
+        get(app_port, "/broken/99999999999").map(|(status, _)| status),
+        Ok(500),
+        "a handler that faults answers a 500"
+    );
 
     // Delivery is asynchronous, so the consumer's own log is awaited for the line the platform
     // owes it: the `500` as outcome `ok` with status `500` (the script name is null locally, so
     // it reads `none`; production sets it).
     let want = [
-        "tail event ok status 200 script none",
-        "tail event ok status 500 script none",
+        "tail event ok status 200 script none commit none path /ok",
+        &format!("tail event ok status 500 script none commit {COMMIT} path /boom"),
+        &format!("tail event ok status 500 script none commit {COMMIT} path /broken/99999999999"),
     ];
     let deadline = Instant::now() + Duration::from_secs(60);
     let consumer_log = loop {
