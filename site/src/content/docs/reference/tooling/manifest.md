@@ -120,6 +120,9 @@ exclude = []                # paths, `unit.decl` names and `unit.decl.clause` na
 
 [test]
 postgres = "stub"           # "pglite" runs a `Postgres` instance on a real in-memory Postgres in tests
+
+[faults]
+url = "https://faults.example.com"   # no default: the project's copy of Bynk Faults, for `bynk faults`
 ```
 
 Delete any line you are happy to leave at its default — the file above is
@@ -1121,6 +1124,19 @@ never need to allow.
 The experimental items, such as `bynk.cloudflare.RateLimit` and
 `bynk.cloudflare.EdgeCache`, are listed on the
 [first-party capabilities](/reference/bynk-capabilities/#stability) page.
+
+## `[faults]`
+
+Where the project's copy of [Bynk Faults](https://github.com/bynk-lang/faults) is, for
+[`bynk faults`](/reference/tooling/bynk-cli/#bynk-faults) (experimental). Nothing else
+reads it.
+
+| Key | Type | Default | Notes |
+|---|---|---|---|
+| `url` | string | unset | `https://` and a host, with no path. `http://` is accepted for `localhost` and `127.0.0.1`. |
+
+The key that reads it is never written here. It comes from the `BYNK_FAULTS_KEY`
+environment variable.
 
 ## `[test]`
 

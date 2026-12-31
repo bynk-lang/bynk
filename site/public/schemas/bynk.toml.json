@@ -529,6 +529,22 @@
         }
       }
     },
+    "faults": {
+      "additionalProperties": false,
+      "description": "The project's copy of Bynk Faults, which `bynk faults` reads. Experimental.",
+      "properties": {
+        "url": {
+          "description": "Where the copy is served: `https://` and a host, with no path. The key\nthat reads it is never written here: it comes from the\n`BYNK_FAULTS_KEY` environment variable.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-taplo": {
+        "links": {
+          "key": "https://bynk-lang.org/reference/tooling/manifest/#faults"
+        }
+      }
+    },
     "fmt": {
       "additionalProperties": false,
       "description": "Formatter settings, read by format-on-save in the editor and by `bynk fmt`, through one shared reader. A flag passed to `fmt` overrides the key it names.",

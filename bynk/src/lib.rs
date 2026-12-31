@@ -42,6 +42,7 @@ pub mod diagnostics;
 pub mod doctor;
 pub mod eval;
 pub mod explain;
+pub mod faults;
 pub mod fetch;
 pub mod fmt;
 pub mod forecast;
