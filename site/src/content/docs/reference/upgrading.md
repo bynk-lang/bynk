@@ -27,6 +27,10 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
+## Unreleased
+
+`bynk check` and `bynk test` now refuse a history property that repeats a declared `transition` or `invariant` written with alternatives (`Placed | Cancelled`) or a payload pattern (`Some(_)`), with `bynk.history.restates_invariant`. The rule already holds on every step, so delete the property (#5769)
+
 ## v1.5.0
 
 An agent handler with a parameter named like one of its `store` `Cell` fields now reads the parameter by that name; it read the cell, and the parameter was ignored. There is no diagnostic unless the types differ (`bynk.types.type_mismatch`). To keep reading the cell, rename the parameter (Soundness fix: A local hides an outer binding of its name, and the emitted code reads what the checker resolved; the parameter was silently dropped. No warning came first, because the old behaviour was a wrong result and not a refused program) (#5752)
