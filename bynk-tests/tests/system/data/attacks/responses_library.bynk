@@ -1,0 +1,7 @@
+commons shop.pages
+
+uses bynk.html
+
+fn libraryPage(name: String) -> Html {
+	html"<p title=\"\(name)\">\(name)</p><script>library();</script>"
+}

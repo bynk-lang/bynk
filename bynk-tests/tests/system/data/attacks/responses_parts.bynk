@@ -1,0 +1,16 @@
+context shop.web
+
+consumes bynk { Cookie }
+uses bynk.html
+
+fn filePage(name: String) -> Html {
+	html"<p title=\"\(name)\">\(name)</p><script>file();</script>"
+}
+
+fn fileHeader(name: String, value: String) -> HttpResult[String] {
+	Ok("sent").withHeader(name, value)
+}
+
+fn fileCookie(value: String) -> Cookie {
+	Cookie { name: "theme", value: value }
+}
