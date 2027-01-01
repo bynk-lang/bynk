@@ -1266,11 +1266,23 @@ impl<'a> Parser<'a> {
                     span: open.span.merge(close.span),
                 })
             }
-            _ => Err(CompileError::new(
-                "bynk.parse.expected_expression",
-                t.span,
-                format!("expected an expression, found {}", t.kind.describe()),
-            )),
+            _ => {
+                let err = CompileError::new(
+                    "bynk.parse.expected_expression",
+                    t.span,
+                    format!("expected an expression, found {}", t.kind.describe()),
+                );
+                // `===` lexes as `==` then `=`, and `!==` as `!=` then `=`.
+                let before = &self.source[..t.span.start];
+                Err(
+                    if t.kind == TokenKind::Eq && (before.ends_with("==") || before.ends_with("!="))
+                    {
+                        err.with_note("values are compared with `==` and `!=`")
+                    } else {
+                        err
+                    },
+                )
+            }
         }
     }
     /// #5191: `{` then `field :` (or `}` where a seed value is expected): an anonymous record, which no

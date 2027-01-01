@@ -731,6 +731,21 @@ fn hole_end(bytes: &[u8], from: usize) -> Option<usize> {
     None
 }
 
+/// A character that starts no token, with what to write instead when it is one
+/// that other languages use.
+fn unexpected_character(ch: char, span: Span) -> CompileError {
+    let err = CompileError::new(
+        "bynk.lex.unexpected_character",
+        span,
+        format!("unexpected character `{ch}`"),
+    );
+    match ch {
+        ';' => err.with_note("a statement ends at the end of its line, without a `;`"),
+        '\'' | '`' => err.with_note("a string is written in double quotes, e.g. `\"hi \\(name)\"`"),
+        _ => err,
+    }
+}
+
 /// Record `err`, folding a run of adjacent stray characters into one error (a
 /// pasted block of them would otherwise be one diagnostic per character).
 fn push_lex_error(errors: &mut Vec<CompileError>, err: CompileError) {
@@ -742,6 +757,7 @@ fn push_lex_error(errors: &mut Vec<CompileError>, err: CompileError) {
     {
         prev.span.end = err.span.end;
         prev.message = "unexpected characters".to_string();
+        prev.notes.clear();
         return;
     }
     errors.push(err);
@@ -907,14 +923,7 @@ fn tokenize_mode_recovering(
             // the user sees something useful.
             let ch = source[pos..].chars().next().unwrap_or('\0');
             let span = Span::new_in(file, pos, pos + ch.len_utf8());
-            push_lex_error(
-                &mut errors,
-                CompileError::new(
-                    "bynk.lex.unexpected_character",
-                    span,
-                    format!("unexpected character `{ch}`"),
-                ),
-            );
+            push_lex_error(&mut errors, unexpected_character(ch, span));
             pos += ch.len_utf8();
             continue;
         };
@@ -1010,11 +1019,7 @@ fn tokenize_mode_recovering(
                          supported escapes are `\\n`, `\\t`, `\\\"`, `\\\\`",
                     )
                 } else {
-                    CompileError::new(
-                        "bynk.lex.unexpected_character",
-                        span,
-                        format!("unexpected character `{ch}`"),
-                    )
+                    unexpected_character(ch, span)
                 };
                 push_lex_error(&mut errors, err);
                 pos = if ch == '"' {
@@ -2673,6 +2678,14 @@ mod tests {
     fn unexpected_character_is_error() {
         let err = tokenize("type X = Int $").unwrap_err();
         assert_eq!(err.category, "bynk.lex.unexpected_character");
+        assert!(err.notes.is_empty(), "{err:?}");
+        for (src, note) in [
+            ("let a = 1;", "without a `;`"),
+            ("let a = 'b'", "double quotes"),
+        ] {
+            let err = tokenize(src).unwrap_err();
+            assert!(err.notes[0].contains(note), "{err:?}");
+        }
     }
 
     #[test]

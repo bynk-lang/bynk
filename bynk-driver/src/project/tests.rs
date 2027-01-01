@@ -1156,6 +1156,29 @@ fn analyse_in_memory_with_types_is_partial_under_a_sibling_error() {
     );
 }
 
+/// A source on its own has no file path, so a syntax error must not also say
+/// that the path does not match the name.
+#[test]
+fn an_in_memory_syntax_error_says_nothing_about_the_path() {
+    for body in ["let a = 1;\n  a", "const a = 1\n  a", "return 1", "1 +"] {
+        let src = format!("commons app.demo\n\nfn f() -> Int {{\n  {body}\n}}\n");
+        let analysed = analyse_in_memory(&src, BuildTarget::Bundle, Platform::default());
+        let Err(compiled) = compile_in_memory(&src, BuildTarget::Bundle, Platform::default())
+        else {
+            panic!("must not compile: {src}");
+        };
+        for errors in [analysed, compiled.errors] {
+            assert!(!errors.is_empty(), "{src}");
+            for e in errors {
+                assert_ne!(
+                    e.error.category, "bynk.project.inconsistent_commons_name",
+                    "{src}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn analyse_in_memory_still_returns_exactly_the_typed_variants_errors() {
     // Pins the refactor: `analyse_in_memory` must keep delegating to
