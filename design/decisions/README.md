@@ -17,6 +17,7 @@ or a row links to no file. Summaries and statuses are curated by hand; the
 
 | # | Decision | Status |
 |---|---|---|
+| [1295](1295-faults-command-reads-bynk-faults.md) | **`bynk faults` reads a project's own copy of Bynk Faults** (#5772) — Where the command gets faults from, where its address and key are kept, and why it only reads | Accepted (#5772) |
 | [1294](1294-a-worker-logs-its-commit-beside-a-fault.md) | **A Worker logs the commit it was built from beside a fault** (#5768) — How a Tail Worker learns the commit, now that the version's message is known not to reach it | Accepted (#5768) |
 | [1293](1293-local-hides-store-cell.md) | **A parameter or local hides a `store` cell of the same name** (#5752) — What a bare name means in an agent handler when a cell and a binding share it | Accepted (#5752) |
 | [1292](1292-timer-time-is-clock-time.md) | **A timer is due by the first-party `Clock`, so a test's clock runs it** (#5738) — `advance` runs due timers and `fire` runs one at once. Amends ADR 0523 C | Accepted (#5738) |
