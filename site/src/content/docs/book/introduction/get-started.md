@@ -18,6 +18,12 @@ bynk dev
 The test you removed checks a greeting that you are about to replace. `bynk dev` serves the project on `http://localhost:8787` and rebuilds it whenever you save. Leave
 it running, and use a second terminal in the same directory for the other commands.
 
+> [!NOTE]
+> The commands are written for a macOS or Linux shell. On Windows, run them in
+> [WSL](https://learn.microsoft.com/windows/wsl/install), with `bynk` installed there too. `curl --json`
+> needs curl 7.82 or newer: with an older one, write `-H 'Content-Type: application/json' -d` in place
+> of `--json`.
+
 ## 1. Put the rules in the types
 
 Replace everything in `src/reviews.bynk` with this:
