@@ -757,7 +757,10 @@ fn push_lex_error(errors: &mut Vec<CompileError>, err: CompileError) {
     {
         prev.span.end = err.span.end;
         prev.message = "unexpected characters".to_string();
-        prev.notes.clear();
+        // `''` is one habit, so it keeps its note; a mixture has none of its own.
+        if prev.notes != err.notes {
+            prev.notes.clear();
+        }
         return;
     }
     errors.push(err);
@@ -2686,6 +2689,7 @@ mod tests {
             let err = tokenize(src).unwrap_err();
             assert!(err.notes[0].contains(note), "{err:?}");
         }
+        assert!(tokenize("let a = ';").unwrap_err().notes.is_empty());
     }
 
     #[test]

@@ -1231,6 +1231,8 @@ pub(crate) fn unknown_function_note(name: &str) -> String {
             "`{name}(...)` constructs an agent, but no agent named `{name}` is declared in \
              this unit or one it uses"
         )
+    } else if let Some(note) = bynk_syntax::parser::foreign_word_note(name) {
+        note.to_string()
     } else {
         "only functions declared in this commons are callable".to_string()
     }
@@ -5218,8 +5220,10 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                         format!("unknown name `{}`", id.name),
                     )
                     .with_note(
-                        "only parameters, `let` bindings, and functions declared \
-                         in this unit are in scope",
+                        bynk_syntax::parser::foreign_word_note(&id.name).unwrap_or(
+                            "only parameters, `let` bindings, and functions declared \
+             in this unit are in scope",
+                        ),
                     ),
                 );
             }

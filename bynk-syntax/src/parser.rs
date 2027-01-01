@@ -1859,6 +1859,23 @@ fn parse_string_literal(lexeme: &str, span: Span) -> Result<String, CompileError
     crate::lexer::decode_string_literal(lexeme, span)
 }
 
+/// What to write instead of `word`, when it is a keyword of TypeScript that Bynk
+/// reads as an ordinary name. For a report that already has the name wrong: a
+/// program may use any of these as a name of its own.
+pub fn foreign_word_note(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "return" => {
+            "Bynk has no `return`: a block's value is its last expression, so write the \
+             value on its own; to leave early, use `if … else`, `let … else` or `?`"
+        }
+        "const" | "var" => "inside a block, a name is bound with `let`, e.g. `let n = 1`",
+        "await" => "Bynk has no `await`: bind an effect's value with `let x <- …`",
+        "new" => "Bynk has no `new`: leave the word out",
+        "function" => "a function is declared with `fn`, outside any handler or function",
+        _ => return None,
+    })
+}
+
 pub fn is_reserved_keyword(kind: TokenKind) -> bool {
     use TokenKind::*;
     matches!(

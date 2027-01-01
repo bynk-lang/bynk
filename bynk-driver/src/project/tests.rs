@@ -1179,6 +1179,24 @@ fn an_in_memory_syntax_error_says_nothing_about_the_path() {
     }
 }
 
+/// `return -1` and `return (1)` parse, as a subtraction and a call, so the name
+/// check is what says that Bynk has no `return`.
+#[test]
+fn a_typescript_word_inside_an_expression_still_says_what_to_write() {
+    for (body, note) in [
+        ("return -1", "no `return`"),
+        ("return (1)", "no `return`"),
+        ("await (1)", "no `await`"),
+    ] {
+        let src = format!("commons app.demo\n\nfn f() -> Int {{\n  {body}\n}}\n");
+        let errors = analyse_in_memory(&src, BuildTarget::Bundle, Platform::default());
+        assert!(
+            errors[0].error.notes.iter().any(|n| n.contains(note)),
+            "{src}"
+        );
+    }
+}
+
 #[test]
 fn analyse_in_memory_still_returns_exactly_the_typed_variants_errors() {
     // Pins the refactor: `analyse_in_memory` must keep delegating to

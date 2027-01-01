@@ -137,18 +137,7 @@ impl<'a> Parser<'a> {
         if next <= word.span.end || self.source[word.span.end..next].contains('\n') {
             return None;
         }
-        let note = match name.name.as_str() {
-            "return" => {
-                "Bynk has no `return`: a block's value is its last expression, so write the \
-                 value on its own; to leave early, use `if … else`, `let … else` or `?`"
-            }
-            "const" | "var" => "inside a block, a name is bound with `let`, e.g. `let n = 1`",
-            "await" => "Bynk has no `await`: bind an effect's value with `let x <- …`",
-            "new" => "Bynk has no `new`: leave the word out",
-            "function" => "a function is declared with `fn`, outside any handler or function",
-            _ => return None,
-        };
-        Some(note.to_string())
+        crate::parser::foreign_word_note(&name.name).map(str::to_string)
     }
 
     /// #3161: the diagnostic for an expression written as a statement.
