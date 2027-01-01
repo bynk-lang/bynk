@@ -19,8 +19,8 @@ const { hero, title } = Astro.locals.starlightRoute.entry.data;
 const code = readSource(SNIPPET);
 const runHref = await playgroundLink(code);
 const actions = hero?.actions ?? [];
-const INSTALL =
-  "curl -fsSL https://github.com/bynk-lang/bynk/releases/latest/download/install.sh | sh";
+// `/install.sh` is a rule in public/_redirects, to the latest release's installer.
+const INSTALL = "curl -fsSL https://bynk-lang.org/install.sh | sh";
 ---
 
 <div class="home-hero not-content">
@@ -112,6 +112,8 @@ const INSTALL =
   }
   .install :global(.expressive-code) {
     margin: 0;
+    /* Small enough for the command and its copy button to share one line. */
+    --ec-codeFontSize: 0.8125rem;
   }
   .install p {
     margin: 0.5rem 0 0;

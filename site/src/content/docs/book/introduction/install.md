@@ -4,19 +4,23 @@ title: Install
 On macOS and Linux:
 
 ```sh
-curl -fsSL https://github.com/bynk-lang/bynk/releases/latest/download/install.sh | sh
+curl -fsSL https://bynk-lang.org/install.sh | sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-irm https://github.com/bynk-lang/bynk/releases/latest/download/install.ps1 | iex
+irm https://bynk-lang.org/install.ps1 | iex
 ```
 
 This installs the latest release of `bynk` and its language server, `bynk-lsp`, without needing
 Rust. It checks the download against the release's `SHA256SUMS`, puts both in
 `~/.local/bin` (on Windows, `%LOCALAPPDATA%\Programs\bynk\bin`), and tells you if
 that directory isn't on your `PATH`.
+
+Both addresses redirect to the latest release on GitHub. To go there directly, use
+`https://github.com/bynk-lang/bynk/releases/latest/download/install.sh`, or `install.ps1` on
+Windows, in the same command.
 
 Then make a project and run it:
 
