@@ -99,7 +99,7 @@ What is particular to this site stays here, and wins over the theme's:
 - the home page: `src/content/docs/index.mdx`, whose frontmatter `hero` holds
   the hero's words; `src/components/home/`, which draws the hero, the "Four
   ways in" cards, "What Bynk checks for you" and "From the blog"; and
-  `src/snippets/home/greeter.bynk`, the hero's program, which the snippets
+  `src/snippets/home/reviews.bynk`, the hero's program, which the snippets
   gate compiles;
 - `src/styles/site.css`, for the home page's sections.
 
