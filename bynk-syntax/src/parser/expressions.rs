@@ -1266,25 +1266,25 @@ impl<'a> Parser<'a> {
                     span: open.span.merge(close.span),
                 })
             }
-            _ => {
-                let err = CompileError::new(
-                    "bynk.parse.expected_expression",
-                    t.span,
-                    format!("expected an expression, found {}", t.kind.describe()),
-                );
-                // `===` lexes as `==` then `=`, and `!==` as `!=` then `=`.
-                let before = &self.source[..t.span.start];
-                Err(
-                    if t.kind == TokenKind::Eq && (before.ends_with("==") || before.ends_with("!="))
-                    {
-                        err.with_note("values are compared with `==` and `!=`")
-                    } else {
-                        err
-                    },
-                )
-            }
+            _ => Err(self.expected_expression(t)),
         }
     }
+
+    /// The report for a token that starts no expression. `===` lexes as `==` then
+    /// `=`, and `!==` as `!=` then `=`, so a stray `=` after either gets a note.
+    fn expected_expression(&self, t: Token) -> CompileError {
+        let err = CompileError::new(
+            "bynk.parse.expected_expression",
+            t.span,
+            format!("expected an expression, found {}", t.kind.describe()),
+        );
+        let before = &self.source[..t.span.start];
+        if t.kind == TokenKind::Eq && (before.ends_with("==") || before.ends_with("!=")) {
+            return err.with_note("values are compared with `==` and `!=`");
+        }
+        err
+    }
+
     /// #5191: `{` then `field :` (or `}` where a seed value is expected): an anonymous record, which no
     /// block starts with.
     fn looks_like_anon_record(&self) -> bool {

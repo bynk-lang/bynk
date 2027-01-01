@@ -1221,6 +1221,15 @@ fn sum_static_member(decl: &TypeDecl, name: &str) -> bool {
     }
 }
 
+/// The note under an unknown name: what Bynk has instead of a TypeScript word, or
+/// else what is in scope.
+pub(crate) fn unknown_name_note(name: &str) -> &'static str {
+    bynk_syntax::parser::foreign_word_note(name).unwrap_or(
+        "only parameters, `let` bindings, and functions declared \
+         in this unit are in scope",
+    )
+}
+
 /// #3162: the note on `bynk.resolve.unknown_function`. A capitalised name in
 /// call position is an agent construction (`Counter("x")`), which is not a
 /// function and may sit in a suite rather than a commons, so it is not told
@@ -5219,12 +5228,7 @@ fn check_expr_references(expr: &Expr, cx: &mut RefCheckCtx) {
                         id.span,
                         format!("unknown name `{}`", id.name),
                     )
-                    .with_note(
-                        bynk_syntax::parser::foreign_word_note(&id.name).unwrap_or(
-                            "only parameters, `let` bindings, and functions declared \
-             in this unit are in scope",
-                        ),
-                    ),
+                    .with_note(unknown_name_note(&id.name)),
                 );
             }
         }
