@@ -28,6 +28,7 @@ use super::supervise::supervise;
 use super::supervise::terminate;
 use super::watch::MigrationsSeen;
 use super::watch::apply_local_migrations;
+use super::watch::local_state_dirs;
 use super::watch::watch_fingerprint;
 use crate::doctor;
 use crate::doctor::Capability;
@@ -211,9 +212,13 @@ pub fn run(
     //    shelling a separate compiler). Into the managed `.bynk/dev/` build dir (D1).
     //    Compilation is additive (never prunes), so clear `workers/` first;
     //    otherwise a renamed/deleted context would linger and spuriously trip the
-    //    §2.4 ambiguity check.
+    //    §2.4 ambiguity check. The local data wrangler keeps in there stays (#5778).
     let build_dir = project_root.join(".bynk").join("dev");
-    if let Err(e) = prepare_build_dir(project_root, &build_dir) {
+    if let Err(e) = prepare_build_dir(
+        project_root,
+        &build_dir,
+        &local_state_dirs(&opts.wrangler_args),
+    ) {
         emsg!("bynk: error: could not prepare build directory: {e}");
         return ExitCode::FAILURE;
     }

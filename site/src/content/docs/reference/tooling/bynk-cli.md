@@ -296,7 +296,8 @@ run it inside a member.
    [`doctor`](#bynk-doctor) does; a missing required tool fails here, before any
    build, with doctor's remedy text.
 3. Compile to the managed **`.bynk/dev/`** build directory (gitignored
-   automatically; the `workers/` tree is cleared before each build).
+   automatically; the `workers/` tree is cleared when a session starts, except
+   the local data wrangler keeps in it).
 4. Select the workers: every context, or the `--context` subset. An unknown
    name fails and lists the available contexts.
 5. Run **one `wrangler dev` per context**, each from inside its own worker
