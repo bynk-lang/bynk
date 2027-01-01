@@ -14,9 +14,10 @@ irm https://bynk-lang.org/install.ps1 | iex
 ```
 
 This installs the latest release of `bynk` and its language server, `bynk-lsp`, without needing
-Rust. It checks the download against the release's `SHA256SUMS`, puts both in
-`~/.local/bin` (on Windows, `%LOCALAPPDATA%\Programs\bynk\bin`), and tells you if
-that directory isn't on your `PATH`.
+Rust. It checks the download against the release's `SHA256SUMS` and puts both in
+`~/.local/bin`, telling you if that directory isn't on your `PATH`. On Windows it puts them in
+`%LOCALAPPDATA%\Programs\bynk\bin` and adds that to your user `PATH`; set
+`BYNK_NO_MODIFY_PATH=1` first to leave your `PATH` alone.
 
 Both addresses redirect to the latest release on GitHub. To go there directly, use
 `https://github.com/bynk-lang/bynk/releases/latest/download/install.sh`, or `install.ps1` on
