@@ -1,15 +1,41 @@
 ---
 title: Install
 ---
-Every
-[GitHub Release](https://github.com/bynk-lang/bynk/releases) ships prebuilt
-binaries. Download one (below), or [build from source](#build-from-source) with
-a recent Rust toolchain, or, in a container, use the
+On macOS and Linux:
+
+```sh
+curl -fsSL https://github.com/bynk-lang/bynk/releases/latest/download/install.sh | sh
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/bynk-lang/bynk/releases/latest/download/install.ps1 | iex
+```
+
+This installs the latest release of `bynk` and its language server, `bynk-lsp`, without needing
+Rust. It checks the download against the release's `SHA256SUMS`, puts both in
+`~/.local/bin` (on Windows, `%LOCALAPPDATA%\Programs\bynk\bin`), and tells you if
+that directory isn't on your `PATH`.
+
+Then make a project and run it:
+
+```sh
+bynk new hello
+cd hello
+bynk dev          # serving on http://localhost:8787
+```
+
+`bynk dev` needs Node **22 or newer**. If anything is missing,
+[`bynk doctor`](#check-your-environment-with-bynk-doctor) says what, and how to fix it.
+
+The rest of this page covers the other ways to install: [by hand](#download-a-release-binary),
+[from source](#build-from-source), or in a container with the
 [Dev Container feature](#dev-containers--codespaces).
 
 ## Download a release binary
 
-Each release has one archive per platform, holding the compiler and driver `bynk` and the language server `bynk-lsp`, from
+Every [GitHub Release](https://github.com/bynk-lang/bynk/releases) has one archive per platform, holding the compiler and driver `bynk` and the language server `bynk-lsp`, from
 the same build:
 
 | Platform              | Archive                                         |
@@ -188,21 +214,6 @@ and fails with a pointer to it if `npm` is missing while `wrangler` or
 
 This repository's own `.devcontainer/` uses the same install script, plus Rust,
 for working on Bynk itself.
-
-## Create your first project
-
-With the driver installed, scaffold a complete, runnable project and serve it —
-no manifest to write, no layout to memorise:
-
-```sh
-bynk new hello
-cd hello
-bynk dev          # serving on http://localhost:8787
-```
-
-`bynk new` only writes files (it needs no toolchain), and the project it writes
-is served by `bynk dev` unmodified. See [Start a new
-project](/book/guides/projects-build-and-deployment/start-a-project/).
 
 ## Next steps
 

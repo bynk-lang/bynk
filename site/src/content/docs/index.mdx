@@ -1,20 +1,20 @@
 ---
-title: Bynk
+title: A typed language for Cloudflare Workers
 description: A statically typed, architecture-first language for backend services. The architecture is part of the language and checked by the compiler; it compiles to typed TypeScript and runs on Cloudflare Workers.
 template: splash
 # The hero is drawn by src/components/home/Hero.astro (web presence slice 8):
 # `title` is its heading, `tagline` the paragraph under it, and `actions` its
-# buttons. Its program is src/snippets/home/greeter.bynk.
+# buttons. Its program is src/snippets/home/reviews.bynk.
 hero:
   title: Architecture-first. Statically typed. Compiles to the web.
-  tagline: A language for backend services in which contexts, services, agents and the capabilities between them are part of the language, and checked by the compiler. It compiles to typed TypeScript and runs on Cloudflare Workers.
+  tagline: "A language for Cloudflare Workers. You declare your routes, the rules your data must follow, and the agents that hold state (each one a Durable Object). Bynk checks that they fit together, writes the routing and validation, and compiles to typed TypeScript."
   actions:
-    - text: Read the Book
-      link: /book/
+    - text: Get started
+      link: /book/introduction/install/
       icon: right-arrow
       variant: primary
-    - text: Try an example
-      link: /by-example/
+    - text: Coming from TypeScript
+      link: /book/introduction/coming-from-typescript/
       variant: secondary
 ---
 

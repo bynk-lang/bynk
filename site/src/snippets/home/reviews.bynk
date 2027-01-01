@@ -1,0 +1,15 @@
+context reviews
+
+type Rating = Int where InRange(1, 5)
+
+type Review = {
+  message: String,
+  rating: Rating,
+}
+
+service api from http {
+  on POST("/reviews") (body: Review)
+      -> Effect[HttpResult[Review]] by Visitor {
+    Created(body)
+  }
+}
