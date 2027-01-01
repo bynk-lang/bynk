@@ -762,6 +762,10 @@ case "an empty sku is rejected at the boundary" as system {
 }
 ```
 
+A suite can't mix `system` cases with others
+([`bynk.tier.mixed_system_suite`](/reference/diagnostics/bynk.tier.mixed_system_suite/)), so keep a
+case like this one in a suite of its own, declared `suite … as system`.
+
 A `Wire` stands in any slot of the address. In a typed [`query`](#request-query)'s
 slot it is the raw query string, `?` and all: `api.GET("/activity", Wire("?limit=0"))`.
 In a path parameter's slot it is the raw path segment, so `api.GET("/orders/:id", Wire("%E0%A4%A"))`

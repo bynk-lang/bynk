@@ -241,6 +241,28 @@ pub(crate) fn foreign_worker_warnings(
     out
 }
 
+/// A warning for each Worker this environment has no record of deploying whose name the account
+/// already has: the push would replace whatever is there. It may be this project's own (a
+/// `bynk.deploy.lock` that was never committed), so it is said before the confirmation rather
+/// than refused. `first` holds the Workers' names on the account. A lookup that fails says
+/// nothing: the push reports the same trouble itself.
+pub(crate) fn taken_name_warnings(
+    first: &[String],
+    mut presence: impl FnMut(&str) -> WorkerPresence,
+) -> Vec<String> {
+    first
+        .iter()
+        .filter(|script| presence(script) == WorkerPresence::Present)
+        .map(|script| {
+            format!(
+                "bynk: warning: this account already has a Worker named `{script}`, and \
+                 `bynk.deploy.lock` has no record of deploying it: this deploy replaces its code. \
+                 If that Worker isn't this project's, stop here and give this one another name."
+            )
+        })
+        .collect()
+}
+
 /// #2004 review, I2 (#1971): what to tell the user when a run that re-keyed
 /// edges stopped before every end of them was deployed. `completed` is the
 /// Workers that finished (not the one that failed, which may or may not hold

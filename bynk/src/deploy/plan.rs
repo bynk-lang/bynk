@@ -33,6 +33,7 @@ pub(crate) mod tests;
 
 pub(crate) use keys::{
     ManagedKeys, end_presence, foreign_worker_warnings, interrupted_rotation_hint,
+    taken_name_warnings,
 };
 pub use messages::preflight_failure_message;
 pub(crate) use messages::{

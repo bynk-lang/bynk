@@ -1590,6 +1590,25 @@ fn foreign_worker_warnings_ask_once_and_never_refuse() {
     );
 }
 
+/// A first deploy under a name the account has is warned about, by its account name; a free name
+/// and a lookup that failed say nothing.
+#[test]
+fn a_first_deploy_over_an_existing_worker_is_warned_about() {
+    let first = names(&["feedback-staging", "orders-staging", "tax-staging"]);
+    let warnings = taken_name_warnings(&first, |name| match name {
+        "feedback-staging" => WorkerPresence::Present,
+        "orders-staging" => WorkerPresence::Missing,
+        _ => WorkerPresence::Unknown("fetch failed".into()),
+    });
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("a Worker named `feedback-staging`")
+            && warnings[0].contains("replaces its code"),
+        "{}",
+        warnings[0]
+    );
+}
+
 /// Only Cloudflare's "Worker not found" codes read as missing.
 #[test]
 fn worker_presence_reads_only_not_found_as_missing() {

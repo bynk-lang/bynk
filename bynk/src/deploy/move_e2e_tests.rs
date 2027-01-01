@@ -150,6 +150,10 @@ case "$1" in
     # A SIGTERM sent to bynk alone: this push still finishes.
     if [ -f "$state/term-$phase" ]; then rm "$state/term-$phase"; signal_bynk TERM; fi
     exit 0 ;;
+  # Whether the account has a Worker: one a push of this test uploaded, from its directory.
+  deployments)
+    if grep -q "/$4\$" "$state/pushes" 2>/dev/null; then echo '[]'; exit 0; fi
+    echo "This Worker does not exist on your account. [code: 10007]" >&2; exit 1 ;;
   *) echo "$*" >> "$state/other"; exit 0 ;;
 esac
 "#,

@@ -2442,6 +2442,26 @@ mod tests {
         assert_eq!(recovered.broken_decl_names, ["Counter"]);
     }
 
+    /// A policy out of order is one mistake: the service stays, so nothing that names its routes
+    /// is told that they don't exist.
+    #[test]
+    fn recovery_keeps_a_service_whose_policies_are_out_of_order() {
+        let src = "context m\n\nservice api from http {\n  errors { format: problem }\n  json { options: plain }\n\n  \
+                   on GET(\"/\") () -> Effect[HttpResult[Int]] by Visitor { Ok(1) }\n}\n";
+        let recovered = parse_units_recovering(&crate::lexer::tokenize(src).unwrap(), src);
+        let categories: Vec<_> = recovered.errors.iter().map(|e| e.category).collect();
+        assert_eq!(categories, ["bynk.parse.policy_order"]);
+        assert!(recovered.broken_decl_names.is_empty());
+        let Some(SourceUnit::Context(c)) = recovered.units.first() else {
+            panic!("expected a context")
+        };
+        let service = c.items.iter().find_map(|i| match i {
+            CommonsItem::Service(s) => Some(s),
+            _ => None,
+        });
+        assert_eq!(service.map(|s| s.handlers.len()), Some(1));
+    }
+
     #[test]
     fn recovery_skips_a_nested_blocks_own_closing_brace() {
         let src = "commons m {\n  \

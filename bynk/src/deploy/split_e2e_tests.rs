@@ -143,6 +143,7 @@ case "$1" in
       n=$(cat "$state/status-n-$script" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/status-n-$script"
       if [ "$n" -ge 2 ]; then echo "the account is unreachable" >&2; exit 1; fi
     fi
+    if [ ! -f "$state/dep/$script" ]; then echo "This Worker does not exist on your account. [code: 10007]" >&2; exit 1; fi
     read -r id spec _ < "$state/dep/$script"
     printf '{{"id":"%s","created_on":"2026-12-01T00:00:00Z","annotations":{{"workers/triggered_by":"upload"}},"versions":[' "$id"
     sep=''
@@ -467,7 +468,7 @@ fn a_plain_and_a_split_deploy_name_the_commit_they_were_built_from() {
     ]);
     let head = git(&["rev-parse", "HEAD"]);
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
-    let plain = fx.calls("deploy");
+    let plain = fx.calls("deploy ");
     assert_eq!(plain.len(), 2, "{plain:?}");
     let named = format!("--message bynk deploy commit {head}");
     assert!(plain.iter().all(|call| call.ends_with(&named)), "{plain:?}");

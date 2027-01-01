@@ -13,7 +13,14 @@ The first deploy checks Node and Wrangler, compiles the project, shows what it
 will create, checks your Wrangler authentication, asks for confirmation, then
 provisions each context's resources and deploys its Worker.
 
-Authenticate first. There are two halves:
+Sign in first. If your project only has services and agents, `wrangler login` is enough:
+
+```sh
+npx wrangler login
+```
+
+A project that also declares account resources, such as a KV namespace, an R2 bucket, a D1
+database or a queue, needs an API token too, because there are two halves to a deploy:
 
 - **The push** runs through Wrangler, so `wrangler login` (or
   `CLOUDFLARE_API_TOKEN`) is enough for it.
@@ -30,6 +37,11 @@ Authenticate first. There are two halves:
   neither, unless the project has a Vectorize index or a queue, which are
   checked on every deploy. `bynk doctor`
   shows a `cloudflare api` row for a project that declares account resources.
+
+A Worker takes its name from its context, so `context reviews` deploys a Worker called
+`reviews`. If your account already has one of that name, the deploy replaces its code. Bynk
+warns you before it asks for confirmation when `bynk.deploy.lock` has no record of deploying it.
+If the Worker isn't this project's, answer no and rename the context. A dry run doesn't make this check.
 
 Use `--yes` in an automated, non-interactive invocation:
 

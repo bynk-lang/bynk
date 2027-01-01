@@ -573,6 +573,38 @@ fn a_bare_ok_note_does_not_blame_a_sibling_arm() {
     );
 }
 
+/// An `Ok` around the value its context expects is told to go, not to be annotated: a newcomer
+/// wrapped an agent handler's record in `Ok` out of habit from the HTTP handlers.
+#[test]
+fn an_ok_around_the_expected_plain_value_says_to_drop_it() {
+    for (source, wanted) in [
+        (
+            "commons demo {\n  fn half(n: Int) -> Int {\n    Ok(n / 2)\n  }\n}\n",
+            "Int",
+        ),
+        (
+            "commons demo {\n  type Summary = { count: Int }\n\n  fn summary(n: Int) -> Effect[Summary] {\n    Ok(Summary { count: n })\n  }\n}\n",
+            "Summary",
+        ),
+    ] {
+        let e = errors(source);
+        let err = sole(&e, "bynk.types.cannot_infer_result_type_params");
+        let note = err.notes.join("\n");
+        assert!(
+            note.contains(&format!("the type expected here is `{wanted}`"))
+                && note.contains("leave out the `Ok`")
+                && !note.contains("annotate"),
+            "{note}"
+        );
+    }
+    // A value of another type isn't fixed by dropping the `Ok`, so the note stays general.
+    let e = errors("commons demo {\n  fn half(n: Int) -> Int {\n    Ok(\"half\")\n  }\n}\n");
+    let note = sole(&e, "bynk.types.cannot_infer_result_type_params")
+        .notes
+        .join("\n");
+    assert!(!note.contains("leave out the `Ok`"), "{note}");
+}
+
 /// #5253: `stub` and `expect … called` accept the same seams. The fixture names five capabilities
 /// in both forms (a declared one, two a `consumes` list names, one only an adapter's provider is
 /// given, one the target never names); the two checks refuse the same set, and a refused `stub`
