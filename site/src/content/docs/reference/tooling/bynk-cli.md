@@ -2196,6 +2196,8 @@ Cloudflare: it is local `wrangler dev` only, and `-- --remote` is never passed.
   (it stops its wranglers and their `workerd`s). Its process group is then
   killed as well, after up to 30 seconds, so nothing it started is left
   running.
+- **Its own data.** Each session starts with no stored data, and your own
+  `bynk dev` data is neither read nor changed.
 - **What it can't honour.** As against a deployment, a case that moves the
   clock, addresses an `on call` service, delivers a queue message, runs a cron
   handler, or fetches an asset is refused (or skipped under

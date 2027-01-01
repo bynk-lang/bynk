@@ -136,7 +136,8 @@ it serves is applied when you save it. One that fails is reported, and the
 session keeps serving. Editing a file that has already been applied changes
 nothing, because a migration runs once, by name: add a new file instead.
 `bynk dev` points out such an edit only for a file it applied in the same
-session; after a restart it can't tell. With `-- --remote` nothing is applied.
+session; after a restart it can't tell. To run an edited migration from the
+beginning, delete `.bynk/dev/`, which also deletes your local data. With `-- --remote` nothing is applied.
 
 ## A local Postgres database
 

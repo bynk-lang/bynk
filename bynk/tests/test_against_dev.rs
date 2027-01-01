@@ -110,3 +110,74 @@ fn system_suites_run_against_a_local_bynk_dev_one_per_env() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const COUNTER: &str = r#"context counter
+
+agent Hits {
+  key id: String
+  store n: Cell[Int] = 0
+
+  on call bump() -> Effect[Int] {
+    let _ <- n.update((x) => x + 1)
+    Effect.pure(n)
+  }
+}
+
+service api from http {
+  on POST("/hit") () -> Effect[HttpResult[Int]] by v: Visitor {
+    let count <- Hits("main").bump()
+    Ok(count)
+  }
+}
+"#;
+
+const COUNTER_TEST: &str = r#"suite counter as system {
+  case "the first hit is one" {
+    let r <- api.POST("/hit") by Visitor
+    expect r is Ok(1)
+  }
+}
+"#;
+
+/// #5778: `bynk dev` keeps local data between sessions, but each test run starts with none, and
+/// leaves the developer's alone.
+#[test]
+fn each_run_starts_empty_and_leaves_the_developers_data() {
+    if (!have("node") || !(have("wrangler") || have("npx")))
+        && skip("`node`, and `wrangler` or `npx`, are not available")
+    {
+        return;
+    }
+    dev_child::warm_wrangler();
+    let proj = std::env::temp_dir().join(format!("bynk-against-dev-state-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&proj);
+    std::fs::create_dir_all(proj.join("src")).unwrap();
+    std::fs::create_dir_all(proj.join("tests")).unwrap();
+    std::fs::write(proj.join("bynk.toml"), "[project]\nname = \"counter\"\n").unwrap();
+    std::fs::write(proj.join("src/counter.bynk"), COUNTER).unwrap();
+    std::fs::write(proj.join("tests/counter.bynk"), COUNTER_TEST).unwrap();
+    let state = proj.join(".bynk/dev/workers/counter/.wrangler/state/v3");
+    std::fs::create_dir_all(&state).unwrap();
+    std::fs::write(state.join("mine"), "kept").unwrap();
+
+    for run in ["first", "second"] {
+        let o = dev_child::bynk_command()
+            .arg("test")
+            .arg(&proj)
+            .args(["--against", "dev"])
+            .output()
+            .expect("run bynk test --against dev");
+        assert!(
+            o.status.success(),
+            "the {run} run passes\n{}\n{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let left: Vec<_> = std::fs::read_dir(&state)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["mine"], "after the {run} run");
+    }
+    let _ = std::fs::remove_dir_all(&proj);
+}

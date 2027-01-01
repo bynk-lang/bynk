@@ -304,6 +304,14 @@ fn a_restarted_session_keeps_its_agents_state() {
                     let reply = get(port, "/add/u1/apple");
                     assert!(reply.contains("200 OK"), "{tag}, {session}: {reply}");
                     assert!(body_of(&reply).contains(total), "{tag}, {session}: {reply}");
+                    // Each case keeps the directory it means to, not the other's.
+                    let worker = proj.join(".bynk/dev/workers/demo-shop");
+                    let default = worker.join(".wrangler/state/v3").exists();
+                    let given = worker.join(".local-state/v3").exists();
+                    assert_eq!(
+                        (default, given),
+                        (passthrough.is_empty(), !passthrough.is_empty())
+                    );
                 }
                 let _ = std::fs::remove_dir_all(proj);
             });
