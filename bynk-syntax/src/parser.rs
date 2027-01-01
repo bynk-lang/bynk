@@ -1859,6 +1859,23 @@ fn parse_string_literal(lexeme: &str, span: Span) -> Result<String, CompileError
     crate::lexer::decode_string_literal(lexeme, span)
 }
 
+/// What to write instead of `word`, when it is a keyword of TypeScript that Bynk
+/// reads as an ordinary name. For a report that already has the name wrong: a
+/// program may use any of these as a name of its own.
+pub fn foreign_word_note(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "return" => {
+            "Bynk has no `return`: a block's value is its last expression, so write the \
+             value on its own; to leave early, use `if … else`, `let … else` or `?`"
+        }
+        "const" | "var" => "inside a block, a name is bound with `let`, e.g. `let n = 1`",
+        "await" => "Bynk has no `await`: bind an effect's value with `let x <- …`",
+        "new" => "Bynk has no `new`: leave the word out",
+        "function" => "a function is declared with `fn`, outside any handler or function",
+        _ => return None,
+    })
+}
+
 pub fn is_reserved_keyword(kind: TokenKind) -> bool {
     use TokenKind::*;
     matches!(
@@ -3652,6 +3669,40 @@ mod tests {
             out.replace_range(span.start..span.end, &text);
         }
         out
+    }
+
+    /// A word from TypeScript where a statement or value belongs says what Bynk
+    /// writes instead.
+    #[test]
+    fn a_word_from_another_language_says_what_to_write() {
+        for (body, note) in [
+            ("return 1", "no `return`"),
+            ("return Ok(1)", "no `return`"),
+            ("const a = 1\n  a", "with `let`"),
+            ("var a = 1\n  a", "with `let`"),
+            ("await g()", "no `await`"),
+            ("let a = await g()\n  a", "no `await`"),
+            ("let a = new Foo(1)\n  1", "no `new`"),
+            ("function g() {}\n  1", "with `fn`"),
+            ("if a === 1 { 1 } else { 2 }", "`==` and `!=`"),
+            ("if a !== 1 { 1 } else { 2 }", "`==` and `!=`"),
+        ] {
+            let src = format!("commons x\n\nfn f() -> Int {{\n  {body}\n}}\n");
+            let errs = parse_str(&src).expect_err(&src);
+            assert_eq!(errs[0].notes.len(), 1, "{src}\n{errs:?}");
+            assert!(errs[0].notes[0].contains(note), "{src}\n{errs:?}");
+        }
+        // The same words are ordinary names, and a next line is not theirs.
+        for src in [
+            "commons x\n\nfn f(new: Int) -> Int {\n  let a = new\n  a\n}\n",
+            "commons x\n\nfn f(await: Int) -> Int {\n  await\n}\n",
+        ] {
+            parse_str(src).expect(src);
+        }
+        let errs =
+            parse_str("commons x\n\nfn f(new: Int) -> Int {\n  let a = new\n  g(1)\n  a\n}\n")
+                .expect_err("bare call");
+        assert!(errs[0].notes[0].starts_with("bind it"), "{errs:?}");
     }
 
     // ---- #3161: a bare expression statement ----

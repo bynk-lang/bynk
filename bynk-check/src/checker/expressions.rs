@@ -430,10 +430,7 @@ pub(crate) fn check_ident(
         id.span,
         format!("unknown name `{}`", id.name),
     )
-    .with_note(
-        "only parameters, `let` bindings, and functions declared \
-         in this unit are in scope",
-    );
+    .with_note(crate::resolver::unknown_name_note(&id.name));
     // #4996: an agent's `key` is no bare name in its handlers; it is read as `self.<key>`.
     if let Some(agent) = ctx
         .store_names

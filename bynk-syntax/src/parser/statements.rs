@@ -127,6 +127,19 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// What to write instead, when `word` is a keyword of another language
+    /// that the parser read as a name, with more source after it on the same
+    /// line (`return x`, `const n = 1`).
+    fn foreign_word_note(&self, word: &Expr, next: usize) -> Option<String> {
+        let ExprKind::Ident(name) = &word.kind else {
+            return None;
+        };
+        if next <= word.span.end || self.source[word.span.end..next].contains('\n') {
+            return None;
+        }
+        crate::parser::foreign_word_note(&name.name).map(str::to_string)
+    }
+
     /// #3161: the diagnostic for an expression written as a statement.
     ///
     /// A block has no expression statements: each statement is a `let`, `do`,
@@ -378,7 +391,13 @@ impl<'a> Parser<'a> {
                 // line, is a statement without a binder: say how to bind it.
                 if self.peek_kind() != Some(TokenKind::RBrace) && self.peek().is_some() {
                     let expr = self.parse_expr()?;
-                    if let Some(err) = self.bare_expression_error(&expr) {
+                    if let Some(mut err) = self.bare_expression_error(&expr) {
+                        // `let x = await f()` reads as `let x = await`, then `f()`.
+                        if let Some(Statement::Let(l) | Statement::EffectLet(l)) = statements.last()
+                            && let Some(note) = self.foreign_word_note(&l.value, expr.span.start)
+                        {
+                            err.notes = vec![note];
+                        }
                         if !self.recover_mode {
                             return Err(err);
                         }
@@ -460,7 +479,15 @@ impl<'a> Parser<'a> {
                      steps with `let … else`",
                     ));
                 }
-                let close = self.expect(TokenKind::RBrace, "to close the block")?;
+                let close = self
+                    .expect(TokenKind::RBrace, "to close the block")
+                    .map_err(|err| {
+                        let at = err.span.start;
+                        match self.foreign_word_note(&tail, at) {
+                            Some(note) => err.with_note(note),
+                            None => err,
+                        }
+                    })?;
                 (tail, close.span, false)
             };
         let mut block = Block {

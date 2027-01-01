@@ -30,8 +30,8 @@ use bynk_syntax::parser;
 ///
 /// The module's logical path is **derived from its declared unit name** (a context
 /// `app.demo` ⇒ `app/demo.bynk`), so the name↔path alignment check passes without
-/// real files; a source that does not parse falls back to `main.bynk` and the parse
-/// error is reported normally.
+/// real files. A syntax error is reported on its own; only a source with no
+/// readable header falls back to `main.bynk`.
 pub fn compile_in_memory(
     source: &str,
     target: BuildTarget,
@@ -549,13 +549,14 @@ fn is_absolute_entry(entry: &str) -> bool {
 
 /// Derive the conventional single-file path for an in-memory source from its
 /// declared unit name (`app.demo` ⇒ `app/demo.bynk`), so `check_path_name_alignment`
-/// is satisfied without a real file tree. Falls back to `main.bynk` when the source
-/// does not parse — `run_checks` then re-parses and reports the error against it.
+/// is satisfied without a real file tree. The name is read with the recovering
+/// parser, so a syntax error further down does not lose it. Falls back to
+/// `main.bynk` when the source has no readable header.
 fn in_memory_logical_path(source: &str) -> PathBuf {
-    let parts: Option<Vec<String>> = lexer::tokenize(source)
-        .ok()
-        .and_then(|tokens| parser::parse_unit(&tokens, source).ok())
-        .map(|unit| unit.name().parts.iter().map(|i| i.name.clone()).collect());
+    let (tokens, _) = lexer::tokenize_recovering(source);
+    let (unit, _) = parser::parse_unit_with_recovery(&tokens, source);
+    let parts: Option<Vec<String>> =
+        unit.map(|unit| unit.name().parts.iter().map(|i| i.name.clone()).collect());
     match parts {
         Some(p) if !p.is_empty() => {
             let mut path = PathBuf::from(p.join("/"));
