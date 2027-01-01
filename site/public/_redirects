@@ -8,6 +8,10 @@
 /book/introduction/how-these-docs-are-organised/ /book/ 301
 /book/introduction/how-these-docs-are-organised /book/ 301
 
+# Anatomy of a Bynk service was replaced by Get started, which builds a service a step at a time.
+/book/introduction/anatomy-of-a-service/ /book/introduction/get-started/ 301
+/book/introduction/anatomy-of-a-service /book/introduction/get-started/ 301
+
 # The changelog became one page per release in slice 3 (#3868).
 /book/reference/changelog/ /reference/releases/ 301
 /book/reference/changelog /reference/releases/ 301

@@ -45,7 +45,8 @@ honestly in
 
 ## Where to next
 
-- Build something: [Compile your first program](/book/tutorials/first-program/) is a five-minute
+- Build something: [Get started](/book/introduction/get-started/) builds a small service in about
+  15 minutes. [Compile your first program](/book/tutorials/first-program/) is a five-minute
   warm-up; tutorials 2–6 then build one real service end to end.
 - Keep the [glossary](/reference/glossary/) open for any unfamiliar term.
 - Skim [the type-system philosophy](/book/concepts/type-system/philosophy/) for

@@ -31,6 +31,9 @@ cd hello
 bynk dev          # serving on http://localhost:8787
 ```
 
+[Get started](/book/introduction/get-started/) goes on from there, and builds a small service step by
+step.
+
 `bynk dev` needs Node **22 or newer**. If anything is missing,
 [`bynk doctor`](#check-your-environment-with-bynk-doctor) says what, and how to fix it.
 
@@ -222,6 +225,7 @@ for working on Bynk itself.
 
 ## Next steps
 
+- [Get started](/book/introduction/get-started/): build a small service, one idea at a time.
 - [Start a new project](/book/guides/projects-build-and-deployment/start-a-project/)
   with `bynk new`.
 - [Compile your first program](/book/tutorials/first-program/) — what a single

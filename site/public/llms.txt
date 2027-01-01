@@ -334,7 +334,7 @@ Built-in type names, reserved in type position: `Asset` `BoundaryRejection`
 
 ### Start here
 - [What is Bynk?](/book/introduction/what-is-bynk/): the language in brief.
-- [Anatomy of a Bynk service](/book/introduction/anatomy-of-a-service/): a full service, part by part.
+- [Get started](/book/introduction/get-started/): build a small service in five steps, one idea at a time.
 - [Coming from TypeScript](/book/introduction/coming-from-typescript/): the mental-model deltas.
 - [Install](/book/introduction/install/): build from source with a recent Rust toolchain.
 

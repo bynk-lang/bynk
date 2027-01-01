@@ -5,9 +5,9 @@
 # Start
 
 - [What is Bynk?](introduction/what-is-bynk.md)
-- [Anatomy of a Bynk service](introduction/anatomy-of-a-service.md)
-- [Coming from TypeScript](introduction/coming-from-typescript.md)
 - [Install](introduction/install.md)
+- [Get started](introduction/get-started.md)
+- [Coming from TypeScript](introduction/coming-from-typescript.md)
 
 # Learn Bynk
 

@@ -37,7 +37,8 @@ reference states the rules.
 If you are not sure where to start:
 
 - **New to Bynk?** Read [What is Bynk?](/book/introduction/what-is-bynk/), then
-  work through [Learn Bynk](/book/tutorials/first-program/) in order.
+  [Get started](/book/introduction/get-started/), then work through
+  [Learn Bynk](/book/tutorials/first-program/) in order.
 - **Coming from TypeScript?** Read
   [Coming from TypeScript](/book/introduction/coming-from-typescript/).
 - **Evaluating Bynk?** Read [Why Bynk exists](/book/introduction/what-is-bynk/#why-bynk-exists),

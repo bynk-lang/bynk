@@ -32,9 +32,8 @@ service api from http {
 ```
 
 Compiling either with `bynk` produces TypeScript you can read, run, and deploy.
-To see all of this wired together in one complete program — types, a context, a
-capability, a stateful agent, and an HTTP service — read
-[Anatomy of a Bynk service](/book/introduction/anatomy-of-a-service/).
+To build a complete service, with types, a context, a capability, a stateful agent and an
+HTTP service, follow [Get started](/book/introduction/get-started/).
 
 ## Why Bynk exists
 
@@ -140,4 +139,5 @@ too — Bynk compiles to a real deployment platform.
 ## Next steps
 
 - [Install Bynk](/book/introduction/install/)
+- [Get started](/book/introduction/get-started/): build a small service in about 15 minutes
 - [Compile your first program](/book/tutorials/first-program/)

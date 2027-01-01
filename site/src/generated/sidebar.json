@@ -11,16 +11,16 @@
         "link": "/book/introduction/what-is-bynk/"
       },
       {
-        "label": "Anatomy of a Bynk service",
-        "link": "/book/introduction/anatomy-of-a-service/"
+        "label": "Install",
+        "link": "/book/introduction/install/"
+      },
+      {
+        "label": "Get started",
+        "link": "/book/introduction/get-started/"
       },
       {
         "label": "Coming from TypeScript",
         "link": "/book/introduction/coming-from-typescript/"
-      },
-      {
-        "label": "Install",
-        "link": "/book/introduction/install/"
       }
     ]
   },
