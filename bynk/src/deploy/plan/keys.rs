@@ -241,6 +241,19 @@ pub(crate) fn foreign_worker_warnings(
     out
 }
 
+/// The names on the account (`scripts`, one for each Worker of `order`) of the Workers the
+/// environment has no record of deploying (`recorded`, by the names `order` uses).
+pub(crate) fn first_deploys<'a>(
+    order: &[String],
+    scripts: impl Iterator<Item = &'a str>,
+    recorded: &[String],
+) -> Vec<String> {
+    (order.iter().zip(scripts))
+        .filter(|(worker, _)| !recorded.contains(worker))
+        .map(|(_, script)| script.to_string())
+        .collect()
+}
+
 /// A warning for each Worker this environment has no record of deploying whose name the account
 /// already has: the push would replace whatever is there. It may be this project's own (a
 /// `bynk.deploy.lock` that was never committed), so it is said before the confirmation rather

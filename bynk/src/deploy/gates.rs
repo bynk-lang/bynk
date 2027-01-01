@@ -885,13 +885,13 @@ pub(crate) fn account_checks(
     // A first deploy under a name the account already has would replace that Worker unannounced.
     // An agent move pushes to Workers the ledger names only once it goes live, so it is left out.
     let moving = !opts.move_agent.is_empty() || opts.cancel_move.is_some();
-    let recorded = lock.deployed_workers(&opts.environment);
-    let first: Vec<_> = (order.iter().zip(&plan.contexts))
-        .filter(|(worker, _)| !moving && !recorded.contains(worker))
-        .map(|(_, context)| context.worker.clone())
-        .collect();
-    for warning in taken_name_warnings(&first, |name| worker_presence(&api, name)) {
-        colour::eprintln(&warning);
+    if !moving {
+        let recorded = lock.deployed_workers(&opts.environment);
+        let scripts = plan.contexts.iter().map(|context| context.worker.as_str());
+        let first = first_deploys(order, scripts, &recorded);
+        for warning in taken_name_warnings(&first, |name| worker_presence(&api, name)) {
+            colour::eprintln(&warning);
+        }
     }
     // #3301: a stored secret is linked, never created, so a missing store or
     // secret stops the run here, before the confirmation and before anything

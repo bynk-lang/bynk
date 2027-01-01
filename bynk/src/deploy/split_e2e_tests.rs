@@ -441,6 +441,27 @@ fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
     unknown.then_some(path)
 }
 
+/// A first deploy asks the account about each Worker, by its name there, before it pushes one; a
+/// redeploy, whose Workers the ledger records, doesn't ask.
+#[test]
+fn only_a_first_deploy_asks_whether_its_names_are_taken() {
+    for (environment, suffix) in [("default", ""), ("staging", "-staging")] {
+        let fx = Fixture::new("taken");
+        let deploy = || fx.run(|opts| opts.environment = environment.into());
+        assert_eq!(deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+        let asked = ["shop-orders", "shop-web"]
+            .map(|name| format!("proj: deployments list --name {name}{suffix} --json"));
+        let log = fx.log();
+        assert_eq!(fx.calls("deployments list"), asked, "{log:?}");
+        let first = |kind: &str| log.iter().position(|line| line.contains(kind));
+        assert!(first(": deployments list") < first(": deploy "), "{log:?}");
+
+        std::fs::write(fx.state.join("log"), "").unwrap();
+        assert_eq!(deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+        assert!(fx.calls("deployments list").is_empty(), "{:?}", fx.log());
+    }
+}
+
 /// A split of every Worker: each is uploaded and routed in dependency order, and the ledger records
 /// each at the asked percentage with the candidate's contracts filed.
 /// #5718: both ways of uploading a version name the commit in its message, and the split's

@@ -32,7 +32,7 @@ pub(crate) use splits::PlanSplit;
 pub(crate) mod tests;
 
 pub(crate) use keys::{
-    ManagedKeys, end_presence, foreign_worker_warnings, interrupted_rotation_hint,
+    ManagedKeys, end_presence, first_deploys, foreign_worker_warnings, interrupted_rotation_hint,
     taken_name_warnings,
 };
 pub use messages::preflight_failure_message;
