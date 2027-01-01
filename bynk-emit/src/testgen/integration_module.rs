@@ -204,6 +204,7 @@ fn cloudflare_case_types(
             "TraceLog",
             "TraceOutcome",
             "TraceRequest",
+            "TraceSchedule",
         ]
     } else {
         &[]

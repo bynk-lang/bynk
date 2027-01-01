@@ -9,6 +9,10 @@ service ship from tail {
     // A lost stack faults, and a fault in the handler fails the case that sent it.
     let lost = events.filter((e) => e.outcome == OutcomeException).length() - stacks.length()
     let _ = lost * 9007199254740991 * 2
+    // So does a lost schedule.
+    let runs = events.filterMap((e) => e.schedule).filter((s) => s.cron == "0 6 * * *" && s.at.toEpochMillis() == 1000)
+    let missed = events.filter((e) => e.scriptName == Some("scheduler")).length() - runs.length()
+    let _ = missed * 9007199254740991 * 2
     Effect.pure(())
   }
 }

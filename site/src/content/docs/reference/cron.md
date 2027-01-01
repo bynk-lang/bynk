@@ -29,9 +29,10 @@ service <Name> from cron {
   since a schedule is single-spaced. For the `Instant`, an `Int` parameter
   is that error too: write
   `at: Instant`, and `at.toEpochMillis()` where the body needs the number. For
-  "now", use `Clock.now()`; the parameter is the exact,
-  schedule-aligned instant, which stays the same when a run starts late (useful
-  for bucketing and idempotency). It works directly with `Duration` arithmetic
+  "now", use `Clock.now()`; the parameter is the
+  time the run was due, which stays the same when a run starts late (useful
+  for bucketing and idempotency). Cloudflare can put it some seconds into the
+  minute the schedule names, so compare it by the minute. It works directly with `Duration` arithmetic
   (`at - 1.hour`) and `Instant` comparison.
 - **Return type:** must be `Effect[Result[(), E]]` for some error type `E`
   (`bynk.cron.return_not_effect_result`).

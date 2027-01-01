@@ -37,7 +37,7 @@ async function test_a_handler_that_faults_fails_the_case() {
     const deps = __makeHarness();
     const { TraceOutcome } = __ns_bynk_cloudflare;
     type TraceOutcome = __ns_bynk_cloudflare.TraceOutcome;
-    const r = await __sysdrive_trace_ship([{ outcome: TraceOutcome.OutcomeOk, scriptName: { tag: "None" as const }, version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, logs: [], exceptions: [] }]);
+    const r = await __sysdrive_trace_ship([{ outcome: TraceOutcome.OutcomeOk, scriptName: { tag: "None" as const }, version: { tag: "None" as const }, commit: { tag: "None" as const }, at: { tag: "None" as const }, request: { tag: "None" as const }, status: { tag: "None" as const }, schedule: { tag: "None" as const }, logs: [], exceptions: [] }]);
     if (!(r === undefined)) { throw __bynkExpectFailure("src/ops/tests/logs.test.bynk:8:12", 477, 484, "expect r == ()\n  expected: r == ()\n  actual:   " + __bynkShow((r)) + " == " + __bynkShow((undefined))); }
     return { pass: true };
   } catch (e) {

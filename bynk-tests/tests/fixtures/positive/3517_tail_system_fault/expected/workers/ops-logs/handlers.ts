@@ -6,7 +6,7 @@ import { __bynkIntDiv, __bynkIntSub } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
 import { TraceEvent } from "../../bynk/cloudflare.js";
-import { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest } from "../../bynk/cloudflare.js";
+import { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest, __serialise_TraceSchedule, __deserialise_TraceSchedule } from "../../bynk/cloudflare.js";
 
 export { type TraceEvent };
 
@@ -18,7 +18,7 @@ export const ship = {
   },
 };
 
-export { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest };
+export { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest, __serialise_TraceSchedule, __deserialise_TraceSchedule };
 
 export function __serialise_List_TraceEvent(value: readonly TraceEvent[]): __JsonValue {
   return value.map((v) => __serialise_TraceEvent(v));

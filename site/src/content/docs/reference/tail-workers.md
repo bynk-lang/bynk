@@ -46,6 +46,7 @@ part of an event is logged, since an event can carry user data.
 | `at` | `Option[Instant]` | the event timestamp |
 | `request` | `Option[TraceRequest]` | `method` and `path` (no query) of a `fetch` event; `None` for any other |
 | `status` | `Option[Int]` | the response status of a `fetch` event |
+| `schedule` | `Option[TraceSchedule]` | for a run a Cron Trigger started: `cron`, the expression as it was deployed, and `at`, when the run was due, which can be some seconds into the minute the expression names; `None` for any other |
 | `logs` | `List[TraceLog]` | `level`, `at`, `message` |
 | `exceptions` | `List[TraceException]` | `name`, `message`, `at`, `stack` |
 
