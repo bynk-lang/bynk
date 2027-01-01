@@ -377,6 +377,10 @@
             "link": "/reference/releases/unreleased/"
           },
           {
+            "label": "v1.6.0",
+            "link": "/reference/releases/v1-6-0/"
+          },
+          {
             "label": "v1.5.1",
             "link": "/reference/releases/v1-5-1/"
           },

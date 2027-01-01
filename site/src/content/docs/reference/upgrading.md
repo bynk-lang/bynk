@@ -27,7 +27,7 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
-## Unreleased
+## v1.6.0
 
 `bynk check` and `bynk test` now refuse a history property that repeats a declared `transition` or `invariant` written with alternatives (`Placed | Cancelled`) or a payload pattern (`Some(_)`), with `bynk.history.restates_invariant`. The rule already holds on every step, so delete the property (#5769)
 

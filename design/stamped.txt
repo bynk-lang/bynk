@@ -2198,3 +2198,5 @@ checked-programs-build 4ca9ea5158072663 #5763 level=patch surface=foundations,ex
 commit-beside-a-fault 26672e6be23976f4 #5768 adr:1294 level=patch surface=tooling,experimental
 five-small-bugs 366b27bd89a1d392 #5769 level=patch surface=tooling,internal
 bynk-faults-command 7448329af022f61a #5772 adr:1295 level=patch surface=tooling,experimental
+tail-schedule b3f473a97e40cb6a #5777 level=minor surface=experimental
+dev-keeps-local-state 8cc75b9a2c44aa8f #5779 level=patch surface=tooling
