@@ -956,8 +956,8 @@ export const TraceRequest = {
 
 /**
  * The schedule a cron-triggered producer invocation ran for. `cron` is the cron expression as the
- * producer deployed it, and `at` is when the run was due, in UTC. A run can start later than that,
- * and `TraceEvent.at` is when it did.
+ * producer deployed it, and `at` is when the run was due. Cloudflare can put that some seconds into
+ * the minute the expression names. A run can start later still, and `TraceEvent.at` is when it did.
  */
 export interface TraceSchedule {
   readonly cron: string;

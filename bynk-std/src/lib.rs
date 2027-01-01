@@ -1777,6 +1777,7 @@ pub const BUILTIN_GATED: &[(&str, &str)] = &[
     ("bynk.tail.service", "bynk.tail"),
     ("bynk.cloudflare.TraceEvent", "bynk.tail"),
     ("bynk.cloudflare.TraceRequest", "bynk.tail"),
+    ("bynk.cloudflare.TraceSchedule", "bynk.tail"),
     ("bynk.cloudflare.TraceLog", "bynk.tail"),
     ("bynk.cloudflare.TraceException", "bynk.tail"),
     ("bynk.cloudflare.TraceOutcome", "bynk.tail"),
