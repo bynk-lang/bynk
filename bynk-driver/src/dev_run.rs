@@ -519,6 +519,16 @@ fn free_block(within: std::ops::Range<u16>) -> std::io::Result<u16> {
     ))
 }
 
+/// A directory name for one session's local data, different for every process and call.
+fn fresh_state_dir() -> String {
+    static CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    format!(".test-state-{}-{nanos}-{call}", std::process::id())
+}
+
 /// A running `bynk dev`, stopped on drop.
 struct Dev {
     child: Child,
@@ -550,8 +560,13 @@ impl Dev {
             .arg(inspector.to_string())
             .arg("--ready-json")
             .arg(ready)
-            .arg("--");
-        // Only variables are passed through: never `--remote`.
+            .arg("--")
+            // #5778: `bynk dev` keeps local data between sessions, and a test run must neither
+            // read nor change the developer's. A name no session has used starts empty, in each
+            // Worker's own directory, and the next `bynk dev` clears it.
+            .arg("--persist-to")
+            .arg(fresh_state_dir());
+        // Otherwise only variables are passed through: never `--remote`.
         for (k, v) in vars {
             cmd.arg("--var").arg(format!("{k}:{v}"));
         }

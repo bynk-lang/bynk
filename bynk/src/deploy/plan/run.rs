@@ -70,7 +70,7 @@ fn build_dir_for(
         workers::ScratchBuildDir::new().map(|s| (s.path().to_path_buf(), Some(s)))
     } else {
         let build_dir = project_root.join(".bynk").join("deploy");
-        workers::prepare_build_dir(project_root, &build_dir).map(|()| (build_dir, None))
+        workers::prepare_build_dir(project_root, &build_dir, &[]).map(|()| (build_dir, None))
     };
     prepared
         .map_err(|e| emsg!("bynk: error: could not prepare build directory: {e}"))

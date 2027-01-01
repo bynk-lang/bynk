@@ -28,6 +28,7 @@ use super::supervise::supervise;
 use super::supervise::terminate;
 use super::watch::MigrationsSeen;
 use super::watch::apply_local_migrations;
+use super::watch::local_state_dirs;
 use super::watch::watch_fingerprint;
 use crate::doctor;
 use crate::doctor::Capability;
@@ -172,6 +173,16 @@ fn selected_workers(
     chosen.map_err(|e| emsg!("bynk: error: {e}")).ok()
 }
 
+/// `.bynk/dev/`, cleared of the last session's build but not of the local data wrangler keeps
+/// there (#5778). `None` once the failure has been reported.
+fn prepared_build_dir(project_root: &Path, wrangler_args: &[String]) -> Option<PathBuf> {
+    let build_dir = project_root.join(".bynk").join("dev");
+    prepare_build_dir(project_root, &build_dir, &local_state_dirs(wrangler_args))
+        .map_err(|e| emsg!("bynk: error: could not prepare build directory: {e}"))
+        .ok()?;
+    Some(build_dir)
+}
+
 /// Orchestrate a local dev session: pre-flight, compile, select the worker, and
 /// hand off to `wrangler dev`. Returns wrangler's own exit code on a clean
 /// hand-off, or a pre-flight/build failure code before serving.
@@ -211,12 +222,10 @@ pub fn run(
     //    shelling a separate compiler). Into the managed `.bynk/dev/` build dir (D1).
     //    Compilation is additive (never prunes), so clear `workers/` first;
     //    otherwise a renamed/deleted context would linger and spuriously trip the
-    //    §2.4 ambiguity check.
-    let build_dir = project_root.join(".bynk").join("dev");
-    if let Err(e) = prepare_build_dir(project_root, &build_dir) {
-        emsg!("bynk: error: could not prepare build directory: {e}");
+    //    §2.4 ambiguity check. The local data wrangler keeps in there stays (#5778).
+    let Some(build_dir) = prepared_build_dir(project_root, &opts.wrangler_args) else {
         return ExitCode::FAILURE;
-    }
+    };
     // #524: compile the SAME project shape as `bynk compile <project_root>`
     // — the shared rooting rule over the full `[paths]` layout. `dev`
     // previously re-rooted on the first `include` entry only, silently

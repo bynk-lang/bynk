@@ -107,7 +107,7 @@ to `wrangler dev` verbatim, so it stays stable as wrangler evolves:
 ```sh
 bynk dev --base-port 9000                     # move the whole allocation
 bynk dev -- --var AUTH_JWT_SECRET:dev-secret  # supply a local secret
-bynk dev -- --persist-to .wrangler-state      # control where local state lives
+bynk dev -- --persist-to "$PWD/.local-state"  # control where local state lives
 ```
 
 Ports are the one exception to the passthrough. Each worker needs a port of its
@@ -120,9 +120,13 @@ If your service reads secrets (a `Bearer` actor's `AUTH_JWT_SECRET`, a webhook
 `WEBHOOK_SECRET`, …), pass them with `-- --var KEY:VALUE` for local runs — you
 don't need real Cloudflare secrets to develop.
 
-> Local KV / Durable Object state persists under `.wrangler/` between runs.
-> That's usually what you want; clear that directory (or point `--persist-to`
-> elsewhere) for a clean slate.
+> Local data (an agent's state, KV, D1, R2) is kept between runs, so what you
+> saved is still there after you stop `bynk dev` and start it again. Each context
+> keeps its own under `.bynk/dev/workers/<context>/.wrangler/state/`. For a clean
+> slate, stop `bynk dev` and delete `.bynk/dev/`.
+>
+> A relative `--persist-to` is taken from that context's directory, not from where
+> you ran the command, so give an absolute path to keep the data somewhere else.
 
 A `D1` database runs locally too. Before a Worker serves, `bynk dev` applies
 its [migrations](/reference/bynk-capabilities/#schema-migrations) with
@@ -132,7 +136,8 @@ it serves is applied when you save it. One that fails is reported, and the
 session keeps serving. Editing a file that has already been applied changes
 nothing, because a migration runs once, by name: add a new file instead.
 `bynk dev` points out such an edit only for a file it applied in the same
-session; after a restart it can't tell. With `-- --remote` nothing is applied.
+session; after a restart it can't tell. To run an edited migration from the
+beginning, delete `.bynk/dev/`, which also deletes your local data. With `-- --remote` nothing is applied.
 
 ## A local Postgres database
 

@@ -4,6 +4,7 @@ use crate::probe::Provenance;
 use bynk_driver::emsg;
 use bynk_driver::project::ProjectPaths;
 use bynk_driver::project::try_read_project_paths;
+use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -116,6 +117,29 @@ pub(super) fn persist_to_args(wrangler_args: &[String]) -> Vec<String> {
         }
     }
     Vec::new()
+}
+
+/// #5778: where wrangler keeps a served Worker's local data (Durable Objects, KV, D1, R2,
+/// stored secrets), relative to the Worker's directory: `.wrangler/state`, and the `v3` that
+/// wrangler makes in a relative `--persist-to`. An absolute one, or one that leaves the
+/// directory with `..`, is outside what `bynk dev` clears.
+pub(super) fn local_state_dirs(wrangler_args: &[String]) -> Vec<PathBuf> {
+    let mut dirs = vec![Path::new(".wrangler").join("state")];
+    if let [_, dir] = persist_to_args(wrangler_args).as_slice() {
+        let inside: Option<PathBuf> = Path::new(dir)
+            .components()
+            .filter(|c| !matches!(c, Component::CurDir))
+            .map(|c| {
+                if let Component::Normal(name) = c {
+                    Some(name)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        dirs.extend(inside.map(|d| d.join("v3")));
+    }
+    dirs
 }
 
 /// P4b (#2608): `wrangler d1 migrations apply <binding> --local` for each
@@ -310,6 +334,19 @@ mod watch_tests {
             ["--persist-to", ".state"]
         );
         assert!(persist_to_args(&args(&["--port", "1"])).is_empty());
+
+        let dirs = |a: &[&str]| local_state_dirs(&args(a));
+        let default = Path::new(".wrangler").join("state");
+        assert_eq!(dirs(&[]), std::slice::from_ref(&default));
+        assert_eq!(
+            dirs(&["--persist-to", "./.state"]),
+            [default.clone(), Path::new(".state").join("v3")]
+        );
+        assert_eq!(
+            dirs(&["--persist-to=../state"]),
+            std::slice::from_ref(&default)
+        );
+        assert_eq!(dirs(&["--persist-to", "/tmp/state"]), [default]);
     }
 
     /// P4b (#2608): only a file that was applied, then edited, is pointed

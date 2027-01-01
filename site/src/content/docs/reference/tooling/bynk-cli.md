@@ -296,7 +296,8 @@ run it inside a member.
    [`doctor`](#bynk-doctor) does; a missing required tool fails here, before any
    build, with doctor's remedy text.
 3. Compile to the managed **`.bynk/dev/`** build directory (gitignored
-   automatically; the `workers/` tree is cleared before each build).
+   automatically; the `workers/` tree is cleared when a session starts, except
+   the local data wrangler keeps in it).
 4. Select the workers: every context, or the `--context` subset. An unknown
    name fails and lists the available contexts.
 5. Run **one `wrangler dev` per context**, each from inside its own worker
@@ -2195,6 +2196,8 @@ Cloudflare: it is local `wrangler dev` only, and `-- --remote` is never passed.
   (it stops its wranglers and their `workerd`s). Its process group is then
   killed as well, after up to 30 seconds, so nothing it started is left
   running.
+- **Its own data.** Each session starts with no stored data, and your own
+  `bynk dev` data is neither read nor changed.
 - **What it can't honour.** As against a deployment, a case that moves the
   clock, addresses an `on call` service, delivers a queue message, runs a cron
   handler, or fetches an asset is refused (or skipped under

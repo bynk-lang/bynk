@@ -930,7 +930,7 @@ pub fn run(tb: &dyn Toolbox, project_root: &Path, opts: &TailOptions) -> ExitCod
         }
     };
     let build_dir = run_dir.path().to_path_buf();
-    if let Err(e) = workers::prepare_build_dir(project_root, &build_dir) {
+    if let Err(e) = workers::prepare_build_dir(project_root, &build_dir, &[]) {
         emsg!("bynk: error: could not prepare build directory: {e}");
         return ExitCode::FAILURE;
     }

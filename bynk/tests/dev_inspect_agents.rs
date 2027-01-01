@@ -254,6 +254,71 @@ fn a_running_session_lists_its_instances_and_reads_their_state() {
     let _ = std::fs::remove_dir_all(proj);
 }
 
+/// #5778: `bynk dev` clears its build directory when it starts, and wrangler keeps the
+/// local data inside it, so a restart used to begin with empty agents.
+#[test]
+fn a_restarted_session_keeps_its_agents_state() {
+    if unavailable() {
+        return;
+    }
+    dev_child::warm_wrangler();
+    // wrangler's default directory, and a relative `--persist-to`.
+    std::thread::scope(|scope| {
+        for (tag, passthrough) in [
+            ("restart", &[][..]),
+            (
+                "restart-persist-to",
+                &["--", "--persist-to", ".local-state"][..],
+            ),
+        ] {
+            scope.spawn(move || {
+                let proj = project(tag);
+                for (session, total) in [("first", "2"), ("second", "4")] {
+                    let port = ports::free_port();
+                    let ready = proj.join(format!("{session}.json"));
+                    let log = proj.join(format!("{session}.log"));
+                    let (out, err) = dev_child::log_to(&log);
+                    let mut cmd = dev_child::bynk_command();
+                    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+                    let mut dev = Group(
+                        cmd.arg("dev")
+                            .arg(&proj)
+                            .arg("--base-port")
+                            .arg(port.to_string())
+                            .arg("--ready-json")
+                            .arg(&ready)
+                            .args(passthrough)
+                            .stdout(out)
+                            .stderr(err)
+                            .spawn()
+                            .expect("spawn bynk dev"),
+                    );
+                    let deadline = Instant::now() + Duration::from_secs(180);
+                    while !ready.exists() {
+                        if let Ok(Some(status)) = dev.0.try_wait() {
+                            panic!("{}", dev_child::exited_early(status, &log));
+                        }
+                        assert!(Instant::now() < deadline, "no readiness file within 180s");
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                    let reply = get(port, "/add/u1/apple");
+                    assert!(reply.contains("200 OK"), "{tag}, {session}: {reply}");
+                    assert!(body_of(&reply).contains(total), "{tag}, {session}: {reply}");
+                    // Each case keeps the directory it means to, not the other's.
+                    let worker = proj.join(".bynk/dev/workers/demo-shop");
+                    let default = worker.join(".wrangler/state/v3").exists();
+                    let given = worker.join(".local-state/v3").exists();
+                    assert_eq!(
+                        (default, given),
+                        (passthrough.is_empty(), !passthrough.is_empty())
+                    );
+                }
+                let _ = std::fs::remove_dir_all(proj);
+            });
+        }
+    });
+}
+
 // ---- the behavioural fixture: outcomes are unchanged with inspection on ----
 
 /// The body of a `GET` reply, or its status line when it is not a 200.

@@ -7,7 +7,7 @@
 //! utility library. It lives here instead — a sibling of both, owned by neither.
 
 use bynk_driver::emsg;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use bynk_driver::project::{BuildTarget, SchemaLock};
 
@@ -373,7 +373,15 @@ impl Drop for ScratchBuildDir {
 /// Ensure `.bynk/` is gitignored on first build (cargo's `target/.gitignore`
 /// precedent — a `dev` run never dirties `git status`), then clear the
 /// `workers/` tree so selection only ever sees this build's contexts (D1).
-pub fn prepare_build_dir(project_root: &Path, build_dir: &Path) -> std::io::Result<()> {
+///
+/// `keep` names paths inside each Worker's directory that are not the build's and
+/// stay: for `bynk dev`, the local data wrangler stores there (#5778). A directory
+/// left holding only that has no `wrangler.toml`, so no later step takes it for a Worker.
+pub fn prepare_build_dir(
+    project_root: &Path,
+    build_dir: &Path,
+    keep: &[PathBuf],
+) -> std::io::Result<()> {
     let bynk_dir = project_root.join(".bynk");
     std::fs::create_dir_all(&bynk_dir)?;
     let gitignore = bynk_dir.join(".gitignore");
@@ -381,11 +389,44 @@ pub fn prepare_build_dir(project_root: &Path, build_dir: &Path) -> std::io::Resu
         std::fs::write(&gitignore, "*\n")?;
     }
     let workers = build_dir.join("workers");
-    match std::fs::remove_dir_all(&workers) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+    let entries = match std::fs::read_dir(&workers) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let keep: Vec<&Path> = keep.iter().map(PathBuf::as_path).collect();
+    for entry in entries {
+        remove_except(&entry?.path(), &keep)?;
     }
+    Ok(())
+}
+
+/// Remove `path`, except what `keep` names inside it (paths relative to `path`).
+/// A symbolic link is removed, never followed.
+fn remove_except(path: &Path, keep: &[&Path]) -> std::io::Result<()> {
+    if !std::fs::symlink_metadata(path)?.is_dir() {
+        // On Windows a link to a directory is removed as a directory.
+        return std::fs::remove_file(path).or_else(|e| std::fs::remove_dir(path).map_err(|_| e));
+    }
+    if !keep
+        .iter()
+        .any(|k| std::fs::symlink_metadata(path.join(k)).is_ok())
+    {
+        return std::fs::remove_dir_all(path);
+    }
+    for entry in std::fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let inside: Vec<&Path> = keep
+            .iter()
+            .filter_map(|k| k.strip_prefix(&name).ok())
+            .collect();
+        if inside.iter().any(|k| k.as_os_str().is_empty()) {
+            continue;
+        }
+        remove_except(&entry.path(), &inside)?;
+    }
+    Ok(())
 }
 
 /// The worker directories under `<build>/workers/` that carry a `wrangler.toml`
@@ -575,5 +616,43 @@ mod sampled_trace_tests {
             .environment("staging")
             .manifest(Some(STAGING.to_string()));
         assert!(!records_sample(&build, std::path::Path::new("/nowhere")));
+    }
+}
+
+#[cfg(test)]
+mod prepare_build_dir_tests {
+    use super::*;
+
+    fn write(path: &Path) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "x").unwrap();
+    }
+
+    #[test]
+    fn only_the_kept_paths_survive() {
+        let root = std::env::temp_dir().join(format!("bynk-prepare-build-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let build = root.join(".bynk").join("dev");
+        let workers = build.join("workers");
+        let shop = workers.join("shop");
+        write(&shop.join("wrangler.toml"));
+        write(&shop.join(".wrangler/tmp/bundle.js"));
+        write(&shop.join(".wrangler/state/v3/do/a.sqlite"));
+        write(&shop.join("mine/v3/do/b.sqlite"));
+        write(&shop.join("mine/other.txt"));
+        write(&workers.join("renamed/index.ts"));
+        let keep = [PathBuf::from(".wrangler/state"), PathBuf::from("mine/v3")];
+
+        prepare_build_dir(&root, &build, &keep).unwrap();
+        assert!(shop.join(".wrangler/state/v3/do/a.sqlite").exists());
+        assert!(shop.join("mine/v3/do/b.sqlite").exists());
+        assert!(!shop.join(".wrangler/tmp").exists());
+        assert!(!shop.join("mine/other.txt").exists());
+        assert!(!workers.join("renamed").exists());
+        assert!(discover_workers(&workers).is_empty());
+
+        prepare_build_dir(&root, &build, &[]).unwrap();
+        assert!(!shop.exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
