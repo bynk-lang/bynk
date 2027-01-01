@@ -64,6 +64,18 @@ test("a non-fetch event has no request and an unknown log level is LevelOther", 
   assert.deepEqual(e.logs[0]!.level, { tag: "LevelOther" });
 });
 
+test("a cron run names its schedule, and no other event does", () => {
+  const schedule = (event: unknown) => decodeTraceEvent({ outcome: "ok", event }).schedule;
+  assert.deepEqual(schedule({ cron: "0 6 * * *", scheduledTime: 1000 }), {
+    tag: "Some",
+    value: { cron: "0 6 * * *", at: 1000 },
+  });
+  // A Durable Object alarm, a fetch, a run with no time, and one whose time can't be read.
+  for (const event of [{ scheduledTime: 1000 }, { request: {} }, { cron: "0 6 * * *" }, { cron: "0 6 * * *", scheduledTime: "1000" }, null]) {
+    assert.deepEqual(schedule(event), none);
+  }
+});
+
 test("a garbage item decodes without throwing", () => {
   for (const bad of [null, 1, "x", [], {}]) {
     assert.deepEqual(decodeTraceEvent(bad).outcome, { tag: "OutcomeUnknown" });

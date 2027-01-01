@@ -6,8 +6,8 @@ import { __bynkEq } from "../../__bynk_runtime/equality.js";
 import { __bynkIntSub, __bynkIntMul } from "../../__bynk_runtime/int.js";
 import type { __JsonValue, __BoundaryError } from "../../__bynk_runtime/boundary.js";
 
-import { TraceEvent, TraceException, TraceOutcome } from "../../bynk/cloudflare.js";
-import { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest } from "../../bynk/cloudflare.js";
+import { TraceEvent, TraceException, TraceOutcome, TraceSchedule } from "../../bynk/cloudflare.js";
+import { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest, __serialise_TraceSchedule, __deserialise_TraceSchedule } from "../../bynk/cloudflare.js";
 
 export { type TraceEvent };
 
@@ -20,11 +20,17 @@ export const ship = {
     }))(e.exceptions, (x: TraceException) => x.stack))(__x));
     const lost = __bynkIntSub(((events).filter((__x: TraceEvent) => ((e: TraceEvent) => __bynkEq(e.outcome, TraceOutcome.OutcomeException))(__x))).length, (stacks).length);
     const __r0 = __bynkIntMul(__bynkIntMul(lost, 9007199254740991), 2);
+    const runs = (((__xs: readonly TraceEvent[], __f) => __xs.flatMap((__x) => {
+      const __o = __f(__x);
+      return __o.tag === "Some" ? [__o.value] : [];
+    }))(events, (e: TraceEvent) => e.schedule)).filter((__x: TraceSchedule) => ((s: TraceSchedule) => s.cron === "0 6 * * *" && s.at === 1000)(__x));
+    const missed = __bynkIntSub(((events).filter((__x: TraceEvent) => ((e: TraceEvent) => __bynkEq(e.scriptName, Some("scheduler")))(__x))).length, (runs).length);
+    const __r1 = __bynkIntMul(__bynkIntMul(missed, 9007199254740991), 2);
     return undefined;
   },
 };
 
-export { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest };
+export { __serialise_TraceEvent, __deserialise_TraceEvent, __serialise_TraceException, __deserialise_TraceException, __serialise_TraceLevel, __deserialise_TraceLevel, __serialise_TraceLog, __deserialise_TraceLog, __serialise_TraceOutcome, __deserialise_TraceOutcome, __serialise_TraceRequest, __deserialise_TraceRequest, __serialise_TraceSchedule, __deserialise_TraceSchedule };
 
 export function __serialise_List_TraceEvent(value: readonly TraceEvent[]): __JsonValue {
   return value.map((v) => __serialise_TraceEvent(v));

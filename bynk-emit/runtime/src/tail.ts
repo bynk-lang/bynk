@@ -31,6 +31,11 @@ interface TraceRequest {
   readonly path: string;
 }
 
+interface TraceSchedule {
+  readonly cron: string;
+  readonly at: number;
+}
+
 interface TraceLog {
   readonly level: TraceLevel;
   readonly at: Option<number>;
@@ -52,6 +57,7 @@ interface TraceEvent {
   readonly at: Option<number>;
   readonly request: Option<TraceRequest>;
   readonly status: Option<number>;
+  readonly schedule: Option<TraceSchedule>;
   readonly logs: readonly TraceLog[];
   readonly exceptions: readonly TraceException[];
 }
@@ -133,6 +139,12 @@ function pathOf(url: unknown): string {
   }
 }
 
+/** The schedule of a Cron Trigger's event. A Durable Object alarm has a `scheduledTime` and no `cron`. */
+function scheduleOf(event: Record<string, unknown> | undefined): Option<TraceSchedule> {
+  const at = instant(event?.scheduledTime);
+  return typeof event?.cron === "string" && at.tag === "Some" ? Some({ cron: event.cron, at: at.value }) : None;
+}
+
 /** The version id the platform names, which is an object (`{ id, tag, message }`) or a bare string. */
 function versionOf(v: unknown): Option<string> {
   if (typeof v === "string") return Some(v);
@@ -152,7 +164,7 @@ function commitIn(log: TraceLog): string | undefined {
 /**
  * One platform trace item as a `TraceEvent`. Lenient by design: an unknown outcome is
  * `OutcomeUnknown`, a null `scriptName` or `eventTimestamp` is `None`, and an event that
- * is not a `fetch` has no request and no status.
+ * is not a `fetch` has no request and no status. Only a Cron Trigger's has a schedule.
  */
 export function decodeTraceEvent(item: unknown): TraceEvent {
   const it = record(item) ?? {};
@@ -192,6 +204,7 @@ export function decodeTraceEvent(item: unknown): TraceEvent {
         ? None
         : Some({ method: typeof req.method === "string" ? req.method : "GET", path: pathOf(req.url) }),
     status: typeof status === "number" && Number.isSafeInteger(status) ? Some(status) : None,
+    schedule: scheduleOf(event),
     logs,
     exceptions,
   };

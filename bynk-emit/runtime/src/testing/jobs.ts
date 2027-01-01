@@ -135,10 +135,11 @@ export function __bynkTailItem(e: any): unknown {
   const some = (o: any): boolean => o.tag === "Some";
   const item: Record<string, unknown> = { outcome: __bynkTailOutcomes[e.outcome.tag] ?? "unknown", scriptName: some(e.scriptName) ? e.scriptName.value : null, eventTimestamp: some(e.at) ? e.at.value : null };
   if (some(e.version)) item.scriptVersion = { id: e.version.value };
-  if (some(e.request) || some(e.status)) {
+  if (some(e.request) || some(e.status) || some(e.schedule)) {
     const event: Record<string, unknown> = {};
     if (some(e.request)) event.request = { method: e.request.value.method, url: `https://worker.example${e.request.value.path}` };
     if (some(e.status)) event.response = { status: e.status.value };
+    if (some(e.schedule)) Object.assign(event, { cron: e.schedule.value.cron, scheduledTime: e.schedule.value.at });
     item.event = event;
   }
   item.logs = (e.logs as ReadonlyArray<any>).map((l) => ({ level: __bynkTailLevels[l.level.tag] ?? "other", timestamp: some(l.at) ? l.at.value : null, message: [l.message] }));

@@ -955,6 +955,19 @@ export const TraceRequest = {
 };
 
 /**
+ * The schedule a cron-triggered producer invocation ran for. `cron` is the cron expression as the
+ * producer deployed it, and `at` is when the run was due. Cloudflare can put that some seconds into
+ * the minute the expression names. A run can start later still, and `TraceEvent.at` is when it did.
+ */
+export interface TraceSchedule {
+  readonly cron: string;
+  readonly at: number;
+}
+
+export const TraceSchedule = {
+};
+
+/**
  * One `console` call of a producer invocation. `message` is the call's arguments joined as text (an
  * object argument as its JSON text), so a Bynk `Logger.log` line, which writes JSON, arrives as that
  * JSON. It may be cut short: the platform limits how much of an invocation's logs it keeps.
@@ -991,7 +1004,8 @@ export const TraceException = {
  * Worker as a tail consumer (`[deploy] tail_consumers`). `outcome` is how the run ended. `status` is
  * the response status of a fetch invocation, `None` for any other trigger; it sits beside `outcome`
  * because the two differ: a handler that returns a `500` is `OutcomeOk` with `status` 500.
- * `request` is `Some` only for a fetch invocation, and holds the method and path only. `scriptName`
+ * `request` is `Some` only for a fetch invocation, and holds the method and path only. `schedule` is
+ * `Some` only for a run a Cron Trigger started. `scriptName`
  * and `version` are the producer's name and deployed version where the platform reports them, and
  * `None` where it does not (a local `wrangler dev` reports no name). `commit` is the Git commit
  * `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not
@@ -1008,6 +1022,7 @@ export interface TraceEvent {
   readonly at: Option<number>;
   readonly request: Option<TraceRequest>;
   readonly status: Option<number>;
+  readonly schedule: Option<TraceSchedule>;
   readonly logs: readonly TraceLog[];
   readonly exceptions: readonly TraceException[];
 }
@@ -6188,6 +6203,7 @@ export function __serialise_TraceEvent(value: TraceEvent): __JsonValue {
     at: __serialise_Option_Instant(value.at),
     request: __serialise_Option_TraceRequest(value.request),
     status: __serialise_Option_Int(value.status),
+    schedule: __serialise_Option_TraceSchedule(value.schedule),
     logs: __serialise_List_TraceLog(value.logs),
     exceptions: __serialise_List_TraceException(value.exceptions),
   };
@@ -6225,6 +6241,10 @@ export function __deserialise_TraceEvent(json: __JsonValue, path: string = "$"):
   const __r_status = __deserialise_Option_Int(__d_status, `${path}.status`);
   if (__r_status.tag === "Err") return __r_status;
   const __status = __r_status.value;
+  const __d_schedule: __JsonValue = "schedule" in obj ? obj["schedule"] : { kind: "None" };
+  const __r_schedule = __deserialise_Option_TraceSchedule(__d_schedule, `${path}.schedule`);
+  if (__r_schedule.tag === "Err") return __r_schedule;
+  const __schedule = __r_schedule.value;
   const __d_logs: __JsonValue = "logs" in obj ? obj["logs"] : [];
   const __r_logs = __deserialise_List_TraceLog(__d_logs, `${path}.logs`);
   if (__r_logs.tag === "Err") return __r_logs;
@@ -6233,7 +6253,7 @@ export function __deserialise_TraceEvent(json: __JsonValue, path: string = "$"):
   const __r_exceptions = __deserialise_List_TraceException(__d_exceptions, `${path}.exceptions`);
   if (__r_exceptions.tag === "Err") return __r_exceptions;
   const __exceptions = __r_exceptions.value;
-  return Ok({ outcome: __outcome, scriptName: __scriptName, version: __version, commit: __commit, at: __at, request: __request, status: __status, logs: __logs, exceptions: __exceptions } as TraceEvent);
+  return Ok({ outcome: __outcome, scriptName: __scriptName, version: __version, commit: __commit, at: __at, request: __request, status: __status, schedule: __schedule, logs: __logs, exceptions: __exceptions } as TraceEvent);
 }
 
 export function __serialise_TraceException(value: TraceException): __JsonValue {
@@ -6447,6 +6467,33 @@ export function __deserialise_TraceRequest(json: __JsonValue, path: string = "$"
   }
   const __path = obj["path"];
   return Ok({ method: __method, path: __path } as TraceRequest);
+}
+
+export function __serialise_TraceSchedule(value: TraceSchedule): __JsonValue {
+  return {
+    cron: value.cron as __JsonValue,
+    at: ((v: number) => { if (!globalThis.Number.isSafeInteger(v)) throw new globalThis.Error("Instant outside the safe-integer range at boundary"); return v as __JsonValue; })(value.at),
+  };
+}
+
+export function __deserialise_TraceSchedule(json: __JsonValue, path: string = "$"): Result<TraceSchedule, __BoundaryError> {
+  if (typeof json !== "object" || json === null || globalThis.Array.isArray(json)) {
+    return Err({ kind: "StructuralMismatch", path, expected: "object", actual: typeof json });
+  }
+  const obj = json as { [k: string]: __JsonValue };
+  if (typeof obj["cron"] !== "string") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.cron`, expected: "string", actual: typeof obj["cron"] });
+  }
+  const __cron = obj["cron"];
+  const __at$ms = __bynkInstantFromWire(obj["at"]);
+  if (typeof __at$ms !== "number") {
+    return Err({ kind: "StructuralMismatch", path: `${path}.at`, expected: "number", actual: typeof __at$ms });
+  }
+  if (!globalThis.Number.isSafeInteger(__at$ms)) {
+    return Err({ kind: "StructuralMismatch", path: `${path}.at`, expected: "safe integer", actual: globalThis.Number.isInteger(__at$ms) ? "integer outside the safe range" : "non-integer number" });
+  }
+  const __at = __at$ms;
+  return Ok({ cron: __cron, at: __at } as TraceSchedule);
 }
 
 export function __serialise_TransformOptions(value: TransformOptions): __JsonValue {
@@ -7445,6 +7492,46 @@ export function __deserialise_Option_TraceRequest(json: __JsonValue, path: strin
   const __b = __option_value_TraceRequest(json, path);
   if (__b.tag === "Ok") {
     return Ok(Some(__b.value as TraceRequest) as Option<TraceRequest>);
+  }
+  if (__b.error.kind === "StructuralMismatch" && __b.error.path === path && !__b.error.expected.endsWith(" | null | {\"kind\": \"None\"} | {\"kind\": \"Some\", \"value\": ...}")) {
+    return Err({ ...__b.error, expected: __b.error.expected + " | null | {\"kind\": \"None\"} | {\"kind\": \"Some\", \"value\": ...}" });
+  }
+  return __b;
+}
+
+export function __serialise_Option_TraceSchedule(value: Option<TraceSchedule>): __JsonValue {
+  if (value.tag === "Some") return { kind: "Some", value: __serialise_TraceSchedule(value.value) };
+  return { kind: "None" };
+}
+
+function __option_value_TraceSchedule(raw: __JsonValue, at: string): Result<unknown, __BoundaryError> {
+  const __r_v = __deserialise_TraceSchedule(raw, at);
+  if (__r_v.tag === "Err") return __r_v;
+  const __v = __r_v.value;
+  return Ok(__v);
+}
+
+export function __deserialise_Option_TraceSchedule(json: __JsonValue, path: string = "$"): Result<Option<TraceSchedule>, __BoundaryError> {
+  if (json === undefined || json === null) {
+    return Ok(None as Option<TraceSchedule>);
+  }
+  if (typeof json === "object" && !globalThis.Array.isArray(json)) {
+    const obj = json as { [k: string]: __JsonValue };
+    const __keys = globalThis.Object.keys(obj);
+    if (obj["kind"] === "None" && __keys.length === 1) {
+      return Ok(None as Option<TraceSchedule>);
+    }
+    if (obj["kind"] === "Some" && __keys.length === 2 && "value" in obj) {
+      const __t = __option_value_TraceSchedule(obj["value"], `${path}.value`);
+      if (__t.tag === "Err") {
+        return __t;
+      }
+      return Ok(Some(__t.value as TraceSchedule) as Option<TraceSchedule>);
+    }
+  }
+  const __b = __option_value_TraceSchedule(json, path);
+  if (__b.tag === "Ok") {
+    return Ok(Some(__b.value as TraceSchedule) as Option<TraceSchedule>);
   }
   if (__b.error.kind === "StructuralMismatch" && __b.error.path === path && !__b.error.expected.endsWith(" | null | {\"kind\": \"None\"} | {\"kind\": \"Some\", \"value\": ...}")) {
     return Err({ ...__b.error, expected: __b.error.expected + " | null | {\"kind\": \"None\"} | {\"kind\": \"Some\", \"value\": ...}" });

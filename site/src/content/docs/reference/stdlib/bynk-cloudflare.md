@@ -1049,6 +1049,19 @@ as `REDACTED` but passes every other header), no query string (a token in `?toke
 passed on), and no `cf` object (it holds the client's geolocation). A later release may widen it;
 this one does not.
 
+### `TraceSchedule`
+
+```bynk,ignore
+type TraceSchedule = {
+	cron: String,
+	at: Instant,
+}
+```
+
+The schedule a cron-triggered producer invocation ran for. `cron` is the cron expression as the
+producer deployed it, and `at` is when the run was due. Cloudflare can put that some seconds into
+the minute the expression names. A run can start later still, and `TraceEvent.at` is when it did.
+
 ### `TraceLog`
 
 ```bynk,ignore
@@ -1092,6 +1105,7 @@ type TraceEvent = {
 	at: Option[Instant] = None,
 	request: Option[TraceRequest] = None,
 	status: Option[Int] = None,
+	schedule: Option[TraceSchedule] = None,
 	logs: List[TraceLog] = [],
 	exceptions: List[TraceException] = [],
 }
@@ -1101,7 +1115,8 @@ What a `from tail` handler receives for each invocation of a producer Worker tha
 Worker as a tail consumer (`[deploy] tail_consumers`). `outcome` is how the run ended. `status` is
 the response status of a fetch invocation, `None` for any other trigger; it sits beside `outcome`
 because the two differ: a handler that returns a `500` is `OutcomeOk` with `status` 500.
-`request` is `Some` only for a fetch invocation, and holds the method and path only. `scriptName`
+`request` is `Some` only for a fetch invocation, and holds the method and path only. `schedule` is
+`Some` only for a run a Cron Trigger started. `scriptName`
 and `version` are the producer's name and deployed version where the platform reports them, and
 `None` where it does not (a local `wrangler dev` reports no name). `commit` is the Git commit
 `bynk deploy` built that version from, ending in `-dirty` when files had changes that were not

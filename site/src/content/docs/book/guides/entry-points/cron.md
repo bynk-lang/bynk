@@ -29,10 +29,10 @@ The type `CronSchedule` names a valid schedule.
 ## Get the scheduled time
 
 To learn when the run fired, declare a single `Instant` parameter — it receives
-the scheduled time. It is the exact, schedule-aligned instant (better than
-`Clock.now()` for bucketing or idempotency keys, because it stays the same when a
-run starts late), and it works directly with `Duration` arithmetic such as
-`at - 1.hour`. Schedules run in UTC. Where you need the number, use
+the scheduled time. It stays the same when a run starts late, which makes it better
+than `Clock.now()` for bucketing or idempotency keys. Cloudflare can put it some
+seconds into the minute the schedule names, so compare it by the minute. It works
+directly with `Duration` arithmetic such as `at - 1.hour`. Schedules run in UTC. Where you need the number, use
 `at.toEpochMillis()`:
 
 ```bynk
