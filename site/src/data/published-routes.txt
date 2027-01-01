@@ -171,6 +171,7 @@
 /book/guides/type-system/use-a-literal/
 /book/introduction/anatomy-of-a-service/
 /book/introduction/coming-from-typescript/
+/book/introduction/get-started/
 /book/introduction/how-these-docs-are-organised/
 /book/introduction/install/
 /book/introduction/what-is-bynk/
