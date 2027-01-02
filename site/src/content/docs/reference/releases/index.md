@@ -4,7 +4,7 @@ description: Every Bynk release, newest first, with the increments each one ship
 ---
 Bynk is developed in small, spec-first increments (see
 [Versioning & roadmap](/project/versioning-and-roadmap/)). This book is
-written against **v1.6**, the development line on `main`, which can be
+written against **v1.7**, the development line on `main`, which can be
 ahead of the latest release. An install gives you the latest release: the
 first row of the table below.
 
@@ -21,6 +21,7 @@ The increments merged since the latest release are under
 
 | Release | Released | Versions | Increments |
 |---|---|---|---|
+| [v1.7.0](/reference/releases/v1-7-0/) | 2 January 2027 | v1.7.0 | 4 |
 | [v1.6.0](/reference/releases/v1-6-0/) | 1 January 2027 | v1.6.0 | 4 |
 | [v1.5.1](/reference/releases/v1-5-1/) | 31 December 2026 | v1.5.1 | 2 |
 | [v1.5.0](/reference/releases/v1-5-0/) | 31 December 2026 | v1.5.0 | 8 |

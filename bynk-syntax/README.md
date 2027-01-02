@@ -55,7 +55,7 @@ so without linking the whole compiler.
 
 ```toml
 [dependencies]
-bynk-syntax = "1.6"
+bynk-syntax = "1.7"
 ```
 
 ```rust

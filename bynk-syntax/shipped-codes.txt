@@ -317,6 +317,7 @@ bynk.event.bad_schema_dispatch
 bynk.event.bad_schema_version
 bynk.event.delivery_dead_letter
 bynk.event.duplicate_handler
+bynk.event.emit_in_provider
 bynk.event.emit_not_an_event
 bynk.event.emit_outside_owner
 bynk.event.handler_param_type_mismatch

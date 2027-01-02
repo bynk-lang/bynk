@@ -67,7 +67,7 @@ directly.
 
 ```toml
 [dependencies]
-bynk-std = "1.6"
+bynk-std = "1.7"
 ```
 
 ```rust

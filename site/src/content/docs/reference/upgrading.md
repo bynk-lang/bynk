@@ -27,6 +27,10 @@ run with the new `bynk` and naming the version you are leaving, does that check 
 
 <!-- stamp:breaking-entries -->
 
+## v1.7.0
+
+A regex pattern with a flag group inside it, such as `(?i:…)`, or with a group name used twice, such as `(?<y>a)|(?<y>b)`, is refused with `bynk.types.regex_needs_newer_node`. Put the flags at the start, as in `(?i)…`, which applies them to the whole pattern; to ignore case in one part only, write both cases, as in `[Ii]ssue`. Give each group its own name (Soundness fix: A program that passes `bynk check` runs on every Node version Bynk supports, and Node 22 throws when it builds one of these patterns. 1.5 and 1.6 warned) (#5786)
+
 ## v1.6.0
 
 `bynk check` and `bynk test` now refuse a history property that repeats a declared `transition` or `invariant` written with alternatives (`Placed | Cancelled`) or a payload pattern (`Some(_)`), with `bynk.history.restates_invariant`. The rule already holds on every step, so delete the property (#5769)
