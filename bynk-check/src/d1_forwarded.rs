@@ -9,7 +9,7 @@
 //! database it binds.
 //!
 //! Units are checked dependency-first, so a context's commons are recorded before it. Functions are
-//! keyed by their declaration's [`Span`], as [`crate::exec_plan`] keys them.
+//! keyed by their [`body_id`], as [`crate::agent_reach`] keys them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -17,6 +17,7 @@ use bynk_syntax::ast::{Block, CommonsItem, ExprId, ExprKind};
 use bynk_syntax::error::CompileError;
 use bynk_syntax::span::{FileId, Span};
 
+use crate::agent_reach::body_id;
 use crate::checker::{Callee, D1DecodeSite, D1SqlSite, TypedCommons};
 use crate::d1_migrations::{d1_database_name, is_d1};
 use crate::d1_sql::D1Sql;
@@ -28,6 +29,7 @@ use bynk_project::discovery::ParsedFile;
 #[derive(Debug)]
 struct Function {
     name: String,
+    file: FileId,
     /// It belongs to a package, so the project cannot edit its statements.
     packaged: bool,
     sites: Vec<D1SqlSite>,
@@ -38,7 +40,7 @@ struct Function {
 /// A call that binds capability parameters.
 #[derive(Debug)]
 struct Call {
-    callee: Span,
+    callee: ExprId,
     at: Span,
     /// Each parameter of the callee, with the caller's capability bound to it.
     bindings: Vec<(String, String)>,
@@ -61,7 +63,7 @@ type Databases = BTreeMap<String, String>;
 /// The parameterised functions of every unit checked so far.
 #[derive(Debug, Default)]
 pub struct ForwardedSql {
-    functions: HashMap<Span, Function>,
+    functions: HashMap<ExprId, Function>,
     /// What has been reported, so a statement wrong for two callers is one error.
     reported: HashSet<(Span, &'static str, String)>,
 }
@@ -90,7 +92,7 @@ impl ForwardedSql {
                 && f.given.iter().any(|g| g.is_parameter())
             {
                 let function = record(f.name.display(), unit, &f.body, &callees);
-                self.functions.insert(f.span, function);
+                self.functions.insert(body_id(&f.body), function);
             }
         }
         let Some(table) = context else {
@@ -134,10 +136,10 @@ impl Call {
 
 /// One context's call, followed through the functions it reaches.
 struct Walk<'a> {
-    functions: &'a HashMap<Span, Function>,
+    functions: &'a HashMap<ExprId, Function>,
     d1_sql: &'a D1Sql,
     parsed: &'a [ParsedFile],
-    seen: HashSet<(Span, Databases)>,
+    seen: HashSet<(ExprId, Databases)>,
     /// The functions from the context's call to the one being checked.
     path: Vec<&'a str>,
     errors: Vec<CompileError>,
@@ -146,7 +148,7 @@ struct Walk<'a> {
 impl Walk<'_> {
     /// Check the function declared at `callee`, its parameters standing for `databases`, and the
     /// functions it forwards them to. `root` is the context's call.
-    fn follow(&mut self, callee: Span, root: Span, databases: Databases) {
+    fn follow(&mut self, callee: ExprId, root: Span, databases: Databases) {
         let Some(function) = self.functions.get(&callee) else {
             return;
         };
@@ -158,7 +160,7 @@ impl Walk<'_> {
             function.sites.iter().collect(),
             function.decodes.iter().collect(),
             &|cap| databases.get(cap).cloned(),
-            source_in(self.parsed, callee.file),
+            source_in(self.parsed, function.file),
         );
         let path = self.path.join("` → `");
         self.errors
@@ -198,6 +200,7 @@ fn record(name: String, unit: &str, body: &Block, callees: &HashMap<ExprId, &Cal
     });
     Function {
         name,
+        file: body.span.file,
         packaged: bynk_project::display_names(unit) != unit,
         sites,
         decodes,
@@ -216,7 +219,7 @@ fn calls(body: &Block, callees: &HashMap<ExprId, &Callee>) -> Vec<Call> {
             && let Some(Callee::Fn(decl, _)) = callees.get(&e.id)
         {
             out.push(Call {
-                callee: decl.span,
+                callee: body_id(&decl.body),
                 at: e.span,
                 bindings: bindings
                     .iter()
