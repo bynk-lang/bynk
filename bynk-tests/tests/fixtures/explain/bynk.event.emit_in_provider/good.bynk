@@ -1,0 +1,11 @@
+context a
+
+consumes bynk { Events }
+
+event Greeted = { name: String }
+
+service hello {
+	on call(name: String) -> Effect[()] by Caller given Events {
+		Events.emit(Greeted { name: name })
+	}
+}

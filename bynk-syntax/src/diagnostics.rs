@@ -1748,7 +1748,8 @@ pub const EXPLANATIONS: &[Explain] = &[
                 your migrations build, applied to an empty in-memory SQLite, so a syntax error or an \
                 unknown table or column is a compile error, not a failure on the first request. \
                 Nothing runs. Correct the statement, or add the migration that creates what it \
-                names. A project whose schema is made elsewhere can turn the check off with \
+                names. A commons function's statement is checked for each database a context \
+                binds to its parameter. A project whose schema is made elsewhere can turn the check off with \
                 `[check] d1_sql = false`.",
         example: "let _ <- Orders.all(\"SELECT id, totl FROM orders\", [])     // ✗ no such column: totl\n\nlet _ <- Orders.all(\"SELECT id, total FROM orders\", [])    // ✓",
     },
@@ -2162,6 +2163,11 @@ fn wait() -> Duration { 5.hours }     // ✓",
         code: "bynk.event.duplicate_handler",
         blurb: "A `from Events(E)` service has exactly one `on event` handler. To react to an event in two ways, declare two services, each subscribing to it: every subscriber is delivered to independently. So the second handler is refused here, and the fix is to move it into a service of its own.",
         example: "service onPaid from Events(Paid) {\n    on event(e: Paid) -> Effect[()] { … }\n    on event(e: Paid) -> Effect[()] { … }   // ✗ a service has one `on event` handler\n}\n\nservice onPaidAudit from Events(Paid) {     // ✓ a second subscriber, delivered to separately\n    on event(e: Paid) -> Effect[()] { … }\n}",
+    },
+    Explain {
+        code: "bynk.event.emit_in_provider",
+        blurb: "`Events.emit` buffers an event until the handler that emits it commits, so a handler that fails sends nothing. A provider's operation has no commit of its own, so it cannot emit. Emit in the handler that calls the operation, or return the event and let that handler emit it. A provider may still call an agent whose handler emits, because that handler does commit. The same rule refuses `given Events` on a function (`bynk.given.fn_unsupported`).",
+        example: "provides Greeter = Loud given Events {\n    fn greet(name: String) -> Effect[()] {\n        Events.emit(Greeted { name: name })   // ✗ in a provider\n    }\n}\n\nservice hello {\n    on call(name: String) -> Effect[()] by Caller given Events {\n        Events.emit(Greeted { name: name })   // ✓ in a handler\n    }\n}",
     },
     Explain {
         code: "bynk.event.emit_not_an_event",
@@ -8397,8 +8403,8 @@ let up <- c.startTls()    // ✓ upgraded before anything is sent",
                 Put the flags at the start, as in `(?i)…`: Bynk turns those into `RegExp` flags, \
                 which work everywhere and apply to the whole pattern. To ignore case in one part \
                 only, write both cases, as in `[Ii]ssue`. The other is a group name used in two \
-                alternatives, as in `(?<y>a)|(?<y>b)`: give each group its own name. This is a \
-                warning, and a later 1.x release will refuse both.",
+                alternatives, as in `(?<y>a)|(?<y>b)`: give each group its own name. \
+                1.5 and 1.6 only warned about both.",
         example: "fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i:issue) \\d+\")    // ✗ throws on Node 22\n}\n\n\
                   fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i)issue \\d+\")     // ✓\n}",
     },
@@ -10533,6 +10539,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "bynk.event.duplicate_handler",
         "A `from Events` service declares more than one `on event` handler; it has exactly one.",
         &["event_handler"],
+    ),
+    d(
+        "bynk.event.emit_in_provider",
+        "A provider's operation calls `Events.emit`, which buffers until a handler commits; only a service or agent handler does.",
     ),
     d(
         "bynk.event.emit_not_an_event",
@@ -14470,10 +14480,10 @@ pub const REGISTRY: &[DiagnosticInfo] = &[
         "`findRegexNamed`'s pattern names a capture group more than once, which the runtimes refuse when the pattern is built.",
         &["method_call"],
     ),
-    warn(d(
+    d(
         "bynk.types.regex_needs_newer_node",
-        "A regex pattern has a flag group inside it, such as `(?i:…)`, or repeats a group name, and Node 22 refuses either when the pattern is built (warning).",
-    )),
+        "A regex pattern has a flag group inside it, such as `(?i:…)`, or repeats a group name, and Node 22 refuses either when the pattern is built.",
+    ),
     dg(
         "bynk.types.regex_no_named_groups",
         "`findRegexNamed`'s pattern has no named capture group, so there is nothing to key its result by.",

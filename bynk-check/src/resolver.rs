@@ -2671,9 +2671,76 @@ struct Gate<'a> {
     /// (`pay`, `shop.pay`, or an alias), each with its unit; a method call on
     /// one is reported through [`Gate::report`] with the prefix as the name.
     units: Option<&'a std::collections::BTreeMap<String, String>>,
+    /// #5766: in a `by who: A | B` handler, its actors, and the names bound to the one that called
+    /// (`who`, and a `let` that renames it). An arm of a match on one of those names an actor,
+    /// whatever sum has a variant of the same name.
+    actors: Vec<String>,
+    actor_names: std::collections::HashSet<String>,
     errors: Vec<CompileError>,
 }
 impl Gate<'_> {
+    /// Walk a handler's body, with its `by` clause in force when it names several actors.
+    fn handler_body(&mut self, h: &Handler) {
+        if let Some(by) = h.by_clause.as_ref().filter(|by| by.is_sum()) {
+            self.actors = by.actors.iter().map(|a| a.name.clone()).collect();
+            self.actor_names = by.binder.iter().map(|b| b.name.clone()).collect();
+        }
+        self.block(&h.body);
+        self.actors.clear();
+        self.actor_names.clear();
+    }
+    /// #5766: the pattern `p` of a match on `value`. When `value` is the handler's bound actor
+    /// sum, a variant naming one of its actors is that actor, and only its bindings are walked.
+    fn pattern_of(&mut self, value: &Expr, p: &Pattern) {
+        match p {
+            Pattern::Variant {
+                type_name: None,
+                variant,
+                bindings,
+                ..
+            } if self.names_actor(value, variant) => {
+                for b in bindings {
+                    self.pattern(b.pattern());
+                }
+            }
+            Pattern::Or(alts, _) => alts.iter().for_each(|a| self.pattern_of(value, a)),
+            Pattern::Refined { inner, .. } | Pattern::As { inner, .. } => {
+                self.pattern_of(value, inner)
+            }
+            _ => self.pattern(p),
+        }
+    }
+    /// An arm of a match on `discriminant`. A name its pattern binds hides an outer one (#5766).
+    fn match_arm(&mut self, discriminant: &Expr, arm: &MatchArm) {
+        self.pattern_of(discriminant, &arm.pattern);
+        let outer = self.actor_names.clone();
+        let mut bound = HashMap::new();
+        collect_pattern_bindings(&arm.pattern, &mut bound);
+        // `other => …` on the calling actor binds the actor itself.
+        if matches!(arm.pattern, Pattern::Binding(_)) && self.is_bound_actor(discriminant) {
+            self.actor_names.extend(bound.into_keys());
+        } else {
+            self.actor_names.retain(|n| !bound.contains_key(n));
+        }
+        if let Some(g) = &arm.guard {
+            self.expr(g);
+        }
+        match &arm.body {
+            MatchBody::Expr(b) => self.expr(b),
+            MatchBody::Block(b) => self.block(b),
+        }
+        self.actor_names = outer;
+    }
+    fn names_actor(&self, value: &Expr, variant: &Ident) -> bool {
+        self.is_bound_actor(value) && self.actors.contains(&variant.name)
+    }
+    fn is_bound_actor(&self, value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Paren(inner) => self.is_bound_actor(inner),
+            ExprKind::Ident(id) => self.actor_names.contains(&id.name),
+            _ => false,
+        }
+    }
     /// #1927: whether the receiver `id` of a method call (`method`) or a
     /// field read (`field`) is the local declaration that hides the type:
     /// a service addressed in a suite, or an asset's `url`.
@@ -2884,6 +2951,7 @@ impl Gate<'_> {
                 self.type_ref(t);
             }
         }
+        let outer = self.actor_names.clone();
         // `expr_children` of a block expression is exactly its statements'
         // expressions and its tail.
         for e in &b.statements {
@@ -2892,8 +2960,16 @@ impl Gate<'_> {
             for x in exprs {
                 self.expr(x);
             }
+            if let Statement::Let(l) | Statement::EffectLet(l) = e {
+                if self.is_bound_actor(&l.value) {
+                    self.actor_names.insert(l.name.name.clone());
+                } else {
+                    self.actor_names.remove(&l.name.name);
+                }
+            }
         }
         self.expr(&b.tail);
+        self.actor_names = outer;
     }
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
@@ -2909,19 +2985,11 @@ impl Gate<'_> {
             }
             ExprKind::Match { discriminant, arms } => {
                 self.expr(discriminant);
-                for arm in arms {
-                    self.pattern(&arm.pattern);
-                    if let Some(g) = &arm.guard {
-                        self.expr(g);
-                    }
-                    match &arm.body {
-                        MatchBody::Expr(b) => self.expr(b),
-                        MatchBody::Block(b) => self.block(b),
-                    }
-                }
+                arms.iter()
+                    .for_each(|arm| self.match_arm(discriminant, arm));
                 return;
             }
-            ExprKind::Is { pattern, .. } => self.pattern(pattern),
+            ExprKind::Is { value, pattern } => self.pattern_of(value, pattern),
             ExprKind::RecordConstruction { type_name, .. } => self.name(type_name),
             ExprKind::RecordSpread {
                 type_name: Some(tn),
@@ -2976,6 +3044,13 @@ impl Gate<'_> {
                         self.type_ref(t);
                     }
                 }
+                let outer = self.actor_names.clone();
+                for p in &l.params {
+                    self.actor_names.remove(&p.name.name);
+                }
+                expr_children(e).into_iter().for_each(|c| self.expr(c));
+                self.actor_names = outer;
+                return;
             }
             _ => {}
         }
@@ -3028,6 +3103,8 @@ pub fn check_hidden_type_names(
         locals: None,
         caps: false,
         units: None,
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     gate_items(&mut g, items);
@@ -3060,6 +3137,8 @@ pub fn check_gated_type_names(
         locals: None,
         caps: false,
         units: None,
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     gate_items(&mut g, items);
@@ -3351,6 +3430,8 @@ fn unit_gate(
         locals: None,
         caps: false,
         units: Some(&missing),
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     walk(&mut g);
@@ -3460,6 +3541,8 @@ fn unselected_gate(
         locals: None,
         caps: matches!(names, Names::Capabilities),
         units: None,
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     walk(&mut g);
@@ -3626,6 +3709,8 @@ pub fn check_shadowed_type_names(
         locals: Some(shadowed),
         caps: false,
         units: None,
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     gate_items(&mut g, items);
@@ -3708,7 +3793,7 @@ fn gate_items(g: &mut Gate<'_>, items: &[CommonsItem]) {
                 for h in &s.handlers {
                     g.givens(&h.given);
                     g.signature(&h.params, &h.return_type);
-                    g.block(&h.body);
+                    g.handler_body(h);
                 }
             }
             CommonsItem::Agent(a) => {
@@ -3724,7 +3809,7 @@ fn gate_items(g: &mut Gate<'_>, items: &[CommonsItem]) {
                 for h in &a.handlers {
                     g.givens(&h.given);
                     g.signature(&h.params, &h.return_type);
-                    g.block(&h.body);
+                    g.handler_body(h);
                 }
                 for inv in &a.invariants {
                     g.expr(&inv.predicate);
@@ -3791,6 +3876,8 @@ pub fn check_hidden_type_names_in_suite(
         locals: None,
         caps: false,
         units: None,
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     gate_suite(&mut g, suite, false);
@@ -3817,6 +3904,8 @@ pub fn check_shadowed_type_names_in_suite(
         locals: Some(shadowed),
         caps: false,
         units: None,
+        actors: Vec::new(),
+        actor_names: Default::default(),
         errors: Vec::new(),
     };
     gate_suite(&mut g, suite, false);

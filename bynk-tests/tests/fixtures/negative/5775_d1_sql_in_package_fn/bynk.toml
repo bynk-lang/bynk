@@ -1,0 +1,9 @@
+[project]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+lib = { package = "acme/lib", path = "pkg/lib" }
+
+[unstable]
+allow = ["bynk.given.parameters", "bynk.sql.typed"]

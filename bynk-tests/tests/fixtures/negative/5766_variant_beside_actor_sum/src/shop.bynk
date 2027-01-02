@@ -1,0 +1,54 @@
+// #5766: in a handler several actors may call, only a match on the calling actor names an actor.
+// Each `who` below that a `let`, a `let … <-`, a lambda or a match arm binds again is a `ChatRole`, so
+// its `User` is that type's, which this file does not list.
+context shop
+
+uses roles
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "S"), identity = UserId }
+
+service web from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		if true {
+			let who = aRole()
+			match who {
+				User => Ok("u"),
+				_ => Ok("other"),
+			}
+		} else {
+			match who {
+				User(_) => Ok("a"),
+				Visitor => Ok("b"),
+			}
+		}
+	}
+
+	on GET("/effect") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		let who <- askRole()
+		match who {
+			User => Ok("u"),
+			_ => Ok("other"),
+		}
+	}
+
+	on GET("/lambda") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		let names = [aRole()].map((who) => match who {
+			User => "u",
+			_ => "other",
+		})
+		Ok(names.join(", "))
+	}
+
+	on GET("/arm") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		match Some(aRole()) {
+			Some(who) => match who {
+				User => Ok("u"),
+				_ => Ok("other"),
+			},
+			None => Ok("none"),
+		}
+	}
+}

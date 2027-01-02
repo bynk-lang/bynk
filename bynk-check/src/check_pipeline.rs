@@ -1092,7 +1092,7 @@ fn extensible_names(imported_from: &HashMap<String, String>) -> HashSet<String> 
 
 /// #4200: whether any of `errs` fails the build: a warning (a `Decimal` column's
 /// affinity, say) is reported without failing its file.
-fn any_is_error(errs: &[bynk_syntax::error::CompileError]) -> bool {
+pub fn any_is_error(errs: &[bynk_syntax::error::CompileError]) -> bool {
     errs.iter()
         .any(|e| bynk_syntax::error::Severity::for_error(e) == bynk_syntax::error::Severity::Error)
 }

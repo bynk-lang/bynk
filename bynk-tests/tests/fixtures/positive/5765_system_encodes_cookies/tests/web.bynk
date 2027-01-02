@@ -1,0 +1,7 @@
+// #5765: the codec of `bynk`'s `Cookie` and the `SameSite` it holds, in a system suite.
+suite web as system {
+  case "encoded" {
+    let r <- api.POST("/web")
+    expect Json.encode(r.cookies()).contains("\"name\":\"a\"")
+  }
+}

@@ -1,0 +1,8 @@
+commons people
+
+consumes bynk.cloudflare { D1, Sql }
+
+fn forget(id: Int) -> Effect[Bool] given Store: D1 {
+	let r <- Store.run(sql"DELETE FROM people WHERE nosuch = \(id)")
+	r.isOk()
+}

@@ -1,0 +1,10 @@
+{
+  "blurb": "`Events.emit` buffers an event until the handler that emits it commits, so a handler that fails sends nothing. A provider's operation has no commit of its own, so it cannot emit. Emit in the handler that calls the operation, or return the event and let that handler emit it. A provider may still call an agent whose handler emits, because that handler does commit. The same rule refuses `given Events` on a function (`bynk.given.fn_unsupported`).",
+  "category": "Events",
+  "categoryAnchor": "events",
+  "code": "bynk.event.emit_in_provider",
+  "constructs": [],
+  "example": "provides Greeter = Loud given Events {\n    fn greet(name: String) -> Effect[()] {\n        Events.emit(Greeted { name: name })   // ✗ in a provider\n    }\n}\n\nservice hello {\n    on call(name: String) -> Effect[()] by Caller given Events {\n        Events.emit(Greeted { name: name })   // ✓ in a handler\n    }\n}",
+  "severity": "error",
+  "summary": "A provider's operation calls `Events.emit`, which buffers until a handler commits; only a service or agent handler does."
+}

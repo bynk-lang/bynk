@@ -517,3 +517,53 @@ fn a_memoised_round_sees_an_edited_migration() {
     assert_eq!(memo.stats().misses, 0, "{:?}", memo.stats());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// #5775: a commons function's statement is prepared against the database a context binds to its
+/// capability parameter, on the editor path too, and the error is in the commons' file.
+#[test]
+fn a_statement_in_a_commons_function_is_prepared() {
+    let root =
+        std::env::temp_dir().join(format!("bynk-check-d1-sql-commons-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let lib = "commons lib\n\nconsumes bynk.cloudflare { D1 }\n\n\
+               fn forget() -> Effect[Bool] given Store: D1 {\n  \
+               let r <- Store.run(\"DELETE FROM orders WHERE nosuch = 1\", [])\n  r.isOk()\n}\n";
+    let demo = "context demo\n\nuses lib\nconsumes bynk.cloudflare { D1 }\n\ncapability Orders = D1\n\n\
+                service probe {\n  on call() -> Effect[Bool] by Caller given Orders {\n    \
+                forget(given Store = Orders)\n  }\n}\n";
+    let files = [
+        (
+            "bynk.toml",
+            "[unstable]\nallow = [\"bynk.given.parameters\"]\n",
+        ),
+        ("lib.bynk", lib),
+        ("demo.bynk", demo),
+        ("migrations/demo-orders/0001_create.sql", MIGRATION),
+    ];
+    for (rel, text) in files {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let analysed = analysis::analyse_project(
+        &Roots::Single(root.clone()),
+        &HashMap::from([
+            (root.join("lib.bynk"), lib.to_string()),
+            (root.join("demo.bynk"), demo.to_string()),
+        ]),
+        &SchemaLock::Off,
+    );
+    let _ = std::fs::remove_dir_all(&root);
+    let found: Vec<_> = analysed
+        .errors
+        .iter()
+        .map(|e| (e.error.category, e.source_path.clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [("bynk.d1.sql_invalid", Some(PathBuf::from("lib.bynk")))]
+    );
+    // It points at the column SQLite refused, not at the whole statement.
+    let span = analysed.errors[0].error.span;
+    assert_eq!(&lib[span.start..span.end], "nosuch");
+}

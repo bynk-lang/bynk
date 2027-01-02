@@ -1,0 +1,14 @@
+---
+#5735: a flag group at the start of a pattern, `(?i)`, becomes a `RegExp` flag, and
+each group has its own name, so both run on every supported Node. The forms
+Node 22 refuses are in `negative/5735_regex_needs_newer_node`.
+---
+commons demo.issues
+
+fn distinct(s: String) -> Bool {
+  s.containsRegex(r"(?<x>a)|(?<y>b)")
+}
+
+fn leading(s: String) -> Bool {
+  s.matchesRegex(r"(?i)issue \d+")
+}

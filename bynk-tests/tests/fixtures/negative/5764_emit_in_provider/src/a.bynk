@@ -1,0 +1,52 @@
+// #5764: a provider cannot emit, in its tail or inside a lambda or branch. An agent it calls may.
+context a
+
+consumes bynk { Events }
+
+event Greeted = {
+	name: String,
+}
+
+agent Log {
+	key id: String
+
+	store seen: Cell[Int] = 0
+
+	on call note(name: String) -> Effect[()] given Events {
+		seen := 1
+		Events.emit(Greeted { name: name })
+	}
+}
+
+capability Greeter {
+	fn greet(name: String) -> Effect[()]
+	fn perhaps(name: String) -> Effect[()]
+	fn each(names: List[String]) -> Effect[()]
+	fn note(name: String) -> Effect[()]
+}
+
+provides Greeter = Loud given Events {
+	fn greet(name: String) -> Effect[()] {
+		Events.emit(Greeted { name: name })
+	}
+
+	fn perhaps(name: String) -> Effect[()] {
+		if name.isEmpty() {} else {
+			let _ <- Events.emit[Greeted](Greeted { name: name })
+		}
+	}
+
+	fn each(names: List[String]) -> Effect[()] {
+		let _ <- names.forEach((n) => Events.emit(Greeted { name: n }))
+	}
+
+	fn note(name: String) -> Effect[()] {
+		Log(name).note(name)
+	}
+}
+
+service hello {
+	on call(name: String) -> Effect[()] by Caller given Greeter {
+		Greeter.greet(name)
+	}
+}

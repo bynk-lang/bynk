@@ -1766,6 +1766,7 @@
 /reference/diagnostics/bynk.event.bad_schema_version/
 /reference/diagnostics/bynk.event.delivery_dead_letter/
 /reference/diagnostics/bynk.event.duplicate_handler/
+/reference/diagnostics/bynk.event.emit_in_provider/
 /reference/diagnostics/bynk.event.emit_not_an_event/
 /reference/diagnostics/bynk.event.emit_outside_owner/
 /reference/diagnostics/bynk.event.handler_param_type_mismatch/

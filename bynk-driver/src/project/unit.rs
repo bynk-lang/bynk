@@ -719,7 +719,11 @@ pub(super) fn check_unit_files(
     // this loop's iteration.
     event_subscriber_shapes: &mut HashMap<String, EventSubscriberShape>,
     // #2719: the build's needs-context set so far; this unit extends it.
-    exec_plan: &mut bynk_check::exec_plan::ExecPlan,
+    // #5775: and the commons functions a context can bind a database to.
+    (exec_plan, forwarded_sql): (
+        &mut bynk_check::exec_plan::ExecPlan,
+        &mut bynk_check::d1_forwarded::ForwardedSql,
+    ),
     layout: &WorkerLayout,
 ) {
     // Emit-prologue tables invariant across every file of this unit — built
@@ -805,9 +809,12 @@ pub(super) fn check_unit_files(
     let plan_errors = {
         let files: Vec<&bynk_check::checker::TypedCommons> =
             checked.iter().map(|(_, t, _)| t).collect();
-        exec_plan.extend(&files)
+        let mut found = exec_plan.extend(&files);
+        let context = (kind == UnitKind::Context).then(|| &unit_info[name].table);
+        found.extend(forwarded_sql.extend(name, &files, context, d1_sql.as_deref(), parsed));
+        found
     };
-    let plan_failed = !plan_errors.is_empty();
+    let plan_failed = check_pipeline::any_is_error(&plan_errors);
     errors.extend_attributed(plan_errors);
     if mode == Mode::Analyse {
         // #3142: an analysis keeps just the D1 SQL sites, for `bynk test

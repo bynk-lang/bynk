@@ -1,0 +1,9 @@
+context web
+
+consumes bynk { Cookie }
+
+service api from http {
+  on POST("/web") () -> Effect[HttpResult[String]] by v: Visitor {
+    Ok("x").withCookie(Cookie { name: "a", value: "b" })
+  }
+}

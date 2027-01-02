@@ -1,0 +1,5 @@
+# exact
+bynk.d1.sql_invalid the SQL of `Store.run` doesn't prepare: no such column: nosuch
+bynk.d1.select_field_missing `Person` has a field `name`
+bynk.d1.sql_param_count the SQL of `Store.run` takes 1 parameter, but the list passes 2
+bynk.d1.sql_invalid the SQL of `Store.run` doesn't prepare: no such table: people

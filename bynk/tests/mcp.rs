@@ -431,11 +431,22 @@ capability Audit {
   fn note() -> Effect[()]
 }
 
-provides Audit = Ledger given Clock, Events {
+provides Audit = Ledger given Clock {
   fn note() -> Effect[()] {
     let _ <- Clock.now()
-    let _ <- Events.emit[Pinged](Pinged { n: 1 })
     Effect.pure(())
+  }
+}
+
+agent Tally {
+  key id: String
+
+  store count: Cell[Int] = 0
+
+  on call note() -> Effect[()] given Events {
+    count := 1
+    let _ <- Events.emit[Pinged](Pinged { n: 1 })
+    ()
   }
 }
 
@@ -533,7 +544,7 @@ case "ping" {
             "{out}"
         );
         assert!(
-            out.contains("- uses 2: `Clock`, `Events` across 3 handler(s); stubbed: `Clock`"),
+            out.contains("- uses 2: `Clock`, `Events` across 4 handler(s); stubbed: `Clock`"),
             "{out}"
         );
         // Summarised: no per-handler or per-subscriber lines.
@@ -549,7 +560,7 @@ case "ping" {
             out.contains("emitted by `api.POST /ping` in `ev.emitter`"),
             "{out}"
         );
-        assert!(out.contains("emitted by `Ledger.note`"), "{out}");
+        assert!(out.contains("emitted by `Tally.note`"), "{out}");
         for kind in [
             "delivery all",
             "delivery pattern ",

@@ -1,0 +1,5 @@
+commons demo
+
+fn isIssue(s: String) -> Bool {
+	s.matchesRegex(r"(?i)issue \d+")
+}

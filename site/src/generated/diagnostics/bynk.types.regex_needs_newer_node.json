@@ -1,10 +1,10 @@
 {
-  "blurb": "Two recent additions to JavaScript's patterns work in the Workers runtime and on Node 24, but Node 22, which Bynk supports, throws when it builds the pattern, so `bynk test` fails there. One is a flag group inside a pattern, such as `(?i:…)`. Put the flags at the start, as in `(?i)…`: Bynk turns those into `RegExp` flags, which work everywhere and apply to the whole pattern. To ignore case in one part only, write both cases, as in `[Ii]ssue`. The other is a group name used in two alternatives, as in `(?<y>a)|(?<y>b)`: give each group its own name. This is a warning, and a later 1.x release will refuse both.",
+  "blurb": "Two recent additions to JavaScript's patterns work in the Workers runtime and on Node 24, but Node 22, which Bynk supports, throws when it builds the pattern, so `bynk test` fails there. One is a flag group inside a pattern, such as `(?i:…)`. Put the flags at the start, as in `(?i)…`: Bynk turns those into `RegExp` flags, which work everywhere and apply to the whole pattern. To ignore case in one part only, write both cases, as in `[Ii]ssue`. The other is a group name used in two alternatives, as in `(?<y>a)|(?<y>b)`: give each group its own name. 1.5 and 1.6 only warned about both.",
   "category": "Type checking",
   "categoryAnchor": "type-checking",
   "code": "bynk.types.regex_needs_newer_node",
   "constructs": [],
   "example": "fn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i:issue) \\d+\")    // ✗ throws on Node 22\n}\n\nfn isIssue(s: String) -> Bool {\n    s.matchesRegex(r\"(?i)issue \\d+\")     // ✓\n}",
-  "severity": "warning",
-  "summary": "A regex pattern has a flag group inside it, such as `(?i:…)`, or repeats a group name, and Node 22 refuses either when the pattern is built (warning)."
+  "severity": "error",
+  "summary": "A regex pattern has a flag group inside it, such as `(?i:…)`, or repeats a group name, and Node 22 refuses either when the pattern is built."
 }

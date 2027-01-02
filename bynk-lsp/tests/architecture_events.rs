@@ -31,11 +31,22 @@ capability Audit {
   fn note() -> Effect[()]
 }
 
-provides Audit = Ledger given Clock, Events {
+provides Audit = Ledger given Clock {
   fn note() -> Effect[()] {
     let _ <- Clock.now()
-    let _ <- Events.emit(Pinged { n: 1 })
     Effect.pure(())
+  }
+}
+
+agent Tally {
+  key id: String
+
+  store count: Cell[Int] = 0
+
+  on call note() -> Effect[()] given Events {
+    count := 1
+    let _ <- Events.emit(Pinged { n: 1 })
+    ()
   }
 }
 
@@ -176,7 +187,7 @@ fn event_lists_its_emitter_and_both_subscribers_across_units() {
         ("ev.emitter", "Pinged")
     );
 
-    // The `POST /ping` handler and the `Ledger.note` provider operation emit (the latter with
+    // The `POST /ping` handler and the `Tally.note` agent handler emit (the latter with
     // its event type inferred from the argument, #4113).
     assert_eq!(ev.emitters.len(), 2);
     let e = ev
@@ -373,9 +384,7 @@ fn a_provider_operation_is_a_member_whose_uses_are_never_inherited() {
         .iter()
         .map(|u| (u.capability.as_str(), u.inherited))
         .collect();
-    assert_eq!(caps, vec![("Clock", false), ("Events", false)]);
-    assert_eq!(op.writes.len(), 1);
-    assert_eq!(op.writes[0].kind, "emit");
-    assert_eq!(op.writes[0].event.as_deref(), Some("Pinged"));
-    assert_eq!(op.writes[0].value_type.as_deref(), Some("Pinged"));
+    assert_eq!(caps, vec![("Clock", false)]);
+    // #5764: a provider cannot emit.
+    assert!(op.writes.is_empty());
 }

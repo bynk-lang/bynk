@@ -557,7 +557,7 @@ groups it would splice in).
   group, `(?i)`, `(?m)`, `(?s)` or a combination, which becomes the `RegExp`
   flags; an unknown or repeated flag is `invalid_regex`. A flag group anywhere
   else, such as `(?i:…)`, or a group name repeated across alternatives, in a
-  regex method's pattern or a `Matches`, is a **warning**
+  regex method's pattern or a `Matches`, is refused
   (`bynk.types.regex_needs_newer_node`), because Node 22 refuses it. The ambiguity analysis
   runs under those flags: under `s`, `.` matches every code unit, and under
   `i`, every character set is case-folded, so `(?i)(a|A)+` is refused.
@@ -3048,7 +3048,8 @@ required by `given Events`; its type argument is inferred from `event`, or writt
 context itself (`bynk.event.emit_outside_owner`): a context that can name a
 foreign event, to subscribe to it, still cannot emit it. An emission is released
 only when the emitting handler commits ([§5.4](#54-agents--state)); a handler that
-faults, an `InvariantViolation` included, emits nothing.
+faults, an `InvariantViolation` included, emits nothing. A provider's operation has no commit of its
+own, so it MUST NOT emit (`bynk.event.emit_in_provider`); an agent it calls may.
 
 An event's own inline field refinements (`qty: Int where Positive`) MUST hold at the
 emission, on every target: `Events.emit` checks each such field before it buffers the

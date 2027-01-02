@@ -1,0 +1,2 @@
+# exact
+bynk.d1.sql_invalid the SQL of `Store.run` doesn't prepare: no such column: nosuch
