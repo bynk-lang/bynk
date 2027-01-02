@@ -66,6 +66,7 @@ pub mod contract;
 pub mod contract_compat;
 pub mod cors_origin;
 mod cron_instant_fix;
+pub mod d1_forwarded;
 pub mod d1_migrations;
 pub mod d1_sql;
 pub(crate) mod duplicate_bindings;

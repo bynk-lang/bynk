@@ -3085,7 +3085,7 @@ pub(crate) fn check_string_kernel_method(
                 if let Err(e) = super::refinements::check_regex_literal(literal, pattern.span) {
                     ctx.errors.push(e);
                 } else {
-                    ctx.errors.extend(super::refinements::inline_flags_warning(
+                    ctx.errors.extend(super::refinements::inline_flags_refusal(
                         literal,
                         pattern.span,
                     ));
@@ -3097,7 +3097,7 @@ pub(crate) fn check_string_kernel_method(
                         }
                     } else {
                         ctx.errors
-                            .extend(super::refinements::repeated_group_name_warning(
+                            .extend(super::refinements::repeated_group_name_refusal(
                                 literal,
                                 pattern.span,
                             ));

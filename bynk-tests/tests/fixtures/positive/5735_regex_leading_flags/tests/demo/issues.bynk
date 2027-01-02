@@ -1,0 +1,14 @@
+---
+#5735: the forms the error recommends run on every supported Node.
+---
+suite demo.issues
+
+case "a leading flag group ignores case" {
+  expect leading("ISSUE 12")
+  expect !leading("ISSUE x")
+}
+
+case "a name for each group works" {
+  expect distinct("b")
+  expect !distinct("c")
+}

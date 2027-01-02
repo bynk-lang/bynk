@@ -348,7 +348,9 @@ service markPaid {
 is allowed and means the same. Only the context that declares an event
 may emit it, even though the type is visible cross-context for subscription
 (`bynk.event.emit_outside_owner` otherwise); emission is released only if the
-emitting handler itself commits, so an aborted handler emits nothing. See
+emitting handler itself commits, so an aborted handler emits nothing. A provider has no
+commit of its own, so it can't emit (`bynk.event.emit_in_provider`): emit in the handler
+that calls it. See
 [Understand events](/book/concepts/events/understand-events/) for the full
 model, the subscriber side (`from Events(E)`, `on event`), and how delivery
 differs between Cloudflare and Bundle targets.
@@ -3096,12 +3098,17 @@ directory has no schema, so `sql_invalid` and `select_field_missing` don't apply
 parameter counts are still checked, since they depend only on the SQL text and the list
 (`:name` and `@name` parameters count once each, as in the test tier). The statements of a `batch` are checked when each is
 written inline in the list (`batch([SqlStatement { sql: "…", params: […] }, …])`); one built
-elsewhere isn't tied to a database. Statements in a context-level `fn … given Orders` are checked like a handler's. Statements in the `case` and `property`
+elsewhere isn't tied to a database. Statements in a context-level `fn … given Orders` are checked like a handler's. Those of a
+commons function that takes its database as a [capability parameter](/reference/capabilities/#capability-parameters)
+(`given Store: D1`) are checked for each database a context binds to it, also through a function that
+forwards its parameter. The error is at the statement and names the call that binds the database; for
+a function of a package it is at the call. Statements in the `case` and `property`
 bodies of a suite (`unit` and `integration` tier) are checked against the suite target's
 databases. A `system` suite (`suite … as system { … }`) can't call a capability directly,
 and a suite helper `fn` can't hold a D1 call (an effectful helper is
 `bynk.suite.fn_effectful`), so neither has a statement to check. Not yet
-checked: a list that is neither a literal nor a `let` bound to one. A program that creates tables
+checked: a list that is neither a literal nor a `let` bound to one; and a commons function that only a
+suite binds a database to. A program that creates tables
 at request time, or runs DDL (such as a `CREATE TABLE` without `IF NOT EXISTS` for a
 table a migration already made) that SQLite refuses at prepare time, can turn the
 check off:

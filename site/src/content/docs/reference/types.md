@@ -2206,8 +2206,8 @@ pattern, and the compiler checks them identically.
 - **Flags** go at the start of the pattern: `(?i)` ignores case, `(?m)` lets
   `^`/`$` match at line breaks, `(?s)` lets `.` match a newline. A flag group inside the
   pattern, such as `(?i:…)`, fails on Node 22, and so does a group name used twice, as in
-  `(?<y>a)|(?<y>b)`. Either draws the warning `bynk.types.regex_needs_newer_node`, and a
-  later 1.x release will refuse it.
+  `(?<y>a)|(?<y>b)`. Either is
+  `bynk.types.regex_needs_newer_node`.
 - **Semantics** are JavaScript's `RegExp` in Unicode mode (`u`), as `Matches`
   uses: `\p{L}` and the other property escapes work, and `.` and a negated class
   match a whole astral character rather than half of a surrogate pair. `\w`, `\d`

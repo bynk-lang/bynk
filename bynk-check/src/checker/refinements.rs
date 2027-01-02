@@ -804,8 +804,8 @@ pub(crate) fn check_refinement(
                     .as_ref()
                     .is_none_or(|e| e.category == "bynk.types.polynomial_regex_capped")
                 {
-                    errors.extend(inline_flags_warning(literal, pred.span));
-                    errors.extend(repeated_group_name_warning(literal, pred.span));
+                    errors.extend(inline_flags_refusal(literal, pred.span));
+                    errors.extend(repeated_group_name_refusal(literal, pred.span));
                 }
                 errors.extend(refused);
             }
@@ -1890,10 +1890,9 @@ pub(crate) fn check_regex_literal(
 
 /// #5735: a flag group inside a pattern (`(?i:…)`) is ES2025. The Workers
 /// runtime and Node 24 build it; Node 22, which Bynk supports, throws. A leading
-/// `(?i)` runs everywhere, because it becomes a `RegExp` flag. The pattern worked
-/// in 1.x before this check, so the stability promise wants a warning for a minor
-/// release before it is refused.
-pub(crate) fn inline_flags_warning(literal: &str, span: Span) -> Option<CompileError> {
+/// `(?i)` runs everywhere, because it becomes a `RegExp` flag. 1.5 and 1.6 warned,
+/// as the stability promise wants, before this refused it.
+pub(crate) fn inline_flags_refusal(literal: &str, span: Span) -> Option<CompileError> {
     let group = crate::regex_groups::inline_flag_group(literal)?;
     Some(
         CompileError::new(
@@ -1906,15 +1905,14 @@ pub(crate) fn inline_flags_warning(literal: &str, span: Span) -> Option<CompileE
              it. Put the flags at the start, as in `(?i)issue`, which works everywhere and \
              applies to the whole pattern; to ignore case in one part only, write both cases, \
              as in `[Ii]ssue`",
-        )
-        .with_note("a later 1.x release will refuse a flag group inside a pattern"),
+        ),
     )
 }
 
 /// #5735: a group name repeated across alternatives (`(?<y>a)|(?<y>b)`) is
 /// ES2025 too, and Node 22 throws on it. `findRegexNamed` refuses one outright,
 /// because its result is keyed by the name.
-pub(crate) fn repeated_group_name_warning(literal: &str, span: Span) -> Option<CompileError> {
+pub(crate) fn repeated_group_name_refusal(literal: &str, span: Span) -> Option<CompileError> {
     let name = crate::regex_groups::duplicate_group_name(literal)?;
     Some(
         CompileError::new(
@@ -1925,8 +1923,7 @@ pub(crate) fn repeated_group_name_warning(literal: &str, span: Span) -> Option<C
         .with_note(
             "Node 22 throws when it builds the pattern; the Workers runtime and Node 24 accept \
              it. Give each group its own name, which works everywhere",
-        )
-        .with_note("a later 1.x release will refuse a repeated group name"),
+        ),
     )
 }
 

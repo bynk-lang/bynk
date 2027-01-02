@@ -1159,6 +1159,30 @@ fn retain_unit_callees(
     crate::testkit::note_callees(name, checked.iter().flat_map(|t| &t.callees));
 }
 
+/// What a unit's checks leave for the units after it: the needs-context set (#2719), and the commons
+/// functions a context can bind a database to (#5775).
+type UnitPlans = (
+    crate::exec_plan::ExecPlan,
+    crate::d1_forwarded::ForwardedSql,
+);
+
+/// Add a unit's `checked` files to `plans`, and report what that shows: a call that would carry the
+/// execution context where none exists, and the SQL of a commons function wrong for a database this
+/// unit (when it is a `context`) binds to it.
+fn settle(
+    (exec_plan, forwarded_sql): &mut UnitPlans,
+    unit: &str,
+    context: Option<&crate::symbols::UnitTable>,
+    checked: &[Arc<crate::checker::TypedCommons>],
+    d1_sql: &Option<Arc<crate::d1_sql::D1Sql>>,
+    parsed: &[ParsedFile],
+) -> Vec<bynk_syntax::error::CompileError> {
+    let files: Vec<_> = checked.iter().map(|t| &**t).collect();
+    let mut errors = exec_plan.extend(&files);
+    errors.extend(forwarded_sql.extend(unit, &files, context, d1_sql.as_deref(), parsed));
+    errors
+}
+
 /// Each tree's `.bynk` files: the caller's list for a project held in memory, else the disk walk.
 fn given_or_discovered(
     given: Option<Vec<Vec<PathBuf>>>,
@@ -1564,7 +1588,7 @@ fn analyse_project_inner(
     // parameters are known before an importer's calls are checked.
     crate::checker::reset_compared_cache();
     // #2719: the needs-context set, extended unit by unit in dependency order.
-    let mut exec_plan = crate::exec_plan::ExecPlan::default();
+    let mut plans = UnitPlans::default();
     // #3229: one set of cross-context views for the whole project, not one per unit.
     let views = CrossContextViewsCache::default();
     // Each unit's `Events.emit` calls, for the bundle's composition-root check
@@ -1671,12 +1695,12 @@ fn analyse_project_inner(
         }
         crate::phase_timing::mark(crate::phase_timing::Level::Unit);
         retain_unit_callees(&mut unit_callees, name, &checked);
-        // #2719: the unit's needs-context set, and the calls that would carry
-        // the execution context where none exists.
-        let plan_errors = exec_plan.extend(&checked.iter().map(|t| &**t).collect::<Vec<_>>());
-        errors.extend_attributed(plan_errors);
+        let context = (kind == UnitKind::Context).then(|| &unit_tables[name]);
+        errors.extend_attributed(settle(
+            &mut plans, name, context, &checked, &d1_sql, &parsed,
+        ));
     }
-    errors.extend_attributed(exec_plan.issues.safe_method_warnings());
+    errors.extend_attributed(plans.0.issues.safe_method_warnings());
 
     // P5.4 (`design/tracks/semantics-in-the-checker.md` §6): test/
     // integration-suite processing — closes category 7 of this module's own

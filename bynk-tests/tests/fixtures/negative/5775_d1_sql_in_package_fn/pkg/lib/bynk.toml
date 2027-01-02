@@ -1,0 +1,6 @@
+[package]
+name = "acme/lib"
+exports = ["people"]
+
+[unstable]
+allow = ["bynk.given.parameters", "bynk.sql.typed"]

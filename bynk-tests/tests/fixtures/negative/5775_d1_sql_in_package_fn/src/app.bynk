@@ -1,0 +1,14 @@
+// #5775: a statement in a package's function is reported at the call that binds the database, which
+// is all the project can change.
+context app
+
+uses lib.people
+consumes bynk.cloudflare { D1 }
+
+capability Store = D1
+
+service api {
+	on call(id: Int) -> Effect[Bool] by Caller given Store {
+		forget(id, given Store = Store)
+	}
+}

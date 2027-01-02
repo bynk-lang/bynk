@@ -1,0 +1,5 @@
+# exact
+bynk.types.regex_needs_newer_node the flag group `(?i:…)` inside
+bynk.types.regex_needs_newer_node this pattern names the group `p` more than once
+bynk.types.regex_needs_newer_node this pattern names the group `y` more than once
+bynk.types.regex_needs_newer_node the flag group `(?s:…)` inside

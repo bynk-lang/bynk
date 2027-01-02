@@ -249,40 +249,67 @@ fn std_namespace_import() -> TsStmt {
     )
 }
 
-/// #4619: whether the finished tree still names an unbound `Cookie`, so the module-level
-/// `import type { Cookie }` is used. A case that binds its own (the std `bynk` types a case
-/// destructures, #4613) shadows the import and leaves it unused.
-fn tree_names_cookie(stmts: &[TsStmt]) -> bool {
+/// Whether the finished tree names `name` and nothing in it binds it, so the module must import it.
+fn tree_names(stmts: &[TsStmt], name: &str) -> bool {
     bynk_ts::unbound_names_in(stmts, |_| true)
         .iter()
-        .any(|n| n == "Cookie")
+        .any(|n| n == name)
 }
 
 /// #5760: `import type { Cookie as bynk__Cookie } from "../bynk.js"`, for a case whose cookies are held under
 /// a key of their own because a participant's type is also named `Cookie`
 /// ([`test_suites::STD_COOKIE_KEY`]).
 fn keyed_cookie_import(stmts: &[TsStmt]) -> Option<TsStmt> {
-    let key = test_suites::STD_COOKIE_KEY;
-    bynk_ts::unbound_names_in(stmts, |_| true)
-        .iter()
-        .any(|n| n == key)
-        .then(|| {
-            TsStmt::decl(
-                TsDecl::Import {
-                    type_only: true,
-                    names: vec![test_suites::STD_COOKIE_IMPORT.to_string()],
-                    from: "../bynk.js".to_string(),
-                },
-                None,
-            )
-        })
+    tree_names(stmts, test_suites::STD_COOKIE_KEY).then(|| {
+        TsStmt::decl(
+            TsDecl::Import {
+                type_only: true,
+                names: vec![test_suites::STD_COOKIE_IMPORT.to_string()],
+                from: "../bynk.js".to_string(),
+            },
+            None,
+        )
+    })
 }
 
 /// The `Cookie` type imports a module needs: `Cookie` itself where a case `holds` cookies and names it,
 /// and [`keyed_cookie_import`].
 fn cookie_imports(holds: bool, stmts: &[TsStmt]) -> impl Iterator<Item = TsStmt> {
-    let plain = (holds && tree_names_cookie(stmts)).then(cookie_type_import);
+    // #4619: a case that binds its own `Cookie` (the std `bynk` types a case destructures, #4613)
+    // shadows the import and leaves it unused.
+    let plain = (holds && tree_names(stmts, "Cookie")).then(cookie_type_import);
     plain.into_iter().chain(keyed_cookie_import(stmts))
+}
+
+/// The namespace each type of the module's codecs is named through. First claim wins: `uses`
+/// commons, then reached-type owners, then participants (the view keeps the first declaration of a
+/// name). #5765: last, the std `bynk` unit, whose types a case reaches with no `uses` (`r.cookies()`).
+fn codec_qualifiers(
+    uses_targets: &[String],
+    hidden: &BTreeMap<String, Vec<String>>,
+    participants: &[String],
+    view: &test_suites::SuiteView,
+    unit_tables: &HashMap<String, UnitTable>,
+) -> HashMap<String, String> {
+    let std_unit = BYNK_UNIT.to_string();
+    let owners = uses_targets
+        .iter()
+        .chain(hidden.keys())
+        .chain(participants)
+        .chain([&std_unit]);
+    let mut qual: HashMap<String, String> = HashMap::new();
+    for u in owners {
+        if let Some(table) = unit_tables.get(u) {
+            let ns = test_ns(u);
+            for n in table.types.keys() {
+                qual.entry(n.clone()).or_insert_with(|| ns_qualifier(&ns));
+            }
+        }
+    }
+    for (n, owner) in &view.hidden {
+        qual.insert(n.clone(), ns_qualifier(&test_ns(owner)));
+    }
+    qual
 }
 
 /// Emit a single integration-test module plus its [`RunnableTest`] pointer.
@@ -958,11 +985,6 @@ pub(super) fn emit_integration_module(
         stmts.push(case_stmt);
     }
 
-    // #4613: a case destructured a type of the std `bynk` unit, so the module imports its namespace.
-    if std_namespace_used && !uses_imports.iter().any(|(ns, _)| *ns == test_ns(BYNK_UNIT)) {
-        stmts.insert(std_import_at, std_namespace_import());
-    }
-
     // Module runner. v0.127: `only` filters to a single case by name (the
     // per-case run lens); undefined runs every case.
     let run_entries: Vec<(String, String)> = cases
@@ -994,25 +1016,7 @@ pub(super) fn emit_integration_module(
         let (codec_names, codec_insts) =
             crate::emitter::serialisation::collect_codec_closure(&json_codec_roots, &view.types);
         if !codec_names.is_empty() || !codec_insts.is_empty() {
-            // First claim wins: `uses` commons, then reached-type owners, then
-            // participants (the view keeps the first declaration of a name).
-            let mut qual: HashMap<String, String> = HashMap::new();
-            let owners = uses_targets
-                .iter()
-                .cloned()
-                .chain(hidden.keys().cloned())
-                .chain(participants.iter().cloned());
-            for u in owners {
-                if let Some(table) = unit_tables.get(&u) {
-                    let ns = test_ns(&u);
-                    for n in table.types.keys() {
-                        qual.entry(n.clone()).or_insert_with(|| ns_qualifier(&ns));
-                    }
-                }
-            }
-            for (n, owner) in &view.hidden {
-                qual.insert(n.clone(), ns_qualifier(&test_ns(owner)));
-            }
+            let qual = codec_qualifiers(uses_targets, &hidden, participants, view, unit_tables);
             stmts.extend(crate::emitter::serialisation::decls_as_stmts_block(
                 crate::emitter::serialisation::emit_helpers_for_owner_qualified(
                     &codec_names,
@@ -1031,6 +1035,14 @@ pub(super) fn emit_integration_module(
                 ),
             ));
         }
+    }
+
+    // #4613: a case destructured a type of the std `bynk` unit, or (#5765) a codec names one, so
+    // the module imports its namespace.
+    if (std_namespace_used || tree_names(&stmts, &test_ns(BYNK_UNIT)))
+        && !uses_imports.iter().any(|(ns, _)| *ns == test_ns(BYNK_UNIT))
+    {
+        stmts.insert(std_import_at, std_namespace_import());
     }
 
     // The runtime import is what the finished tree uses (1B.5e, #4054 Decision E).

@@ -1,0 +1,3 @@
+# exact
+bynk.event.emit_in_provider the provider `Loud` cannot emit an event in `greet`
+bynk.event.emit_in_provider the provider `Loud` cannot emit an event in `perhaps`

@@ -1,0 +1,28 @@
+context app
+
+uses lib
+consumes bynk.cloudflare { D1 }
+
+capability Store = D1
+capability Archive = D1
+
+service viaForward {
+	on call(id: Int) -> Effect[Bool] by Caller given Store {
+		forward(id, given Db = Store)
+	}
+}
+
+service direct {
+	on call(id: Int) -> Effect[Bool] by Caller given Store {
+		let _ <- forget(id, given Store = Store)
+		let _ <- read(id, given Store = Store)
+		count(id, given Store = Store)
+	}
+}
+
+service both {
+	on call(id: Int) -> Effect[Bool] by Caller given Store, Archive {
+		let _ <- exists(id, given Store = Store)
+		exists(id, given Store = Archive)
+	}
+}

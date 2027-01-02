@@ -833,6 +833,7 @@ pub fn check_context_declarations(
     );
     // After the agent bodies, so their own agent calls are classified too.
     check_provider_agent_calls(table, &typed.callees, &mut errors);
+    check_provider_emits(&typed.commons.items, &typed.callees, &mut errors);
     // #2469: every body's requirements and agent calls are now classified, so
     // the capability paths can be drawn from the same facts.
     let paths = crate::capability_paths::CapabilityGraph::build(
@@ -1547,6 +1548,64 @@ fn check_provider_agent_calls(
             }
         }
     }
+}
+
+/// #5764: a provider's operation cannot emit an event itself. `Events.emit` buffers until its
+/// handler commits, and an operation has no commit of its own, so the generated code had no buffer
+/// to write to. An agent it calls may still emit: that agent's handler commits.
+fn check_provider_emits(
+    items: &[CommonsItem],
+    callees: &HashMap<ExprId, checker::Callee>,
+    errors: &mut Vec<CompileError>,
+) {
+    let providers = items.iter().filter_map(|i| match i {
+        CommonsItem::Provider(p) => Some(p),
+        _ => None,
+    });
+    for provider in providers {
+        for op in &provider.ops {
+            for span in emits_in(&op.body, callees) {
+                errors.push(
+                    CompileError::new(
+                        "bynk.event.emit_in_provider",
+                        span,
+                        format!(
+                            "the provider `{}` cannot emit an event in `{}`",
+                            provider.provider_name.name, op.name.name
+                        ),
+                    )
+                    .with_note(
+                        "`Events.emit` buffers until its handler commits, and a provider's operation has no commit of its own: emit in the handler that calls it, or return the event for that handler to emit",
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// Where `body` calls `bynk`'s own `Events.emit`.
+fn emits_in(body: &Block, callees: &HashMap<ExprId, checker::Callee>) -> Vec<Span> {
+    fn walk(e: &Expr, callees: &HashMap<ExprId, checker::Callee>, out: &mut Vec<Span>) {
+        if callees
+            .get(&e.id)
+            .is_some_and(crate::project_model::is_events_emit)
+        {
+            out.push(e.span);
+        }
+        for c in expr_children(e) {
+            walk(c, callees, out);
+        }
+    }
+    let mut top = Vec::new();
+    for s in &body.statements {
+        statement_exprs(s, &mut top);
+    }
+    top.push(&body.tail);
+    let mut out = Vec::new();
+    for e in top {
+        walk(e, callees, &mut out);
+    }
+    out
 }
 
 /// #3766: an `on call` service has exactly one `on call` handler. Both were

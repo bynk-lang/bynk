@@ -1,0 +1,18 @@
+---
+#5735: a flag group inside a pattern, `(?i:…)`, and a group name repeated across
+alternatives throw on Node 22 when the pattern is built, in a regex method and in
+`Matches`. 1.5 and 1.6 warned.
+---
+commons demo.issues
+
+type Ref = String where Matches(r"(?i:issue) \d+")
+
+type Pick = String where Matches(r"(?<p>a)|(?<p>b)")
+
+fn repeated(s: String) -> Bool {
+  s.containsRegex(r"(?<y>a)|(?<y>b)")
+}
+
+fn inline(s: String) -> Bool {
+  s.matchesRegex(r"(?s:issue) \d+")
+}

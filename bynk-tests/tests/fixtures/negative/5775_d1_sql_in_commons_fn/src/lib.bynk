@@ -1,0 +1,36 @@
+// #5775: SQL in a commons function is checked against each database a context binds to it: through
+// a function that forwards its parameter, and for each of two databases. One nobody binds has no schema.
+commons lib
+
+consumes bynk.cloudflare { D1, Sql, SqlValue }
+
+type Person = { id: Int, name: String }
+
+fn forget(id: Int) -> Effect[Bool] given Store: D1 {
+	let r <- Store.run(sql"DELETE FROM people WHERE nosuch = \(id)")
+	r.isOk()
+}
+
+fn forward(id: Int) -> Effect[Bool] given Db: D1 {
+	forget(id, given Store = Db)
+}
+
+fn exists(id: Int) -> Effect[Bool] given Store: D1 {
+	let r <- Store.run(sql"DELETE FROM people WHERE id = \(id)")
+	r.isOk()
+}
+
+fn read(id: Int) -> Effect[Bool] given Store: D1 {
+	let r <- Store.select[Person]("FROM people WHERE id = ?1", [Integer(id), Integer(id)])
+	r.isOk()
+}
+
+fn count(id: Int) -> Effect[Bool] given Store: D1 {
+	let r <- Store.run("DELETE FROM people WHERE id = ?1", [Integer(id), Integer(id)])
+	r.isOk()
+}
+
+fn unbound(id: Int) -> Effect[Bool] given Store: D1 {
+	let r <- Store.run(sql"DELETE FROM nowhere WHERE id = \(id)")
+	r.isOk()
+}

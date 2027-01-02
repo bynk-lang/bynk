@@ -1021,8 +1021,8 @@ pub(super) fn run_checks(
     let mut unit_event_subscriber_shapes: HashMap<String, HashMap<String, EventSubscriberShape>> =
         HashMap::new();
     let mut unit_consumed_context_types: HashMap<String, HashSet<String>> = HashMap::new();
-    // #2719: the needs-context set, extended unit by unit in dependency order.
-    let mut exec_plan = bynk_check::exec_plan::ExecPlan::default();
+    // Extended unit by unit, in dependency order: #2719's needs-context set, and #5775's SQL.
+    let (mut exec_plan, mut forwarded_sql) = Default::default();
 
     // v0.119 (testing track slice 7, ADR 0155): a project-wide fold over every
     // parsed file, producing the identical `HashSet` regardless of which unit
@@ -1204,7 +1204,7 @@ pub(super) fn run_checks(
             unit_event_subscriber_shapes
                 .entry(name.clone())
                 .or_default(),
-            &mut exec_plan,
+            (&mut exec_plan, &mut forwarded_sql),
             &layout,
         );
         if let Some(sink) = report

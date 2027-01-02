@@ -1,0 +1,27 @@
+// #5766: in a handler several actors may call, only a match on the calling actor names an actor.
+// `who` is rebound in the inner block, so its `User` is `ChatRole`'s, which this file does not list.
+context shop
+
+uses roles
+consumes bynk.cloudflare { RateLimit }
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "S"), identity = UserId }
+
+service web from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		if true {
+			let who = aRole()
+			match who {
+				User => Ok("u"),
+				_ => Ok("other"),
+			}
+		} else {
+			match who {
+				User(_) => Ok("a"),
+				Visitor => Ok("b"),
+			}
+		}
+	}
+}

@@ -47,7 +47,7 @@ mod stub {
     use bynk_syntax::ast::ExprId;
     use bynk_syntax::error::CompileError;
 
-    use crate::checker::Callee;
+    use crate::checker::{Callee, D1DecodeSite, D1SqlSite};
     use crate::d1_migrations::D1Migrations;
     use crate::project_model::ErrorSink;
     use crate::symbols::UnitTable;
@@ -70,6 +70,18 @@ mod stub {
             _: &str,
             _: &UnitTable,
             _: &HashMap<ExprId, Callee>,
+            _: Option<&str>,
+        ) -> Vec<CompileError> {
+            Vec::new()
+        }
+        pub fn worker(&self, unit: &str) -> String {
+            unit.to_string()
+        }
+        pub fn check_sites(
+            &self,
+            _: Vec<&D1SqlSite>,
+            _: Vec<&D1DecodeSite>,
+            _: &dyn Fn(&str) -> Option<String>,
             _: Option<&str>,
         ) -> Vec<CompileError> {
             Vec::new()
@@ -379,17 +391,43 @@ mod native {
                     sites.insert((site.span.start, site.span.end), site);
                 }
             }
-            let worker = self.layout.dir(unit);
+            let worker = self.worker(unit);
+            let database = |cap: &str| {
+                let instance = table.derived.get(cap).filter(|d| is_d1(d))?;
+                Some(d1_database_name(&worker, &instance.binding))
+            };
+            self.check_sites(
+                sites.into_values().collect(),
+                decodes.into_values().collect(),
+                &database,
+                source,
+            )
+        }
+
+        /// The name of the Worker `unit` is in, which prefixes its databases' names.
+        pub fn worker(&self, unit: &str) -> String {
+            self.layout.dir(unit)
+        }
+
+        /// Check the statements `sites`, and the rows `decodes` read, in source order.
+        /// `database_of` answers which database a capability stands for; one it doesn't know
+        /// is not checked.
+        pub fn check_sites(
+            &self,
+            sites: Vec<&D1SqlSite>,
+            decodes: Vec<&D1DecodeSite>,
+            database_of: &dyn Fn(&str) -> Option<String>,
+            source: Option<&str>,
+        ) -> Vec<CompileError> {
             let mut out = Vec::new();
             // #3197: a batch is checked as a whole, the first time one of its
             // statements is reached (they are contiguous in source order).
             let mut batches_done: std::collections::HashSet<(String, usize)> =
                 std::collections::HashSet::new();
-            for site in sites.values() {
-                let Some(instance) = table.derived.get(&site.cap).filter(|d| is_d1(d)) else {
+            for site in &sites {
+                let Some(database) = database_of(&site.cap) else {
                     continue;
                 };
-                let database = d1_database_name(&worker, &instance.binding);
                 let Some(conn) = self.schemas.get(&database) else {
                     // No schema: checked for its parameter count alone, unless
                     // the database has migrations that failed (their warning
@@ -406,7 +444,7 @@ mod native {
                 if let Some(position) = site.batch {
                     if batches_done.insert((database.clone(), position.group)) {
                         let members: Vec<&D1SqlSite> = sites
-                            .values()
+                            .iter()
                             .copied()
                             .filter(|s| s.batch.is_some_and(|b| b.group == position.group))
                             .filter(|s| s.cap == site.cap)
@@ -436,11 +474,10 @@ mod native {
             // of the statement the rows came from (nothing to check without a
             // schema, or when the statement itself doesn't prepare: that is
             // already reported at its site).
-            for d in decodes.values() {
-                let Some(instance) = table.derived.get(&d.site.cap).filter(|i| is_d1(i)) else {
+            for d in decodes {
+                let Some(database) = database_of(&d.site.cap) else {
                     continue;
                 };
-                let database = d1_database_name(&worker, &instance.binding);
                 let Some(conn) = self.schemas.get(&database) else {
                     continue;
                 };

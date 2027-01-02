@@ -1,0 +1,30 @@
+// #5766: `User` is also a variant of `bynk.cloudflare`'s `ChatRole`, which this file does not list. A match on
+// the calling actor still names the actor, through a rename, a shadowed name and an `is` too.
+context shop
+
+consumes bynk.cloudflare { RateLimit }
+
+
+type UserId = String where NonEmpty
+
+actor User { auth = Bearer(secret = "S"), identity = UserId }
+
+service web from http {
+	on GET("/x") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		match who {
+			User(_) => Ok("a"),
+			Visitor => Ok("b"),
+		}
+	}
+	on GET("/y") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		let same = who
+		match same {
+			User(_) => Ok("a"),
+			Visitor => Ok("b"),
+		}
+	}
+	on GET("/z") () -> Effect[HttpResult[String]] by who: User | Visitor {
+		if who is User(_) { Ok("a") } else { Ok("b") }
+	}
+}
+
