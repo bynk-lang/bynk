@@ -2201,3 +2201,4 @@ bynk-faults-command 7448329af022f61a #5772 adr:1295 level=patch surface=tooling,
 tail-schedule b3f473a97e40cb6a #5777 level=minor surface=experimental
 dev-keeps-local-state 8cc75b9a2c44aa8f #5779 level=patch surface=tooling
 newcomer-syntax-hints 120c86787662ebf5 #5781 level=patch surface=tooling
+newcomer-messages 07fed828a0d5c0a8 #5783 level=patch surface=tooling
