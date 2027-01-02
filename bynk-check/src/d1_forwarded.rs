@@ -9,7 +9,7 @@
 //! database it binds.
 //!
 //! Units are checked dependency-first, so a context's commons are recorded before it. Functions are
-//! keyed by their [`body_id`], as [`crate::agent_reach`] keys them.
+//! keyed by their `body_id`, as [`crate::agent_reach`] keys them.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

@@ -1,0 +1,21 @@
+context a
+
+consumes bynk { Events }
+
+event Greeted = { name: String }
+
+capability Greeter {
+	fn greet(name: String) -> Effect[()]
+}
+
+provides Greeter = Loud given Events {
+	fn greet(name: String) -> Effect[()] {
+		Events.emit(Greeted { name: name })
+	}
+}
+
+service hello {
+	on call(name: String) -> Effect[()] by Caller given Greeter {
+		Greeter.greet(name)
+	}
+}
