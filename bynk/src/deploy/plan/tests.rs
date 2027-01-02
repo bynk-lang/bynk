@@ -1590,6 +1590,36 @@ fn foreign_worker_warnings_ask_once_and_never_refuse() {
     );
 }
 
+/// Only the Workers the ledger has no record of are looked up, each by its name on the account.
+#[test]
+fn first_deploys_are_the_unrecorded_workers_by_their_account_names() {
+    let order = names(&["feedback", "orders"]);
+    let scripts = ["feedback-staging", "orders-staging"];
+    let first = |recorded: &[&str]| first_deploys(&order, scripts.into_iter(), &names(recorded));
+    assert_eq!(first(&[]), scripts);
+    assert_eq!(first(&["feedback"]), ["orders-staging"]);
+    assert!(first(&["orders", "feedback"]).is_empty());
+}
+
+/// A first deploy under a name the account has is warned about, by its account name; a free name
+/// and a lookup that failed say nothing.
+#[test]
+fn a_first_deploy_over_an_existing_worker_is_warned_about() {
+    let first = names(&["feedback-staging", "orders-staging", "tax-staging"]);
+    let warnings = taken_name_warnings(&first, |name| match name {
+        "feedback-staging" => WorkerPresence::Present,
+        "orders-staging" => WorkerPresence::Missing,
+        _ => WorkerPresence::Unknown("fetch failed".into()),
+    });
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0].contains("a Worker named `feedback-staging`")
+            && warnings[0].contains("replaces its code"),
+        "{}",
+        warnings[0]
+    );
+}
+
 /// Only Cloudflare's "Worker not found" codes read as missing.
 #[test]
 fn worker_presence_reads_only_not_found_as_missing() {

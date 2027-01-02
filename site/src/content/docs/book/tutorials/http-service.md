@@ -37,9 +37,12 @@ A few new things:
   **[context](/reference/glossary/#term-context)** rather than a `commons`. Contexts
   are the unit Bynk deploys — each becomes one Worker.
 - `service api from http { … }` groups request handlers.
-- `on GET("/links/:code") by Visitor (code: String)` is a handler: it answers
+- `on GET("/links/:code") (code: String)` is a handler: it answers
   `GET /links/<something>`, binds the `:code` path segment to the `code`
   parameter, and returns `Effect[HttpResult[String]]`.
+- `by Visitor` says who may call it. `Visitor` means anyone, with no sign-in, and
+  every HTTP handler has to say: see
+  [public and signed-in routes](/book/guides/actors/public-and-authenticated/).
 - We have no storage yet — that arrives in [Add a stateful agent](/book/tutorials/stateful-agent/) —
   so every lookup honestly returns `NotFound`, the `HttpResult` variant for
   `404`.
@@ -97,6 +100,10 @@ if (method === "GET" && __m) {
   return __httpResultToResponse(result, (v: any) => v as __JsonValue);
 }
 ```
+
+> `--target workers` is what gives you a Worker to look at. `bynk build`, and `bynk compile`
+> without the flag, write a plain TypeScript bundle with no `wrangler.toml`. You need neither to run or
+> deploy a project: `bynk dev` and `bynk deploy` compile for Workers themselves.
 
 You wrote the *what* (answer `GET /links/:code` with `NotFound`); `bynk`
 generated the *how* (the router, the response encoding, the Worker scaffold).

@@ -150,6 +150,11 @@ case "$1" in
     # A SIGTERM sent to bynk alone: this push still finishes.
     if [ -f "$state/term-$phase" ]; then rm "$state/term-$phase"; signal_bynk TERM; fi
     exit 0 ;;
+  # Whether the account has a Worker: one a push of this test uploaded, from its directory.
+  deployments)
+    echo "$4" >> "$state/looked-up"
+    if grep -q "/$4\$" "$state/pushes" 2>/dev/null; then echo '[]'; exit 0; fi
+    echo "This Worker does not exist on your account. [code: 10007]" >&2; exit 1 ;;
   *) echo "$*" >> "$state/other"; exit 0 ;;
 esac
 "#,
@@ -294,6 +299,8 @@ esac
             ..super::DeployOptions::default()
         };
         change(&mut opts);
+        let moving = !opts.move_agent.is_empty() || opts.cancel_move.is_some();
+        let _ = std::fs::remove_file(self.state.join("looked-up"));
         let tools = Tools {
             wrangler: self.wrangler.clone(),
         };
@@ -321,6 +328,11 @@ esac
         // make (a trigger, a secret, a rollback) fails the test rather than passing unseen.
         let other = std::fs::read_to_string(self.state.join("other")).unwrap_or_default();
         assert!(other.is_empty(), "unexpected wrangler calls:\n{other}");
+        // A move's new Workers are its own, so it never asks whether their names are taken.
+        assert!(
+            !(moving && self.state.join("looked-up").exists()),
+            "a move looked its Workers up"
+        );
         code
     }
 }

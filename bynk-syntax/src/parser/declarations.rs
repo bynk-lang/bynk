@@ -3420,34 +3420,43 @@ impl<'a> Parser<'a> {
     /// writes. This parser used to accept them anywhere in the body. `later`
     /// names the policies that must follow `keyword`, with whether each has
     /// already been seen.
+    ///
+    /// The policy itself parsed, so in recovery the error is recorded and the service kept:
+    /// dropping it would report its routes as missing wherever a test or a caller names them.
     fn check_policy_order(
-        &self,
+        &mut self,
         keyword: &str,
         span: Span,
         later: &[(&str, bool)],
         handlers_seen: bool,
     ) -> Result<(), CompileError> {
-        if handlers_seen {
-            return Err(CompileError::new(
+        let err = if handlers_seen {
+            CompileError::new(
                 "bynk.parse.policy_order",
                 span,
                 format!("`{keyword} {{ }}` must come before the service's handlers"),
             )
             .with_note(
                 "a service's policies open its body, before any handler, in the order `cors`, `security`, `limits`, `json`, `errors`, `delivery`, `fallback`",
-            ));
-        }
-        if let Some((after, _)) = later.iter().find(|(_, seen)| *seen) {
-            return Err(CompileError::new(
+            )
+        } else if let Some((after, _)) = later.iter().find(|(_, seen)| *seen) {
+            CompileError::new(
                 "bynk.parse.policy_order",
                 span,
                 format!("`{keyword} {{ }}` must come before `{after} {{ }}`"),
             )
             .with_note(
                 "a service's policies come in the order `cors`, `security`, `limits`, `json`, `errors`, `delivery`, `fallback`",
-            ));
+            )
+        } else {
+            return Ok(());
+        };
+        if self.recover_mode {
+            self.recovered_errors.push(err);
+            Ok(())
+        } else {
+            Err(err)
         }
-        Ok(())
     }
 
     /// #1756: a doc block before a `cors`/`security`/`limits` policy documents

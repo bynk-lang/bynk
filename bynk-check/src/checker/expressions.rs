@@ -2863,6 +2863,33 @@ pub(crate) fn needs_expected_type(e: &Expr) -> bool {
     }
 }
 
+/// What a bare `Ok(...)` needs when its context says nothing about the error type.
+const OK_NEEDS_CONTEXT: &str = "`Ok(...)` fixes only the success type, so the error type has to come from context: \
+     annotate the binding (`let r: Result[T, E] = Ok(...)`) or declare the \
+     enclosing function's return type as `Result[T, E]` or `HttpResult[T]`. \
+     When the `Ok` is one branch of a `match` or `if`, annotate the `let` that \
+     binds the whole expression (`let r: Result[T, E] = match ... { ... }`): \
+     another branch's `Err(...)` does not supply the missing half";
+
+/// The note for an `Ok(...)` around the very value its context expects: an agent's handler that
+/// returns `Effect[Summary]` and ends in `Ok(Summary { … })`. Annotating a `Result` would only
+/// move the mistake, so it says to drop the `Ok`.
+fn plain_value_expected(inner: Option<TyId>, expected: Option<TyId>, ctx: &Ctx) -> Option<String> {
+    let tys = ctx.tys;
+    let inner = inner?;
+    let mut wanted = expected?;
+    while let Ty::Effect(t) = &*tys.get(wanted) {
+        wanted = *t;
+    }
+    let known = !contains_flexible_var(wanted, &ctx.type_vars, tys);
+    (known && compatible(inner, wanted, tys)).then(|| {
+        format!(
+            "the type expected here is `{}`, not a `Result`, so leave out the `Ok` and write the value on its own",
+            wanted.display(tys)
+        )
+    })
+}
+
 pub(crate) fn check_ok(
     inner: &Expr,
     span: Span,
@@ -2938,22 +2965,15 @@ pub(crate) fn check_ok(
             Some(tys.intern(Ty::Result(t_ty, e_ty)))
         }
         (None, None) => {
-            let _ = type_of(inner, None, ctx);
-            ctx.errors.push(
-                CompileError::new(
-                    "bynk.types.cannot_infer_result_type_params",
-                    span,
-                    "cannot infer the type parameter of `Ok(...)`",
-                )
-                .with_note(
-                    "`Ok(...)` fixes only the success type, so the error type has to come from context: \
-                     annotate the binding (`let r: Result[T, E] = Ok(...)`) or declare the \
-                     enclosing function's return type as `Result[T, E]` or `HttpResult[T]`. \
-                     When the `Ok` is one branch of a `match` or `if`, annotate the `let` that \
-                     binds the whole expression (`let r: Result[T, E] = match ... { ... }`): \
-                     another branch's `Err(...)` does not supply the missing half"
-                ),
+            let inner_ty = type_of(inner, None, ctx);
+            let err = CompileError::new(
+                "bynk.types.cannot_infer_result_type_params",
+                span,
+                "cannot infer the type parameter of `Ok(...)`",
             );
+            let note = plain_value_expected(inner_ty, expected, ctx)
+                .unwrap_or_else(|| OK_NEEDS_CONTEXT.to_string());
+            ctx.errors.push(err.with_note(note));
             None
         }
     }

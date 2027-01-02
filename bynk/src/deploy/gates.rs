@@ -882,6 +882,17 @@ pub(crate) fn account_checks(
     for warning in foreign_worker_warnings(order, resources, |name| worker_presence(&api, name)) {
         colour::eprintln(&warning);
     }
+    // A first deploy under a name the account already has would replace that Worker unannounced.
+    // An agent move pushes to Workers the ledger names only once it goes live, so it is left out.
+    let moving = !opts.move_agent.is_empty() || opts.cancel_move.is_some();
+    if !moving {
+        let recorded = lock.deployed_workers(&opts.environment);
+        let scripts = plan.contexts.iter().map(|context| context.worker.as_str());
+        let first = first_deploys(order, scripts, &recorded);
+        for warning in taken_name_warnings(&first, |name| worker_presence(&api, name)) {
+            colour::eprintln(&warning);
+        }
+    }
     // #3301: a stored secret is linked, never created, so a missing store or
     // secret stops the run here, before the confirmation and before anything
     // is provisioned or pushed.

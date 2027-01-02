@@ -143,6 +143,7 @@ case "$1" in
       n=$(cat "$state/status-n-$script" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$state/status-n-$script"
       if [ "$n" -ge 2 ]; then echo "the account is unreachable" >&2; exit 1; fi
     fi
+    if [ ! -f "$state/dep/$script" ]; then echo "This Worker does not exist on your account. [code: 10007]" >&2; exit 1; fi
     read -r id spec _ < "$state/dep/$script"
     printf '{{"id":"%s","created_on":"2026-12-01T00:00:00Z","annotations":{{"workers/triggered_by":"upload"}},"versions":[' "$id"
     sep=''
@@ -440,6 +441,27 @@ fn answer(stream: std::net::TcpStream, state: &Path) -> Option<String> {
     unknown.then_some(path)
 }
 
+/// A first deploy asks the account about each Worker, by its name there, before it pushes one; a
+/// redeploy, whose Workers the ledger records, doesn't ask.
+#[test]
+fn only_a_first_deploy_asks_whether_its_names_are_taken() {
+    for (environment, suffix) in [("default", ""), ("staging", "-staging")] {
+        let fx = Fixture::new("taken");
+        let deploy = || fx.run(|opts| opts.environment = environment.into());
+        assert_eq!(deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+        let asked = ["shop-orders", "shop-web"]
+            .map(|name| format!("proj: deployments list --name {name}{suffix} --json"));
+        let log = fx.log();
+        assert_eq!(fx.calls("deployments list"), asked, "{log:?}");
+        let first = |kind: &str| log.iter().position(|line| line.contains(kind));
+        assert!(first(": deployments list") < first(": deploy "), "{log:?}");
+
+        std::fs::write(fx.state.join("log"), "").unwrap();
+        assert_eq!(deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
+        assert!(fx.calls("deployments list").is_empty(), "{:?}", fx.log());
+    }
+}
+
 /// A split of every Worker: each is uploaded and routed in dependency order, and the ledger records
 /// each at the asked percentage with the candidate's contracts filed.
 /// #5718: both ways of uploading a version name the commit in its message, and the split's
@@ -467,7 +489,7 @@ fn a_plain_and_a_split_deploy_name_the_commit_they_were_built_from() {
     ]);
     let head = git(&["rev-parse", "HEAD"]);
     assert_eq!(fx.deploy(), ExitCode::SUCCESS, "{:?}", fx.log());
-    let plain = fx.calls("deploy");
+    let plain = fx.calls("deploy ");
     assert_eq!(plain.len(), 2, "{plain:?}");
     let named = format!("--message bynk deploy commit {head}");
     assert!(plain.iter().all(|call| call.ends_with(&named)), "{plain:?}");
