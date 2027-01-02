@@ -2710,6 +2710,27 @@ impl Gate<'_> {
             _ => self.pattern(p),
         }
     }
+    /// An arm of a match on `discriminant`. A name its pattern binds hides an outer one (#5766).
+    fn match_arm(&mut self, discriminant: &Expr, arm: &MatchArm) {
+        self.pattern_of(discriminant, &arm.pattern);
+        let outer = self.actor_names.clone();
+        let mut bound = HashMap::new();
+        collect_pattern_bindings(&arm.pattern, &mut bound);
+        // `other => …` on the calling actor binds the actor itself.
+        if matches!(arm.pattern, Pattern::Binding(_)) && self.is_bound_actor(discriminant) {
+            self.actor_names.extend(bound.into_keys());
+        } else {
+            self.actor_names.retain(|n| !bound.contains_key(n));
+        }
+        if let Some(g) = &arm.guard {
+            self.expr(g);
+        }
+        match &arm.body {
+            MatchBody::Expr(b) => self.expr(b),
+            MatchBody::Block(b) => self.block(b),
+        }
+        self.actor_names = outer;
+    }
     fn names_actor(&self, value: &Expr, variant: &Ident) -> bool {
         self.is_bound_actor(value) && self.actors.contains(&variant.name)
     }
@@ -2939,7 +2960,7 @@ impl Gate<'_> {
             for x in exprs {
                 self.expr(x);
             }
-            if let Statement::Let(l) = e {
+            if let Statement::Let(l) | Statement::EffectLet(l) = e {
                 if self.is_bound_actor(&l.value) {
                     self.actor_names.insert(l.name.name.clone());
                 } else {
@@ -2964,16 +2985,8 @@ impl Gate<'_> {
             }
             ExprKind::Match { discriminant, arms } => {
                 self.expr(discriminant);
-                for arm in arms {
-                    self.pattern_of(discriminant, &arm.pattern);
-                    if let Some(g) = &arm.guard {
-                        self.expr(g);
-                    }
-                    match &arm.body {
-                        MatchBody::Expr(b) => self.expr(b),
-                        MatchBody::Block(b) => self.block(b),
-                    }
-                }
+                arms.iter()
+                    .for_each(|arm| self.match_arm(discriminant, arm));
                 return;
             }
             ExprKind::Is { value, pattern } => self.pattern_of(value, pattern),
@@ -3031,6 +3044,13 @@ impl Gate<'_> {
                         self.type_ref(t);
                     }
                 }
+                let outer = self.actor_names.clone();
+                for p in &l.params {
+                    self.actor_names.remove(&p.name.name);
+                }
+                expr_children(e).into_iter().for_each(|c| self.expr(c));
+                self.actor_names = outer;
+                return;
             }
             _ => {}
         }

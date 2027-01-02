@@ -3,7 +3,9 @@ context a
 
 consumes bynk { Events }
 
-event Greeted = { name: String }
+event Greeted = {
+	name: String,
+}
 
 agent Log {
 	key id: String
@@ -19,6 +21,7 @@ agent Log {
 capability Greeter {
 	fn greet(name: String) -> Effect[()]
 	fn perhaps(name: String) -> Effect[()]
+	fn each(names: List[String]) -> Effect[()]
 	fn note(name: String) -> Effect[()]
 }
 
@@ -26,14 +29,17 @@ provides Greeter = Loud given Events {
 	fn greet(name: String) -> Effect[()] {
 		Events.emit(Greeted { name: name })
 	}
+
 	fn perhaps(name: String) -> Effect[()] {
-		if name.isEmpty() {
-			()
-		} else {
+		if name.isEmpty() {} else {
 			let _ <- Events.emit[Greeted](Greeted { name: name })
-			()
 		}
 	}
+
+	fn each(names: List[String]) -> Effect[()] {
+		let _ <- names.forEach((n) => Events.emit(Greeted { name: n }))
+	}
+
 	fn note(name: String) -> Effect[()] {
 		Log(name).note(name)
 	}

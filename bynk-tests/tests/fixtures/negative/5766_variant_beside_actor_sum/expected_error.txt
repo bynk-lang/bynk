@@ -1,2 +1,5 @@
 # exact
 bynk.consumes.type_not_selected `User` is a variant of `ChatRole`
+bynk.consumes.type_not_selected `User` is a variant of `ChatRole`
+bynk.consumes.type_not_selected `User` is a variant of `ChatRole`
+bynk.consumes.type_not_selected `User` is a variant of `ChatRole`

@@ -557,8 +557,8 @@ groups it would splice in).
   group, `(?i)`, `(?m)`, `(?s)` or a combination, which becomes the `RegExp`
   flags; an unknown or repeated flag is `invalid_regex`. A flag group anywhere
   else, such as `(?i:…)`, or a group name repeated across alternatives, in a
-  regex method's pattern or a `Matches`, is
-  `bynk.types.regex_needs_newer_node`, because Node 22 refuses it. The ambiguity analysis
+  regex method's pattern or a `Matches`, is refused
+  (`bynk.types.regex_needs_newer_node`), because Node 22 refuses it. The ambiguity analysis
   runs under those flags: under `s`, `.` matches every code unit, and under
   `i`, every character set is case-folded, so `(?i)(a|A)+` is refused.
 - `matchesRegex` anchors with lookarounds, `(?<![\s\S])(?:…)(?![\s\S])`,

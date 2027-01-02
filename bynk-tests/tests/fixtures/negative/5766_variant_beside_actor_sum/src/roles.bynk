@@ -5,3 +5,7 @@ consumes bynk.cloudflare { ChatRole }
 fn aRole() -> ChatRole {
 	User
 }
+
+fn askRole() -> Effect[ChatRole] {
+	User
+}
